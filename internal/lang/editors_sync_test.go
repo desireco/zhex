@@ -6,19 +6,23 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// editorFiles are the syntax surfaces that enumerate built-in words; the repo
+// editorFiles are the syntax surfaces that enumerate built-in words plus the
+// editor configuration files that carry the auto-indent patterns; the repo
 // root sits two levels above this package.
 var editorFiles = struct {
-	vim, vscode, treeSitterHighlights, zedHighlights string
+	vim, vscode, treeSitterHighlights, zedHighlights, vscodeConfig, zedConfig string
 }{
 	vim:                  filepath.Join("..", "..", "editors", "vim", "syntax", "zhex.vim"),
 	vscode:               filepath.Join("..", "..", "editors", "vscode", "syntaxes", "zhex.tmLanguage.json"),
 	treeSitterHighlights: filepath.Join("..", "..", "editors", "tree-sitter-zhex", "queries", "highlights.scm"),
 	zedHighlights:        filepath.Join("..", "..", "editors", "zed", "languages", "zhex", "highlights.scm"),
+	vscodeConfig:         filepath.Join("..", "..", "editors", "vscode", "language-configuration.json"),
+	zedConfig:            filepath.Join("..", "..", "editors", "zed", "languages", "zhex", "config.toml"),
 }
 
 func hostWordSet(t *testing.T) map[string]bool {
@@ -163,6 +167,153 @@ func TestHighlightQueriesBuiltinLiteralsAreHostWords(t *testing.T) {
 			if !host[word[1]] {
 				t.Errorf("highlights.scm marks %q @function but it is not a host word", word[1])
 			}
+		}
+	}
+}
+
+// zedConfigPatterns reads the increase/decrease indent patterns out of the
+// Zed extension's TOML. The values are TOML basic strings, whose escape set
+// matches Go's for these patterns, so strconv.Unquote decodes them.
+func zedConfigPatterns(t *testing.T) (increase, decrease string) {
+	t.Helper()
+	source, err := os.ReadFile(editorFiles.zedConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := func(name string) string {
+		t.Helper()
+		match := regexp.MustCompile(`(?m)^` + name + ` = "((?:[^"\\\\]|\\\\.)*)"$`).FindSubmatch(source)
+		if match == nil {
+			t.Fatalf("no %s entry in editors/zed/languages/zhex/config.toml", name)
+		}
+		value, err := strconv.Unquote(`"` + string(match[1]) + `"`)
+		if err != nil {
+			t.Fatalf("%s in editors/zed/languages/zhex/config.toml is not a valid string: %v", name, err)
+		}
+		return value
+	}
+	return pattern("increase_indent_pattern"), pattern("decrease_indent_pattern")
+}
+
+// vscodeIndentationRules reads the VS Code extension's indentation rules.
+func vscodeIndentationRules(t *testing.T) (increase, decrease string) {
+	t.Helper()
+	raw, err := os.ReadFile(editorFiles.vscodeConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configuration struct {
+		IndentationRules struct {
+			IncreaseIndentPattern string `json:"increaseIndentPattern"`
+			DecreaseIndentPattern string `json:"decreaseIndentPattern"`
+		} `json:"indentationRules"`
+	}
+	if err := json.Unmarshal(raw, &configuration); err != nil {
+		t.Fatal(err)
+	}
+	rules := configuration.IndentationRules
+	if rules.IncreaseIndentPattern == "" || rules.DecreaseIndentPattern == "" {
+		t.Fatal("missing indentationRules in editors/vscode/language-configuration.json")
+	}
+	return rules.IncreaseIndentPattern, rules.DecreaseIndentPattern
+}
+
+// indentRuleCases are representative line shapes and whether each editor's
+// auto-indent patterns should fire on them. A line can match both rules (an
+// `else` header outdents itself and indents its body).
+var indentRuleCases = []struct {
+	line               string
+	increase, decrease bool
+}{
+	// Block headers indent their bodies, at line start and under leading
+	// indentation (headers nest inside word bodies), or as the whole
+	// right-hand side of a binding.
+	{"word square(n: Int) -> Int", true, false},
+	{"if ready", true, false},
+	{"    if ready", true, false},
+	{"elif score > 50", true, true},
+	{"    elif score > 50", true, true},
+	{"else", true, true},
+	{"    else", true, true},
+	{"match status", true, false},
+	{"    match status", true, false},
+	{"case Status.Ready", true, true},
+	{"    case Status.Ready", true, true},
+	{"while steps < 2", true, false},
+	{"    while steps < 2", true, false},
+	{"for item in range(0, 2)", true, false},
+	{"    for item in list", true, false},
+	{"flow 4", true, false},
+	{"with text", true, false},
+	{"    with text", true, false},
+	{"let result = if score > 90", true, false},
+	{"let result = match status", true, false},
+	{"let shout = flow \"zhex\"", true, false},
+	{"type Customer = record", true, false},
+	{"type Status = choice", true, false},
+	{"type Opt<T> = choice", true, false},
+	// A postfix catch ending the line (with or without its error binding, at
+	// any indentation) opens the indented block handler; the one-line
+	// fallback ends in the value and does not.
+	{"text.to-int(s) catch", true, false},
+	{"    text.to-int(s) catch", true, false},
+	{"let n = text.to-int(s) catch problem", true, false},
+	{"    let n = text.to-int(s) catch problem", true, false},
+	{"text.to-int(\"x\") catch 0", false, false},
+	// Lines ending with an open delimiter continue inside it, trailing
+	// comment included, at any indentation.
+	{"let settings = json.decode(", true, false},
+	{"let grid = [", true, false},
+	{"    let grid = [", true, false},
+	{"let scores: Map<String, Int> = {", true, false},
+	{"let grid = [ # comment", true, false},
+	// Statements, calls, keyword-prefixed names, and aliases must not match.
+	{"print(value)", false, false},
+	{"    print(value)", false, false},
+	{"let value = text.reverse(s)", false, false},
+	{"scores[\"Grace\"] = 11", false, false},
+	{"if-ready()", false, false},
+	{"match-x()", false, false},
+	{"case-x()", false, false},
+	{"    case-x()", false, false},
+	{"type Names = alias List<String>", false, false},
+	{"", false, false},
+	// Closers of multiline delimiters outdent, trailing comment included.
+	{"]", false, true},
+	{"    )", false, true},
+	{"} # end of map", false, true},
+}
+
+// TestIndentationRulesMirrorZedAndVSCode pins the Zed extension's config.toml
+// patterns to the VS Code extension's language-configuration.json: the two
+// files must carry the same patterns, and those patterns must agree with the
+// language's real line shapes (docs/editors.md claims the rules mirror each
+// other). Go's regexp compiles the shared RE2 subset the JavaScript and Rust
+// engines behind both editors accept for these patterns, and every case is
+// evaluated line by line, as both editors evaluate them.
+func TestIndentationRulesMirrorZedAndVSCode(t *testing.T) {
+	zedIncrease, zedDecrease := zedConfigPatterns(t)
+	vscodeIncrease, vscodeDecrease := vscodeIndentationRules(t)
+	if zedIncrease != vscodeIncrease {
+		t.Errorf("Zed increase_indent_pattern and VS Code increaseIndentPattern differ:\nZed:   %s\nVS Code: %s", zedIncrease, vscodeIncrease)
+	}
+	if zedDecrease != vscodeDecrease {
+		t.Errorf("Zed decrease_indent_pattern and VS Code decreaseIndentPattern differ:\nZed:   %s\nVS Code: %s", zedDecrease, vscodeDecrease)
+	}
+	increase, err := regexp.Compile(vscodeIncrease)
+	if err != nil {
+		t.Fatalf("increaseIndentPattern does not compile: %v", err)
+	}
+	decrease, err := regexp.Compile(vscodeDecrease)
+	if err != nil {
+		t.Fatalf("decreaseIndentPattern does not compile: %v", err)
+	}
+	for _, test := range indentRuleCases {
+		if got := increase.MatchString(test.line); got != test.increase {
+			t.Errorf("increase rule on %q: want %v, got %v", test.line, test.increase, got)
+		}
+		if got := decrease.MatchString(test.line); got != test.decrease {
+			t.Errorf("decrease rule on %q: want %v, got %v", test.line, test.decrease, got)
 		}
 	}
 }

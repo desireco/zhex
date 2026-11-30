@@ -51,7 +51,7 @@ In VS Code, run **Extensions: Install from VSIX** and select that file. Alternat
 code --install-extension dist/editors/zhex-0.0.1.vsix
 ```
 
-Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments, and mirrors Zed's editing rules: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, block-form `catch`, or a whole-RHS header after `=`) indents the body, `else`/`elif`/`case` and closer lines dedent to their header's level, and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace.
+Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments. Its indentation rules are the Zed config's patterns verbatim (a Go test pins the two files together): Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace.
 
 ## Zed
 
@@ -67,7 +67,7 @@ Zed compiles the grammar itself during the **Install Dev Extension** step. If yo
 
 Zed downloads its grammar build tools when needed. See [Zed's dev-extension instructions](https://zed.dev/docs/extensions/developing-extensions) for Rust and WASI SDK requirements. If installing from `editors/zed` directly, its pinned remote grammar fetches from the GitHub repository; the prepared local folder avoids that network fetch.
 
-Zed also auto-indents: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, block-form `catch`, or a whole-RHS header after `=`) indents the body, `else`/`elif`/`case` and closer lines dedent to their header's level, and lines ending in `(`, `[`, or `{` continue inside the delimiter. The extension also auto-closes `(`, `[`, `{`, and quotes, and treats hyphens and dots as word characters. Bracket matching and an outline of word, record, choice, and alias definitions are included. The editor grammar recognizes statements line by line for highlighting, including `with` blocks under both the explicit `flow` seed and the fused form that drops `flow`; the Go interpreter remains responsible for validating indentation, scope, and types.
+Zed also auto-indents: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. The extension also auto-closes `(`, `[`, `{`, and quotes, and treats hyphens and dots as word characters. Bracket matching and an outline of word, record, choice, and alias definitions are included. The editor grammar recognizes statements line by line for highlighting, including `with` blocks under both the explicit `flow` seed and the fused form that drops `flow`; the Go interpreter remains responsible for validating indentation, scope, and types.
 
 ## Verification and maintenance
 
@@ -80,6 +80,8 @@ vim -Nu NONE -n -es -S editors/vim/test/highlight.vim
 nvim --headless -u NONE -n -S editors/vim/test/highlight.vim
 npm --prefix editors/vscode test
 ```
+
+A Go test in `internal/lang/editors_sync_test.go` additionally pins the Zed and VS Code indentation patterns to identical line behavior; it runs with the ordinary `go test ./...`.
 
 With Tree-sitter CLI 0.26.9 installed:
 
