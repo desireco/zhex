@@ -95,11 +95,17 @@ test('all shipped examples tokenize and language configuration uses current synt
   assert.ok(indent.test('flow 4'));
   assert.ok(indent.test('let n = text.to-int(s) catch problem'));
   assert.ok(indent.test('text.to-int(s) catch'));
+  assert.ok(indent.test('    let n = text.to-int(s) catch problem'));
+  assert.ok(indent.test('    text.to-int(s) catch'));
+  assert.ok(!indent.test('text.to-int("x") catch 0'));
   assert.ok(indent.test('match status'));
   assert.ok(indent.test('case Status.Ready'));
   assert.ok(indent.test('while steps < 2'));
   assert.ok(indent.test('with text'));
   assert.ok(indent.test('    if ready'));
+  assert.ok(indent.test('    match status'));
+  assert.ok(indent.test('    for item in list'));
+  assert.ok(!indent.test('    print(value)'));
   assert.ok(indent.test('type Customer = record'));
   assert.ok(indent.test('type Status = choice'));
   assert.ok(!indent.test('type Names = alias List<String>'));
@@ -130,4 +136,21 @@ test('all shipped examples tokenize and language configuration uses current synt
     { open: '"', close: '"', notIn: ['string', 'comment'] },
   ]);
   assert.deepEqual(configuration.surroundingPairs, [['(', ')'], ['[', ']'], ['{', '}'], ['"', '"']]);
+  // Enter on a line that holds only the block's indentation outdents the new
+  // line one level, so a single-level body line lands the cursor at column 1.
+  // The rule needs the cursor at the end of the spaces: lines with text after
+  // the cursor, truly empty lines, and tab indentation keep the default path.
+  // Zed has no on-enter rules in its language configuration, so this behavior
+  // is VS Code-only; docs/editors.md records the limitation.
+  const onEnter = configuration.onEnterRules;
+  assert.equal(onEnter.length, 1);
+  assert.deepEqual(onEnter[0].action, { indent: 'outdent' });
+  const beforeCursor = new RegExp(onEnter[0].beforeText);
+  const afterCursor = new RegExp(onEnter[0].afterText);
+  assert.ok(beforeCursor.test('    ') && afterCursor.test(''));
+  assert.ok(beforeCursor.test('        ') && afterCursor.test(''));
+  assert.ok(!beforeCursor.test(''));
+  assert.ok(!beforeCursor.test('    let x = 1'));
+  assert.ok(!afterCursor.test('let x = 1'));
+  assert.ok(!beforeCursor.test('\t'));
 });

@@ -72,5 +72,14 @@
   "indentationRules": {
     "increaseIndentPattern": "(?:(?:^\\s*|=\\s*)(?:(?:word|if|elif|else|match|case|while|with|for|flow)(?:\\s|$).*|type(?:\\s|$).*=\\s*(?:record|choice)\\s*$))|^\\s*.*\\bcatch(?:\\s+[A-Za-z_][A-Za-z0-9_-]*)?\\s*$|[(\\[{]\\s*(#.*)?$",
     "decreaseIndentPattern": "^\\s*(?:elif|else|case)(?:\\s|$).*$|^\\s*[)\\]}]\\s*(#.*)?$"
-  }
+  },
+  "onEnterRules": [
+    {
+      "beforeText": "^[ ]+$",
+      "afterText": "^$",
+      "action": {
+        "indent": "outdent"
+      }
+    }
+  ]
 }
