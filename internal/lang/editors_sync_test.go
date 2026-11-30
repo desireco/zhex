@@ -260,6 +260,13 @@ var indentRuleCases = []struct {
 	{"let n = text.to-int(s) catch problem", true, false},
 	{"    let n = text.to-int(s) catch problem", true, false},
 	{"text.to-int(\"x\") catch 0", false, false},
+	{"print(text.length(s)) catch", true, false},
+	// A `catch` inside a comment is not a postfix catch: the catch
+	// alternative cannot cross a `#`, so comment text never indents.
+	{"print(value) # catch", false, false},
+	{"    print(value) # catch", false, false},
+	{"# catch", false, false},
+	{"# catch problem", false, false},
 	// Lines ending with an open delimiter continue inside it, trailing
 	// comment included, at any indentation.
 	{"let settings = json.decode(", true, false},

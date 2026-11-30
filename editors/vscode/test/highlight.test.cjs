@@ -98,6 +98,9 @@ test('all shipped examples tokenize and language configuration uses current synt
   assert.ok(indent.test('    let n = text.to-int(s) catch problem'));
   assert.ok(indent.test('    text.to-int(s) catch'));
   assert.ok(!indent.test('text.to-int("x") catch 0'));
+  assert.ok(indent.test('print(text.length(s)) catch'));
+  assert.ok(!indent.test('print(value) # catch'));
+  assert.ok(!indent.test('# catch'));
   assert.ok(indent.test('match status'));
   assert.ok(indent.test('case Status.Ready'));
   assert.ok(indent.test('while steps < 2'));

@@ -10,9 +10,10 @@ word_characters = ["-", "."]
 # The patterns are the VS Code extension's increaseIndentPattern/decreaseIndentPattern verbatim
 # (the Go editor-sync test pins them byte-for-byte), so both editors indent alike.
 # Increase: a block header at line start (leading indentation included) or as the whole right-hand
-# side of a binding, a postfix catch ending the line with its optional error binding, or a line
-# ending with an open delimiter (multiline calls, lists, maps), trailing comment included.
-increase_indent_pattern = "(?:(?:^\\s*|=\\s*)(?:(?:word|if|elif|else|match|case|while|with|for|flow)(?:\\s|$).*|type(?:\\s|$).*=\\s*(?:record|choice)\\s*$))|^\\s*.*\\bcatch(?:\\s+[A-Za-z_][A-Za-z0-9_-]*)?\\s*$|[(\\[{]\\s*(#.*)?$"
+# side of a binding, a postfix catch ending the line with its optional error binding (no `#` may
+# precede it — a catch inside a comment is not a postfix catch), or a line ending with an open
+# delimiter (multiline calls, lists, maps), trailing comment included.
+increase_indent_pattern = "(?:(?:^\\s*|=\\s*)(?:(?:word|if|elif|else|match|case|while|with|for|flow)(?:\\s|$).*|type(?:\\s|$).*=\\s*(?:record|choice)\\s*$))|^\\s*[^#]*\\bcatch(?:\\s+[A-Za-z_][A-Za-z0-9_-]*)?\\s*$|[(\\[{]\\s*(#.*)?$"
 # Decrease: else/elif/case lines and closers of multiline delimiters outdent to their header's
 # level, leading indentation and trailing comment included.
 decrease_indent_pattern = "^\\s*(?:elif|else|case)(?:\\s|$).*$|^\\s*[)\\]}]\\s*(#.*)?$"
