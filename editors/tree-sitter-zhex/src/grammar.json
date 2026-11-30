@@ -117,6 +117,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "with_header"
+        },
+        {
+          "type": "SYMBOL",
           "name": "case_header"
         },
         {
@@ -1277,6 +1281,23 @@
         {
           "type": "SYMBOL",
           "name": "_statement_value"
+        }
+      ]
+    },
+    "with_header": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "with"
+        },
+        {
+          "type": "FIELD",
+          "name": "namespace",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
         }
       ]
     },

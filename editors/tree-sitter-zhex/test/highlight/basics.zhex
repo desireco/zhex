@@ -27,3 +27,10 @@ print 1
 while count < 10
 # <- keyword
     count = count + 1
+
+let shout = flow name
+with text
+# <- keyword
+#     ^ variable
+    upper
+    length
