@@ -48,5 +48,8 @@ jobs:
           npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter test --config-path test/config.json
           npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter parse --grammar-path . --config-path test/config.json --quiet '../../examples/*.zhex' '../../examples/modules/*.zhex' '../testdata/highlighting.zhex'
           npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter query --grammar-path . --config-path test/config.json --quiet ../zed/languages/zhex/brackets.scm ../../examples/hello.zhex
-          npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter query --grammar-path . --config-path test/config.json --quiet ../zed/languages/zhex/outline.scm ../../examples/hello.zhex
+          outline=$(npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter query --grammar-path . --config-path test/config.json ../zed/languages/zhex/outline.scm ../testdata/highlighting.zhex)
+          for name in is-palindrome Customer Status Names; do
+            echo "$outline" | grep -qF "text: \`$name\`" || { echo "outline.scm does not list $name"; exit 1; }
+          done
           cmp queries/highlights.scm ../zed/languages/zhex/highlights.scm

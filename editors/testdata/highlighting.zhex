@@ -38,6 +38,7 @@ console.exit(0)
 console.fail("bad")
 type Customer = record
     values: List<Int>
+type Names = alias List<String>
 let grid: Array<Int> = array.new([2, 2], 0) try
 for coordinates, value in grid
     print(value)

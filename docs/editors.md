@@ -71,7 +71,7 @@ Zed also auto-indents: Enter after a block header (`word`, `type … = record|ch
 
 ## Verification and maintenance
 
-The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code. It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, subtraction, and a `with` block. Tree-sitter has parse cases and highlight assertions, and is checked against all shipped interpreter examples.
+The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code, and the editor CI asserts that the Zed outline query lists each definition kind in it (word, record, choice, and alias). It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, subtraction, and a `with` block. Tree-sitter has parse cases and highlight assertions, and is checked against all shipped interpreter examples.
 
 Run the checks from the repository root:
 
