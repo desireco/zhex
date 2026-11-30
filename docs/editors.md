@@ -63,6 +63,8 @@ just zed-prepare
 
 Run this from the repository root with Go 1.23 or newer and Git installed. Without `just`, run `go run ./tools/prepare-zed`. The command writes `dist/editors/zed` and prints its full path. In Zed, open **Extensions**, choose **Install Dev Extension**, and select that directory. Zed builds the grammar and recognizes `.zhex` files as **Zhex**. The helper changes only generated files under `dist/`; it does not modify editor settings.
 
+Zed compiles the grammar itself during the **Install Dev Extension** step. If you load `dist/editors/zed` another way — a symlink from your Zed extensions folder, for instance — Zed never performs that step and the language fails with a missing-grammar error; precompile it first with `just zed-grammar`, which builds `dist/editors/zed/grammars/zhex.wasm` using the wasi-sdk Zed downloads under `~/.local/share/zed/extensions/build/`. Restart Zed after replacing the grammar.
+
 Zed downloads its grammar build tools when needed. See [Zed's dev-extension instructions](https://zed.dev/docs/extensions/developing-extensions) for Rust and WASI SDK requirements. If installing from `editors/zed` directly, its pinned remote grammar fetches from the GitHub repository; the prepared local folder avoids that network fetch.
 
 Zed also receives bracket matching and a word-definition outline. The editor grammar recognizes statements line by line for highlighting; the Go interpreter remains responsible for validating indentation, scope, and types.

@@ -87,6 +87,29 @@ site-fresh:
 zed-prepare:
     go run ./tools/prepare-zed
 
+# Compile the Zed tree-sitter grammar to the wasm Zed loads, into dist/editors/zed/grammars/. Needs the wasi-sdk Zed downloads for grammar builds.
+zed-grammar:
+    #!/bin/bash
+    set -euo pipefail
+    sdk="$HOME/.local/share/zed/extensions/build/wasi-sdk"
+    if [ ! -x "$sdk/bin/clang" ]; then
+        echo "wasi-sdk not found at $sdk" >&2
+        echo "Let Zed build any extension grammar once (Extensions > Install Dev Extension) so it downloads the toolchain, then retry." >&2
+        exit 1
+    fi
+    sysroot="$sdk/share/wasi-sysroot"
+    out=dist/editors/zed/grammars/zhex.wasm
+    mkdir -p "$(dirname "$out")"
+    "$sdk/bin/clang" --sysroot="$sysroot" --target=wasm32-wasip1 -O2 -fPIC -shared -nostdlib \
+        -Wl,--export=tree_sitter_zhex \
+        "$sysroot/lib/wasm32-wasip1/crt1-reactor.o" \
+        editors/tree-sitter-zhex/src/parser.c \
+        "$sysroot/lib/wasm32-wasip1/libc.a" \
+        "$sdk"/lib/clang/*/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a \
+        -o "$out"
+    "$sdk/bin/llvm-objdump" -h "$out" | grep -q dylink.0
+    echo "built $out"
+
 # Install syntax support for Vim and Neovim.
 vim-install:
     sh editors/vim/install.sh
