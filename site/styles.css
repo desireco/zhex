@@ -518,13 +518,19 @@ pre {
 .examples-intro h1 { font-size: clamp(2.75rem, 6vw, 5rem); }
 .demos-intro { padding-block: 3rem 0; }
 .demos-intro h1 { font-size: clamp(2.75rem, 6vw, 5rem); }
-.example-index { padding: 0 0 2rem; }
-.example-index h2 { margin: 0 0 .75rem; font-size: 1rem; }
-.example-index section + section { margin-top: .8rem; }
-.example-index h3 { margin: 0 0 .3rem; font: 750 12px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.example-index ul { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 0; padding: 0; list-style: none; }
-.example-index a { display: inline-block; padding-block: .25rem; }
-.example-group + .example-group { margin-top: 2rem; }
+.example-index { padding: 0 0 2rem; border-top: 1px solid var(--line); }
+.example-index h2 { margin: 0 0 .75rem; padding: .9rem .75rem 0; font-size: 1rem; }
+/* A hub section block (#238): the section's name, its one sentence, a link to
+   its page, and its examples as a wrapping row of links — wrapping, never a
+   sideways scroll, so every example stays visible on a narrow screen. No
+   source on the hub. */
+.example-section { padding: 1.5rem .75rem 1.75rem; }
+.example-section + .example-section { border-top: 1px solid var(--line); }
+.example-section h3 { margin: 0; }
+.example-section p { margin: .35rem 0 0; color: var(--muted); }
+.example-section .text-link { margin-top: .25rem; }
+.example-section ul { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.example-section li a { display: inline-block; padding-block: .25rem; }
 .example-group-heading { padding: 1.75rem .75rem .5rem; }
 .example-group-heading h2 { margin: 0; font-size: clamp(1.8rem, 3vw, 2.6rem); }
 .example-group-heading p { margin: .35rem 0 0; color: var(--muted); }
@@ -553,7 +559,9 @@ pre {
 
 .program-result { min-width: 0; }
 
-.program-result h4 {
+/* The card's section labels (Run, Sample input, Output) are second-level
+   headings under the page's title; they keep the label voice. */
+.program-result h2 {
   margin: 0 0 .55rem;
   color: var(--accent-strong);
   font: 750 12px/1.5 var(--mono);
@@ -566,6 +574,13 @@ pre {
   padding: 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
+}
+
+/* The run command is one line; on a narrow screen it wraps instead of
+   scrolling sideways with no cue. The output pane keeps its own scroll. */
+.program-result .run-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .program-result pre.run-error samp {
@@ -639,6 +654,55 @@ pre {
 }
 
 .example-notes li { margin-bottom: .65rem; }
+
+/* A section page (#238) lists its examples as feature rows, keeps clear space
+   before the footer, and gives each row's title a second-level heading that
+   keeps the row's h3 look. */
+.example-list { margin-bottom: clamp(3rem, 6vw, 5rem); }
+.example-list h2 { margin: 0; font-size: clamp(1.35rem, 2.2vw, 2rem); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+
+/* An example page (#238): the title is the page heading, so it sits smaller
+   than a landing page's, and the description is its lede. */
+.page-intro.example-intro { padding-block: 3rem 2rem; }
+.page-intro.example-intro h1 { max-width: 24ch; font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.05; letter-spacing: -.03em; }
+.page-intro.example-intro .lede { margin-top: 1rem; font-size: clamp(1.15rem, 2vw, 1.45rem); }
+
+/* Previous and next inside one section (#238): each link names its direction
+   in the label voice and the neighbor's title beneath. The first example of a
+   section has no previous link and the last has no next, so the next link
+   keeps the right column on its own. */
+.example-pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: clamp(2rem, 5vw, 3.5rem);
+  padding: 1.5rem .75rem;
+  border-top: 1px solid var(--line);
+}
+
+.example-pager a {
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  color: inherit;
+  font-weight: 800;
+  text-decoration-thickness: 2px;
+}
+
+.example-pager a span {
+  color: var(--accent-strong);
+  font: 750 12px/1.5 var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.example-pager .example-pager-next {
+  grid-column: 2;
+  text-align: right;
+  align-items: flex-end;
+}
 
 .demo-player {
   max-width: 850px;
@@ -1220,6 +1284,7 @@ pre {
   }
 
   .feature-row h3 { font-size: 1.3rem; }
+  .example-list h2 { font-size: 1.3rem; }
   .feature-row p { grid-column: 2; }
   .feature-row::after {
     grid-column: 3;
@@ -1248,8 +1313,11 @@ pre {
   .demos-intro { padding-block: 2rem 0; }
   .demos-intro h1 { font-size: clamp(2.5rem, 10vw, 3.5rem); }
   .aoc-tab { flex: 1; min-width: 0; padding: .75rem .5rem; text-align: center; }
-  .example-index ul { flex-wrap: nowrap; overflow-x: auto; }
-  .example-index a { white-space: nowrap; }
+  .example-section { padding: 1.25rem .25rem 1.5rem; }
+  .page-intro.example-intro { padding-block: 2rem 1.5rem; }
+  .page-intro.example-intro h1 { font-size: clamp(1.75rem, 8vw, 2.5rem); }
+  .example-pager { grid-template-columns: 1fr; padding-inline: .25rem; }
+  .example-pager .example-pager-next { grid-column: 1; }
   .program-heading { padding: 1.5rem .25rem 1rem; }
   .demos-section .program-heading h3 { font-size: 1.6rem; }
   .program-heading p { font-size: 15px; line-height: 1.5; }

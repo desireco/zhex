@@ -7,12 +7,12 @@ const data = JSON.parse(await readFile('data.json', 'utf8'));
 const runnable = data.Examples.filter(e => e.Wasm);
 // Pinned by hand as the twin of corpusTable in internal/wasm/corpus_test.go:
 // 23 is that table's in-subset files, less the demos-page programs under
-// examples/demos/ that are not examples-page cards, and the library files
+// examples/demos/ that are not example-page cards, and the library files
 // that appear only as Modules of their entry example, never as runnable
 // entries. The site data cannot supply this number — its only count of
-// runnable examples is the very list below — so a card that silently turns
-// fenced is caught here and nowhere else in the site build. Bump it when the
-// corpus changes.
+// runnable examples is the very list below — so an example that silently
+// turns fenced on its page is caught here and nowhere else in the site
+// build. Bump it when the corpus changes.
 assert.equal(runnable.length, 23, 'runnable example count');
 for (const example of data.Examples) {
   assert.ok(!example.Wasm || !example.WasmNote, `${example.ID} cannot be runnable and fenced at once`);
@@ -77,8 +77,8 @@ for (const day of data.Aoc.filter(d => d.Wasm)) {
 // pins derive from the parse — contiguous generations from 0, one square
 // board, per-demo board/frame bounds, and a stdout size sanity cap (#116;
 // the boards and run lengths are pinned individually — a wrong board or
-// count for any demo fails the build). The examples page's 7×7 life
-// card keeps its own pins through the general loop above.
+// count for any demo fails the build). The 7×7 life example on
+// examples/life.html keeps its own pins through the general loop above.
 assert.deepEqual(data.Demos.map(d => d.ID), ['gun', 'acorn', 'diehard'], 'demo order: glider gun, acorn, diehard');
 for (const demo of data.Demos) assert.equal(demo.Group, 'Game of Life', `demo ${demo.ID} is grouped under Game of Life (#119)`);
 const demoPins = {

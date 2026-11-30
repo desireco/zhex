@@ -1,29 +1,95 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
+import { sections } from '../src/examples.mjs';
 const read = file => readFile(`../_site/${file}`, 'utf8');
 const data = JSON.parse(await readFile('data.json', 'utf8'));
-const examples = await read('examples.html');
+// #238: the hub (examples.html), one page per section (examples/<area>.html),
+// and one page per example (examples/<id>.html — the manifest id, so a module
+// example's page nests). hrefs are absolute from the site's base, as the
+// pages write them, so they resolve from any depth.
+const BASE = '/zhex';
+const hub = await read('examples.html');
+// The example ids a piece of markup links to, in order, and one marked block
+// of a page's markup.
+const exampleIds = markup => [...markup.matchAll(new RegExp(`href="${BASE}/examples/([^"#]+)\\.html"`, 'g'))].map(match => match[1]);
+const block = (page, open, close, label) => {
+  const found = page.split(open)[1]?.split(close)[0];
+  assert(found, `${label} is on the page`);
+  return found;
+};
+const inSection = section => data.Examples.filter(e => e.Group === section.name).map(e => e.ID);
 const shownSources = new Set(data.Examples.flatMap(e => [e.SourceURL, ...(e.Modules || []).map(m => m.URL)]));
 // Tools that live beside the examples but need command-line arguments, so the
 // site cannot execute them; they run in TestExamples instead of at build time.
 const argTools = new Set(['filter.zhex']);
-// Files under demos/ are demos-page material, not examples-page cards: each
+// Files under demos/ are demos-page material, not example-page cards: each
 // one must be a demo manifest row (id naming the file) instead.
 for (const file of await readdir('../examples', { recursive: true })) {
   if (!file.endsWith('.zhex') || argTools.has(file)) continue;
   if (file.startsWith('demos/')) assert(data.Demos.some(d => file === `demos/${d.ID}.zhex`), `${file} must be a demo manifest row`);
-  else assert(shownSources.has(`examples/${file}`), `${file} must appear on the examples page`);
+  else assert(shownSources.has(`examples/${file}`), `${file} must appear on an example page`);
 }
-assert(!/<details\b/i.test(examples), 'examples must be visible without expanding');
+// No page of the examples collapses anything: every source is visible
+// without JavaScript, and the hub and the section pages show no source.
+assert(!/<details\b/i.test(hub), 'examples must be visible without expanding');
+assert(!/<pre\b/.test(hub), 'the hub shows no example source');
+// Acceptance 1: the hub links to all five section pages and lists exactly
+// each section's examples, so together the five lists hold every example once.
+for (const section of sections) {
+  const onHub = block(hub, `<section class="example-section" aria-labelledby="section-${section.page}">`, '</section>', `the ${section.name} block on the hub`);
+  assert(onHub.includes(`href="${BASE}/examples/${section.page}.html"`), `the hub links to the ${section.name} section page`);
+  assert.deepEqual(exampleIds(block(onHub, '<ul>', '</ul>', `the ${section.name} example list on the hub`)), inSection(section), `${section.name} lists exactly its examples on the hub`);
+}
+assert.deepEqual(sections.flatMap(inSection).sort(), data.Examples.map(e => e.ID).sort(), 'every example belongs to exactly one of the five sections');
+assert(!data.Examples.some(e => sections.some(section => section.page === e.ID)), 'no example page shares its URL with a section page');
+// Acceptance 2: each section page lists exactly its own examples, links to
+// each and to the docs page for its area, and shows no source.
+for (const section of sections) {
+  const page = await read(`examples/${section.page}.html`);
+  assert(!/<details\b/i.test(page) && !/<pre\b/.test(page), `${section.name} page shows no example source`);
+  assert.deepEqual(exampleIds(block(page, '<div class="feature-list example-list">', '</div>', `the ${section.name} example list`)), inSection(section), `${section.name} page lists exactly its own examples`);
+  assert(page.includes(`href="${BASE}/docs/${section.docs}.html"`), `${section.name} page links to its docs page`);
+}
+// Text is compared after decoding character references, so how Astro escapes
+// a text node stays out of the contract.
+const entities = { '&#38;': '&', '&amp;': '&', '&#60;': '<', '&lt;': '<', '&#62;': '>', '&gt;': '>', '&#34;': '"', '&quot;': '"', '&#39;': "'", '&apos;': "'" };
+const decode = text => text.replace(/&(?:#38|amp|#60|lt|#62|gt|#34|quot|#39|apos);/g, entity => entities[entity]);
+// Acceptance 3: each example page is its card whole — anchor, command,
+// source, module sources, Run, sample input, output, playground, downloads —
+// and previous and next stay inside its section.
 for (const example of data.Examples) {
+  const page = await read(`examples/${example.ID}.html`);
   assert.equal(await read(example.SourceURL), example.Source, `${example.ID} download`);
-  assert(examples.includes(`id="${example.ID}"`), `${example.ID} anchor`);
-  assert(examples.includes(example.Command), `${example.ID} command`);
-  assert(examples.includes(example.Highlighted), `${example.ID} highlighted source`);
   for (const module of example.Modules || []) {
     assert.equal(await read(module.URL), module.Source, `${module.URL} download`);
-    assert(examples.includes(module.Highlighted), `${module.URL} source`);
+    assert(page.includes(module.Highlighted), `${module.URL} source`);
+    assert(page.includes(`href="${BASE}/${module.URL}" download`), `${module.URL} download link`);
   }
+  assert(!/<details\b/i.test(page), `${example.ID} source is visible without expanding`);
+  assert.equal(decode(page.match(/<h1 id="example-title">([^<]*)<\/h1>/)?.[1]), example.Title, `${example.ID} page heading`);
+  assert(page.includes(`id="${example.ID}"`), `${example.ID} anchor`);
+  assert(page.includes(example.Command), `${example.ID} command`);
+  assert(page.includes(example.Highlighted), `${example.ID} highlighted source`);
+  // The run panel sits exactly on the compiled examples and fetches its
+  // artifact from the site's base: a page-relative URL would resolve one
+  // level too deep on a nested page, and no link check looks at data-wasm.
+  assert.equal((page.match(/class="run-panel"/g) || []).length, example.Wasm ? 1 : 0, `${example.ID} run panel`);
+  if (example.Wasm) assert(page.includes(`data-wasm="${BASE}/${example.Wasm}"`), `${example.ID} artifact URL`);
+  assert.equal(page.includes('class="wasm-note"'), Boolean(example.WasmNote), `${example.ID} fence note`);
+  assert(page.includes(`href="${BASE}/playground.html?example=${example.ID}"`), `${example.ID} links to the playground`);
+  assert(page.includes(`href="${BASE}/${example.SourceURL}" download`), `${example.ID} download link`);
+  const output = page.match(/<h2>Output<\/h2>\s*<pre[^>]*><samp([^>]*)>([^<]*)<\/samp>/);
+  assert(output && decode(output[2]) === example.Output, `${example.ID} output`);
+  assert.equal(output[1].includes('data-run-output'), Boolean(example.Wasm), `${example.ID} live output region`);
+  if (!example.Wasm && example.Input) assert.equal(decode(page.match(/<h2>Sample input<\/h2>\s*<pre><samp>([^<]*)<\/samp>/)?.[1]), example.Input, `${example.ID} sample input`);
+  const section = sections.find(s => s.name === example.Group);
+  const siblings = inSection(section);
+  const at = siblings.indexOf(example.ID);
+  assert.equal(page.includes('rel="prev"'), at > 0, `${example.ID} previous link presence`);
+  assert.equal(page.includes('rel="next"'), at < siblings.length - 1, `${example.ID} next link presence`);
+  if (at > 0) assert(page.includes(`rel="prev" href="${BASE}/examples/${siblings[at - 1]}.html"`), `${example.ID} previous link`);
+  if (at < siblings.length - 1) assert(page.includes(`rel="next" href="${BASE}/examples/${siblings[at + 1]}.html"`), `${example.ID} next link`);
+  assert(page.includes(`href="${BASE}/examples.html"`) && page.includes(`href="${BASE}/examples/${section.page}.html"`), `${example.ID} links back to its section and to the hub`);
 }
 // Cache bookkeeping is not a site asset: the engine recipe's hash marker used
 // to sit in site/public/, which Astro copies verbatim into _site.
@@ -35,25 +101,48 @@ const docs = await read('docs.html');
 assert(docs.includes('http-equiv="refresh"') && docs.includes('docs/tldr.html'), 'docs.html redirects to TL;DR');
 assert(!docs.includes('<h1>Docs</h1>'), 'no landing content on docs.html');
 const home = await read('index.html');
+assert(!home.includes('examples.html#'), 'the home page has no link to a former card anchor');
 const header = home.split('</header>')[0];
 assert(header.includes('/zhex/docs/tldr.html'), 'main navigation links to Docs');
 assert(!header.includes('Get started'), 'main navigation has one documentation entry');
+// #238: Demos sits under Examples and the Playground is a work in progress, so
+// neither is in the main navigation and the footer links the playground. Every
+// page built from the base layout is checked — all but the design system,
+// which has its own header, and the docs redirect, which has none.
+for (const file of (await readdir('../_site', { recursive: true })).filter(file => file.endsWith('.html'))) {
+  if (file === 'design/design-system.html' || file === 'docs.html') continue;
+  const page = await read(file);
+  const nav = block(page, '<nav aria-label="Main navigation">', '</nav>', `${file} main navigation`);
+  assert(!nav.includes('demos.html') && !nav.includes('playground.html'), `${file} main navigation has neither Demos nor Playground`);
+  assert(block(page, '<nav class="footer-links" aria-label="Footer navigation">', '</nav>', `${file} footer navigation`).includes(`${BASE}/playground.html`), `${file} footer links to the playground`);
+}
 assert(home.includes('id="start"'), 'legacy home quickstart anchor');
 const gettingStarted = await read('docs/getting-started.html');
 assert(gettingStarted.includes('docs-nav-mobile') && gettingStarted.includes('<details'), 'mobile documentation disclosure');
 assert(gettingStarted.includes('aria-current="page"'), 'current documentation topic');
 for (const id of ['build-and-run', 'read-the-program', 'try-the-repl', 'where-to-go-next']) assert(gettingStarted.includes(`id="${id}"`), `${id} legacy tutorial anchor`);
 for (const filename of ['index.html', 'roadmap.html', 'changelog.html', 'manifesto.html', 'demos.html', 'advent-of-code.html', 'playground.html', 'llms.txt', 'design/design-system.html']) assert(await read(filename));
-for (const file of ['index.html', 'roadmap.html', 'manifesto.html', 'examples.html', 'demos.html', 'advent-of-code.html', 'playground.html', 'errors.html']) assert((await read(file)).includes('class="accent-rule"'), `${file} header accent rule`);
-// #115: the demos page carries the demo players, and the examples page
-// points to it from the top instead of holding the section itself.
+for (const file of ['index.html', 'roadmap.html', 'manifesto.html', 'examples.html', 'demos.html', 'advent-of-code.html', 'playground.html', 'errors.html', ...sections.map(s => `examples/${s.page}.html`), ...data.Examples.map(e => `examples/${e.ID}.html`)]) assert((await read(file)).includes('class="accent-rule"'), `${file} header accent rule`);
+// #115: the demos page carries the demo players, and the examples hub
+// points to it from its Demos block instead of holding the section itself.
 const demos = await read('demos.html');
 assert(demos.includes('class="demo-player"'), 'demos page carries the demo players');
-assert(examples.includes('href="demos.html"'), 'examples page links to the demos page');
-assert(!examples.includes('demo-player'), 'the demo players moved off the examples page');
+// #238: Demos sits under Examples — the hub lists it as one block linking to
+// the page, the page's trail leads back to the hub, and the main navigation
+// highlights Examples there.
+assert(block(hub, '<section class="example-section" aria-labelledby="section-demos">', '</section>', 'the Demos block on the hub').includes('href="demos.html"'), 'the hub links to the demos page');
+const demosTrail = block(demos, '<p class="eyebrow">', '</p>', 'the demos page trail');
+assert(demosTrail.includes(`<a href="${BASE}/examples.html">Examples</a>`), 'the demos page trail links back to the hub');
+assert(demosTrail.includes(`<a href="${BASE}/demos.html">Demos</a>`), 'the demos page trail names the demos page');
+assert(block(demos, '<nav aria-label="Main navigation">', '</nav>', 'demos main navigation').includes(`<a href="${BASE}/examples.html" aria-current="page">`), 'the demos page highlights Examples in the main navigation');
+assert(!hub.includes('demo-player'), 'the demo players moved off the examples page');
+// Acceptance 4: no page links to a former card anchor on the hub any more;
+// each such link names the example's own page instead.
+assert(!hub.includes('examples.html#'), 'the hub links to example pages, not to card anchors');
 for (const file of await (await import('node:fs/promises')).readdir('../_site/docs')) {
   if (!file.endsWith('.html')) continue;
   const page = await read(`docs/${file}`);
+  assert(!page.includes('examples.html#'), `${file} has no link to a former card anchor`);
   assert.equal((page.match(/<h1(?:\s|>)/g) || []).length, 1, `${file} must have one page heading`);
   assert(page.includes('class="accent-rule"'), `${file} header accent rule`);
 }
@@ -101,11 +190,10 @@ const codeDays = data.Aoc.filter(d => d.Status === 'part1' || d.Status === 'solv
 assert(codeDays.length > 0, 'the archive has doors with code');
 for (const day of codeDays) assert(day.Code, `aoc ${day.Year} day ${day.Day} carries source`);
 assert.equal((aoc.match(/class="program-code aoc-code"/g) || []).length, codeDays.length, 'a labeled code block per day');
-// #88: every example card links into the playground by id, and the
-// playground page carries the cover, the two modes, and the tour.
+// #88: the playground page carries the cover, the two modes, and the tour;
+// every example page links into it by id (checked in the example loop above).
 const playground = await read('playground.html');
 for (const example of data.Examples) {
-  assert(examples.includes(`playground.html?example=${example.ID}`), `${example.ID} links to the playground`);
   // The index rides in as escaped JSON inside the define:vars script, so the
   // bare id is the stable marker.
   assert(playground.includes(example.ID), `${example.ID} is in the playground's example index`);
@@ -114,6 +202,7 @@ for (const marker of ['pg-cover', 'Open playground', 'Loading Zhex…', 'role="t
   assert(playground.includes(marker), `playground carries ${marker}`);
 }
 assert(playground.includes('reports end-of-file'), 'playground documents the stdin boundary honestly');
+// #238: the playground is a work in progress; its intro says so, above the cover.
+assert(block(playground, '<section class="page-intro playground-intro">', '</section>', 'the playground intro').includes('Work in progress — the playground is not ready yet.'), 'the playground page carries its work-in-progress note');
 const nav = home.split('</header>')[0];
 assert(nav.includes('advent-of-code.html'), 'main navigation links to the AoC page');
-assert(nav.includes('playground.html'), 'main navigation links to the playground');

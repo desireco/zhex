@@ -7,11 +7,14 @@ const groups = [...new Set(data.Demos.map(d => d.Group))].map(name => ({
   name,
   demos: data.Demos.filter(d => d.Group === name),
 }));
+// Demos sit under Examples (#238): the trail leads back to the hub, and the
+// main navigation highlights Examples on this page.
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 ---
-<Base title="Demos — Zhex" description="Zhex programs running as themselves — compiled to WebAssembly and replayed in your browser." current="demos">
+<Base title="Demos — Zhex" description="Zhex programs running as themselves — compiled to WebAssembly and replayed in your browser." current="examples">
   <main id="main" class="wrap">
     <section class="page-intro demos-intro">
-      <p class="eyebrow">The language, alive</p>
+      <p class="eyebrow"><a href={`${base}/examples.html`}>Examples</a> / <a href={`${base}/demos.html`}>Demos</a></p>
       <h1 id="demos-title">Demos.</h1>
       <p class="lede">Zhex programs, running as themselves — compiled to WebAssembly and replayed right here in your browser.</p>
       <p class="aside">Every frame is the compiled program's real output, captured once and replayed frame by frame — nothing is drawn by hand. Each demo links its own readable source beneath the player.</p>

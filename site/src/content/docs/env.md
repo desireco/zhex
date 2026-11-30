@@ -40,4 +40,4 @@ The first assignment wins: a key already in the environment, or set by an earlie
 
 Failures use the stable codes `env-read` (the file cannot be read, naming the path and the operating system's reason) and `env-parse` (a malformed line). Handle either with `try` or `catch`.
 
-See the [env-config example](../examples.html#env-config), which writes a `report.env` fixture, loads it, reads its settings back through Option matches, and cleans up.
+See the [env-config example](../examples/env-config.html), which writes a `report.env` fixture, loads it, reads its settings back through Option matches, and cleans up.

@@ -208,8 +208,18 @@ func TestWebsiteExamplesUseRepositorySourcesAndActualOutputs(t *testing.T) {
 	if len(data.Examples) != 47 {
 		t.Fatalf("got %d examples", len(data.Examples))
 	}
-	wantGroup := map[string]string{"hello": "Language basics", "gcd": "Algorithms", "life": "Algorithms", "edit-distance": "Algorithms"}
+	// #238: the group names the five example sections, in the vocabulary the
+	// site's pages filter by; one member of each section is pinned by name.
+	wantGroup := map[string]string{"hello": "Language", "collections": "Collections and data", "text-stats": "Files and environment", "modules/main": "Modules and documents", "gcd": "Algorithms", "life": "Algorithms", "edit-distance": "Algorithms"}
+	sections := map[string]bool{"Language": true, "Collections and data": true, "Files and environment": true, "Modules and documents": true, "Algorithms": true}
+	// Every example has its own page and a previous/next link naming its
+	// neighbor, so no two examples may share a title (#238).
+	titles := map[string]bool{}
 	for _, example := range data.Examples {
+		if titles[example.Title] {
+			t.Fatalf("example %s repeats the title %q", example.ID, example.Title)
+		}
+		titles[example.Title] = true
 		source, err := os.ReadFile(filepath.Join(root, "examples", example.ID+".zhex"))
 		if err != nil {
 			t.Fatal(err)
@@ -217,7 +227,7 @@ func TestWebsiteExamplesUseRepositorySourcesAndActualOutputs(t *testing.T) {
 		if example.Source != string(source) {
 			t.Fatalf("source drifted for %s", example.ID)
 		}
-		if example.Group != "Language basics" && example.Group != "Algorithms" {
+		if !sections[example.Group] {
 			t.Fatalf("example %s has unknown group %q", example.ID, example.Group)
 		}
 		if expected := wantGroup[example.ID]; expected != "" && example.Group != expected {

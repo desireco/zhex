@@ -70,6 +70,22 @@
     .demo-search-results a:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
     .demo-search-results strong { display: block; font-size: 15px; }
     .demo-search-results span { display: block; color: var(--muted); font: 650 var(--text-xs)/1.5 var(--mono); }
+    .demo-section-block { padding-block: var(--space-4); border-top: 1px solid var(--line); }
+    .demo-section-block h4 { margin: 0; font-family: var(--display); font-size: 1.35rem; letter-spacing: -.03em; }
+    .demo-section-block p { margin: .35rem 0 0; color: var(--muted); }
+    .demo-section-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 800; text-decoration-thickness: 2px; }
+    .demo-section-list { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+    .demo-section-list a { display: inline-block; padding-block: .25rem; }
+    .demo-example-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: .25rem .65rem; align-items: baseline; padding: var(--space-3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
+    .demo-example-row + .demo-example-row { border-top: 0; }
+    .demo-example-row p { grid-column: 2; margin: 0; }
+    .demo-example-row::after { content: "→"; grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: 1.35rem; line-height: 1; }
+    .demo-example-row span { color: var(--accent-strong); font: 750 var(--text-xs)/1 var(--mono); }
+    .demo-example-row h5 { margin: 0; font-family: var(--display); font-size: 1.1rem; letter-spacing: -.02em; }
+    .demo-pager { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+    .demo-pager a { min-height: 44px; display: flex; flex-direction: column; gap: .2rem; color: inherit; font-weight: 800; text-decoration-thickness: 2px; }
+    .demo-pager a span { color: var(--accent-strong); font: 750 var(--text-xs)/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; }
+    .demo-pager .demo-pager-next { grid-column: 2; text-align: right; align-items: flex-end; }
     .demo-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 800; }
     .demo-editor { display: block; width: 100%; min-height: 96px; padding: 1rem; background: var(--paper); border: 1px solid var(--line); color: var(--ink); font: 14px/1.8 var(--mono); resize: vertical; }
     .demo-live-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
@@ -282,6 +298,9 @@
           <div class="tile"><h3>Tour empty state</h3><ol class="demo-tour"><li>print "Hello, Zhex!"</li><li>word greet(name: String) -&gt; String …</li><li>greet(42) — a failure with its caret</li></ol><p><button class="demo-button" type="button">Run the tour</button></p><p>One shipped script a visitor can run as-is: an entry, a word definition, and a deliberate failure showing its caret diagnostic.</p></div>
           <div class="tile"><h3>Docs search</h3><p><label class="demo-run-label" for="demo-search-input">Search the docs</label><input class="demo-search-input" id="demo-search-input" type="search" placeholder="flow, try, files…" autocomplete="off" spellcheck="false"></p><p>Lives at the top of the documentation sidebar; labeled in text, never placeholder-only.</p></div>
           <div class="tile"><h3>Search results</h3><ol class="demo-search-results"><li><a href="#components"><strong>Words and flows</strong><span>Language · Words and flows</span></a></li><li><a href="#components"><strong>Handle a failure</strong><span>Language · Results</span></a></li></ol><p>A handful of ranked page and heading links; the count is announced and arrows plus Enter open a match.</p></div>
+          <div class="tile"><h3>Section block</h3><div class="demo-section-block"><h4>Algorithms</h4><p>Classic small problems, from FizzBuzz to Game of Life, solved with loops, recursion, and tables.</p><a class="demo-section-link" href="#components">See the Algorithms section&nbsp;→</a><ul class="demo-section-list"><li><a href="#components">FizzBuzz</a></li><li><a href="#components">Fibonacci</a></li><li><a href="#components">Game of Life</a></li><li><a href="#components">Edit distance</a></li></ul></div><p>One block per section on the examples hub, and one for the demos: the name, one sentence, a link to its page, and its examples as links to their own pages — the demos block carries the link alone, because the demos have no anchors. The hub shows no source.</p></div>
+          <div class="tile"><h3>Example list</h3><a class="demo-example-row" href="#components"><span>01</span><h5>FizzBuzz</h5><p>Combine conditions, integer remainders, and a bounded loop.</p></a><a class="demo-example-row" href="#components"><span>02</span><h5>Fibonacci</h5><p>Use explicit mutable locals for an iterative algorithm.</p></a><p>A section page lists its examples as feature rows: the place in the section, the title, the manifest's description, and the whole row opens the example page. The page shows no source.</p></div>
+          <div class="tile"><h3>Previous and next</h3><nav class="demo-pager" aria-label="Previous and next specimen"><a href="#components"><span><span aria-hidden="true">←</span> Previous</span><strong>Factorial</strong></a><a class="demo-pager-next" href="#components"><span>Next <span aria-hidden="true">→</span></span><strong>Palindrome</strong></a></nav><p>Closes an example page inside its section: each link names its direction and the neighbor's title. The first example of a section has no previous link and the last has no next, so a next link alone keeps the right column.</p></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -310,6 +329,9 @@
               <tr><td>Tour empty state</td><td>A shipped script that runs an entry, a word definition, and a failure with its caret</td><td>An empty pane with no way forward</td></tr>
               <tr><td>Docs search</td><td>Find documentation pages and headings from the sidebar, against the build's generated index</td><td>A hand-maintained word list, or a field named only by its placeholder</td></tr>
               <tr><td>Search results</td><td>A handful of ranked page and heading links, opened by keyboard or click</td><td>A wall of matches, or results that look clickable but do nothing</td></tr>
+              <tr><td>Section block</td><td>On the examples hub, name a section, say what it covers in one sentence, link its page, and list its examples</td><td>Source on the hub, or a section that does not link to its own page</td></tr>
+              <tr><td>Example list</td><td>On a section page, one row per example with its title and description; the whole row opens the example</td><td>Two rows with one title, or a description the example does not match</td></tr>
+              <tr><td>Previous and next</td><td>Link the two neighbors inside one section, each named by its direction and title</td><td>A previous link on a section's first example, a next link on its last, or a neighbor from another section</td></tr>
             </tbody>
           </table>
         </div>

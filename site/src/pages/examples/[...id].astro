@@ -1,0 +1,39 @@
+---
+import Base from "../../layouts/Base.astro";
+import ExampleCard from "../../components/ExampleCard.astro";
+import data from "../../../data.json";
+import { sections } from "../../examples.mjs";
+
+// One page per example (#238) at examples/<id>.html. The id is the manifest's,
+// so a module example's page nests: examples/modules/writer/main.html.
+// Previous and next stay inside the example's section, in manifest order.
+export function getStaticPaths() {
+  return data.Examples.map(example => {
+    const siblings = data.Examples.filter(e => e.Group === example.Group);
+    const at = siblings.indexOf(example);
+    return { params: { id: example.ID }, props: { example, previous: siblings[at - 1], next: siblings[at + 1] } };
+  });
+}
+const { example, previous, next } = Astro.props;
+const section = sections.find(s => s.name === example.Group);
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const pageOf = e => `${base}/examples/${e.ID}.html`;
+---
+<Base title={`${example.Title} — Zhex`} description={example.Description} current="examples">
+  <main id="main" class="wrap">
+    <section class="page-intro example-intro">
+      <p class="eyebrow"><a href={`${base}/examples.html`}>Examples</a> / <a href={`${base}/examples/${section.page}.html`}>{section.name}</a></p>
+      <h1 id="example-title">{example.Title}</h1>
+      <p class="lede">{example.Description}</p>
+    </section>
+
+    <div class="programs">
+      <ExampleCard example={example} base={base} />
+    </div>
+
+    <nav class="example-pager" aria-label={`More ${section.name} examples`}>
+      {previous && <a rel="prev" href={pageOf(previous)}><span><span aria-hidden="true">←</span> Previous</span><strong>{previous.Title}</strong></a>}
+      {next && <a class="example-pager-next" rel="next" href={pageOf(next)}><span>Next <span aria-hidden="true">→</span></span><strong>{next.Title}</strong></a>}
+    </nav>
+  </main>
+</Base>

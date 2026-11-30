@@ -1,0 +1,98 @@
+---
+// One example's card, whole (#238): the source with its module files, the Run
+// panel, the sample input, the output, the playground link, and the download
+// links. The page above it supplies the title. base is the site's base path,
+// because the card's URLs must resolve from any depth: a module example's
+// page nests (examples/modules/writer/main.html).
+const { example: e, base } = Astro.props;
+---
+<section class="program" id={e.ID}>
+  <div class="program-body">
+    <div class="program-code">
+      <div class="code-label"><span>{e.File}</span><span class="code-label-links"><a href={`${base}/playground.html?example=${e.ID}`}>Open in playground →</a><a href={`${base}/${e.SourceURL}`} download>Download source ↓</a></span></div>
+      <pre><code><Fragment set:html={e.Highlighted} /></code></pre>
+      {(e.Modules || []).map(m => (<div class="code-label"><span>{m.File}</span><a href={`${base}/${m.URL}`} download>Download source ↓</a></div>
+      <pre><code><Fragment set:html={m.Highlighted} /></code></pre>))}
+    </div>
+    <div class="program-result">
+      <h2>Run</h2><pre class="run-command"><code>{e.Command}</code></pre>
+      {!e.Wasm && e.Input && <><h2>Sample input</h2><pre><samp>{e.Input}</samp></pre></>}
+      {e.Wasm && (
+        <div class="run-panel" data-wasm={`${base}/${e.Wasm}`} data-input-kind={e.InputKind} data-input-lines={e.InputLines}>
+          {e.InputKind !== "none" && (
+            <>
+              <label class="run-label" for={`${e.ID}-stdin`}>Program input</label>
+              <p class="run-input-hint" id={`${e.ID}-hint`}>{e.InputHint}</p>
+            </>
+          )}
+          {e.InputKind !== "none" && (
+            <>
+              <textarea id={`${e.ID}-stdin`} rows={3} spellcheck="false" aria-describedby={`${e.ID}-hint`}>{e.Stdin}</textarea>
+              <p class="run-input-error" role="alert" hidden></p>
+            </>
+          )}
+          <button class="button run-button" type="button">Run <span aria-hidden="true">→</span></button>
+        </div>
+      )}
+      <h2>Output</h2>
+      {e.Wasm
+        ? <pre aria-live="polite"><samp data-run-output>{e.Output}</samp></pre>
+        : <pre><samp>{e.Output}</samp></pre>}
+      {e.WasmNote && <p class="wasm-note">Not compiled to WebAssembly yet — {e.WasmNote}.</p>}
+    </div>
+  </div>
+</section>
+
+<script>
+  // The run panel: the artifact is fetched lazily on first Run through the
+  // shared fetchArtifact (the shim compiles a fresh instance per call, so
+  // each click is a clean run). The input box check is the shared #107
+  // module — the playground uses it too.
+  import { runZhex } from "../scripts/zhex-run.mjs";
+  import { fetchArtifact, loadFailedMessage } from "../scripts/artifact.mjs";
+  import { inputProblem } from "../scripts/input-check.mjs";
+
+  const decoder = new TextDecoder();
+
+  function withErrorLine(stdout, error) {
+    if (!error) return stdout;
+    return stdout && !stdout.endsWith("\n") ? `${stdout}\n${error}` : stdout + error;
+  }
+
+  for (const panel of document.querySelectorAll(".run-panel")) {
+    const button = panel.querySelector("button");
+    const input = panel.querySelector("textarea");
+    const validation = panel.querySelector(".run-input-error");
+    const output = panel.closest(".program-result").querySelector("[data-run-output]");
+    const pane = output.closest("pre");
+    // Messages can run wider than the pane: wrap them instead of clipping.
+    const showMessage = (text) => {
+      pane.classList.add("run-error");
+      output.textContent = text;
+    };
+    button.addEventListener("click", async () => {
+      const problem = inputProblem(panel.dataset.inputKind, Number(panel.dataset.inputLines), input ? input.value : "");
+      if (problem) {
+        validation.textContent = problem;
+        validation.hidden = false;
+        return;
+      }
+      if (validation) validation.hidden = true;
+      button.disabled = true;
+      try {
+        const bytes = await fetchArtifact(panel.dataset.wasm);
+        const { stdout, error } = runZhex(bytes, { stdin: input ? input.value : "" });
+        const text = decoder.decode(stdout);
+        if (error) showMessage(withErrorLine(text, error));
+        else {
+          pane.classList.remove("run-error"); // a clean re-run unwraps the pane again
+          output.textContent = text;
+        }
+      } catch (error) {
+        showMessage(error?.message ?? loadFailedMessage); // curated artifact messages and runZhex's raw errors alike
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+</script>

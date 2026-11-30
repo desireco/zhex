@@ -149,7 +149,7 @@ print(append-one())
 print(append-one())
 ```
 
-This prints `1` twice because each call gets a new empty list. The [word defaults example](../examples.html#word-defaults) also shows lazy evaluation and inferred parameter types.
+This prints `1` twice because each call gets a new empty list. The [word defaults example](../examples/word-defaults.html) also shows lazy evaluation and inferred parameter types.
 
 ## Compose a flow
 

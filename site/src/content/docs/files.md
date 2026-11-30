@@ -112,7 +112,7 @@ print(file.base(invoice))
 print(file.extension(invoice))
 ```
 
-See the [paths example](../examples.html#paths), which composes report paths and decomposes them again without touching the disk.
+See the [paths example](../examples/paths.html), which composes report paths and decomposes them again without touching the disk.
 
 ## Creating, removing, and moving
 
@@ -136,7 +136,7 @@ file.move("draft.txt", "out/reports/report.txt") try
 
 Failures use `file-make-folder`, `file-delete`, `file-delete-folder`, and `file-move`, naming the path or paths and the operating system's reason. Failures leave earlier effects in place — no transaction promise.
 
-See the [file-work example](../examples.html#file-work), which builds a work folder, inspects it, and removes the whole tree.
+See the [file-work example](../examples/file-work.html), which builds a work folder, inspects it, and removes the whole tree.
 
 ## Lines and failures
 
@@ -144,4 +144,4 @@ Line reading removes one trailing line feed (`LF`) and removes an immediately pr
 
 Opening or reading can fail, and invalid UTF-8 is rejected. Whole-file open failures use `file-open`; streaming read failures and end-of-file use `file-read`; invalid text uses `file-utf8`. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a byte value outside 0 through 255 fails `file-bytes-range` before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
 
-See the [text-stats example](../examples.html#text-stats), which counts a whole file or streams its lines depending on the supplied arguments.
+See the [text-stats example](../examples/text-stats.html), which counts a whole file or streams its lines depending on the supplied arguments.

@@ -61,4 +61,4 @@ The output is `5`, `2`, `él`, `007`, `abc`, `aa bb|cc`, and `One.|Two!|Three?`.
 
 `text.sentences` keeps every sentence verbatim, so `text.join(sentences, " ")` restores a text exactly when single spaces separated its sentences; joining with another separator changes only the whitespace around and between sentences. The rule is punctuation and whitespace only: `Dr.`, `e.g.`, and a terminator inside a closing quote (`"Stop!" and left`) all end a sentence, and only the three ASCII terminators count.
 
-The [text-stats example](../examples.html#text-stats) combines line, word, and character counts with file reading.
+The [text-stats example](../examples/text-stats.html) combines line, word, and character counts with file reading.

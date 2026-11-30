@@ -15,7 +15,7 @@ print(zoned.to-string(zoned.add-days(start, 1)))
 print(zoned.to-string(zoned.add-duration(start, elapsed)))
 ```
 
-The first result is noon the next day; the second is 1 p.m. because the daylight-saving change skips an hour. See the complete [temporal example](../examples.html#temporal).
+The first result is noon the next day; the second is 1 p.m. because the daylight-saving change skips an hour. See the complete [temporal example](../examples/temporal.html).
 
 | Operation | Result | Use |
 | --- | --- | --- |

@@ -22,7 +22,7 @@ zhex compile examples/hello.zhex -o hello.wasm --target=wasi
 ## Targets
 
 - `--target=browser` (the default) produces a module for a web page or JavaScript host. The module imports a small set of functions — printing, reading input, and file access — that the surrounding JavaScript provides. The repository's test harness [`internal/wasm/testdata/run.mjs`](https://github.com/desireco/zhex/blob/main/internal/wasm/testdata/run.mjs) is a complete, working host in a few hundred lines of JavaScript.
-- `--target=wasi` produces a standalone module that runs under a WebAssembly runner such as [wasmtime](https://wasmtime.dev/), with file access limited to the directories you preopen. The [collatz example](../examples.html#collatz) compiles and prints the same steps as the interpreter:
+- `--target=wasi` produces a standalone module that runs under a WebAssembly runner such as [wasmtime](https://wasmtime.dev/), with file access limited to the directories you preopen. The [collatz example](../examples/collatz.html) compiles and prints the same steps as the interpreter:
 
 ```sh
 zhex compile examples/collatz.zhex --target=wasi

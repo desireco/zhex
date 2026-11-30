@@ -1,7 +1,9 @@
 ---
 const { title, description, current = '' } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const links = [[`${base}/manifesto.html`, 'Manifesto', 'manifesto'], [`${base}/examples.html`, 'Examples', 'examples'], [`${base}/demos.html`, 'Demos', 'demos'], [`${base}/playground.html`, 'Playground', 'playground'], [`${base}/advent-of-code.html`, 'Advent of Code', 'advent-of-code'], [`${base}/docs/tldr.html`, 'Docs', 'docs'], [`${base}/roadmap.html`, 'Roadmap', 'roadmap'], ['https://github.com/desireco/zhex', 'GitHub ↗', '']];
+// #238: Demos sits under Examples and the Playground is a work in progress, so
+// neither is in the main navigation; the footer links the playground.
+const links = [[`${base}/manifesto.html`, 'Manifesto', 'manifesto'], [`${base}/examples.html`, 'Examples', 'examples'], [`${base}/advent-of-code.html`, 'Advent of Code', 'advent-of-code'], [`${base}/docs/tldr.html`, 'Docs', 'docs'], [`${base}/roadmap.html`, 'Roadmap', 'roadmap'], ['https://github.com/desireco/zhex', 'GitHub ↗', '']];
 ---
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content={description}><meta name="theme-color" content="#f6f3ec"><title>{title}</title><link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml"><link rel="stylesheet" href={`${base}/styles.css`}></head><body>
 
@@ -22,6 +24,7 @@ const links = [[`${base}/manifesto.html`, 'Manifesto', 'manifesto'], [`${base}/e
       <a href={`${base}/design/design-system.html`}>Design system</a>
       <a href="https://github.com/users/desireco/projects/8" target="_blank" rel="noopener">Project board ↗</a>
       <a href="https://github.com/desireco/zhex/blob/main/docs/initial-language.md" target="_blank" rel="noopener">Language reference ↗</a>
+      <a href={`${base}/playground.html`}>Playground</a>
     </nav>
   </footer>
 </body></html>
