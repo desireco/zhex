@@ -99,9 +99,9 @@ The [compiling guide](https://desireco.github.io/zhex/docs/compiling.html) cover
 
 ## Learn through examples
 
-The [examples page](https://desireco.github.io/zhex/examples.html) groups complete, inline source programs into language basics and algorithms.
+The [examples page](https://desireco.github.io/zhex/examples.html) lists every program in five sections — language, collections and data, files and environment, modules and documents, and algorithms — and gives each program its own page with its complete source and output. It also links the [demos](https://desireco.github.io/zhex/demos.html), three Game of Life runs replayed in the browser. The tables below list the same programs by source file.
 
-### Language basics
+### Language, data, files, and module programs
 
 | Example | What it demonstrates |
 | --- | --- |
