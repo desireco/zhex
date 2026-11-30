@@ -6,12 +6,36 @@
     [
       "(",
       ")"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
     ]
   ],
   "autoClosingPairs": [
     {
       "open": "(",
       "close": ")",
+      "notIn": [
+        "string",
+        "comment"
+      ]
+    },
+    {
+      "open": "[",
+      "close": "]",
+      "notIn": [
+        "string",
+        "comment"
+      ]
+    },
+    {
+      "open": "{",
+      "close": "}",
       "notIn": [
         "string",
         "comment"
@@ -32,13 +56,21 @@
       ")"
     ],
     [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
+    ],
+    [
       "\"",
       "\""
     ]
   ],
   "wordPattern": "[A-Za-z_][A-Za-z0-9_]*(?:[-.][A-Za-z_][A-Za-z0-9_]*)*",
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(?:(?:word|if|elif|else|for|flow)(?:\\s|$).*|.*\\bcatch(?:\\s+[A-Za-z_][A-Za-z0-9_-]*)?\\s*)$",
-    "decreaseIndentPattern": "^\\s*(?:elif|else)(?:\\s|$).*$"
+    "increaseIndentPattern": "(?:(?:^\\s*|=\\s*)(?:(?:word|if|elif|else|match|case|while|with|for|flow)(?:\\s|$).*|type(?:\\s|$).*=\\s*(?:record|choice)\\s*$))|^\\s*.*\\bcatch(?:\\s+[A-Za-z_][A-Za-z0-9_-]*)?\\s*$|[(\\[{]\\s*(#.*)?$",
+    "decreaseIndentPattern": "^\\s*(?:elif|else|case)(?:\\s|$).*$|^\\s*[)\\]}]\\s*(#.*)?$"
   }
 }

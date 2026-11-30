@@ -38,6 +38,8 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('= choice', 2, 'keyword.control.zhex');
   expectScope('match Status.Ready', 0, 'keyword.control.zhex');
   expectScope('case Status.Ready', 0, 'keyword.control.zhex');
+  expectScope('while steps < 2', 0, 'keyword.control.zhex');
+  expectScope('with text', 0, 'keyword.control.zhex');
   expectScope('type Customer', 0, 'keyword.control.zhex');
   expectScope('List<Int>', 0, 'support.type.builtin.zhex');
   expectScope('Array<Int>', 0, 'support.type.builtin.zhex');
@@ -83,10 +85,49 @@ test('all shipped examples tokenize and language configuration uses current synt
   }
   const configuration = JSON.parse(fs.readFileSync(path.join(root, 'language-configuration.json'), 'utf8'));
   assert.equal(configuration.comments.lineComment, '#');
+  // Indentation rules mirror the Zed rules in ../zed/languages/zhex/config.toml:
+  // a block header at line start or as the whole right-hand side of a binding
+  // indents the body, a line ending in an open delimiter continues inside it,
+  // and dedented keyword and closer lines outdent to their header's level.
   const indent = new RegExp(configuration.indentationRules.increaseIndentPattern);
+  const outdent = new RegExp(configuration.indentationRules.decreaseIndentPattern);
   assert.ok(indent.test('word square(n: Int) -> Int'));
   assert.ok(indent.test('flow 4'));
   assert.ok(indent.test('let n = text.to-int(s) catch problem'));
   assert.ok(indent.test('text.to-int(s) catch'));
+  assert.ok(indent.test('match status'));
+  assert.ok(indent.test('case Status.Ready'));
+  assert.ok(indent.test('while steps < 2'));
+  assert.ok(indent.test('with text'));
+  assert.ok(indent.test('    if ready'));
+  assert.ok(indent.test('type Customer = record'));
+  assert.ok(indent.test('type Status = choice'));
+  assert.ok(!indent.test('type Names = alias List<String>'));
+  assert.ok(indent.test('let result = if score > 90'));
+  assert.ok(indent.test('let result = match status'));
+  assert.ok(!indent.test('let value = text.reverse(s)'));
+  assert.ok(indent.test('let settings = json.decode('));
+  assert.ok(indent.test('let grid = ['));
+  assert.ok(indent.test('let scores: Map<String, Int> = {'));
+  assert.ok(indent.test('let grid = [ # comment'));
+  assert.ok(!indent.test('print(value)'));
+  assert.ok(!indent.test('scores["Grace"] = 11'));
   assert.ok(!indent.test('if-ready()'));
+  assert.ok(!indent.test('match-x()'));
+  assert.ok(outdent.test('    else'));
+  assert.ok(outdent.test('elif score > 50'));
+  assert.ok(outdent.test('    case Status.Ready'));
+  assert.ok(outdent.test(']'));
+  assert.ok(outdent.test('    )'));
+  assert.ok(outdent.test('} # end of map'));
+  assert.ok(!outdent.test('print(value)'));
+  assert.ok(!outdent.test('case-x()'));
+  assert.deepEqual(configuration.brackets, [['(', ')'], ['[', ']'], ['{', '}']]);
+  assert.deepEqual(configuration.autoClosingPairs, [
+    { open: '(', close: ')', notIn: ['string', 'comment'] },
+    { open: '[', close: ']', notIn: ['string', 'comment'] },
+    { open: '{', close: '}', notIn: ['string', 'comment'] },
+    { open: '"', close: '"', notIn: ['string', 'comment'] },
+  ]);
+  assert.deepEqual(configuration.surroundingPairs, [['(', ')'], ['[', ']'], ['{', '}'], ['"', '"']]);
 });

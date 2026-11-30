@@ -25,6 +25,11 @@ flow "été"
     is-palindrome
     print
 
+let shout = flow "zhex"
+with text
+    upper
+    length
+
 word recover(value: Error) -> Result<Int, ParseError>
     let n = text.to-int("bad") catch problem
         return err(error.wrap("code", "message", problem))
