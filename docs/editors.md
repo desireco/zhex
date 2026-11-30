@@ -1,6 +1,6 @@
 # Zhex editor support
 
-The repository includes syntax highlighting for `.zhex` files in Vim/Neovim, VS Code, and Zed. Themes choose the colors. The packages recognize current keywords, types, word definitions, calls, numbers, strings, escapes, and comments. They provide basic four-space indentation settings and line-comment support.
+The repository includes syntax highlighting for `.zhex` files in Vim/Neovim, VS Code, and Zed. Themes choose the colors. The packages recognize current keywords, types, word definitions, calls, numbers, strings, escapes, and comments. They provide four-space indentation settings and line-comment support; the Zed and VS Code extensions additionally auto-indent block bodies and close bracket pairs.
 
 These are local packages. Extension-store publication, language-server completion, live compiler diagnostics, and formatting are future work. Clone the public repository to obtain the source.
 
@@ -51,7 +51,7 @@ In VS Code, run **Extensions: Install from VSIX** and select that file. Alternat
 code --install-extension dist/editors/zhex-0.0.1.vsix
 ```
 
-Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting, `#` comments, parentheses/quote pairing, and indentation rules. Its version and publisher identifier describe the local package; it has not been published to the Marketplace.
+Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments, and mirrors Zed's editing rules: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, block-form `catch`, or a whole-RHS header after `=`) indents the body, `else`/`elif`/`case` and closer lines dedent to their header's level, and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace.
 
 ## Zed
 
@@ -67,11 +67,11 @@ Zed compiles the grammar itself during the **Install Dev Extension** step. If yo
 
 Zed downloads its grammar build tools when needed. See [Zed's dev-extension instructions](https://zed.dev/docs/extensions/developing-extensions) for Rust and WASI SDK requirements. If installing from `editors/zed` directly, its pinned remote grammar fetches from the GitHub repository; the prepared local folder avoids that network fetch.
 
-Zed also auto-indents: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, block-form `catch`, or a whole-RHS header after `=`) indents the body, `else`/`elif`/`case` and closer lines dedent to their header's level, and lines ending in `(`, `[`, or `{` continue inside the delimiter. The extension also auto-closes `(`, `[`, `{`, and quotes, and treats hyphens and dots as word characters. Bracket matching and a word-definition outline are included. The editor grammar recognizes statements line by line for highlighting; the Go interpreter remains responsible for validating indentation, scope, and types.
+Zed also auto-indents: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, block-form `catch`, or a whole-RHS header after `=`) indents the body, `else`/`elif`/`case` and closer lines dedent to their header's level, and lines ending in `(`, `[`, or `{` continue inside the delimiter. The extension also auto-closes `(`, `[`, `{`, and quotes, and treats hyphens and dots as word characters. Bracket matching and an outline of word, record, choice, and alias definitions are included. The editor grammar recognizes statements line by line for highlighting, including `with` blocks under both the explicit `flow` seed and the fused form that drops `flow`; the Go interpreter remains responsible for validating indentation, scope, and types.
 
 ## Verification and maintenance
 
-The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code. It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, and subtraction. Tree-sitter has parse cases and highlight assertions, and is checked against all shipped interpreter examples.
+The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code. It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, subtraction, and a `with` block. Tree-sitter has parse cases and highlight assertions, and is checked against all shipped interpreter examples.
 
 Run the checks from the repository root:
 
