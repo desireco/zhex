@@ -67,7 +67,7 @@ Zed compiles the grammar itself during the **Install Dev Extension** step. If yo
 
 Zed downloads its grammar build tools when needed. See [Zed's dev-extension instructions](https://zed.dev/docs/extensions/developing-extensions) for Rust and WASI SDK requirements. If installing from `editors/zed` directly, its pinned remote grammar fetches from the GitHub repository; the prepared local folder avoids that network fetch.
 
-Zed also receives bracket matching and a word-definition outline. The editor grammar recognizes statements line by line for highlighting; the Go interpreter remains responsible for validating indentation, scope, and types.
+Zed also auto-indents: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, block-form `catch`, or a whole-RHS header after `=`) indents the body, `else`/`elif`/`case` and closer lines dedent to their header's level, and lines ending in `(`, `[`, or `{` continue inside the delimiter. The extension also auto-closes `(`, `[`, `{`, and quotes, and treats hyphens and dots as word characters. Bracket matching and a word-definition outline are included. The editor grammar recognizes statements line by line for highlighting; the Go interpreter remains responsible for validating indentation, scope, and types.
 
 ## Verification and maintenance
 

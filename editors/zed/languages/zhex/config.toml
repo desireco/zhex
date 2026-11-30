@@ -4,8 +4,18 @@ path_suffixes = ["zhex"]
 line_comments = ["# "]
 tab_size = 4
 hard_tabs = false
+word_characters = ["-", "."]
+
+# Blocks are indented bodies under a header line; nothing in Zhex ends a line with `:` or `{}`.
+# Increase: a block header at line start or as the whole right-hand side of a binding,
+# or a line ending with an open delimiter (multiline calls, lists, maps).
+increase_indent_pattern = "(^|=\\s*)(word\\b|type\\b.*=\\s*(record|choice)\\s*$|if\\b|elif\\b|else\\s*$|match\\b|case\\b|for\\b|while\\b|flow\\b|with\\b|catch(\\s+[A-Za-z_][\\w-]*)?\\s*$)|[(\\[{]\\s*(#.*)?$"
+# Decrease: closers sit at their header's level; closers of multiline delimiters at line start.
+decrease_indent_pattern = "^(else|elif|case)\\b|^\\s*[)\\]}],]\\s*(#.*)?$"
 
 brackets = [
-  { start = "(", end = ")", close = true, newline = false },
+  { start = "(", end = ")", close = true, newline = false, not_in = ["string", "comment"] },
+  { start = "[", end = "]", close = true, newline = false, not_in = ["string", "comment"] },
+  { start = "{", end = "}", close = true, newline = false, not_in = ["string", "comment"] },
   { start = "\"", end = "\"", close = true, newline = false, not_in = ["string", "comment"] },
 ]
