@@ -30,7 +30,7 @@ After [building Zhex and adding it to your path](getting-started.html), run:
 zhex run square.zhex
 ```
 
-It prints `49`. A word's final expression supplies its result. Here, `flow` passes `7` to `square`, then passes `49` to `print`. Blocks use four spaces of indentation. You can also call words directly; flows are useful when a sequence reads naturally. A flow that fits on one line can be written with `|>` separators, as in `number |> square |> print`; the block form above is the clearer one.
+It prints `49`. A word's final expression supplies its result. Here, `flow` passes `7` to `square`, then passes `49` to `print`. Blocks use four spaces of indentation. You can also call words directly; flows are useful when a sequence reads naturally. A flow that fits on one line can be written with `|>` separators, as in `number |> square |> print`, and a step line inside a block may use `|>` to separate steps; the block form above is the clearer one.
 
 ## What matters
 

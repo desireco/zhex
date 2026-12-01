@@ -117,7 +117,7 @@ Your name: Ada
 Hello, Ada!
 ```
 
-`greet` accepts and returns a `String`. The word's final expression is its result. `read-line` can fail, so `try` handles its `Result`; `flow` passes the name to `greet`, then passes the greeting to `print`. Zhex checks word names, parameter types, and each step of the flow before execution. A flow that fits on one line can also be written with `|>` separators — `name |> greet |> print` is the same flow; the block form is the clearer one, and [words and flows](words-and-flows.html) teaches both.
+`greet` accepts and returns a `String`. The word's final expression is its result. `read-line` can fail, so `try` handles its `Result`; `flow` passes the name to `greet`, then passes the greeting to `print`. Zhex checks word names, parameter types, and each step of the flow before execution. A flow that fits on one line can also be written with `|>` separators — `name |> greet |> print` is the same flow — and a step line inside a block can use `|>` to separate steps; the block form is the clearer one, and [words and flows](words-and-flows.html) teaches both.
 
 For a file you already have, run `zhex run examples/hello.zhex`. With piped input, the terminal does not echo the typed text:
 

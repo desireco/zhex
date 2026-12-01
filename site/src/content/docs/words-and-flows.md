@@ -225,9 +225,19 @@ print(n)
 
 This prints `2`. The pipe means exactly the block form with the same seed and steps — the value on the left of each `|>` becomes that step's first argument, and each step's result feeds the next step. Using `square` and `double` from above, `4 |> square |> double |> print` prints `32`, the same value the block form prints.
 
-A step after `|>` has the block's step grammar: a name, arguments in parentheses or bare, and an optional trailing `try`, so a fallible step keeps its own mark as in the block. `|>` is a separator, not an operator, so it has no precedence rule. The one-line form stands only where the block stands — on its own line, on the right side of a binding or assignment, or as the last line of a word. A one-line flow is a statement like the block form, not an expression. It cannot sit inside a call or any other expression, nor after `return`: a pipe where it may not stand fails `flow-location`, and a `|>` with no step after it fails `flow-step`. A `with` line directly under a one-line pipe does not fuse.
+A step after `|>` has the block's step grammar: a name, arguments in parentheses or bare, and an optional trailing `try`, so a fallible step keeps its own mark as in the block. `|>` is a separator, not an operator, so it has no precedence rule. The one-line form stands where the block stands — on its own line, on the right side of a binding or assignment, as the last line of a word — and a pipe may also stand on a step line inside a block, covered after the rule of thumb below. A one-line flow is a statement like the block form, not an expression. Outside blocks it cannot sit inside a call or any other expression, nor after `return`, nor on a `flow` or loop header line: a pipe where it may not stand fails `flow-location`, and a `|>` with no step after it fails `flow-step`. A `with` line directly under a one-line pipe does not fuse.
 
 The block form is the clearer one and the one to teach first; `|>` is the quick spelling for a person writing a short chain. The rule of thumb: one line when the whole chain fits, block otherwise.
+
+Inside a `flow` block, `|>` on a step line separates steps. A step line may hold several steps separated by `|>` and may start with `|>`; every segment is an ordinary step of the flow, exactly as if it stood on its own line — the first segment receives the current value like any step, each following segment receives the previous segment's result, and nothing is nested.
+
+```zhex
+flow 4
+    square
+    double |> print     # the same as `double` and `print` on two lines
+```
+
+This prints `32`, the same value the three-step block prints. `square` yields `16`, then `double` receives `16` and yields `32`, and `print` receives `32` — the pipe joins steps on one line, and each segment behaves exactly as it would on its own line.
 
 ## Fix a seed with a with block
 
@@ -246,7 +256,7 @@ print(shout)
 
 This prints `he`. Every step receives the **original seed** as its first argument — `upper` and `length` each see `"zhex"`, never the previous step's result — and the last step's value is the block's value. A bare step name resolves through the namespace first: `upper` under `with text` is `text.upper`. If the qualified name does not exist, the step resolves as an ordinary word with the seed, so `print` under `with text` prints the seed itself. The namespace can be built-in (`list`, `map`, `text`, ...) or a module you `use` whose words take the receiver first; a step that resolves nowhere fails `with-step`, naming both tries.
 
-Steps take the same shapes as flow steps — extra arguments after the seed, postfix `try` on fallible steps — and a `Result` seed must be handled before the block, as for `flow`.
+Steps take the same shapes as flow steps — extra arguments after the seed, postfix `try` on fallible steps — and a `Result` seed must be handled before the block, as for `flow`. A step line may also use the pipe, as in a `flow` block: `|>` separates steps, and every segment is an ordinary step of the block that receives the fixed seed like every step there, exactly as if it stood on its own line — so under `with list` a bare `length` after `|>` is `list.length`, and the last segment of the block's last step supplies its value.
 
 The `flow` keyword may be dropped when the seed line sits directly above `with`, at the same indentation, with no blank line between:
 
