@@ -244,6 +244,10 @@ var indentRuleCases = []struct {
 	{"for item in range(0, 2)", true, false},
 	{"    for item in list", true, false},
 	{"flow 4", true, false},
+	// A one-line flow is complete on its line; it opens no block.
+	{"4 |> square", false, false},
+	{"\"zhex\" |> text.upper |> print", false, false},
+	{"let n = [4] |> list.append 4 |> list.length", false, false},
 	{"with text", true, false},
 	{"    with text", true, false},
 	{"let result = if score > 90", true, false},

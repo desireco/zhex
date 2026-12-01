@@ -9,3 +9,5 @@ flow 4
     square
     double
     print
+
+4 |> square |> double |> print

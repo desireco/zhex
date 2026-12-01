@@ -16,7 +16,7 @@
 ["word" "type" "record" "choice" "match" "case" "use" "let" "var" "if" "elif" "for" "while" "in" "flow" "with" "try" "catch" "return"] @keyword
 (alias_definition "alias" @keyword)
 (else_header) @keyword
-["and" "or" "not" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "=" "->"] @operator
+["and" "or" "not" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "=" "->" "|>"] @operator
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 ["," ":"] @punctuation.delimiter
 "range" "file.stream" @function

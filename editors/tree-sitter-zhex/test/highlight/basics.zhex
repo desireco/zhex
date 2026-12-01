@@ -34,3 +34,6 @@ with text
 #     ^ variable
     upper
     length
+name |> text.upper |> print
+#     ^ operator
+#                   ^ operator

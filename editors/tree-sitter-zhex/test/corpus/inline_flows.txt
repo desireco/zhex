@@ -1,0 +1,56 @@
+==================
+One-line flow with steps
+==================
+let n = [4] |> list.append 4 |> list.length
+print(n)
+"zhex" |> text.upper |> print
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (inline_flow
+      (list_literal
+        (integer))
+      (bare_call
+        (identifier)
+        (integer))
+      (identifier)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier)))
+  (inline_flow
+    (string)
+    (identifier)
+    (identifier)))
+
+==================
+One-line flow with a fallible step
+==================
+word double(n: Int) -> Int
+    n + n
+
+let m = "42" |> text.to-int try |> double
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type))
+    (type))
+  (expression_statement
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (binding
+    (identifier)
+    (inline_flow
+      (string)
+      (try_expression
+        (identifier))
+      (identifier))))

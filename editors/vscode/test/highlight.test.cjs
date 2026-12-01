@@ -61,6 +61,8 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('= -12', 3, 'constant.numeric.integer.zhex');
   expectScope('text.reverse(value)', 0, 'support.function.builtin.zhex');
   expectScope('count - 1', 6, 'keyword.operator.zhex');
+  expectScope('\"zhex\" |> text.upper', 7, 'keyword.operator.zhex');
+  expectScope('|> text.length', 0, 'keyword.operator.zhex');
   expectScope('"if #', 1, 'string.quoted.double.zhex');
   expectScope('\\n"', 0, 'constant.character.escape.zhex');
 });
@@ -123,6 +125,8 @@ test('all shipped examples tokenize and language configuration uses current synt
   assert.ok(!indent.test('scores["Grace"] = 11'));
   assert.ok(!indent.test('if-ready()'));
   assert.ok(!indent.test('match-x()'));
+  assert.ok(!indent.test('4 |> square'));
+  assert.ok(!indent.test('let n = [4] |> list.append 4 |> list.length'));
   assert.ok(outdent.test('    else'));
   assert.ok(outdent.test('elif score > 50'));
   assert.ok(outdent.test('    case Status.Ready'));

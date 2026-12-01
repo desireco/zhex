@@ -59,7 +59,7 @@
       "name": "constant.numeric.integer.zhex"
     },
     {
-      "match": "->|==|!=|<=|>=|[-+*/%<>=]",
+      "match": "\\|>|->|==|!=|<=|>=|[-+*/%<>=]",
       "name": "keyword.operator.zhex"
     },
     {
