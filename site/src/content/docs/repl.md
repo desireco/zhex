@@ -36,7 +36,7 @@ zhex> flow 3
 3
 ```
 
-The spaces shown after `....>` are editable spaces supplied by the terminal editor. To enter `else`, press Backspace four times to remove one indentation level before you type it. The flow sends `3` to `positive`, then sends the result to `print`.
+The spaces shown after `....>` are editable spaces supplied by the terminal editor. To enter `else`, press Backspace four times to remove one indentation level before you type it. The flow sends `3` to `positive`, then sends the result to `print`. A one-line flow is a single entry with no indented block to collect: `[4] |> list.append 4 |> list.length` submits on Enter and echoes `2`.
 
 A `with` block works the same way through the explicit `flow` form; press Backspace four times to type its `with` line at the seed's indentation, and the steps indent one level deeper:
 

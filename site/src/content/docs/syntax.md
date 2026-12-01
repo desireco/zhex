@@ -64,7 +64,7 @@ Zhex does not join arbitrary adjacent source lines into one expression. Only an 
 
 ## Expression shape
 
-Expressions include literals, names, calls, unary operators, and binary operators. `if`, `match`, and `flow` are block forms; each can be used as the entire right-hand side of a `let`, `var`, or assignment, with its final value supplying the result, and a `with` continuation under the seed line composes the same way. They are not general nested expressions or call arguments. `while condition` is a statement of type `Unit` and never a value; see [control flow](control-flow.html). Word calls may use parentheses (`greet("Ada")`) or the comma-separated short form (`greet "Ada"`) at complete expression boundaries; nested calls and ambiguous arguments keep parentheses. `try` is postfix: `read-line("Name: ") try`. See [calls and defaults](calls.html) for the call rules.
+Expressions include literals, names, calls, unary operators, and binary operators. `if`, `match`, and `flow` are block forms; each can be used as the entire right-hand side of a `let`, `var`, or assignment, with its final value supplying the result, and a `with` continuation under the seed line composes the same way. They are not general nested expressions or call arguments. A flow may also be written on one line with `|>` separators, standing only in the same places; see [words and flows](words-and-flows.html). `while condition` is a statement of type `Unit` and never a value; see [control flow](control-flow.html). Word calls may use parentheses (`greet("Ada")`) or the comma-separated short form (`greet "Ada"`) at complete expression boundaries; nested calls and ambiguous arguments keep parentheses. `try` is postfix: `read-line("Name: ") try`. See [calls and defaults](calls.html) for the call rules.
 
 Here is the operator precedence from lowest to highest:
 
@@ -79,4 +79,4 @@ Here is the operator precedence from lowest to highest:
 | 7 | unary `-`, `not` |
 | 8 | calls, postfix `try` |
 
-Binary operators associate left. Parentheses can make grouping explicit. `and` and `or` short-circuit. Arithmetic and type rules are in [values and operators](values.html); call and flow rules are in [words and flows](words-and-flows.html).
+Binary operators associate left. Parentheses can make grouping explicit. `and` and `or` short-circuit. `|>` has no row in this table: it separates a one-line flow's seed from its steps and is not an operator. Arithmetic and type rules are in [values and operators](values.html); call and flow rules are in [words and flows](words-and-flows.html).

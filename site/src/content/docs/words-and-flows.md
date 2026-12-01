@@ -215,6 +215,20 @@ flow text.to-int("7") try
 
 This prints `49`. Give a value a name when you reuse it or when the name clarifies the state; flows make a one-pass transformation visible from seed to output.
 
+A flow whose whole chain fits in one line may also be written with `|>` between the seed and its steps:
+
+```zhex
+let n = [4] |> list.append 4 |> list.length
+
+print(n)
+```
+
+This prints `2`. The pipe means exactly the block form with the same seed and steps — the value on the left of each `|>` becomes that step's first argument, and each step's result feeds the next step. Using `square` and `double` from above, `4 |> square |> double |> print` prints `32`, the same value the block form prints.
+
+A step after `|>` has the block's step grammar: a name, arguments in parentheses or bare, and an optional trailing `try`, so a fallible step keeps its own mark as in the block. `|>` is a separator, not an operator, so it has no precedence rule. The one-line form stands only where the block stands — on its own line, on the right side of a binding or assignment, or as the last line of a word. A one-line flow is a statement like the block form, not an expression. It cannot sit inside a call or any other expression, nor after `return`: a pipe where it may not stand fails `flow-location`, and a `|>` with no step after it fails `flow-step`. A `with` line directly under a one-line pipe does not fuse.
+
+The block form is the clearer one and the one to teach first; `|>` is the quick spelling for a person writing a short chain. The rule of thumb: one line when the whole chain fits, block otherwise.
+
 ## Fix a seed with a with block
 
 A `with` block is a second continuation of `flow` for the other shape: one value, many operations, no threading. Put `with <namespace>` directly under the seed line, then the steps:
