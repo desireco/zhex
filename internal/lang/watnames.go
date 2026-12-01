@@ -85,26 +85,26 @@ const (
 )
 
 // Prelude helper names per specialization; X ∈ {i64, i32, ref}.
-func watArrType(s watSpec) string     { return "$zhex_arr_" + string(s) }
-func watListType(s watSpec) string    { return "$zhex_list_" + string(s) }
-func watArrayType(s watSpec) string   { return "$zhex_array_" + string(s) }
-func watSomeType(s watSpec) string    { return "$zhex_some_" + string(s) }
-func watListNew(s watSpec) string     { return "$zhex_list_new_" + string(s) }
-func watListAppend(s watSpec) string  { return "$zhex_list_append_" + string(s) }
-func watListLength(s watSpec) string  { return "$zhex_list_length_" + string(s) }
-func watListGet(s watSpec) string     { return "$zhex_list_get_" + string(s) }
-func watListSet(s watSpec) string     { return "$zhex_list_set_" + string(s) }
-func watListFirst(s watSpec) string   { return "$zhex_list_first_" + string(s) }
-func watListLast(s watSpec) string    { return "$zhex_list_last_" + string(s) }
+func watArrType(s watSpec) string    { return "$zhex_arr_" + string(s) }
+func watListType(s watSpec) string   { return "$zhex_list_" + string(s) }
+func watArrayType(s watSpec) string  { return "$zhex_array_" + string(s) }
+func watSomeType(s watSpec) string   { return "$zhex_some_" + string(s) }
+func watListNew(s watSpec) string    { return "$zhex_list_new_" + string(s) }
+func watListAppend(s watSpec) string { return "$zhex_list_append_" + string(s) }
+func watListLength(s watSpec) string { return "$zhex_list_length_" + string(s) }
+func watListGet(s watSpec) string    { return "$zhex_list_get_" + string(s) }
+func watListSet(s watSpec) string    { return "$zhex_list_set_" + string(s) }
+func watListFirst(s watSpec) string  { return "$zhex_list_first_" + string(s) }
+func watListLast(s watSpec) string   { return "$zhex_list_last_" + string(s) }
 
 // The stack words (#236) lower onto the list repr with the top at the end;
 // underflow fails code 22, the interpreter's stack-range (the family's
 // list-range shape). push reuses the plain append helper.
-func watStackPop(s watSpec) string   { return "$zhex_stack_pop_" + string(s) }
-func watStackPeek(s watSpec) string  { return "$zhex_stack_peek_" + string(s) }
-func watStackDup(s watSpec) string   { return "$zhex_stack_dup_" + string(s) }
-func watStackSwap(s watSpec) string  { return "$zhex_stack_swap_" + string(s) }
-func watStackDrop(s watSpec) string  { return "$zhex_stack_drop_" + string(s) }
+func watStackPop(s watSpec) string    { return "$zhex_stack_pop_" + string(s) }
+func watStackPeek(s watSpec) string   { return "$zhex_stack_peek_" + string(s) }
+func watStackDup(s watSpec) string    { return "$zhex_stack_dup_" + string(s) }
+func watStackSwap(s watSpec) string   { return "$zhex_stack_swap_" + string(s) }
+func watStackDrop(s watSpec) string   { return "$zhex_stack_drop_" + string(s) }
 func watArrayNew(s watSpec) string    { return "$zhex_array_new_" + string(s) }
 func watArrayGet(s watSpec) string    { return "$zhex_array_get_" + string(s) }
 func watArraySet(s watSpec) string    { return "$zhex_array_set_" + string(s) }

@@ -2167,7 +2167,7 @@ func (e *watEmitter) builtinCall(x *expression) {
 		k, v := e.setSpecs(x)
 		e.expr(x.args[0])
 		e.expr(x.args[1])
-		e.line("ref.null eq") // no payload: the member is the key
+		e.line("ref.null eq")             // no payload: the member is the key
 		e.line("call " + watMapPut(k, v)) // present member is a payload rewrite
 	case "set.remove":
 		k, v := e.setSpecs(x)
