@@ -248,6 +248,12 @@ var indentRuleCases = []struct {
 	{"4 |> square", false, false},
 	{"\"zhex\" |> text.upper |> print", false, false},
 	{"let n = [4] |> list.append 4 |> list.length", false, false},
+	// A `|>` step line inside a flow block — a leading pipe or pipes between
+	// steps, every segment an ordinary step — is a complete line too: it
+	// opens no block and is no closer, at top level or under indentation.
+	{"|> double", false, false},
+	{"    |> text.length", false, false},
+	{"    double |> print", false, false},
 	{"with text", true, false},
 	{"    with text", true, false},
 	{"let result = if score > 90", true, false},

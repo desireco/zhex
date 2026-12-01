@@ -5,7 +5,7 @@ module.exports = grammar({
   name: 'zhex',
   extras: $ => [/[ \t\r]/, $.comment],
   word: $ => $.identifier,
-  conflicts: $ => [[$.type, $._expression], [$._expression, $.index_assignment], [$.bare_call, $._expression]],
+  conflicts: $ => [[$.type, $._expression], [$._expression, $.index_assignment], [$.bare_call, $._expression], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow]],
   rules: {
     source_file: $ => seq(repeat(seq(optional($._statement), $._newline)), optional($._statement)),
     _newline: _ => '\n',
@@ -41,7 +41,7 @@ module.exports = grammar({
     case_header: $ => seq('case', choice($.identifier, $.call_expression)),
     match_expression: $ => prec.right(-1, seq('match', $._expression)),
     flow_header: $ => seq('flow', $._statement_value),
-    inline_flow: $ => seq($._statement_value, repeat1(seq('|>', $._statement_value))),
+    inline_flow: $ => seq(optional($._statement_value), repeat1(seq(optional($._newline), '|>', $._statement_value))),
     with_header: $ => seq('with', field('namespace', $.identifier)),
     return_statement: $ => seq('return', $._expression),
     expression_statement: $ => $._statement_value,

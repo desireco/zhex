@@ -54,6 +54,8 @@ call s:Check('text.reverse(value)', 0, 'zhexBuiltin')
 call s:Check('count - 1', 6, 'zhexOperator')
 call s:Check('"zhex" |> text.upper', 7, 'zhexOperator')
 call s:Check('|> text.length', 0, 'zhexOperator')
+call s:Check('    text.upper |> print', 15, 'zhexOperator')
+call s:Check('    |> text.length', 4, 'zhexOperator')
 call s:Check('"if #', 1, 'zhexString')
 call s:Check('\n"', 0, 'zhexEscape')
 

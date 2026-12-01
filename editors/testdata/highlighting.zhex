@@ -33,6 +33,11 @@ with text
 "zhex" |> text.upper |> print
 let loud-length = "zhex" |> text.upper |> text.length
 
+flow "  zhex  "
+    text.trim
+    text.upper |> print
+    |> text.length
+
 word recover(value: Error) -> Result<Int, ParseError>
     let n = text.to-int("bad") catch problem
         return err(error.wrap("code", "message", problem))

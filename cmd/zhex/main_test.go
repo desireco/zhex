@@ -81,18 +81,19 @@ func TestRunCommandTrace(t *testing.T) {
 	path := "../../examples/composition.zhex"
 	var out, diagnostics bytes.Buffer
 	code := run([]string{"run", path, "--trace"}, strings.NewReader(""), &out, &diagnostics)
-	if code != 0 || out.String() != "32\n32\n" {
+	if code != 0 || out.String() != "32\n32\n32\n" {
 		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
 	}
 	// The full event stream is pinned by TestTraceComposition in internal/lang.
 	lines := strings.Split(strings.TrimSuffix(diagnostics.String(), "\n"), "\n")
-	if len(lines) != 20 {
-		t.Fatalf("expected 20 events, got %d: %q", len(lines), diagnostics.String())
+	if len(lines) != 30 {
+		t.Fatalf("expected 30 events, got %d: %q", len(lines), diagnostics.String())
 	}
 	for i, want := range map[int]string{
 		0:  `{"event":"flow-step","word":"square","value":"4","file":"` + path + `","line":9}`,
 		9:  `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":11}`,
-		19: `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":13}`,
+		19: `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":15}`,
+		29: `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":17}`,
 	} {
 		if lines[i] != want {
 			t.Fatalf("event %d is %q, want %q", i, lines[i], want)
@@ -101,7 +102,7 @@ func TestRunCommandTrace(t *testing.T) {
 
 	// A traced-off run is byte-identical: same stdout, nothing on stderr.
 	var plainOut, plainErr bytes.Buffer
-	if code := run([]string{"run", path}, strings.NewReader(""), &plainOut, &plainErr); code != 0 || plainOut.String() != "32\n32\n" || plainErr.Len() != 0 {
+	if code := run([]string{"run", path}, strings.NewReader(""), &plainOut, &plainErr); code != 0 || plainOut.String() != "32\n32\n32\n" || plainErr.Len() != 0 {
 		t.Fatalf("traced off: code %d, output %q, stderr %q", code, plainOut.String(), plainErr.String())
 	}
 }

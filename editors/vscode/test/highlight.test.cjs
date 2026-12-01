@@ -63,6 +63,8 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('count - 1', 6, 'keyword.operator.zhex');
   expectScope('\"zhex\" |> text.upper', 7, 'keyword.operator.zhex');
   expectScope('|> text.length', 0, 'keyword.operator.zhex');
+  expectScope('    text.upper |> print', 15, 'keyword.operator.zhex');
+  expectScope('    |> text.length', 4, 'keyword.operator.zhex');
   expectScope('"if #', 1, 'string.quoted.double.zhex');
   expectScope('\\n"', 0, 'constant.character.escape.zhex');
 });

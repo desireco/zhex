@@ -407,7 +407,7 @@ type exampleSpec struct {
 
 var exampleSpecs = []exampleSpec{
 	{"hello", "Console input", "Read a name, transform the value, and print a greeting.", "Ada\n", "Language", nil, nil, "text", 1, "One line of text"},
-	{"composition", "Composition", "Build larger operations from small typed words and compose them with both the block flow and its one-line |> spelling.", "", "Language", nil, nil, "none", 0, ""},
+	{"composition", "Composition", "Build larger operations from small typed words and compose them with the block flow — one block's last step line pipes steps with |> — and the one-line |> spelling.", "", "Language", nil, nil, "none", 0, ""},
 	{"with-blocks", "With blocks", "Fix one seed value and apply many operations to it.", "", "Language", nil, nil, "none", 0, ""},
 	{"calls", "Calls and defaults", "Call words with or without parentheses and compose them in flows.", "", "Language", nil, nil, "none", 0, ""},
 	{"word-defaults", "Word defaults", "Use inferred parameter defaults and fresh values for each call.", "", "Language", nil, nil, "none", 0, ""},

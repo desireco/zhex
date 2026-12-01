@@ -1300,14 +1300,34 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "SYMBOL",
-          "name": "_statement_value"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_statement_value"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         },
         {
           "type": "REPEAT1",
           "content": {
             "type": "SEQ",
             "members": [
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_newline"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              },
               {
                 "type": "STRING",
                 "value": "|>"
@@ -2350,6 +2370,25 @@
     [
       "bare_call",
       "_expression"
+    ],
+    [
+      "inline_flow"
+    ],
+    [
+      "inline_flow",
+      "expression_statement"
+    ],
+    [
+      "assignment",
+      "inline_flow"
+    ],
+    [
+      "binding",
+      "inline_flow"
+    ],
+    [
+      "source_file",
+      "inline_flow"
     ]
   ],
   "precedences": [],

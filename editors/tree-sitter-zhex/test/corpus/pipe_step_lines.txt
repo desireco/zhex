@@ -1,0 +1,87 @@
+==================
+Pipe lines separate steps inside a flow block
+==================
+flow 4
+    square
+    |> double
+    |> print
+print("done")
+
+---
+
+(source_file
+  (flow_header
+    (integer))
+  (inline_flow
+    (identifier)
+    (identifier)
+    (identifier))
+  (expression_statement
+    (call_expression
+      function: (identifier)
+      (string))))
+
+==================
+Pipe lines separate steps inside a with block
+==================
+let n = flow [4, 5]
+with list
+    append 4
+    |> length
+print(n)
+
+---
+
+(source_file
+  (binding
+    name: (identifier)
+    value: (flow_header
+      (list_literal
+        (integer)
+        (integer))))
+  (with_header
+    namespace: (identifier))
+  (inline_flow
+    (bare_call
+      function: (identifier)
+      (integer))
+    (identifier))
+  (expression_statement
+    (call_expression
+      function: (identifier)
+      (identifier))))
+
+==================
+Steps piped on one line inside a flow block
+==================
+flow 4
+    square
+    double |> print
+
+---
+
+(source_file
+  (flow_header
+    (integer))
+  (expression_statement
+    (identifier))
+  (inline_flow
+    (identifier)
+    (identifier)))
+
+==================
+A leading pipe may open a block's steps
+==================
+flow 4
+    |> double
+    print
+
+---
+
+(source_file
+  (flow_header
+    (integer))
+  (inline_flow
+    (identifier))
+  (expression_statement
+    (identifier)))
