@@ -67,6 +67,34 @@ func TestNativeCheckerErrorsPassThrough(t *testing.T) {
 	}
 }
 
+// TestNativeInlineFlowEmitsTheBlockShapes pins the one-line flow's Go: the
+// try step keeps its unwrap-and-return (the backend once dropped a try flow
+// step), the steps thread through calls, and a word-tail pipe assigns the
+// word's result — the same emission the block form produces (#240).
+func TestNativeInlineFlowEmitsTheBlockShapes(t *testing.T) {
+	source := "word double(n: Int) -> Int\n    n + n\nlet n = \"42\" |> text.to-int try |> double\nword tail() -> Int\n    4 |> double\nprint(int.to-string(n + tail()))\n"
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.ToInt(",      // the try step's fallible call
+		".Err != nil {",      // its unwrap propagates before the next step
+		".Value",             // the unwrapped success threads into double
+		"n = double(",        // the let-bound pipe's last step assigns n
+		"zhexrt.I64(4)",      // the word-tail pipe's seed
+		"__result = double(", // the tail pipe's step assigns the word result
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+	// Exactly one unwrap: the single try step, not one per pipe.
+	if got := strings.Count(goSource, ".Err != nil {"); got != 1 {
+		t.Fatalf("unwrap count = %d, want 1:\n%s", got, goSource)
+	}
+}
+
 func TestNativeRecursiveDefaultsFence(t *testing.T) {
 	for _, source := range []string{
 		"word recur(n: Int = recur()) -> Int\n    n\nprint(recur())\n",

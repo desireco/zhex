@@ -154,6 +154,11 @@ func (p *parser) accept(kind string) bool {
 }
 func (p *parser) require(kind string) token {
 	if !p.at(kind) {
+		// A |> reached a grammar point that expected something else: the
+		// pipe sits where only a block flow may stand, so name that.
+		if p.current().kind == "|>" {
+			panic(p.pipeLocation())
+		}
 		d := errorAt(p.current().pos, CodeExpectedToken, "expected %s, found %q", kind, p.current().text)
 		if p.pendingTypeHint != "" {
 			d = withHint(d, p.pendingTypeHint)
@@ -161,6 +166,26 @@ func (p *parser) require(kind string) token {
 		panic(d)
 	}
 	return p.take()
+}
+
+// pipeLocation is the flow-location diagnostic: a |> where no one-line
+// flow may start.
+func (p *parser) pipeLocation() error {
+	t := p.current()
+	return errorAt(t.pos, CodeFlowLocation, "a one-line flow must stand on its own line or be the right-hand side of a binding or assignment")
+}
+
+// startsLine reports whether tokens[i] is the first token on its line —
+// newline, indent, and dedent tokens end every logical line before it.
+func (p *parser) startsLine(i int) bool {
+	if i == 0 {
+		return true
+	}
+	switch p.tokens[i-1].kind {
+	case "newline", "indent", "dedent", "eof":
+		return true
+	}
+	return false
 }
 
 // Reserved reports whether name is a Zhex keyword.
@@ -539,6 +564,12 @@ func (p *parser) parseStatement() *statement {
 	default:
 		s.kind = "expression"
 		s.expr = p.statementExpression(true)
+		if s.expr.kind == "statement-value" {
+			// A one-line flow on its own line is the flow statement itself,
+			// the node a flow block on its own line builds.
+			s = s.expr.statement
+			break
+		}
 		if p.atWithFuse(s.expr) {
 			s = p.fusedWithFlow(s.expr, s.pos)
 		}
@@ -557,8 +588,11 @@ func (p *parser) orphanWith() error {
 // atWithFuse reports a with line that fuses x as its fixed seed: same
 // indentation (no indent token intervenes) on the line right after x ends.
 // Blank and comment lines emit no tokens, so adjacency is a line-number check.
+// A statement-value never fuses: its block form consumed its own with clause
+// already, and a one-line flow's steps end at the newline — a with line under
+// a pipe is an orphan.
 func (p *parser) atWithFuse(x *expression) bool {
-	if x.kind == "index-write" || x.kind == "catch" || x.kind == "match" {
+	if x.kind == "index-write" || x.kind == "catch" || x.kind == "match" || x.kind == "statement-value" {
 		return false
 	}
 	t := p.current()
@@ -606,24 +640,56 @@ func (p *parser) flowSteps() []*expression {
 	p.take()
 	var steps []*expression
 	for !p.at("dedent") && !p.at("eof") {
-		step := p.name()
-		x := &expression{kind: "call", text: step.text, pos: step.pos, end: step.end}
-		if p.accept("(") {
-			p.callArguments(x)
-		} else if p.bareArgumentStart() && p.current().pos.line == x.end.line && p.current().pos.column > x.end.column {
-			x.args = p.bareArguments()
-			last, guard := trailingBareTry(x.args[len(x.args)-1])
-			if guard != nil {
-				x.args[len(x.args)-1] = last
-				x.propagate = true
-			}
-		}
-		x.propagate = p.accept("try") || x.propagate
-		steps = append(steps, x)
+		steps = append(steps, p.flowStep())
 		p.require("newline")
 	}
 	p.require("dedent")
 	return steps
+}
+
+// flowStep reads one call-shaped step — a name, arguments in parentheses or
+// bare, and an optional trailing try — the shape every flow step line and
+// every |> step shares.
+func (p *parser) flowStep() *expression {
+	step := p.name()
+	x := &expression{kind: "call", text: step.text, pos: step.pos, end: step.end}
+	if p.accept("(") {
+		p.callArguments(x)
+	} else if p.bareArgumentStart() && p.current().pos.line == x.end.line && p.current().pos.column > x.end.column {
+		x.args = p.bareArguments()
+		last, guard := trailingBareTry(x.args[len(x.args)-1])
+		if guard != nil {
+			x.args[len(x.args)-1] = last
+			x.propagate = true
+		}
+	}
+	x.propagate = p.accept("try") || x.propagate
+	return x
+}
+
+// pipeSteps reads a one-line flow's steps: `|> step` per separator through
+// the end of the line. The seed was parsed as a whole expression already.
+func (p *parser) pipeSteps() []*expression {
+	var steps []*expression
+	for p.accept("|>") {
+		if !p.at("name") {
+			panic(errorAt(p.current().pos, CodeFlowStep, "expected a step after |>"))
+		}
+		steps = append(steps, p.flowStep())
+	}
+	p.require("newline")
+	return steps
+}
+
+// pipeFlow builds the one-line flow statement for a seed followed by |>,
+// or returns nil when x ends a plain expression line.
+func (p *parser) pipeFlow(x *expression) *statement {
+	if !p.at("|>") {
+		return nil
+	}
+	s := &statement{kind: "flow", pos: x.pos, expr: x}
+	s.steps = p.pipeSteps()
+	return s
 }
 
 // Bare calls occur only at a complete statement-value boundary. Argument
@@ -757,6 +823,11 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		return &expression{kind: "statement-value", pos: t.pos, end: t.end, statement: p.parseStatement()}
 	}
 	x := p.wholeExpression()
+	if s := p.pipeFlow(x); s != nil {
+		// A one-line flow as a binding or assignment right-hand side wraps
+		// the flow statement the way let n = flow ... does.
+		return &expression{kind: "statement-value", pos: x.pos, end: s.steps[len(s.steps)-1].end, statement: s}
+	}
 	if allowAssignment && p.accept("=") {
 		if x.kind != "index" {
 			panic(errorAt(x.pos, CodeExpectedExpression, "assignment requires an indexed collection"))
@@ -946,6 +1017,11 @@ func (p *parser) number(t token) *expression {
 
 func (p *parser) primary() *expression {
 	t := p.current()
+	// A |> starting a line is a one-line flow split across lines; the
+	// message names the two places a pipe may stand.
+	if t.kind == "|>" && p.startsLine(p.index) {
+		panic(p.pipeLocation())
+	}
 	if p.accept("{") {
 		x := &expression{kind: "map", pos: t.pos}
 		if !p.at("}") {

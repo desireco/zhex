@@ -396,6 +396,14 @@ Fix: The failure lives inside the `Result` and surfaces through `try`; a failed 
 
 Learn: https://desireco.github.io/zhex/errors.html#file-write
 
+## flow-location
+
+A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, in a loop or `flow` header, or in a block step line.
+
+Fix: Write the pipe as its own statement line or as the right-hand side of a binding or assignment, or use a `flow` block.
+
+Learn: https://desireco.github.io/zhex/errors.html#flow-location
+
 ## flow-step
 
 A `flow` block needs at least one step word.

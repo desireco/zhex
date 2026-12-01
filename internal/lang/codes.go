@@ -58,6 +58,7 @@ const (
 	CodeIntegerLiteralRange Code = "integer-literal-range"
 	CodeExpectedExpression  Code = "expected-expression"
 	CodeFlowStep            Code = "flow-step"
+	CodeFlowLocation        Code = "flow-location"
 	CodeWithLocation        Code = "with-location"
 	CodeWithSeed            Code = "with-seed"
 	CodeWithStep            Code = "with-step"
@@ -139,7 +140,7 @@ var diagnosticCodes = []Code{
 	CodeErrorNoCause, CodeExitStatus, CodeJSONSyntax, CodeJSONType, CodeJSONField, CodeJSONRange, CodeJSONDepth, CodeXMLSyntax, CodeXMLType, CodeXMLField, CodeXMLRange, CodeXMLDepth, CodeArrayRange, CodeArrayRank, CodeArrayShape, CodeListRange, CodeStackRange, CodeCollectionLimit, CodeCollectionIterating,
 	CodeSourceUTF8, CodeTabCharacter, CodeIndentation, CodeUnterminatedString, CodeUnclosedDelimiter, CodeStringEscape, CodeUnexpectedCharacter,
 	CodeExpectedToken, CodeExpectedName, CodeUnknownType, CodeExpectedIndent, CodeEmptyBlock, CodeNestingLimit,
-	CodeIntegerLiteralRange, CodeExpectedExpression, CodeFlowStep,
+	CodeIntegerLiteralRange, CodeExpectedExpression, CodeFlowStep, CodeFlowLocation,
 	CodeWithLocation, CodeWithSeed, CodeWithStep,
 	CodeUnknownName, CodeDuplicateName, CodeDuplicateWord, CodeWordResult, CodeImmutableName, CodeAssignmentType,
 	CodeConditionType, CodeBranchType, CodeRangeType, CodeTryInput, CodeUnhandledResult, CodeUnaryType, CodeOperandTypes, CodeBoolOperand,

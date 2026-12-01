@@ -1364,6 +1364,51 @@ print(big() try)
 	}
 }
 
+// TestWatInlineFlowMatchesInterpreterAndBlockForm runs the one-line flow
+// end to end: the pipe program and its block twin must both match the
+// interpreter's stdout byte for byte under Node (#240's differential).
+func TestWatInlineFlowMatchesInterpreterAndBlockForm(t *testing.T) {
+	inline := `
+word double(n: Int) -> Int
+    n + n
+
+let n = "42" |> text.to-int try |> double
+n |> int.to-string |> print
+word tail() -> Int
+    4 |> double
+print(int.to-string(tail()))
+`
+	block := `
+word double(n: Int) -> Int
+    n + n
+
+let n = flow "42"
+    text.to-int try
+    double
+flow n
+    int.to-string
+    print
+word tail() -> Int
+    flow 4
+        double
+print(int.to-string(tail()))
+`
+	var interpreted bytes.Buffer
+	if err := Run("inline.zhex", inline, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatal(err)
+	}
+	want := interpreted.String()
+	if want != "84\n8\n" {
+		t.Fatalf("interpreter stdout = %q, want the pinned shape", want)
+	}
+	if got := assembleAndRun(t, watOf(t, inline)); got != want {
+		t.Fatalf("inline form stdout = %q, want interpreter's %q", got, want)
+	}
+	if got := assembleAndRun(t, watOf(t, block)); got != want {
+		t.Fatalf("block form stdout = %q, want interpreter's %q", got, want)
+	}
+}
+
 // Two all-named constructions in one word must not share temporaries: the
 // ctor key includes a per-construction id, otherwise the second struct.new
 // reads the first construction's locals at the wrong types (review S2).

@@ -127,7 +127,7 @@ func lex(file, source string) ([]token, error) {
 			}
 			if i+1 < len(runes) {
 				pair := string(runes[i : i+2])
-				if pair == "->" || pair == "==" || pair == "!=" || pair == "<=" || pair == ">=" {
+				if pair == "->" || pair == "==" || pair == "!=" || pair == "<=" || pair == ">=" || pair == "|>" {
 					i += 2
 					end := position{file: file, line: lineIndex + 1, column: i + 1}
 					tokens = append(tokens, token{kind: pair, text: pair, pos: pos, end: end})
