@@ -98,7 +98,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [file-size](https://desireco.github.io/zhex/errors.html#file-size): `file.size` could not get the size of the path: it is missing, or the process may not stat it.
 - [file-utf8](https://desireco.github.io/zhex/errors.html#file-utf8): A file's content is not valid UTF-8.
 - [file-write](https://desireco.github.io/zhex/errors.html#file-write): `file.write` could not open, write, or close the path; the message names the path, the failing phase, and the operating system's reason.
-- [flow-location](https://desireco.github.io/zhex/errors.html#flow-location): A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, in a loop or `flow` header, or in a block step line.
+- [flow-location](https://desireco.github.io/zhex/errors.html#flow-location): A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, or in a loop or `flow` header.
 - [flow-step](https://desireco.github.io/zhex/errors.html#flow-step): A `flow` block needs at least one step word.
 - [immutable-name](https://desireco.github.io/zhex/errors.html#immutable-name): A name defined with `let` cannot be reassigned.
 - [indentation](https://desireco.github.io/zhex/errors.html#indentation): A line's indent is not a multiple of four spaces, or it opens more than one level at once.

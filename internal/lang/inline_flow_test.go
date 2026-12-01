@@ -130,7 +130,6 @@ func TestInlineFlowForbiddenPositionsFail(t *testing.T) {
 		{"in a condition", "if 4 |> double\n    print(1)\n", 1},
 		{"in an index", "let xs = [1, 2]\nprint(xs[0 |> double])\n", 2},
 		{"after return", "word f() -> Int\n    return 4 |> double\n", 2},
-		{"first token of a block step line", "flow 4\n    |> double\n", 2},
 		{"after the flow keyword's seed", "flow 4 |> double\n", 1},
 		{"in a while condition", "while 4 |> double\n    print(1)\n", 1},
 		{"in a for-collection", "for x in [1] |> double\n    print(x)\n", 1},

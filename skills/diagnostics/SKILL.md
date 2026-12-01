@@ -398,9 +398,9 @@ Learn: https://desireco.github.io/zhex/errors.html#file-write
 
 ## flow-location
 
-A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, in a loop or `flow` header, or in a block step line.
+A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, or in a loop or `flow` header.
 
-Fix: Write the pipe as its own statement line or as the right-hand side of a binding or assignment, or use a `flow` block.
+Fix: Write the pipe as its own statement line or as the right-hand side of a binding or assignment, or use a `flow` block; inside one, `|>` separates a step line's steps.
 
 Learn: https://desireco.github.io/zhex/errors.html#flow-location
 
@@ -408,7 +408,7 @@ Learn: https://desireco.github.io/zhex/errors.html#flow-location
 
 A `flow` block needs at least one step word.
 
-Fix: Write one word per line; the first receives the seed value.
+Fix: Write one step per line — or several separated by `|>`; the first receives the seed value.
 
 Learn: https://desireco.github.io/zhex/errors.html#flow-step
 

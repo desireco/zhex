@@ -634,17 +634,35 @@ func (p *parser) parseWithClause(s *statement) {
 	}
 }
 
-// flowSteps reads one call-shaped step per line inside an already-verified
-// indent token, through the matching dedent.
+// flowSteps reads the block's step lines inside an already-verified indent
+// token, through the matching dedent.
 func (p *parser) flowSteps() []*expression {
 	p.take()
 	var steps []*expression
 	for !p.at("dedent") && !p.at("eof") {
-		steps = append(steps, p.flowStep())
+		steps = append(steps, p.stepLine()...)
 		p.require("newline")
 	}
 	p.require("dedent")
 	return steps
+}
+
+// stepLine reads one step line of a flow or with block: one or more
+// call-shaped steps separated by |> — a leading |> allowed — every segment
+// an ordinary step of the block, exactly as if it stood on its own line.
+func (p *parser) stepLine() []*expression {
+	var steps []*expression
+	pipe := p.accept("|>")
+	for {
+		if pipe && !p.at("name") {
+			panic(p.danglingPipe())
+		}
+		steps = append(steps, p.flowStep())
+		pipe = p.accept("|>")
+		if !pipe {
+			return steps
+		}
+	}
 }
 
 // flowStep reads one call-shaped step — a name, arguments in parentheses or
@@ -667,13 +685,19 @@ func (p *parser) flowStep() *expression {
 	return x
 }
 
+// danglingPipe is the flow-step diagnostic a |> without a following step
+// name raises — on a one-line flow and on a block step line alike.
+func (p *parser) danglingPipe() error {
+	return errorAt(p.current().pos, CodeFlowStep, "expected a step after |>")
+}
+
 // pipeSteps reads a one-line flow's steps: `|> step` per separator through
 // the end of the line. The seed was parsed as a whole expression already.
 func (p *parser) pipeSteps() []*expression {
 	var steps []*expression
 	for p.accept("|>") {
 		if !p.at("name") {
-			panic(errorAt(p.current().pos, CodeFlowStep, "expected a step after |>"))
+			panic(p.danglingPipe())
 		}
 		steps = append(steps, p.flowStep())
 	}
