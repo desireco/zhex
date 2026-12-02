@@ -472,6 +472,19 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			}
 			return result
 		}
+		if cd, fields, priv := s.checker.resolveConst(x.text); cd != nil {
+			if priv != nil {
+				if s.err == nil {
+					s.err = withHint(errorAt(x.pos, CodePrivateUse, "%q is private to module %q", cd.name, priv.name), fmt.Sprintf("remove the leading underscore in %s to export it", priv.path))
+				}
+				return freshType()
+			}
+			result := termFromType(cd.typ)
+			for _, field := range fields {
+				result = s.recordField(result, field, x.pos)
+			}
+			return result
+		}
 		if x.bare {
 			if word, _ := s.checker.resolveWord(x.text); word != nil || HostWord(x.text) {
 				return s.call(x, nil, checked)

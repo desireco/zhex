@@ -35,6 +35,11 @@ func (s *Session) Export() (string, error) {
 			out.WriteString(record.source)
 		}
 	}
+	for _, name := range s.constOrder {
+		if cd := s.consts[name]; cd != nil && cd.source != "" {
+			out.WriteString(cd.source)
+		}
+	}
 	for _, name := range s.wordOrder {
 		if w := s.words[name]; w != nil && w.host == nil && w.source != "" {
 			out.WriteString(w.source)

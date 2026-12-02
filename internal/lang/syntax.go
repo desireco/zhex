@@ -291,10 +291,32 @@ type use struct {
 	end  position // end of the module name, for the caret span
 }
 
+type constDecl struct {
+	name       string
+	module     string // owning module's use name; "" in the entry file and the REPL
+	pos        position
+	end        position
+	annotation valueType
+	typ        valueType
+	expr       *expression
+	val        value
+	state      int    // 0=unvisited, 1=visiting, 2=done (for cycle detection)
+	source     string // the declaration's source slice, for Session.Export
+	doc        string // ## doc lines directly above the const
+}
+
+func (c *constDecl) id() string {
+	if c.module == "" {
+		return c.name
+	}
+	return c.module + "." + c.name
+}
+
 // Program is a checked source file. Syntax, type checking, and execution are separate stages.
 type Program struct {
 	words   []*word
 	records []*recordType
+	consts  []*constDecl
 	uses    []use
 	body    []*statement
 	sources map[string]string  // every file in the program, keyed by path, for annotated errors
@@ -315,6 +337,7 @@ type expression struct {
 	typ               valueType
 	inputType         valueType
 	binding           *binding
+	constDecl         *constDecl
 	word              *word
 	record            *recordType
 	fields            []int

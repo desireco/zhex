@@ -2621,6 +2621,10 @@
     "extra": true
   },
   {
+    "type": "const",
+    "named": false
+  },
+  {
     "type": "elif",
     "named": false
   },

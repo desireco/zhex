@@ -268,6 +268,9 @@ func (c *checker) registerRecords(records []*recordType) error {
 					if module.words[variant.name] != nil {
 						return errorAt(module.words[variant.name].pos, CodeDuplicateName, "imported word conflicts with %s.%s", builtin.name, variant.name)
 					}
+					if module.consts[variant.name] != nil {
+						return errorAt(module.consts[variant.name].pos, CodeDuplicateName, "imported constant conflicts with %s.%s", builtin.name, variant.name)
+					}
 					for _, record := range module.recordOrder {
 						if record.name == variant.name {
 							return errorAt(record.pos, CodeDuplicateName, "imported type conflicts with %s.%s", builtin.name, variant.name)
@@ -278,7 +281,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 		}
 	}
 	for _, record := range records {
-		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Stack" || record.name == "Array" || record.name == "Result" || record.name == "InputError" || record.name == "ParseError" || record.name == "FileError" || record.name == "BufferError" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
+		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Stack" || record.name == "Array" || record.name == "Result" || record.name == "InputError" || record.name == "ParseError" || record.name == "FileError" || record.name == "BufferError" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.consts[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
 			return errorAt(record.pos, CodeDuplicateName, "type %q is invalid or already defined", record.name)
 		}
 		c.types.visible[record.name], c.types.visible[record.id()], c.types.all[record.id()] = record, record, record
@@ -311,6 +314,9 @@ func (c *checker) registerRecords(records []*recordType) error {
 				if module := c.modules[record.name]; module != nil {
 					if module.words[variant.name] != nil {
 						return errorAt(variant.pos, CodeDuplicateName, "variant %q conflicts with an imported word", variant.name)
+					}
+					if module.consts[variant.name] != nil {
+						return errorAt(variant.pos, CodeDuplicateName, "variant %q conflicts with an imported constant", variant.name)
 					}
 					for _, imported := range module.recordOrder {
 						if imported.name == variant.name {

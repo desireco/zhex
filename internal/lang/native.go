@@ -414,7 +414,10 @@ func (e *nativeEmitter) addType(t valueType) {
 		e.addType(result)
 		return
 	}
-	if _, args, ok := typeApplication(t); ok {
+	if base, args, ok := typeApplication(t); ok {
+		if record := e.allRecords[base]; record != nil {
+			e.addRecord(record)
+		}
 		for _, arg := range args {
 			e.addType(arg)
 		}
@@ -464,6 +467,9 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 	}
 	if x.record != nil {
 		e.addRecord(x.record)
+	}
+	if x.constDecl != nil {
+		e.addType(x.constDecl.typ)
 	}
 	e.walkExpression(x.left)
 	e.walkExpression(x.right)
@@ -1340,6 +1346,27 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 	if x.record != nil && x.record.choice {
 		return e.choiceConstructor(x.record, x.variant, nil, x)
 	}
+	if x.constDecl != nil {
+		base := e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
+		if len(x.fields) == 0 {
+			return base
+		}
+		if strings.HasPrefix(base, "&") {
+			base = "(" + base + ")"
+		}
+		record := x.constDecl.typ
+		for _, index := range x.fields {
+			r := e.byID[string(record)]
+			if r == nil || r.choice {
+				nativeFence(x.pos, "fields on "+string(record))
+			}
+			base = base + "." + e.recordFieldNames(r)[index]
+			if index < len(r.fields) {
+				record = r.fields[index].typ
+			}
+		}
+		return base
+	}
 	base := e.localName(x.binding.name)
 	if len(x.fields) == 0 {
 		return base
@@ -1358,9 +1385,61 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 	return base
 }
 
+// emitConstValue emits a folded compile-time constant value as a Go expression.
+func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) string {
+	switch typ {
+	case intType:
+		if v.number.Fits64() {
+			return fmt.Sprintf("zhexrt.I64(%d)", v.number.AsInt64())
+		}
+		return fmt.Sprintf("zhexrt.Int{Lo: %d, Hi: %d}", v.number.Lo, v.number.Hi)
+	case boolType:
+		if v.boolean {
+			return "true"
+		}
+		return "false"
+	case stringType:
+		return strconv.Quote(v.text)
+	}
+	if inner := e.optionInner(typ); inner != "" {
+		if v.choice.variant == 0 {
+			return fmt.Sprintf("zhexrt.None[%s]()", e.goType(pos, inner))
+		}
+		return fmt.Sprintf("zhexrt.Some(%s)", e.emitConstValue(pos, v.choice.fields[0], inner))
+	}
+	r := e.byID[string(typ)]
+	if r == nil {
+		nativeFence(pos, "constant of type "+string(typ))
+	}
+	name := e.packageName("t:"+r.id(), r.id())
+	if r.choice {
+		variant := v.choice.variant
+		vFields := r.variants[variant].fields
+		if len(vFields) == 0 {
+			return fmt.Sprintf("&%s{tag: %d}", name, variant)
+		}
+		names := e.recordFieldNames(r)
+		base := e.variantFieldBase(r, variant)
+		fields := make([]string, 0, len(vFields))
+		for i, f := range vFields {
+			fields = append(fields, fmt.Sprintf("%s: %s", names[base+i], e.emitConstValue(pos, v.choice.fields[i], f.typ)))
+		}
+		return fmt.Sprintf("&%s{tag: %d, %s}", name, variant, strings.Join(fields, ", "))
+	}
+	names := e.recordFieldNames(r)
+	fields := make([]string, 0, len(r.fields))
+	for i, f := range r.fields {
+		fields = append(fields, fmt.Sprintf("%s: %s", names[i], e.emitConstValue(pos, v.record.fields[i], f.typ)))
+	}
+	return fmt.Sprintf("&%s{%s}", name, strings.Join(fields, ", "))
+}
+
 // fieldExpr reads record fields off any receiver expression.
 func (e *nativeEmitter) fieldExpr(x *expression) string {
 	receiver := e.expr(x.left)
+	if len(x.fields) > 0 && strings.HasPrefix(receiver, "&") {
+		receiver = "(" + receiver + ")"
+	}
 	record := x.left.typ
 	for _, index := range x.fields {
 		r := e.byID[string(record)]

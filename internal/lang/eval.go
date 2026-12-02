@@ -514,7 +514,12 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if x.record != nil && x.record.choice {
 			return value{choice: &choiceValue{name: x.record.id() + "." + x.record.variants[x.variant].name, variant: x.variant}}, nil
 		}
-		v := env[x.binding]
+		var v value
+		if x.constDecl != nil {
+			v = x.constDecl.val
+		} else {
+			v = env[x.binding]
+		}
 		for _, index := range x.fields {
 			v = v.record.fields[index]
 		}

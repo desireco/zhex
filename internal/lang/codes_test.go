@@ -198,6 +198,10 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{code: "use-cycle", source: "use math\n", resolve: mapResolver(map[string]string{"math.zhex": "use math\n" + mathModule})},
 		{code: "module-body", source: "use math\n", resolve: mapResolver(map[string]string{"math.zhex": "print(1)\n"})},
 		{code: "private-use", source: "use math\nprint(math._wrap(1))\n", resolve: mapResolver(map[string]string{"math.zhex": privateMathModule})},
+		{code: "const-location", source: "word f() -> Int\n    const x = 1\n    x\n"},
+		{code: "const-cycle", source: "const a = b\nconst b = a\nprint(a)\n"},
+		{code: "const-expr", source: "word f() -> Int\n    1\nconst x = f()\nprint(x)\n"},
+		{code: "const-type", source: "const xs: List<Int> = [1]\nprint(1)\n"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			err := RunWithArgs("bad.zhex", tc.source, strings.NewReader(tc.input), &strings.Builder{}, nil, tc.args)

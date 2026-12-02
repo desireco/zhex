@@ -54,10 +54,11 @@ type watEmitter struct {
 	idCount int
 	skin    WatSkin
 
-	words    []*word
-	seenWord map[*word]bool
-	records  []*recordType
-	byID     map[string]*recordType
+	words      []*word
+	seenWord   map[*word]bool
+	records    []*recordType
+	byID       map[string]*recordType
+	allRecords map[string]*recordType
 
 	// per-function state
 	locals         []string
@@ -92,6 +93,10 @@ func (e *watEmitter) line(format string, args ...any) {
 func (e *watEmitter) collect() {
 	e.seenWord = map[*word]bool{}
 	e.byID = map[string]*recordType{}
+	e.allRecords = collectRecords(e.p.modules)
+	for _, r := range e.p.records {
+		e.allRecords[r.id()] = r
+	}
 	// The host-predeclared Json tree resolves like a user choice for match
 	// and constructor emission; its variant structs are prelude-owned, so it
 	// is never added to e.records (DESIGN-M3 §6).
@@ -103,8 +108,46 @@ func (e *watEmitter) collect() {
 		e.addWord(w)
 	}
 	e.walkStatements(e.p.body)
-	for i := 0; i < len(e.words); i++ {
-		e.walkStatements(e.words[i].body)
+	for wi, ri := 0, 0; wi < len(e.words) || ri < len(e.records); {
+		if wi < len(e.words) {
+			w := e.words[wi]
+			wi++
+			e.walkStatements(w.body)
+		}
+		if ri < len(e.records) {
+			r := e.records[ri]
+			ri++
+			for _, f := range r.fields {
+				e.addType(f.typ)
+			}
+			for _, v := range r.variants {
+				for _, f := range v.fields {
+					e.addType(f.typ)
+				}
+			}
+		}
+	}
+}
+
+func (e *watEmitter) addType(t valueType) {
+	if r := e.allRecords[string(t)]; r != nil {
+		e.addRecord(r)
+		return
+	}
+	if params, result, ok := functionTypeParts(t); ok {
+		for _, param := range params {
+			e.addType(param)
+		}
+		e.addType(result)
+		return
+	}
+	if base, args, ok := typeApplication(t); ok {
+		if r := e.allRecords[base]; r != nil {
+			e.addRecord(r)
+		}
+		for _, arg := range args {
+			e.addType(arg)
+		}
 	}
 }
 
@@ -145,6 +188,9 @@ func (e *watEmitter) walkExpr(x *expression) {
 	}
 	e.addWord(x.word)
 	e.addRecord(x.record)
+	if x.constDecl != nil {
+		e.addType(x.constDecl.typ)
+	}
 	e.walkExpr(x.left)
 	e.walkExpr(x.right)
 	for _, a := range x.args {
@@ -1202,6 +1248,28 @@ func (e *watEmitter) nameExpr(x *expression) {
 		e.line("struct.new " + watVariantName(x.record, x.variant))
 		return
 	}
+	if x.constDecl != nil {
+		e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
+		t := x.constDecl.typ
+		for at, idx := range x.fields {
+			r := e.byID[string(t)]
+			if r == nil || r.choice {
+				watFence(x.pos, string(t))
+			}
+			fieldType := r.fields[idx].typ
+			if at == len(x.fields)-1 {
+				if fieldType == unitType {
+					return // a Unit field carries no value
+				}
+				e.line("struct.get %s $f%d", watRecordName(r), idx)
+				e.assertNonNull(fieldType)
+				return
+			}
+			e.line("struct.get %s $f%d", watRecordName(r), idx)
+			t = fieldType
+		}
+		return
+	}
 	name := e.local(x.binding)
 	if name == "" {
 		return // Unit binding
@@ -1226,6 +1294,54 @@ func (e *watEmitter) nameExpr(x *expression) {
 		e.line("struct.get %s $f%d", watRecordName(r), idx)
 		t = fieldType
 	}
+}
+
+// emitConstValue pushes a folded compile-time constant value onto the stack.
+func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
+	switch typ {
+	case intType:
+		if !v.number.Fits64() {
+			watFence(pos, "integers beyond the signed 64-bit range")
+		}
+		e.line("i64.const %d", v.number.AsInt64())
+		return
+	case boolType:
+		if v.boolean {
+			e.line("i32.const 1")
+		} else {
+			e.line("i32.const 0")
+		}
+		return
+	case stringType:
+		e.stringConst(v.text)
+		return
+	}
+	if base, args, ok := typeApplication(typ); ok && base == "Option" && len(args) == 1 {
+		if v.choice.variant == 0 {
+			e.line("struct.new " + watTypeNone)
+			return
+		}
+		e.emitConstValue(pos, v.choice.fields[0], args[0])
+		e.line("struct.new " + watSomeType(watSpecOf(args[0])))
+		return
+	}
+	r := e.byID[string(typ)]
+	if r == nil {
+		watFence(pos, string(typ))
+	}
+	if r.choice {
+		variant := v.choice.variant
+		e.variantPadding(variant)
+		for i, f := range r.variants[variant].fields {
+			e.emitConstValue(pos, v.choice.fields[i], f.typ)
+		}
+		e.line("struct.new " + watVariantName(r, variant))
+		return
+	}
+	for i, f := range r.fields {
+		e.emitConstValue(pos, v.record.fields[i], f.typ)
+	}
+	e.line("struct.new " + watRecordName(r))
 }
 
 // variantPadding pushes variant i's leading i64 padding and discriminant.

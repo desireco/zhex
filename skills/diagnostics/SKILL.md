@@ -210,6 +210,38 @@ Fix: Zhex reads UTF-8 text; supply the input as UTF-8.
 
 Learn: https://desireco.github.io/zhex/errors.html#console-utf8
 
+## const-cycle
+
+A `const` declaration depends on itself, directly or through other constants.
+
+Fix: Break the cycle so every constant evaluates from already-defined values.
+
+Learn: https://desireco.github.io/zhex/errors.html#const-cycle
+
+## const-expr
+
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), and value-only record or choice constructors.
+
+Fix: Move calls, collections, control flow, or runtime bindings into a `word` or `let`.
+
+Learn: https://desireco.github.io/zhex/errors.html#const-expr
+
+## const-location
+
+`const` declarations are only allowed at the top level of a file or module, alongside `word`, `type`, and `use`.
+
+Fix: Move the declaration to the top level, or use `let` for a local binding inside a word or block.
+
+Learn: https://desireco.github.io/zhex/errors.html#const-location
+
+## const-type
+
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
+
+Fix: Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
+
+Learn: https://desireco.github.io/zhex/errors.html#const-type
+
 ## date-parse
 
 A date string is invalid.

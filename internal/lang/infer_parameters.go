@@ -4,6 +4,7 @@ import "strings"
 
 type inferenceSession struct {
 	words   map[string]*word
+	consts  map[string]*constDecl
 	records map[string]*recordType
 	scope   *scope
 	uses    []string
@@ -68,19 +69,25 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		return nil
 	}
 	for _, m := range order {
-		c := &checker{module: m.name, words: m.words, uses: m.uses, modules: modules, types: namedTypeRegistry{all: all}}
+		c := &checker{module: m.name, words: m.words, consts: make(map[string]*constDecl), uses: m.uses, modules: modules, types: namedTypeRegistry{all: all}}
 		c.types.visible = c.importedRecords(m.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return err
 		}
+		if err := c.registerConsts(m.constOrder); err != nil {
+			return err
+		}
 		if err := c.checkAdopted(m.uses); err != nil {
+			return err
+		}
+		if err := c.checkConsts(m.constOrder); err != nil {
 			return err
 		}
 		if err := prepare(c, m.order); err != nil {
 			return err
 		}
 	}
-	c := &checker{words: map[string]*word{}, uses: useNames(p), modules: modules, types: namedTypeRegistry{all: all}}
+	c := &checker{words: map[string]*word{}, consts: map[string]*constDecl{}, uses: useNames(p), modules: modules, types: namedTypeRegistry{all: all}}
 	if session != nil {
 		c.uses = session.uses
 		for name, w := range session.words {
@@ -88,6 +95,9 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		}
 		for _, w := range p.words {
 			delete(c.words, w.name)
+		}
+		for name, cd := range session.consts {
+			c.consts[name] = cd
 		}
 	}
 	c.types.visible = c.importedRecords(c.uses)
@@ -102,10 +112,16 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 	if err := c.register(p.words); err != nil {
 		return err
 	}
+	if err := c.registerConsts(p.consts); err != nil {
+		return err
+	}
 	if session == nil {
 		if err := c.checkAdopted(c.uses); err != nil {
 			return err
 		}
+	}
+	if err := c.checkConsts(p.consts); err != nil {
+		return err
 	}
 	if err := prepare(c, p.words); err != nil {
 		return err

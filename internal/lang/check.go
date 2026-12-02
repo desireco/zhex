@@ -47,6 +47,7 @@ func (s *scope) define(pos position, name string, typ valueType, mutable bool) (
 // view from the REPL's accumulated words and modules.
 type checker struct {
 	words          map[string]*word
+	consts         map[string]*constDecl
 	types          namedTypeRegistry
 	modules        map[string]*module
 	uses           []string
@@ -143,7 +144,8 @@ func (c *checker) wordNames() []string {
 
 // unknownNameHint keeps callable suggestions consistent across checking passes.
 func (c *checker) unknownNameHint(name string, names []string) string {
-	hint := nameHint(name, append(names, c.wordNames()...))
+	candidates := append(append(append([]string{}, names...), c.constNames()...), c.wordNames()...)
+	hint := nameHint(name, candidates)
 	if word, private := c.resolveWord(name); word != nil && private == nil {
 		args := "..."
 		if len(word.params) == 0 {
@@ -174,6 +176,8 @@ type module struct {
 	path        string
 	words       map[string]*word
 	order       []*word // source order, so the first broken body reports first
+	consts      map[string]*constDecl
+	constOrder  []*constDecl
 	recordOrder []*recordType
 	uses        []string
 }
@@ -220,12 +224,18 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 	c := &checker{words: make(map[string]*word), modules: modules, types: namedTypeRegistry{all: allRecords}}
 	// Modules check in load order — dependencies first — and the entry last.
 	for _, m := range order {
-		c.module, c.words, c.uses = m.name, m.words, m.uses
+		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), m.uses
 		c.types.visible = c.importedRecords(m.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
+		if err := c.registerConsts(m.constOrder); err != nil {
+			return nil, annotateSource(err, sources)
+		}
 		if err := c.checkAdopted(m.uses); err != nil {
+			return nil, annotateSource(err, sources)
+		}
+		if err := c.checkConsts(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkWords(m.order); err != nil {
@@ -235,12 +245,15 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 			return nil, annotateSource(err, sources)
 		}
 	}
-	c.module, c.words, c.uses = "", make(map[string]*word), useNames(p)
+	c.module, c.words, c.consts, c.uses = "", make(map[string]*word), make(map[string]*constDecl), useNames(p)
 	c.types.visible = c.importedRecords(c.uses)
 	if err = c.registerRecords(p.records); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	if err = c.register(p.words); err != nil {
+		return nil, annotateSource(err, sources)
+	}
+	if err = c.registerConsts(p.consts); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	if len(p.body) == 0 {
@@ -249,6 +262,9 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		}
 	}
 	if err = c.checkAdopted(useNames(p)); err != nil {
+		return nil, annotateSource(err, sources)
+	}
+	if err = c.checkConsts(p.consts); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	c.inferenceBody, c.inferenceScope = p.body, newScope(nil)
@@ -353,10 +369,18 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 					"imported files declare words only; move the statements into the file you run"),
 					"move the run logic into a zero-argument word main in the file you run — zhex run and zhex compile invoke it as the entry point"), mp.body[0].pos, mp.body[0].expr.end)
 			}
-			m := &module{name: u.name, path: src.Path, words: make(map[string]*word)}
+			m := &module{name: u.name, path: src.Path, words: make(map[string]*word), consts: make(map[string]*constDecl)}
 			for _, record := range mp.records {
 				record.module = m.name
 				m.recordOrder = append(m.recordOrder, record)
+			}
+			for _, cd := range mp.consts {
+				if m.consts[cd.name] != nil {
+					return errorAt(cd.pos, CodeDuplicateName, "constant %q is already defined", cd.name)
+				}
+				cd.module = u.name
+				m.consts[cd.name] = cd
+				m.constOrder = append(m.constOrder, cd)
 			}
 			for _, w := range mp.words {
 				if m.words[w.name] != nil || HostWord(w.name) {
@@ -448,6 +472,17 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 	if err := c.register(p.words); err != nil {
 		return "", err
 	}
+	for _, cd := range p.consts {
+		if top != nil && top.find(cd.name) != nil {
+			return "", errorAt(cd.pos, CodeDuplicateName, "constant %q conflicts with an existing name", cd.name)
+		}
+	}
+	if err := c.registerConsts(p.consts); err != nil {
+		return "", err
+	}
+	if err := c.checkConsts(p.consts); err != nil {
+		return "", err
+	}
 	c.inferenceBody, c.inferenceScope = p.body, top
 	if err := c.checkWords(p.words); err != nil {
 		return "", err
@@ -458,12 +493,20 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 	return c.block(p.body, top, true)
 }
 
+// define binds a local name in s, rejecting shadowing of any module constant.
+func (c *checker) define(s *scope, pos position, name string, typ valueType, mutable bool) (*binding, error) {
+	if c.consts[name] != nil {
+		return nil, errorAt(pos, CodeDuplicateName, "name %q is already defined as a constant", name)
+	}
+	return s.define(pos, name, typ, mutable)
+}
+
 // register adds a file's own words to the current view, rejecting
 // duplicates and host collisions.
 func (c *checker) register(words []*word) error {
 	for _, w := range words {
 		variant, _ := c.resolveVariant(w.name)
-		if c.words[w.name] != nil || c.types.visible[w.name] != nil || variant != nil || HostWord(w.name) {
+		if c.words[w.name] != nil || c.consts[w.name] != nil || c.types.visible[w.name] != nil || variant != nil || HostWord(w.name) {
 			return errorAt(w.pos, CodeDuplicateWord, "word %q is already defined", w.name)
 		}
 		c.words[w.name] = w
@@ -568,7 +611,7 @@ func (c *checker) checkWords(words []*word) error {
 		env := newScope(nil)
 		for i := range w.params {
 			param := &w.params[i]
-			binding, err := env.define(param.pos, param.name, param.typ, false)
+			binding, err := c.define(env, param.pos, param.name, param.typ, false)
 			if err != nil {
 				return err
 			}
@@ -606,6 +649,14 @@ func (c *checker) checkAdopted(uses []string) error {
 			}
 			if own := c.words[m.name+"."+w.name]; own != nil {
 				return errorAt(own.pos, CodeDuplicateWord, "word %q is already defined", m.name+"."+w.name)
+			}
+		}
+		for _, cd := range m.constOrder {
+			if strings.HasPrefix(cd.name, "_") {
+				continue
+			}
+			if own := c.words[m.name+"."+cd.name]; own != nil {
+				return errorAt(own.pos, CodeDuplicateWord, "word %q is already defined", m.name+"."+cd.name)
 			}
 		}
 	}
@@ -885,7 +936,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if s.annotation != "" && s.annotation != typ {
 			return "", withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
 		}
-		s.binding, err = env.define(s.pos, s.name, typ, s.kind == "var")
+		s.binding, err = c.define(env, s.pos, s.name, typ, s.kind == "var")
 		if err == nil {
 			s.binding.origin = originOf(s.expr)
 			if typ == errorType && s.expr.binding != nil {
@@ -899,7 +950,15 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	case "assign":
 		s.binding = env.find(s.name)
 		if s.binding == nil {
-			return "", withHint(errorAt(s.pos, CodeUnknownName, "unknown name %q", s.name), nameHint(s.name, append(env.names(), c.wordNames()...)))
+			if cd, fields, priv := c.resolveConst(s.name); cd != nil {
+				if priv != nil {
+					return "", withHint(errorAt(s.pos, CodePrivateUse, "%q is private to module %q", cd.name, priv.name), fmt.Sprintf("remove the leading underscore in %s to export it", priv.path))
+				}
+				if len(fields) == 0 {
+					return "", errorAt(s.pos, CodeImmutableName, "cannot assign to constant %q", s.name)
+				}
+			}
+			return "", withHint(errorAt(s.pos, CodeUnknownName, "unknown name %q", s.name), nameHint(s.name, append(append(env.names(), c.constNames()...), c.wordNames()...)))
 		}
 		if !s.binding.mutable {
 			return "", errorAt(s.pos, CodeImmutableName, "cannot assign to immutable name %q", s.name)
@@ -956,7 +1015,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return "", errorAt(s.pos, CodeRangeType, "range bounds must have type Int")
 		}
 		inner := newScope(env)
-		s.binding, err = inner.define(s.pos, s.name, intType, false)
+		s.binding, err = c.define(inner, s.pos, s.name, intType, false)
 		if err != nil {
 			return "", err
 		}
@@ -987,12 +1046,12 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				first = "List<Int>"
 			}
 		}
-		s.binding, err = inner.define(s.pos, s.name, first, false)
+		s.binding, err = c.define(inner, s.pos, s.name, first, false)
 		if err != nil {
 			return "", err
 		}
 		if s.secondName != "" {
-			s.secondBinding, err = inner.define(s.pos, s.secondName, element, false)
+			s.secondBinding, err = c.define(inner, s.pos, s.secondName, element, false)
 			if err != nil {
 				return "", err
 			}
@@ -1007,7 +1066,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return "", errorAt(s.pos, CodeRangeType, "file.stream path must have type String")
 		}
 		inner := newScope(env)
-		s.binding, err = inner.define(s.pos, s.name, stringType, false)
+		s.binding, err = c.define(inner, s.pos, s.name, stringType, false)
 		if err != nil {
 			return "", err
 		}
@@ -1353,6 +1412,34 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				}
 			}
 		}
+		if x.binding == nil {
+			if cd, fields, priv := c.resolveConst(x.text); cd != nil {
+				if priv != nil {
+					return "", withHint(errorAt(x.pos, CodePrivateUse, "%q is private to module %q", cd.name, priv.name), fmt.Sprintf("remove the leading underscore in %s to export it", priv.path))
+				}
+				typ := cd.typ
+				x.constDecl = cd
+				x.fields = nil
+				for _, part := range fields {
+					record := c.types.all[string(typ)]
+					index := -1
+					if record != nil && !record.choice && !record.alias {
+						for i, field := range record.fields {
+							if field.name == part {
+								index, typ = i, field.typ
+								break
+							}
+						}
+					}
+					if index < 0 {
+						return "", errorAt(x.pos, CodeUnknownName, "type %s has no field %q", typ, part)
+					}
+					x.fields = append(x.fields, index)
+				}
+				x.typ = typ
+				return typ, nil
+			}
+		}
 		if x.binding == nil && x.bare {
 			if word, _ := c.resolveWord(x.text); word != nil || HostWord(x.text) {
 				x.kind = "call"
@@ -1602,7 +1689,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					if strings.Contains(name, ".") {
 						return "", errorAt(arm.pos, CodeExpectedName, "case binding must be a simple name")
 					}
-					b, err := scope.define(arm.pos, name, fields[n].typ, false)
+					b, err := c.define(scope, arm.pos, name, fields[n].typ, false)
 					if err != nil {
 						return "", err
 					}
@@ -1684,7 +1771,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 		handler := newScope(env)
 		if x.text != "" {
-			x.binding, err = handler.define(x.pos, x.text, errorType, false)
+			x.binding, err = c.define(handler, x.pos, x.text, errorType, false)
 			if err != nil {
 				return "", err
 			}

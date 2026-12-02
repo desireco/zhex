@@ -398,3 +398,19 @@ A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of it
 ## not-available-in-build
 
 The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet; the browser engine build has no filesystem or console arguments (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+
+## const-location
+
+`const` declarations are only allowed at the top level of a file or module, alongside `word`, `type`, and `use`. Move the declaration to the top level, or use `let` for a local binding inside a word or block.
+
+## const-cycle
+
+A `const` declaration depends on itself, directly or through other constants. Break the cycle so every constant evaluates from already-defined values.
+
+## const-expr
+
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), and value-only record or choice constructors. Move calls, collections, control flow, or runtime bindings into a `word` or `let`.
+
+## const-type
+
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.

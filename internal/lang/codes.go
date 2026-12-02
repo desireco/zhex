@@ -95,6 +95,11 @@ const (
 	CodeModuleBody  Code = "module-body"
 	CodePrivateUse  Code = "private-use"
 
+	CodeConstLocation Code = "const-location"
+	CodeConstCycle    Code = "const-cycle"
+	CodeConstExpr     Code = "const-expr"
+	CodeConstType     Code = "const-type"
+
 	CodeIntegerOverflow  Code = "integer-overflow"
 	CodeDivisionZero     Code = "division-zero"
 	CodeIntShiftCount    Code = "int-shift-count"
@@ -152,6 +157,7 @@ var diagnosticCodes = []Code{
 	CodeCompareType, CodeOrderingType, CodeAdditionType, CodeArithmeticType, CodeArgumentCount, CodeArgumentType,
 	CodeUnknownWord, CodePrintType, CodeRangeContext, CodeMainParameters,
 	CodeUseMissing, CodeUseCycle, CodeUseReserved, CodeUseLocation, CodeModuleBody, CodePrivateUse,
+	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
 	CodeConsoleOutput, CodeConsoleInput, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange,
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileBytesRange, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileMakeFolder, CodeFileDelete, CodeFileDeleteFolder, CodeFileMove, CodeEnvRead, CodeEnvParse, CodeArgumentMissing,

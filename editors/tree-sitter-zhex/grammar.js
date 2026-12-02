@@ -26,7 +26,7 @@ module.exports = grammar({
     function_type: $ => seq(group($, '(', ')', $.type), '->', choice($.type, $.result_type)),
     error_type: _ => choice('InputError', 'ParseError', 'FileError', 'BufferError', 'Error'),
     result_type: $ => seq('Result', '<', $.type, ',', $.error_type, '>'),
-    binding: $ => seq(choice('let', 'var'), field('name', $.identifier), optional(seq(':', $.type)), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
+    binding: $ => seq(choice('let', 'var', 'const'), field('name', $.identifier), optional(seq(':', $.type)), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     indexed_assignment: $ => seq($.index_expression, '=', $._expression),
     assignment: $ => seq(field('name', $.identifier), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     if_header: $ => seq('if', $._expression),

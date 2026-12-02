@@ -52,6 +52,8 @@ func parse(file, source string) (program *Program, err error) {
 			program.records = append(program.records, p.parseRecord())
 		} else if p.at("word") {
 			program.words = append(program.words, p.parseWord())
+		} else if p.at("const") {
+			program.consts = append(program.consts, p.parseConst())
 		} else if p.at("use") && p.depth == 0 {
 			program.uses = append(program.uses, p.parseUse())
 		} else {
@@ -191,7 +193,7 @@ func (p *parser) startsLine(i int) bool {
 // Reserved reports whether name is a Zhex keyword.
 func Reserved(name string) bool {
 	switch name {
-	case "word", "type", "record", "choice", "match", "case", "use", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "and", "or", "not", "true", "false":
+	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "and", "or", "not", "true", "false":
 		return true
 	}
 	return false
@@ -216,6 +218,30 @@ func (p *parser) parseUse() use {
 	}
 	p.require("newline")
 	return use{name: n.text, pos: t.pos, end: n.end}
+}
+
+// parseConst reads a top-level constant declaration: const name [: Type] = expr.
+func (p *parser) parseConst() *constDecl {
+	start := p.require("const")
+	doc, sliceStart := p.wordDoc(start.pos)
+	n := p.name()
+	var annotation valueType
+	if p.accept(":") {
+		annotation = p.parseType()
+	}
+	p.require("=")
+	expr := p.statementExpression(false)
+	expr = p.fusedWithStatementValue(expr)
+	end := p.lastEnd()
+	return &constDecl{
+		name:       n.text,
+		pos:        n.pos,
+		end:        end,
+		annotation: annotation,
+		expr:       expr,
+		source:     p.definitionSource(sliceStart, end),
+		doc:        doc,
+	}
 }
 
 func (p *parser) parseType() valueType {
@@ -484,6 +510,14 @@ func (p *parser) parseStatement() *statement {
 	if p.at("use") {
 		err := withHint(errorAt(t.pos, CodeUseLocation, "use is only allowed at the top level"),
 			"move the use statement to the top level of the file")
+		if next := p.tokens[p.index+1]; next.kind == "name" {
+			err = withSpanRange(err, t.pos, next.end)
+		}
+		panic(err)
+	}
+	if p.at("const") {
+		err := withHint(errorAt(t.pos, CodeConstLocation, "const is only allowed at the top level"),
+			"move the const declaration to the top level of the file, or use let for a local binding")
 		if next := p.tokens[p.index+1]; next.kind == "name" {
 			err = withSpanRange(err, t.pos, next.end)
 		}

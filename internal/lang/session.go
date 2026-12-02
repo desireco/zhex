@@ -67,6 +67,7 @@ type Session struct {
 	trace       io.Writer // nil disables the JSONL step-event stream
 	scope       *scope
 	records     map[string]*recordType
+	consts      map[string]*constDecl
 	words       map[string]*word   // own words plus adopted words under qualified names
 	modules     map[string]*module // adopted modules, keyed by use name
 	uses        []string           // the names use directives named directly; a module's own imports do not count
@@ -77,6 +78,7 @@ type Session struct {
 	active      []*scope // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
 	seam        bool     // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
 	recordOrder []string // session-declared type names in adoption order, for Export
+	constOrder  []string // session-declared const names in adoption order, for Export
 	wordOrder   []string // own word names in adoption order, for Export
 }
 
@@ -97,6 +99,7 @@ func NewSession(input io.Reader, output, trace io.Writer, resolve func(name stri
 		trace:       trace,
 		scope:       newScope(nil),
 		records:     make(map[string]*recordType),
+		consts:      make(map[string]*constDecl),
 		words:       make(map[string]*word),
 		modules:     make(map[string]*module),
 		sources:     make(map[string]string),
@@ -197,7 +200,11 @@ func (s *Session) Enter(source string) (string, error) {
 	for _, record := range s.records {
 		all[record.id()] = record
 	}
-	c := checker{words: words, types: namedTypeRegistry{visible: records, all: all}, modules: modules, uses: uses}
+	consts := make(map[string]*constDecl, len(s.consts)+len(p.consts))
+	for name, cd := range s.consts {
+		consts[name] = cd
+	}
+	c := checker{words: words, consts: consts, types: namedTypeRegistry{visible: records, all: all}, modules: modules, uses: uses}
 	env := newScope(s.scope)
 	s.active = append(s.active, env)
 	// pop leaves the active stack before this entry's own prune, so a failed
@@ -244,11 +251,17 @@ func (s *Session) Enter(source string) (string, error) {
 	// modules, or names while this entry ran, and the entry's own definitions
 	// win on collision. The order slices record this entry's additions.
 	s.words = s.mergeWords(p, fresh, modules)
+	s.consts = s.mergeConsts(p)
 	s.records = s.mergeRecords(p, fresh, modules)
 	s.modules = s.mergeModules(modules)
 	s.uses = s.mergeUses(fresh)
 	s.sources = s.mergeSources(sources, source)
 	s.adoptScope(env)
+	for _, cd := range p.consts {
+		if !containsName(s.constOrder, cd.name) {
+			s.constOrder = append(s.constOrder, cd.name)
+		}
+	}
 	for _, w := range p.words {
 		if !containsName(s.wordOrder, w.name) {
 			s.wordOrder = append(s.wordOrder, w.name)
@@ -284,6 +297,18 @@ func (s *Session) mergeWords(p *Program, fresh []use, modules map[string]*module
 				}
 			}
 		}
+	}
+	return merged
+}
+
+// mergeConsts layers this entry's declared constants over the current session constants.
+func (s *Session) mergeConsts(p *Program) map[string]*constDecl {
+	merged := make(map[string]*constDecl, len(s.consts)+len(p.consts))
+	for name, cd := range s.consts {
+		merged[name] = cd
+	}
+	for _, cd := range p.consts {
+		merged[cd.name] = cd
 	}
 	return merged
 }
@@ -431,7 +456,7 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	for _, use := range fresh {
 		uses = append(uses, use.name)
 	}
-	context := &inferenceSession{words: words, records: s.records, scope: s.scope, uses: uses}
+	context := &inferenceSession{words: words, consts: s.consts, records: s.records, scope: s.scope, uses: uses}
 	if err := inferModuleParameters(p, modules, order, context); err != nil {
 		return nil, annotateSource(err, sources)
 	}
@@ -444,12 +469,18 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	}
 	c := &checker{modules: modules, types: namedTypeRegistry{all: allRecords}}
 	for _, m := range order {
-		c.module, c.words, c.uses = m.name, m.words, m.uses
+		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), m.uses
 		c.types.visible = c.importedRecords(m.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
+		if err := c.registerConsts(m.constOrder); err != nil {
+			return nil, annotateSource(err, sources)
+		}
 		if err := c.checkAdopted(m.uses); err != nil {
+			return nil, annotateSource(err, sources)
+		}
+		if err := c.checkConsts(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkWords(m.order); err != nil {
