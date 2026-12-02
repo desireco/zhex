@@ -24,12 +24,15 @@ word _count(counts: Map<Int, Int>, id: Int) -> Int
         case Option.None
             0
 
-## Rank distinct IDs from least to most frequent, in first-seen order for ties.
-word rank-by-frequency(ids: List<Int>) -> List<Int>
+word _frequencies(ids: List<Int>) -> Map<Int, Int>
     let counts: Map<Int, Int> = {}
     for id in ids
         counts[id] = _count(counts, id) + 1
+    counts
 
+## Rank distinct IDs from least to most frequent, in first-seen order for ties.
+word rank-by-frequency(ids: List<Int>) -> List<Int>
+    let counts = _frequencies(ids)
     if map.length(counts) < 3
         console.fail("Expected at least three distinct container IDs")
 
