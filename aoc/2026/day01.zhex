@@ -4,25 +4,56 @@
 
 ## Parse newline-separated container IDs into a list of integers.
 word parse(text: String) -> List<Int>
-    []
+    let ids: List<Int> = []
+    for line in text.split(text, "\n")
+        let trimmed = text.trim(line)
+        if trimmed != ""
+            let id = text.to-int(trimmed) catch console.fail("Invalid container ID: " + trimmed)
+            list.append(ids, id)
+    ids
+
+word _count(counts: Map<Int, Int>, id: Int) -> Int
+    match counts[id]
+        case Option.Some(count)
+            count
+        case Option.None
+            0
+
+word _top-three(ids: List<Int>) -> List<Int>
+    let counts: Map<Int, Int> = {}
+    for id in ids
+        counts[id] = _count(counts, id) + 1
+
+    let distinct = map.length(counts)
+    if distinct < 3
+        console.fail("Expected at least three distinct container IDs")
+
+    let ranked = list.sort-by(map.keys(counts), _count(counts, _))
+    [ranked[distinct - 1], ranked[distinct - 2], ranked[distinct - 3]]
+
+word _multiply(ids: List<Int>) -> Int
+    ids[0] * ids[1] * ids[2]
 
 ## Multiply the three most common IDs in the list.
 word part-one(ids: List<Int>) -> Int
-    0
+    _multiply(_top-three(ids))
+
+word _print-part-one(ids: List<Int>) -> Unit
+    let labels = list.map(ids, int.to-string(_))
+    print("Top 3 IDs: " + text.join(labels, ", "))
+    print(text.join(labels, " * ") + " = " + _multiply(ids))
 
 word load-input() -> String
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    let end-of-input = "~end-of-input~"
+    var line = read-line("") catch (end-of-input)
+    while line != end-of-input
+        buffer.add-line(input, line)
+        line = read-line("") catch (end-of-input)
     buffer.to-text(input)
 
 word main()
     flow load-input()
         parse
-        part-one
-        print
+        _top-three
+        _print-part-one
