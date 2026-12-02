@@ -6,11 +6,15 @@
 ## Parse newline-separated container IDs into a list of integers.
 word parse(text: String) -> List<Int>
     let ids: List<Int> = []
-    for line in text.split(text, "\n")
-        let trimmed = text.trim(line)
-        if trimmed != ""
-            let id = text.to-int(trimmed) catch console.fail("Invalid container ID: " + trimmed)
-            list.append(ids, id)
+    flow text
+        text.split "\n"
+        list.fold(ids, _append-id(_, _))
+
+word _append-id(ids: List<Int>, line: String) -> List<Int>
+    let trimmed = text.trim(line)
+    if trimmed != ""
+        let id = text.to-int(trimmed) catch console.fail("Invalid container ID: " + trimmed)
+        list.append(ids, id)
     ids
 
 word _count(counts: Map<Int, Int>, id: Int) -> Int
