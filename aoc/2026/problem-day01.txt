@@ -1,0 +1,105 @@
+Advent of Code 2026 — Day 1: Dusty Shed
+Link: https://adventofcode.com/2026/day/1
+
+====================================================================
+PROBLEM (Part 1 — own-words summary)
+====================================================================
+
+In a dusty shed, Elves are loading a Christmas train with supplies.
+Six kinds of items still need to be found and loaded. Every crate,
+tank, box, and bin is labeled with a numeric ID for the kind of item
+inside, but the list mapping IDs to item names was lost.
+
+You are given a list of container ID numbers, one integer per line.
+An Elf remembers there were lots of apparatuses, gizmos, and
+contraptions — so those three item types are the three most common
+IDs in the list.
+
+Goal:
+  1. Count how many times each ID appears in the input list.
+  2. Find the three IDs with the highest counts.
+  3. Multiply those three IDs together and return the product.
+
+(Part 2 unlocks on adventofcode.com after submitting Part 1.)
+
+====================================================================
+SMALL PRACTICE SAMPLE (also saved in samples/day01-small.txt)
+====================================================================
+
+10
+20
+10
+30
+10
+20
+40
+30
+
+Counts:
+  10 -> 3 times
+  20 -> 2 times
+  30 -> 2 times
+  40 -> 1 time
+
+Top 3 IDs: 10, 20, 30
+Expected answer: 10 * 20 * 30 = 6000
+
+====================================================================
+OFFICIAL EXAMPLE DATA (also saved in samples/day01.txt)
+====================================================================
+
+57
+57
+55
+57
+76
+78
+57
+45
+43
+78
+43
+76
+43
+78
+57
+45
+57
+76
+43
+43
+76
+
+Counts (21 lines total):
+  57 -> 6 times   <-- top 3
+  43 -> 5 times   <-- top 3
+  76 -> 4 times   <-- top 3
+  78 -> 3 times
+  45 -> 2 times
+  55 -> 1 time
+
+Top 3 IDs: 57, 43, 76
+Expected answer: 57 * 43 * 76 = 186276
+
+====================================================================
+HOW TO RUN LOCALLY
+====================================================================
+
+Run tests:
+  bin/zhex test aoc/2026/day01.test.zhex
+
+Run on the small sample file:
+  bin/zhex run aoc/2026/day01.zhex < aoc/2026/samples/day01-small.txt
+
+Run on the official sample file:
+  bin/zhex run aoc/2026/day01.zhex < aoc/2026/samples/day01.txt
+
+Run on your personal puzzle input (saved in data/day01.txt):
+  bin/zhex run aoc/2026/day01.zhex < aoc/2026/data/day01.txt
+
+Getting your personal puzzle input (once; needs your AoC login):
+  https://adventofcode.com/2026/day/1/input only answers a logged-in session,
+  so download it with your session cookie (browser dev tools -> Application ->
+  Cookies -> adventofcode.com -> "session"):
+    curl -s --cookie "session=PASTE-YOURS" https://adventofcode.com/2026/day/1/input -o aoc/2026/data/day01.txt
+  The data folder is in .gitignore: personal inputs are never committed.

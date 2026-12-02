@@ -1,0 +1,28 @@
+# Advent of Code 2026, day 1 — Dusty Shed.
+# Each input line is a container ID number.
+# Part 1: find the three most common IDs and multiply them together.
+
+## Parse newline-separated container IDs into a list of integers.
+word parse(text: String) -> List<Int>
+    []
+
+## Multiply the three most common IDs in the list.
+word part-one(ids: List<Int>) -> Int
+    0
+
+word load-input() -> String
+    let input = buffer.new()
+    var done = false
+    while not done
+        let line = read-line("") catch "~end-of-input~"
+        if line == "~end-of-input~"
+            done = true
+        else
+            buffer.add-line(input, line)
+    buffer.to-text(input)
+
+word main()
+    flow load-input()
+        parse
+        part-one
+        print
