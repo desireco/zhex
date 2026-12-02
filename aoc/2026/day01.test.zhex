@@ -20,7 +20,11 @@ word test-part-two-small()
 
 word test-parse-sample()
     let ids = day01.parse(_sample-input())
-    check.equal(list.length(ids), 21)
+    check.equal(ids, [
+        57, 57, 55, 57, 76, 78, 57,
+        45, 43, 78, 43, 76, 43, 78,
+        57, 45, 57, 76, 43, 43, 76
+    ])
 
 word test-part-one-sample()
     let ids = day01.parse(_sample-input())
