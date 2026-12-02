@@ -1,9 +1,8 @@
 use day11
-use test
 
-let sample = "...#......\n.......#..\n#.........\n..........\n......#...\n.#........\n.........#\n..........\n.......#..\n#...#....."
-let universe = day11.parse(sample)
+word test-day11()
+    let sample = "...#......\n.......#..\n#.........\n..........\n......#...\n.#........\n.........#\n..........\n.......#..\n#...#....."
+    let universe = day11.parse(sample)
 
-test.check(day11.part-one(universe) == 374, "day 11 part 1")
-test.check(day11.part-two(universe) == 82000210, "day 11 part 2")
-print "day 11 tests passed"
+    check.equal(day11.part-one(universe), 374, "day 11 part 1")
+    check.equal(day11.part-two(universe), 82000210, "day 11 part 2")

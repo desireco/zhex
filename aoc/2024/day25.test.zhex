@@ -1,9 +1,8 @@
 use day25
-use test
 
-let sample = "#####\n.####\n.####\n.####\n.#.#.\n.#...\n.....\n\n#####\n##.##\n.#.##\n...##\n...#.\n...#.\n.....\n\n.....\n#....\n#....\n#...#\n#.#.#\n#.###\n#####\n\n.....\n.....\n#.#..\n###..\n###.#\n###.#\n#####\n\n.....\n.....\n.....\n#....\n#.#..\n#.#.#\n#####"
-let schematics = day25.parse(sample)
+word test-day25()
+    let sample = "#####\n.####\n.####\n.####\n.#.#.\n.#...\n.....\n\n#####\n##.##\n.#.##\n...##\n...#.\n...#.\n.....\n\n.....\n#....\n#....\n#...#\n#.#.#\n#.###\n#####\n\n.....\n.....\n#.#..\n###..\n###.#\n###.#\n#####\n\n.....\n.....\n.....\n#....\n#.#..\n#.#.#\n#####"
+    let schematics = day25.parse(sample)
 
-test.check(day25.part-one(schematics) == 3, "day 25 part 1")
-test.check(day25.part-two(schematics) == "*", "day 25 part 2")
-print "day 25 tests passed"
+    check.equal(day25.part-one(schematics), 3, "day 25 part 1")
+    check.equal(day25.part-two(schematics), "*", "day 25 part 2")

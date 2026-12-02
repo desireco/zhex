@@ -1,17 +1,16 @@
 use day12
-use test
 
-let first = "AAAA\nBBCD\nBBCC\nEEEC"
-let grid = day12.parse(first)
+word test-day12()
+    let first = "AAAA\nBBCD\nBBCC\nEEEC"
+    let grid = day12.parse(first)
 
-test.check(day12.part-one(grid) == 140, "day 12 part 1, first map")
-test.check(day12.part-two(grid) == 80, "day 12 part 2, first map")
+    check.equal(day12.part-one(grid), 140, "day 12 part 1, first map")
+    check.equal(day12.part-two(grid), 80, "day 12 part 2, first map")
 
-let second = day12.parse("OOOOO\nOXOXO\nOOOOO\nOXOXO\nOOOOO")
-test.check(day12.part-one(second) == 772, "day 12 part 1, second map")
-test.check(day12.part-two(second) == 436, "day 12 part 2, second map")
+    let second = day12.parse("OOOOO\nOXOXO\nOOOOO\nOXOXO\nOOOOO")
+    check.equal(day12.part-one(second), 772, "day 12 part 1, second map")
+    check.equal(day12.part-two(second), 436, "day 12 part 2, second map")
 
-let third = day12.parse("RRRRIICCFF\nRRRRIICCCF\nVVRRRCCFFF\nVVRCCCJFFF\nVVVVCJJCFE\nVVIVCCJJEE\nVVIIICJJEE\nMIIIIIJJEE\nMIIISIJEEE\nMMMISSJEEE")
-test.check(day12.part-one(third) == 1930, "day 12 part 1, third map")
-test.check(day12.part-two(third) == 1206, "day 12 part 2, third map")
-print "day 12 tests passed"
+    let third = day12.parse("RRRRIICCFF\nRRRRIICCCF\nVVRRRCCFFF\nVVRCCCJFFF\nVVVVCJJCFE\nVVIVCCJJEE\nVVIIICJJEE\nMIIIIIJJEE\nMIIISIJEEE\nMMMISSJEEE")
+    check.equal(day12.part-one(third), 1930, "day 12 part 1, third map")
+    check.equal(day12.part-two(third), 1206, "day 12 part 2, third map")

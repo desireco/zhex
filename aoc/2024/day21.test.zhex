@@ -1,9 +1,8 @@
 use day21
-use test
 
-let sample = "029A\n980A\n179A\n456A\n379A"
-let codes = day21.parse(sample)
+word test-day21()
+    let sample = "029A\n980A\n179A\n456A\n379A"
+    let codes = day21.parse(sample)
 
-test.check(day21.part-one(codes) == 126384, "day 21 part 1")
-test.check(day21.part-two(codes) == 154115708116294, "day 21 part 2")
-print "day 21 tests passed"
+    check.equal(day21.part-one(codes), 126384, "day 21 part 1")
+    check.equal(day21.part-two(codes), 154115708116294, "day 21 part 2")
