@@ -159,37 +159,45 @@ for (const entry of search) {
 }
 const roadmap = await read('roadmap.html');
 for (const cssClass of ['roadmap-section done', 'roadmap-section next']) assert(roadmap.includes(cssClass), `${cssClass} styling`);
-// #126: the AoC page renders one door per Aoc row, the year tabs in both
-// selected and unselected states, and the exact honest status labels; no door
-// count is hardcoded.
+// #248: Advent of Code splits into a hub (year tabs + door grids, no teaser
+// year), per-year pages (advent-of-code/<year>.html), and per-day pages
+// (advent-of-code/<year>/day<dd>.html) with the run panel and code open.
+const padDay = (n) => String(n).padStart(2, '0');
 const aoc = await read('advent-of-code.html');
-assert.equal((aoc.match(/class="aoc-door"/g) || []).length, data.Aoc.length, 'one door per AoC day');
-assert(aoc.includes('Starts December 1'), '2026 tab teaser');
+assert.equal((aoc.match(/class="aoc-door"/g) || []).length, data.Aoc.length, 'one door per AoC day on hub');
+assert(!aoc.includes('Starts December 1'), 'no future teaser tab on AoC hub');
 assert(aoc.includes('aria-selected="true"') && aoc.includes('aria-selected="false"'), 'year tabs render selected and unselected');
 if (data.Aoc.some((day) => day.Status === 'empty')) assert(aoc.includes('Not solved yet'), 'honest empty status label');
-assert(aoc.includes('Show solution'), 'solution reveal per day');
-for (const day of data.Aoc) assert(aoc.includes(`id="aoc-day-${day.Year}-${day.Day}"`) && aoc.includes(day.OfficialURL), `day ${day.Year}-${day.Day} view`);
-// #137: the years render from the data — one tab and panel per archive
-// year, plus the teaser year after the newest.
+assert(!aoc.includes('class="program-code aoc-code"'), 'AoC hub links to day pages instead of inlining code');
 const years = [...new Set(data.Aoc.map(day => day.Year))];
+assert(aoc.includes(`Years: ${years.join(", ")}`), 'AoC hub eyebrow names the years from the data');
+const futureYear = years[years.length - 1] + 1;
+assert(!aoc.includes(`id="aoc-tab-${futureYear}"`), `no future ${futureYear} teaser tab`);
 for (const year of years) {
   assert(aoc.includes(`id="aoc-tab-${year}"`) && aoc.includes(`id="aoc-panel-${year}"`), `year ${year} tab and panel render`);
   assert.equal((aoc.match(new RegExp(`aria-label="${year} doors"`, "g")) || []).length, 1, `year ${year} calendar renders`);
+  assert(aoc.includes(`advent-of-code/${year}.html`), `hub links to ${year} page`);
+  const yearPage = await read(`advent-of-code/${year}.html`);
+  const yearDays = data.Aoc.filter(d => d.Year === year);
+  assert.equal((yearPage.match(/class="aoc-door"/g) || []).length, yearDays.length, `${year} page has one door per day`);
+  assert(yearPage.includes('advent-of-code.html'), `${year} page links back to AoC hub`);
 }
-const teaserYear = years[years.length - 1] + 1;
-assert(aoc.includes(`id="aoc-tab-${teaserYear}"`), `teaser year ${teaserYear} tab renders`);
-assert(aoc.includes(`The archive: ${years.join(", ")}`) && aoc.includes(`${years.length} archive years`), 'the eyebrow and lede name the archive years from the data, not by hand');
-// #128: the page mounts a run panel exactly on wasm-backed doors and the
-// fence note exactly on fenced ones — empty and working doors render
-// neither, so the counts must track the data.
-assert.equal((aoc.match(/class="run-panel aoc-run-panel"/g) || []).length, data.Aoc.filter(d => d.Wasm).length, 'a run panel per wasm-backed door');
-assert.equal((aoc.match(/Not compiled to WebAssembly yet/g) || []).length, data.Aoc.filter(d => d.WasmNote).length, 'a fence note per fenced door');
-// #171, one block per day since #176: every solved and part1 door carries
-// its single main-based solution source verbatim.
 const codeDays = data.Aoc.filter(d => d.Status === 'part1' || d.Status === 'solved');
 assert(codeDays.length > 0, 'the archive has doors with code');
-for (const day of codeDays) assert(day.Code, `aoc ${day.Year} day ${day.Day} carries source`);
-assert.equal((aoc.match(/class="program-code aoc-code"/g) || []).length, codeDays.length, 'a labeled code block per day');
+for (const day of data.Aoc) {
+  const rel = `advent-of-code/${day.Year}/day${padDay(day.Day)}.html`;
+  assert(aoc.includes(rel), `AoC hub links to ${rel}`);
+  const dayPage = await read(rel);
+  assert(dayPage.includes(day.OfficialURL), `${rel} links to adventofcode.com`);
+  assert(dayPage.includes('advent-of-code.html') && dayPage.includes(`advent-of-code/${day.Year}.html`), `${rel} breadcrumbs`);
+  if (day.Wasm) assert(dayPage.includes('class="run-panel aoc-run-panel"') && dayPage.includes(day.Wasm), `${rel} mounts run panel`);
+  else assert(!dayPage.includes('class="run-panel aoc-run-panel"'), `${rel} omits run panel when not wasm-backed`);
+  if (day.WasmNote) assert(dayPage.includes('Not compiled to WebAssembly yet'), `${rel} carries wasm fence note`);
+  if (day.Status === 'part1' || day.Status === 'solved') {
+    assert(day.Code, `aoc ${day.Year} day ${day.Day} carries source`);
+    assert(dayPage.includes('class="program-code aoc-code"'), `${rel} renders labeled code block`);
+  }
+}
 // #88: the playground page carries the cover, the two modes, and the tour;
 // every example page links into it by id (checked in the example loop above).
 const playground = await read('playground.html');

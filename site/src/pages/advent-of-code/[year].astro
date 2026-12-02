@@ -1,0 +1,62 @@
+---
+import Base from "../../layouts/Base.astro";
+import data from "../../../data.json";
+
+// One page per Advent of Code year (#248) at advent-of-code/<year>.html,
+// mirroring examples/<area>.html so each year has a direct shareable URL.
+export function getStaticPaths() {
+  const years = [...new Set(data.Aoc.map(day => day.Year))];
+  return years.map((year, at) => ({
+    params: { year: String(year) },
+    props: {
+      year,
+      days: data.Aoc.filter(day => day.Year === year),
+      previousYear: years[at - 1],
+      nextYear: years[at + 1],
+    },
+  }));
+}
+
+const statusLabel = {
+  empty: "Not solved yet",
+  working: "Working on this problem",
+  part1: "Part 1 solved, part 2 in progress",
+  solved: "Solved",
+};
+const { year, days, previousYear, nextYear } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const dayHref = (day) => `${base}/advent-of-code/${day.Year}/day${String(day.Day).padStart(2, "0")}.html`;
+const solved = days.filter(day => day.Status === "solved").length;
+---
+<Base title={`Advent of Code ${year} — Zhex`} description={`Advent of Code ${year} puzzles solved in Zhex — ${solved} ${solved === 1 ? "day" : "days"} solved.`} current="advent-of-code">
+  <main id="main" class="wrap">
+    <section class="page-intro aoc-intro">
+      <p class="eyebrow"><a href={`${base}/advent-of-code.html`}>Advent of Code</a></p>
+      <h1>{year}.</h1>
+      <p class="lede">{solved} {solved === 1 ? "day" : "days"} solved in Zhex for {year}. Open any day to inspect the solution and run it in WebAssembly.</p>
+    </section>
+
+    <section class="aoc-panel">
+      <nav class="aoc-calendar" aria-label={`${year} doors`}>
+        <ul class="aoc-doors">
+          {days.map(day => (
+            <li class="aoc-door">
+              <a class="aoc-door-link" href={dayHref(day)}>
+                <span class="aoc-door-day">{day.Day}</span>
+                {day.Title && <span class="aoc-door-title">{day.Title}</span>}
+                <span class="aoc-badge" data-status={day.Status}>{statusLabel[day.Status]}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </section>
+
+    {(previousYear || nextYear) && (
+      <nav class="example-pager" aria-label="Other Advent of Code years">
+        {previousYear && <a rel="prev" href={`${base}/advent-of-code/${previousYear}.html`}><span><span aria-hidden="true">←</span> Previous year</span><strong>{previousYear}</strong></a>}
+        {nextYear && <a class="example-pager-next" rel="next" href={`${base}/advent-of-code/${nextYear}.html`}><span>Next year <span aria-hidden="true">→</span></span><strong>{nextYear}</strong></a>}
+      </nav>
+    )}
+  </main>
+</Base>
