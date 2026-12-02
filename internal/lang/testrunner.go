@@ -3,6 +3,8 @@ package lang
 import (
 	"bufio"
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -125,11 +127,11 @@ func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestC
 	if !ok {
 		reader = bufio.NewReader(input)
 	}
-	var outBuf bytes.Buffer
+	var outBuf, diagBuf bytes.Buffer
 	r := runtime{
 		input:       reader,
 		output:      &outBuf,
-		diagnostics: io.Discard,
+		diagnostics: &diagBuf,
 		trace:       trace,
 		records:     programRecords(s.Program),
 	}
@@ -140,7 +142,16 @@ func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestC
 	}
 	err = unwrapPropagation(err)
 	if err != nil {
-		err = annotateSource(err, s.Program.sources)
+		var exit *ExitError
+		if errors.As(err, &exit) {
+			msg := strings.TrimSpace(diagBuf.String())
+			if msg == "" {
+				msg = fmt.Sprintf("test exited with status %d", exit.Status)
+			}
+			err = TestFailure(w.pos.file, msg, "")
+		} else {
+			err = annotateSource(err, s.Program.sources)
+		}
 	}
 	return TestCaseResult{
 		Name:     name,

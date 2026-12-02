@@ -2454,7 +2454,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			if len(args) < 2 || len(args) > 3 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 to 3 arguments, found %d", x.text, len(args)), x)
 			}
-			if err := c.checkComparable(x.pos, x.args[0], args[0], map[valueType]bool{}); err != nil {
+			if err := c.checkComparable(x.pos, x.args[0], x.text, args[0], map[valueType]bool{}); err != nil {
 				return "", err
 			}
 			params = []valueType{args[0], args[0], stringType}

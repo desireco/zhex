@@ -123,3 +123,17 @@ func TestCompileTestFileRejectsInvalidTestWords(t *testing.T) {
 		})
 	}
 }
+
+func TestRunTestCapturesConsoleFailMessage(t *testing.T) {
+	source := `word test-deliberate-fail()
+    console.fail("custom abort message")
+`
+	suite, err := CompileTestFile("abort.test.zhex", source, nil)
+	if err != nil {
+		t.Fatalf("CompileTestFile: %v", err)
+	}
+	res := suite.RunTest("test-deliberate-fail", strings.NewReader(""), nil)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "custom abort message") {
+		t.Fatalf("expected captured console.fail message, got %v", res.Err)
+	}
+}

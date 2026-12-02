@@ -30,7 +30,7 @@ func needsExpectedType(x *expression) bool {
 
 // checkComparable validates that typ (and every element/field type inside it)
 // supports structural comparison in check.equal / check.not-equal.
-func (c *checker) checkComparable(pos position, span *expression, typ valueType, seen map[valueType]bool) error {
+func (c *checker) checkComparable(pos position, span *expression, op string, typ valueType, seen map[valueType]bool) error {
 	if seen[typ] {
 		return nil
 	}
@@ -40,25 +40,25 @@ func (c *checker) checkComparable(pos position, span *expression, typ valueType,
 		dateType, timeType, durationType, instantType, timezoneType, zonedType, jsonType:
 		return nil
 	case unitType, fileType, bufferType, errorType:
-		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("check.equal does not support type %s", typ), "compare comparable value types instead", span)
+		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("%s does not support type %s", op, typ), "compare comparable value types instead", span)
 	}
 	if _, _, ok := functionTypeParts(typ); ok {
-		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("check.equal does not support function type %s", typ), "compare values produced by calling the function instead", span)
+		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("%s does not support function type %s", op, typ), "compare values produced by calling the function instead", span)
 	}
 	if isResult(typ) {
-		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("check.equal does not support Result type %s", typ), "handle the Result with try or catch before comparing", span)
+		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("%s does not support Result type %s", op, typ), "handle the Result with try or catch before comparing", span)
 	}
 	if kind, inner, ok := collectionInner(typ); ok && (kind == "List" || kind == "Array") {
-		return c.checkComparable(pos, span, inner, seen)
+		return c.checkComparable(pos, span, op, inner, seen)
 	}
 	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 && (base == "Stack" || base == "Set") {
-		return c.checkComparable(pos, span, typeArgs[0], seen)
+		return c.checkComparable(pos, span, op, typeArgs[0], seen)
 	}
 	if key, val, ok := mapTypes(typ); ok {
-		if err := c.checkComparable(pos, span, key, seen); err != nil {
+		if err := c.checkComparable(pos, span, op, key, seen); err != nil {
 			return err
 		}
-		return c.checkComparable(pos, span, val, seen)
+		return c.checkComparable(pos, span, op, val, seen)
 	}
 	base, typeArgs, applied := typeApplication(typ)
 	lookup := string(typ)
@@ -73,7 +73,7 @@ func (c *checker) checkComparable(pos position, span *expression, typ valueType,
 					if rec.typeParam != "" && len(typeArgs) == 1 {
 						ft = substituteType(ft, rec.typeParam, typeArgs[0])
 					}
-					if err := c.checkComparable(pos, span, ft, seen); err != nil {
+					if err := c.checkComparable(pos, span, op, ft, seen); err != nil {
 						return err
 					}
 				}
@@ -81,13 +81,13 @@ func (c *checker) checkComparable(pos position, span *expression, typ valueType,
 			return nil
 		}
 		for _, f := range rec.fields {
-			if err := c.checkComparable(pos, span, f.typ, seen); err != nil {
+			if err := c.checkComparable(pos, span, op, f.typ, seen); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return valueError(pos, span, CodeArgumentType, fmt.Sprintf("check.equal does not support type %s", typ), "", span)
+	return valueError(pos, span, CodeArgumentType, fmt.Sprintf("%s does not support type %s", op, typ), "", span)
 }
 
 // programRecords builds the runtime lookup table of every record and choice
@@ -438,7 +438,20 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 		case "Stack":
 			return renderSequence(v.stack.items, typeArgs[0], records, maxLen)
 		case "Set":
-			return renderSet(typ, v.set)
+			var b strings.Builder
+			b.WriteByte('{')
+			for i, k := range v.set.entries {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				if b.Len() >= maxLen {
+					b.WriteString("...")
+					break
+				}
+				b.WriteString(renderMapKey(k, typeArgs[0]))
+			}
+			b.WriteByte('}')
+			return b.String()
 		}
 	}
 	if keyType, valType, ok := mapTypes(typ); ok {
