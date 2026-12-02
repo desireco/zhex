@@ -45,6 +45,27 @@ check.equal([], empty)
 
 Non-comparable types (`Unit`, functions, `File`, `Buffer`, `Error`, and `Result` values, or collections/records containing them) are rejected at check time.
 
+## Running unit tests with `zhex test`
+
+Unit tests live in `*.test.zhex` files. Inside a `*.test.zhex` file, `zhex test` discovers every zero-argument `word test-*()` returning `Unit` (including fallible `Result<Unit, Family>` words using `try`) and runs each test independently:
+
+```zhex
+use math
+
+word test-gcd()
+    check.equal(math.gcd(12, 18), 6)
+
+word test-abs()
+    check.equal(math.abs(-5), 5)
+```
+
+- Non-`test-` words (including `_helper` words) in a `*.test.zhex` file act as local test helpers and fixtures.
+- A `word test-*` with parameters, a non-`Unit` return type, or top-level statements mixed alongside `word test-*()` is rejected with a clear hint.
+- Existing script-style `*.test.zhex` files (top-level statements and no `word test-*()` words) keep running as standalone scripts.
+- Each test runs with isolated runtime state and captured `print` output (suppressed on pass, shown on failure).
+- Use `-k <pattern>` to filter tests by name (exiting nonzero if nothing matches) and `--trace` to stream JSONL trace events for a test (`zhex test file.test.zhex -k test-gcd --trace`).
+- Interactive terminals show live per-file/per-test progress with durations, color, symbols (`✓`/`✗`), and a bottom failure recap; piped runs and `NO_COLOR` emit plain ASCII `PASS`/`FAIL` lines, and `--report=json` keeps stdout empty with JSON diagnostic envelopes on stderr.
+
 ## Diagnostics and builds
 
 When a `check.equal` assertion fails on a collection, record, or choice, the diagnostic pinpoints the first differing index, key, field, or variant (or a length/shape mismatch) and truncates large values cleanly. All `check.*` failures carry cataloged error codes (`check-equal`, `check-not-equal`, `check-true`, `check-false`, `check-fail`) and work with `--report=json`.
