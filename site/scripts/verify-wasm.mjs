@@ -115,6 +115,6 @@ for (const day of aocDays) {
   const sample = await readFile(`../aoc/${day.Year}/${day.Sample}`);
   const result = runZhex(bytes, { stdin: sample });
   assert.equal(result.error, null, `aoc day ${day.Day} artifact run`);
-  const answers = new TextDecoder().decode(result.stdout).trim().split('\n');
-  assert.deepEqual(answers, day.ExpectedAnswers, `aoc day ${day.Day} prints the expected sample answers`);
+  const output = new TextDecoder().decode(result.stdout).trim();
+  assert.equal(output, day.ExpectedAnswers.join('\n'), `aoc day ${day.Day} prints the expected sample answers`);
 }

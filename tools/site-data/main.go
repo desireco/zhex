@@ -487,15 +487,15 @@ var demoSpecs = []demoSpec{
 // into an AocDay. Statuses stay `empty` until a year's verification sweep
 // flips them; day and title come from the epic's day tables, and the sample
 // and solution paths follow the aoc/<year> convention, not the rows.
-// Answers are the sample input's part 1 and part 2 results — the run panel
-// compares against them; kind is the input-box vocabulary the examples use.
+// Answers are the expected sample output for each part. A part can span
+// several lines. Kind is the input-box vocabulary the examples use.
 type aocSpec struct {
 	year    int
 	day     int
 	title   string
 	outline string
 	status  string
-	sample  string   // relative to aoc/2025/; empty until the day has one
+	sample  string   // relative to aoc/<year>/; empty until the day has one
 	answers []string // sample answers, part 1 then part 2, once computed
 	kind    string   // input box kind: text for every solved day so far
 }
@@ -506,10 +506,8 @@ func aocSamplePath(day int) string { return fmt.Sprintf("samples/day%02d.txt", d
 // aocSolutionPath names the day's solution under aoc/<year>.
 func aocSolutionPath(day int) string { return fmt.Sprintf("day%02d.zhex", day) }
 
-// aocSpecs is the AoC manifest — one block per archive year, oldest first:
-// 2023's and 2024's 25 rows carry part-1 outlines, 2025 the twelve rows of
-// the 12-day event; the page derives its tabs and the upcoming year's
-// teaser from this order (#137, #138, #145).
+// aocSpecs is the AoC manifest, ordered by year and day. The page derives
+// its tabs and the upcoming year's teaser from this order (#137, #138, #145).
 var aocSpecs = append([]aocSpec{
 	// Titles are the puzzle pages' own names; outlines are our words for
 	// the input and part 1 only — part-two sentences join when a solving
@@ -579,6 +577,11 @@ var aocSpecs = append([]aocSpec{
 		{2025, 10, "Factory", "Each input line describes one broken machine: a light diagram in brackets, button schematics in parentheses naming which lights each press toggles, and joltage requirements in braces. Every machine's lights start off, and each press flips its listed lights on or off. Part one ignores the joltage requirements and asks for the fewest total button presses that set every machine's lights to its target pattern. Part two makes each light's joltage number the exact number of times that light must change state, and asks again for the fewest total button presses.", "solved", "samples/day10.txt", []string{"7", "33"}, "text"},
 		{2025, 11, "Reactor", "The input maps the wiring of a reactor under a factory floor: each line names a device and lists the devices its output feeds, and data never flows backward. Part one asks for the number of distinct routes from the device named you to the device named out. Part two asks for the number of routes from the device named svr to out that pass through both the device named dac and the device named fft.", "solved", "samples/day11.txt", []string{"5", "0"}, "text"},
 		{2025, 12, "Christmas Tree Farm", "The input lists six present shapes as small grids, then a set of regions, each sized width by length and followed by how many of each shape should fit inside. Presents can be rotated or flipped, must sit on the grid, may not overlap, and cannot stack. Part one asks how many regions can hold all the presents listed for them. Part two is the twelve-day event's finale: with every star collected it asks nothing further, and the customary completion answer is the star itself.", "solved", "samples/day12.txt", []string{"2", "*"}, "text"},
+		// 2026
+		{2026, 1, "Dusty Shed", "Each line lists a container ID. Count how often each ID appears. Part one asks for the product of the three most frequent IDs. Part two asks for the product of the three least frequent IDs.", "solved", "samples/day01.txt", []string{
+			"Top 3 IDs: 57, 43, 76\n57 * 43 * 76 = 186276",
+			"Bottom 3 IDs: 55, 45, 78\n55 * 45 * 78 = 193050",
+		}, "text"},
 	}...)
 
 func main() {
@@ -752,7 +755,7 @@ func loadDemos(root string) ([]Demo, error) {
 
 // loadAoc turns the manifest into AocDay rows: statuses are validated now
 // so a later flip cannot drift silently — a non-empty status must find the
-// day's sample under aoc/2025/samples, and a part1 or solved day must also
+// day's sample under aoc/<year>/samples, and a part1 or solved day must also
 // find its solution, which runs once here for the Go oracle stdout the
 // page's build gate compares the browser run against (#128).
 func loadAoc(root string) ([]AocDay, error) {
@@ -799,18 +802,22 @@ func loadAoc(root string) ([]AocDay, error) {
 			}
 			day.Output = output.String()
 			// Fenced days escape the wasm verify loop, so the recorded
-			// answers are pinned here: the oracle's stdout lines must equal
-			// the row's ExpectedAnswers positionally, and only a part1
+			// answers are pinned here against the oracle's stdout in part
+			// order, including any lines within a part. Only a part1
 			// row may record a pending answer.
 			if len(spec.answers) == 0 {
 				return nil, fmt.Errorf("aoc %d day %d: %s day needs expected answers for the oracle check", spec.year, spec.day, spec.status)
 			}
 			lines := strings.Split(strings.TrimRight(day.Output, "\n"), "\n")
+			nextLine := 0
 			for at, answer := range spec.answers {
 				part := at + 1
-				if part > len(lines) || strings.TrimSpace(lines[at]) != strings.TrimSpace(answer) {
+				expected := strings.TrimSpace(answer)
+				end := nextLine + strings.Count(expected, "\n") + 1
+				if end > len(lines) || strings.TrimSpace(strings.Join(lines[nextLine:end], "\n")) != expected {
 					return nil, fmt.Errorf("aoc %d day %d: expected answer for part %d is %q but the oracle printed %q", spec.year, spec.day, part, answer, strings.Join(lines, "\n"))
 				}
+				nextLine = end
 				if answer == "pending" && spec.status != "part1" {
 					return nil, fmt.Errorf("aoc %d day %d: a %s day cannot record a pending answer for part %d; only a part1 day can", spec.year, spec.day, spec.status, part)
 				}
