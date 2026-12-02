@@ -6,7 +6,7 @@ and `hint:` line are additive detail. Machine readers use
 `zhex run <file> --report=json`.
 
 ## list-range
-The list index is negative or outside its current length, an insert index is past the end, or the list is empty where `list.first` or `list.last` needs an element. Use a valid zero-based index, or handle the empty case with `catch` or a `list.length` check.
+The list index is outside `-length .. length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element. Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
 
 ## stack-range
 The stack is empty where `stack.pop`, `stack.peek`, `stack.dup`, or `stack.drop` needs the top element, or has fewer than two elements where `stack.swap` needs the top pair. Check `stack.length` first, or handle the empty case with `catch`.
@@ -281,7 +281,7 @@ A line of the file given to `env.load` is not a KEY=VALUE assignment: the `=` is
 
 ## array-range
 
-An array coordinate is outside its dimension.
+An array coordinate is outside `-extent .. extent - 1` for its axis. Negative coordinates count from the end (`-1` is the last index on that axis).
 
 ## array-rank
 

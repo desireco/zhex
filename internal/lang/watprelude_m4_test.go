@@ -453,7 +453,10 @@ t('checked read in bounds and out, family 5', () => {
   eq(exports.t_ck_i64_val(0n), 1n, 'val 0');
   eq(exports.t_ck_i64_val(1n), 2n, 'val 1');
   eq(exports.t_ck_i64_tag(2n), 1, 'out tag');
-  eq(exports.t_ck_i64_tag(-1n), 1, 'negative tag');
+  eq(exports.t_ck_i64_tag(-1n), 0, 'neg in tag');
+  eq(exports.t_ck_i64_val(-1n), 2n, 'val -1');
+  eq(exports.t_ck_i64_val(-2n), 1n, 'val -2');
+  eq(exports.t_ck_i64_tag(-3n), 1, 'negative oob tag');
   eq(outStr(exports.t_ck_i64_msg(2n)), 'list index is out of range', 'msg');
   eq(exports.t_ck_i64_family(2n), 5, 'family');
 });

@@ -54,7 +54,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [argument-missing](https://desireco.github.io/zhex/errors.html#argument-missing): `console.arg` received an index outside the program's command-line arguments.
 - [argument-type](https://desireco.github.io/zhex/errors.html#argument-type): An argument's type does not match the parameter.
 - [arithmetic-type](https://desireco.github.io/zhex/errors.html#arithmetic-type): `- * / %` need `Int` operands.
-- [array-range](https://desireco.github.io/zhex/errors.html#array-range): An array coordinate is outside its dimension.
+- [array-range](https://desireco.github.io/zhex/errors.html#array-range): An array coordinate is outside `-extent ..
 - [array-rank](https://desireco.github.io/zhex/errors.html#array-rank): An array shape or index has the wrong rank.
 - [array-shape](https://desireco.github.io/zhex/errors.html#array-shape): An array extent is negative.
 - [assignment-type](https://desireco.github.io/zhex/errors.html#assignment-type): A binding annotation must match its value's type.
@@ -117,7 +117,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [json-range](https://desireco.github.io/zhex/errors.html#json-range): A JSON integer or collection exceeds the supported range.
 - [json-syntax](https://desireco.github.io/zhex/errors.html#json-syntax): JSON text is invalid or contains more than one value.
 - [json-type](https://desireco.github.io/zhex/errors.html#json-type): A JSON value does not match the expected Zhex type.
-- [list-range](https://desireco.github.io/zhex/errors.html#list-range): The list index is negative or outside its current length, an insert index is past the end, or the list is empty where `list.first` or `list.last` needs an element.
+- [list-range](https://desireco.github.io/zhex/errors.html#list-range): The list index is outside `-length ..
 - [main-parameters](https://desireco.github.io/zhex/errors.html#main-parameters): A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments.
 - [module-body](https://desireco.github.io/zhex/errors.html#module-body): An imported file contains top-level statements.
 - [nesting-limit](https://desireco.github.io/zhex/errors.html#nesting-limit): Expressions or blocks nest past the parser's limit.

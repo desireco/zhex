@@ -291,3 +291,20 @@ func TestNativeBranchStatementOrdinaryLines(t *testing.T) {
 	diffCase(t, "branch-map-statement",
 		"let m = {\"a\": 1}\nif map.contains(m, \"a\")\n    map.put(m, \"b\", 2)\nelse\n    print(\"kept\")\nprint(int.to-string(map.length(m)))\n", "")
 }
+
+// TestNativeNegativeIndexing pins #244 on the native target: negative list
+// indexes and per-axis array coordinates count from the end, out-of-range
+// negative indexes fail list-range / array-range preserving the original
+// negative index, and Map<Int, V> key -1 is unchanged.
+func TestNativeNegativeIndexing(t *testing.T) {
+	diffCase(t, "neg-list-and-array",
+		"let xs = [10, 20, 30]\nprint(xs[-1])\nprint(xs[-3])\nxs[-2] = 25\nprint(xs[1])\nprint(xs[-1] try)\n"+
+			"let oob = xs[-4] catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"index\"))\n    print(error.detail(problem, \"length\"))\n    0\nprint(oob)\n"+
+			"let empty: List<Int> = []\nlet e1 = empty[-1] catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"index\"))\n    -9\nprint(e1)\n"+
+			"let grid = array.new([2, 3], 0) try\ngrid[-1, -1] = 9\ngrid[-2, -3] = 4\nprint(grid[1, 2])\nprint(grid[0, 0])\nprint(grid[-1, -1] try)\n"+
+			"let aoob = grid[-3, 0] catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"axis\"))\n    print(error.detail(problem, \"index\"))\n    print(error.detail(problem, \"extent\"))\n    -1\nprint(aoob)\n"+
+			"let m = {-1: \"neg\"}\nmatch m[-1]\n    case Option.Some(v)\n        print(v)\n    case Option.None\n        print(\"none\")\n", "")
+	diffCase(t, "neg-list-oob-plain", "let xs = [1, 2]\nprint(xs[-3])\n", "")
+	diffCase(t, "neg-list-empty-plain", "let xs: List<Int> = []\nprint(xs[-1])\n", "")
+	diffCase(t, "neg-array-oob-plain", "let a = array.new([2, 3], 0) try\nprint(a[0, -4])\n", "")
+}

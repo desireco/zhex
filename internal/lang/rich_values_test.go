@@ -268,7 +268,7 @@ func TestListAppendIndexAndAliasing(t *testing.T) {
 }
 
 func TestListFailuresAreCheckedAndAtomic(t *testing.T) {
-	source := "let items = [1, 2]\n(items[5] = 9) catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"index\"))\nlet n = items[-1] catch problem\n    print(error.code(problem))\n    0\nprint(items[1] try)\n"
+	source := "let items = [1, 2]\n(items[5] = 9) catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"index\"))\nlet n = items[-3] catch problem\n    print(error.code(problem))\n    0\nprint(items[1] try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)

@@ -49,7 +49,7 @@ Plain operations return ordinary values and raise runtime diagnostics when valid
 | `list.sort(list)` | `List<T>` | Return a stable ascending copy of a `List<Int>` or `List<String>`; `String` order is Unicode code-point order. |
 | `list.sort-by(list, key)` | `List<T>` | Return a stable ascending copy ordered by `key` (`(T) -> Int` or `(T) -> String`), evaluated once per element in source order; same freshness rules as `list.map`. |
 
-Read and write a list element with one zero-based signed `Int` index. A plain read returns the element and raises a `list-range` runtime diagnostic when the index is negative or outside the list. Write `items[i] try` or `items[i] catch` to handle that read as a Result. The error exposes `index` and `length` details. A plain indexed assignment returns `Unit`; an invalid index produces a runtime diagnostic. Parenthesize the assignment to handle that failure as a `Result<Unit, Error>` with `try` or `catch`:
+Read and write a list element with one zero-based signed `Int` index; negative indexes count from the end (`-1` is the last element, `-length` is the first, valid range `-length .. length - 1`). A plain read returns the element and raises a `list-range` runtime diagnostic when the index is outside `-length .. length - 1` (including `-1` on an empty list). Write `items[i] try` or `items[i] catch` to handle that read as a Result. The error exposes `index` (the original supplied index) and `length` details. A plain indexed assignment returns `Unit`; an invalid index produces a runtime diagnostic. Parenthesize the assignment to handle that failure as a `Result<Unit, Error>` with `try` or `catch`:
 
 ```zhex
 let items: List<Int> = [10, 20]
@@ -100,7 +100,7 @@ Rank is the number of dimensions; length is the total number of elements. Arrays
 | `array.length(array)` | `Int` | Return the total element count. |
 | `array.select(array, predicate)` | `Array<T>` | Keep the rows of a rank-2 array whose `(List<T>) -> Bool` predicate holds: one row per call, left to right, each row a fresh `List<T>`; kept rows are unmodified and the rectangle (row width) is preserved in a fresh outer array. A rank other than 2 raises the `array-rank` runtime diagnostic. |
 
-Array reads and writes use zero-based bracket indexing. Use exactly one index for each axis. Plain reads return the element and raise a runtime diagnostic on invalid rank or coordinates. Apply `try` or `catch` directly to a read to handle its failure as a Result. A plain indexed assignment returns `Unit`; an invalid rank or coordinate produces a runtime diagnostic. Parenthesize the assignment when the caller needs a recoverable `Result<Unit, Error>`:
+Array reads and writes use zero-based bracket indexing with per-axis negative coordinates counting from the end (`grid[-1, -1]` is the bottom-right cell, valid range `-extent .. extent - 1` on each axis). Use exactly one index for each axis. Plain reads return the element and raise a runtime diagnostic on invalid rank or coordinates. Apply `try` or `catch` directly to a read to handle its failure as a Result. A plain indexed assignment returns `Unit`; an invalid rank or coordinate produces a runtime diagnostic. Parenthesize the assignment when the caller needs a recoverable `Result<Unit, Error>`:
 
 ```zhex
 let grid: Array<Int> = array.new([2, 3], 0)

@@ -319,7 +319,7 @@ const watPreludeTestExports = `
   (call $zhex_array_set_i64 (local.get $a) (array.new_fixed $zhex_arr_i64 2 (i64.const 0) (i64.const 1)) (i64.const 5))
   (call $zhex_array_get_i64 (local.get $a) (array.new_fixed $zhex_arr_i64 2 (i64.const 0) (i64.const 2))))
 (func (export "a64_oob") (drop (call $zhex_array_get_i64 (call $a64) (array.new_fixed $zhex_arr_i64 2 (i64.const 1) (i64.const 3)))))
-(func (export "a64_neg") (drop (call $zhex_array_get_i64 (call $a64) (array.new_fixed $zhex_arr_i64 2 (i64.const 0) (i64.const -1)))))
+(func (export "a64_neg") (drop (call $zhex_array_get_i64 (call $a64) (array.new_fixed $zhex_arr_i64 2 (i64.const 0) (i64.const -4)))))
 (func (export "a64_wrongrank") (drop (call $zhex_array_get_i64 (call $a64) (array.new_fixed $zhex_arr_i64 1 (i64.const 0)))))
 (func (export "a64_set_oob") (call $zhex_array_set_i64 (call $a64) (array.new_fixed $zhex_arr_i64 2 (i64.const 2) (i64.const 0)) (i64.const 1)))
 (func (export "a64_set_active")
@@ -470,7 +470,12 @@ t('list i64 get each', () => {
   eq(exports.l64_get(2n), 30n, 'get 2');
 });
 t('list i64 get out of range traps 3', () => { fresh(); trap(() => exports.l64_get(3n), 3); });
-t('list i64 get negative traps 3', () => { fresh(); trap(() => exports.l64_get(-1n), 3); });
+t('list i64 get negative counts from end', () => {
+  fresh();
+  eq(exports.l64_get(-1n), 30n, 'get -1');
+  eq(exports.l64_get(-3n), 10n, 'get -3');
+});
+t('list i64 get negative out of range traps 3', () => { fresh(); trap(() => exports.l64_get(-4n), 3); });
 t('list i64 set then get', () => { fresh(); eq(exports.l64_set_get(1n, 99n), 99n, 'set_get'); });
 t('list i64 set out of range traps 3', () => { fresh(); trap(() => exports.l64_set_get(5n, 1n), 3); });
 t('list i64 shared alias growth', () => { fresh(); eq(exports.l64_alias(), 4n, 'alias'); });

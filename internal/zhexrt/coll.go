@@ -313,22 +313,38 @@ func ListLast[T any](pos Pos, l *List[T]) Result[T] {
 	return Ok(l.Items[len(l.Items)-1])
 }
 
+func resolveIndex(index Int, n int64) (int64, bool) {
+	if !index.Fits64() {
+		return 0, false
+	}
+	idx := index.AsInt64()
+	if idx < 0 {
+		idx += n
+	}
+	if idx < 0 || idx >= n {
+		return 0, false
+	}
+	return idx, true
+}
+
 // ListGet is the checked indexed read; plain reads harden the failure.
 func ListGet[T any](pos Pos, l *List[T], index Int) Result[T] {
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(l.Items)) {
+	idx, ok := resolveIndex(index, int64(len(l.Items)))
+	if !ok {
 		return collectionFailure[T](pos, "list-range", "list.index", "list index is out of range", map[string]string{"index": Str(index), "length": strconv.Itoa(len(l.Items))})
 	}
-	return Ok(l.Items[index.AsInt64()])
+	return Ok(l.Items[idx])
 }
 
 func ListSet[T any](pos Pos, l *List[T], index Int, item T) Result[Unit] {
 	if l.Active > 0 {
 		return collectionFailure[Unit](pos, "collection-iterating", "list.set", "collection is being iterated", nil)
 	}
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(l.Items)) {
+	idx, ok := resolveIndex(index, int64(len(l.Items)))
+	if !ok {
 		return collectionFailure[Unit](pos, "list-range", "list.set", "list index is out of range", map[string]string{"index": Str(index), "length": strconv.Itoa(len(l.Items))})
 	}
-	l.Items[index.AsInt64()] = item
+	l.Items[idx] = item
 	return Ok(Unit{})
 }
 
@@ -531,10 +547,11 @@ func ArraySet[T any](pos Pos, a *Array[T], indices []Int, item T) Result[Unit] {
 	}
 	offset := int64(0)
 	for i, index := range indices {
-		if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= a.Shape[i] {
+		idx, ok := resolveIndex(index, a.Shape[i])
+		if !ok {
 			return collectionFailure[Unit](pos, "array-range", operation, "array coordinate is out of range", map[string]string{"axis": strconv.Itoa(i), "index": Str(index), "extent": strconv.FormatInt(a.Shape[i], 10)})
 		}
-		offset = offset*a.Shape[i] + index.AsInt64()
+		offset = offset*a.Shape[i] + idx
 	}
 	a.Items[offset] = item
 	return Ok(Unit{})
@@ -588,10 +605,11 @@ func ArrayGet[T any](pos Pos, a *Array[T], indices []Int) Result[T] {
 	}
 	offset := int64(0)
 	for i, index := range indices {
-		if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= a.Shape[i] {
+		idx, ok := resolveIndex(index, a.Shape[i])
+		if !ok {
 			return collectionFailure[T](pos, "array-range", operation, "array coordinate is out of range", map[string]string{"axis": strconv.Itoa(i), "index": Str(index), "extent": strconv.FormatInt(a.Shape[i], 10)})
 		}
-		offset = offset*a.Shape[i] + index.AsInt64()
+		offset = offset*a.Shape[i] + idx
 	}
 	return Ok(a.Items[offset])
 }

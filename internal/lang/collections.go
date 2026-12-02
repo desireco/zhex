@@ -48,21 +48,37 @@ func failedCollection(pos position, code Code, operation, message string, detail
 	return value{result: &inputResult{err: d}}
 }
 
+func resolveIndex(index i128, n int64) (int64, bool) {
+	if !index.Fits64() {
+		return 0, false
+	}
+	idx := index.AsInt64()
+	if idx < 0 {
+		idx += n
+	}
+	if idx < 0 || idx >= n {
+		return 0, false
+	}
+	return idx, true
+}
+
 func listRead(pos position, list *listValue, index i128) value {
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(list.items)) {
+	idx, ok := resolveIndex(index, int64(len(list.items)))
+	if !ok {
 		return failedCollection(pos, CodeListRange, "list.index", "list index is out of range", map[string]string{"index": zhexrt.Str(index), "length": strconv.Itoa(len(list.items))})
 	}
-	return value{result: &inputResult{value: list.items[index.AsInt64()]}}
+	return value{result: &inputResult{value: list.items[idx]}}
 }
 
 func listWrite(pos position, list *listValue, index i128, item value) value {
 	if list.active > 0 {
 		return failedCollection(pos, CodeCollectionIterating, "list.set", "collection is being iterated", nil)
 	}
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(list.items)) {
+	idx, ok := resolveIndex(index, int64(len(list.items)))
+	if !ok {
 		return failedCollection(pos, CodeListRange, "list.set", "list index is out of range", map[string]string{"index": zhexrt.Str(index), "length": strconv.Itoa(len(list.items))})
 	}
-	list.items[index.AsInt64()] = item
+	list.items[idx] = item
 	return value{result: &inputResult{}}
 }
 
@@ -118,10 +134,11 @@ func arrayIndex(pos position, a *arrayValue, indices []i128, item value, write b
 	}
 	offset := int64(0)
 	for i, index := range indices {
-		if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= a.shape[i] {
+		idx, ok := resolveIndex(index, a.shape[i])
+		if !ok {
 			return failedCollection(pos, CodeArrayRange, operation, "array coordinate is out of range", map[string]string{"axis": strconv.Itoa(i), "index": zhexrt.Str(index), "extent": strconv.FormatInt(a.shape[i], 10)})
 		}
-		offset = offset*a.shape[i] + index.AsInt64()
+		offset = offset*a.shape[i] + idx
 	}
 	if write {
 		a.items[offset] = item

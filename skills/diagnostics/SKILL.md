@@ -56,7 +56,9 @@ Learn: https://desireco.github.io/zhex/errors.html#arithmetic-type
 
 ## array-range
 
-An array coordinate is outside its dimension.
+An array coordinate is outside `-extent ..
+
+Fix: extent - 1` for its axis. Negative coordinates count from the end (`-1` is the last index on that axis).
 
 Learn: https://desireco.github.io/zhex/errors.html#array-range
 
@@ -550,9 +552,9 @@ Learn: https://desireco.github.io/zhex/errors.html#json-type
 
 ## list-range
 
-The list index is negative or outside its current length, an insert index is past the end, or the list is empty where `list.first` or `list.last` needs an element.
+The list index is outside `-length ..
 
-Fix: Use a valid zero-based index, or handle the empty case with `catch` or a `list.length` check.
+Fix: length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element. Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#list-range
 
