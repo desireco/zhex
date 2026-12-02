@@ -14,6 +14,10 @@ word test-part-one-small()
     let ids = day01.parse(_small-input())
     check.equal(day01.part-one(ids), 6000)
 
+word test-part-two-small()
+    let ids = day01.parse(_small-input())
+    check.equal(day01.part-two(ids), 24000)
+
 word test-parse-sample()
     let ids = day01.parse(_sample-input())
     check.equal(list.length(ids), 21)
@@ -21,3 +25,7 @@ word test-parse-sample()
 word test-part-one-sample()
     let ids = day01.parse(_sample-input())
     check.equal(day01.part-one(ids), 186276)
+
+word test-part-two-sample()
+    let ids = day01.parse(_sample-input())
+    check.equal(day01.part-two(ids), 193050)
