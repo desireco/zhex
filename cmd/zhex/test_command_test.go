@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,5 +306,125 @@ func TestTestCommandUsage(t *testing.T) {
 	out, diagnostics = bytes.Buffer{}, bytes.Buffer{}
 	if code := run([]string{"test", notes}, strings.NewReader(""), &out, &diagnostics); code != 1 || !strings.Contains(diagnostics.String(), "not a .zhex file") {
 		t.Fatalf("non-zhex path: code %d stderr %q", code, diagnostics.String())
+	}
+}
+
+func TestTestCommandDiscoveredTestsIsolationFilterTraceAndJSON(t *testing.T) {
+	dir := t.TempDir()
+	file := writeZhex(t, dir, "suite.test.zhex", `word _base() -> Int
+    10
+
+word test-first-fails()
+    print "debug line"
+    check.equal(_base(), 99, "wrong total")
+
+word test-second-passes()
+    print "silent on pass"
+    check.equal(_base() + 5, 15)
+
+word test-third-unhandled-try()
+    let n = text.to-int("bad") try
+    check.equal(n, 0)
+`)
+
+	// Full run: all 3 tests execute independently despite the first failing.
+	code, out, diagnostics := runZhexTest(t, []string{"test", file})
+	if code != 1 {
+		t.Fatalf("code = %d, want 1; stdout=%q stderr=%q", code, out, diagnostics)
+	}
+	for _, want := range []string{
+		"FAIL " + file + " :: test-first-fails:",
+		"PASS " + file + " :: test-second-passes",
+		"FAIL " + file + " :: test-third-unhandled-try:",
+		"3 tests: 1 passed, 2 failed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "silent on pass") || strings.Contains(diagnostics, "silent on pass") {
+		t.Errorf("passing test stdout leaked:\nout=%q\nerr=%q", out, diagnostics)
+	}
+	for _, want := range []string{
+		"wrong total",
+		"debug line",
+		"-k test-first-fails --trace",
+	} {
+		if !strings.Contains(diagnostics, want) {
+			t.Errorf("stderr missing %q:\n%s", want, diagnostics)
+		}
+	}
+
+	// -k filters to matching test name and passes.
+	code, out, diagnostics = runZhexTest(t, []string{"test", file, "-k", "second"})
+	if code != 0 || !strings.Contains(out, "PASS "+file+" :: test-second-passes") || !strings.Contains(out, "1 tests: 1 passed, 0 failed") || diagnostics != "" {
+		t.Fatalf("-k second: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+
+	// -k zero matches exits 1.
+	code, out, diagnostics = runZhexTest(t, []string{"test", file, "-k", "does-not-exist"})
+	if code != 1 || !strings.Contains(diagnostics, "no tests matched") {
+		t.Fatalf("-k missing: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+
+	// --trace emits JSONL events for the filtered test.
+	code, out, diagnostics = runZhexTest(t, []string{"test", file, "-k", "second", "--trace"})
+	if code != 0 || !strings.Contains(diagnostics, `"word":"test-second-passes"`) {
+		t.Fatalf("--trace: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+
+	// --report=json keeps stdout empty and emits diagnostic envelopes.
+	code, out, diagnostics = runZhexTest(t, []string{"test", file, "--report=json"})
+	if code != 1 || out != "" {
+		t.Fatalf("--report=json: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+	var codes []string
+	for _, line := range strings.Split(strings.TrimSpace(diagnostics), "\n") {
+		var env struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal([]byte(line), &env); err != nil {
+			t.Fatalf("invalid JSON line %q: %v", line, err)
+		}
+		codes = append(codes, env.Code)
+	}
+	if strings.Join(codes, ",") != "check-equal,text-to-int" {
+		t.Errorf("JSON codes = %v, want [check-equal text-to-int]", codes)
+	}
+}
+
+func TestTestCommandPrettyTTYAndNoColor(t *testing.T) {
+	dir := t.TempDir()
+	file := writeZhex(t, dir, "pretty.test.zhex", `word test-ok()
+    check.equal(2, 2)
+
+word test-bad()
+    check.equal(2, 3, "mismatch")
+`)
+
+	prevTTY := testIsTTY
+	testIsTTY = func(io.Writer) bool { return true }
+	t.Cleanup(func() { testIsTTY = prevTTY })
+
+	code, out, diagnostics := runZhexTest(t, []string{"test", file})
+	if code != 1 {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+	for _, want := range []string{"✓", "test-ok", "✗", "test-bad", "Summary:", "2 tests"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("pretty stdout missing %q:\n%s", want, out)
+		}
+	}
+	for _, want := range []string{"Failures (1):", "FAIL " + file + " :: test-bad", "mismatch"} {
+		if !strings.Contains(diagnostics, want) {
+			t.Errorf("pretty stderr recap missing %q:\n%s", want, diagnostics)
+		}
+	}
+
+	// Non-TTY / NO_COLOR emits plain ASCII with zero ANSI escapes.
+	testIsTTY = func(io.Writer) bool { return false }
+	code, out, diagnostics = runZhexTest(t, []string{"test", file})
+	if code != 1 || strings.Contains(out, "\x1b[") || strings.Contains(diagnostics, "\x1b[") {
+		t.Fatalf("non-TTY emitted ANSI escapes: code=%d stdout=%q stderr=%q", code, out, diagnostics)
 	}
 }

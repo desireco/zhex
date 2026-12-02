@@ -10,31 +10,226 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"zhex/internal/lang"
 )
 
-// testBinary supplies the executable the runner re-executes for each
-// .test.zhex file; tests point it at a built binary.
+// testBinary supplies the executable the runner re-executes for legacy
+// script-style .test.zhex files; tests point it at a built binary.
 var testBinary = os.Executable
+
+// testIsTTY reports whether output should use interactive color/symbol styling.
+// Overridable in tests to verify both TTY and non-TTY/NO_COLOR output.
+var testIsTTY = isTTYWriter
+
+func isTTYWriter(w io.Writer) bool {
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
 
 // skippedFolders never hold tests: version control, dependencies, site output, editor syntax data, tools.
 var skippedFolders = map[string]bool{".git": true, "node_modules": true, "_site": true, "editors": true, "tools": true}
 
+type recordedFailure struct {
+	header string
+	detail string
+	output string
+}
+
+type testReporter struct {
+	pretty      bool
+	report      string
+	output      io.Writer
+	diagnostics io.Writer
+	failures    []recordedFailure
+}
+
+func newTestReporter(report string, output, diagnostics io.Writer) *testReporter {
+	return &testReporter{
+		pretty:      report == "text" && testIsTTY(output),
+		report:      report,
+		output:      output,
+		diagnostics: diagnostics,
+	}
+}
+
+func formatDuration(d time.Duration) string {
+	switch {
+	case d < time.Millisecond:
+		return fmt.Sprintf("%dµs", d.Microseconds())
+	case d < time.Second:
+		return fmt.Sprintf("%.1fms", float64(d.Microseconds())/1000.0)
+	default:
+		return fmt.Sprintf("%.2fs", d.Seconds())
+	}
+}
+
+func (r *testReporter) fileHeader(file string) {
+	if r.pretty {
+		fmt.Fprintf(r.output, "\x1b[1m%s\x1b[0m\n", file)
+	}
+}
+
+func (r *testReporter) passTest(file, name string, d time.Duration) {
+	if r.report == "json" {
+		return
+	}
+	if r.pretty {
+		fmt.Fprintf(r.output, "  \x1b[32m✓\x1b[0m %s \x1b[2m(%s)\x1b[0m\n", name, formatDuration(d))
+		return
+	}
+	fmt.Fprintf(r.output, "PASS %s :: %s\n", file, name)
+}
+
+func (r *testReporter) failTest(file, name string, d time.Duration, err error, capturedOut string) {
+	hint := fmt.Sprintf("run `zhex test %s -k %s --trace` to trace this test", file, name)
+	err = lang.WithTestHint(err, hint)
+	if r.report == "json" {
+		if jsonReport, ok := lang.Report(err); ok {
+			fmt.Fprintln(r.diagnostics, jsonReport)
+		} else {
+			failure := lang.TestFailure(file, err.Error(), hint)
+			if jsonReport, ok := lang.Report(failure); ok {
+				fmt.Fprintln(r.diagnostics, jsonReport)
+			}
+		}
+		return
+	}
+	if r.pretty {
+		fmt.Fprintf(r.output, "  \x1b[31m✗\x1b[0m %s \x1b[2m(%s)\x1b[0m\n", name, formatDuration(d))
+		r.failures = append(r.failures, recordedFailure{
+			header: file + " :: " + name,
+			detail: err.Error(),
+			output: capturedOut,
+		})
+		return
+	}
+	fmt.Fprintf(r.output, "FAIL %s :: %s: %s\n", file, name, firstLine(err.Error()))
+	fmt.Fprintln(r.diagnostics, err)
+	if capturedOut != "" {
+		fmt.Fprintf(r.diagnostics, "captured output (%s :: %s):\n%s", file, name, capturedOut)
+		if !strings.HasSuffix(capturedOut, "\n") {
+			fmt.Fprintln(r.diagnostics)
+		}
+	}
+}
+
+func (r *testReporter) passFile(file string, d time.Duration) {
+	if r.report == "json" {
+		return
+	}
+	if r.pretty {
+		fmt.Fprintf(r.output, "\x1b[32m✓\x1b[0m %s \x1b[2m(%s)\x1b[0m\n", file, formatDuration(d))
+		return
+	}
+	fmt.Fprintf(r.output, "PASS %s\n", file)
+}
+
+func (r *testReporter) failFile(file, detail string, d time.Duration, fullDiag string) {
+	if r.report == "json" {
+		return
+	}
+	if r.pretty {
+		fmt.Fprintf(r.output, "\x1b[31m✗\x1b[0m %s \x1b[2m(%s)\x1b[0m\n", file, formatDuration(d))
+		r.failures = append(r.failures, recordedFailure{header: file, detail: fullDiag})
+		return
+	}
+	fmt.Fprintf(r.output, "FAIL %s: %s\n", file, detail)
+}
+
+func (r *testReporter) finish(passedFiles, failedFiles, passedTests, failedTests int, total time.Duration) {
+	if r.report == "json" {
+		return
+	}
+	totalFiles := passedFiles + failedFiles
+	totalTests := passedTests + failedTests
+	if r.pretty {
+		if len(r.failures) > 0 {
+			fmt.Fprintf(r.diagnostics, "\n\x1b[1;31mFailures (%d):\x1b[0m\n", len(r.failures))
+			for _, f := range r.failures {
+				fmt.Fprintf(r.diagnostics, "\n\x1b[1;31mFAIL %s\x1b[0m\n", f.header)
+				if f.detail != "" {
+					fmt.Fprintln(r.diagnostics, strings.TrimRight(f.detail, "\n"))
+				}
+				if f.output != "" {
+					fmt.Fprintf(r.diagnostics, "\x1b[2mcaptured output:\x1b[0m\n%s", f.output)
+					if !strings.HasSuffix(f.output, "\n") {
+						fmt.Fprintln(r.diagnostics)
+					}
+				}
+			}
+		}
+		passed := passedFiles + passedTests
+		failed := failedFiles + failedTests
+		passColor := "\x1b[32m"
+		failColor := "\x1b[2m"
+		if failed > 0 {
+			failColor = "\x1b[31m"
+		}
+		switch {
+		case totalTests > 0 && totalFiles > 0:
+			fmt.Fprintf(r.output, "\n\x1b[1mSummary:\x1b[0m %d files, %d tests (%s%d passed\x1b[0m, %s%d failed\x1b[0m) in %s\n",
+				totalFiles, totalTests, passColor, passed, failColor, failed, formatDuration(total))
+		case totalTests > 0:
+			fmt.Fprintf(r.output, "\n\x1b[1mSummary:\x1b[0m %d tests (%s%d passed\x1b[0m, %s%d failed\x1b[0m) in %s\n",
+				totalTests, passColor, passedTests, failColor, failedTests, formatDuration(total))
+		default:
+			fmt.Fprintf(r.output, "\n\x1b[1mSummary:\x1b[0m %d files (%s%d passed\x1b[0m, %s%d failed\x1b[0m) in %s\n",
+				totalFiles, passColor, passedFiles, failColor, failedFiles, formatDuration(total))
+		}
+		return
+	}
+	switch {
+	case totalTests > 0 && totalFiles > 0:
+		fmt.Fprintf(r.output, "%d files, %d tests: %d passed, %d failed\n",
+			totalFiles, totalTests, passedFiles+passedTests, failedFiles+failedTests)
+	case totalTests > 0:
+		fmt.Fprintf(r.output, "%d tests: %d passed, %d failed\n", totalTests, passedTests, failedTests)
+	default:
+		fmt.Fprintf(r.output, "%d files: %d passed, %d failed\n", totalFiles, passedFiles, failedFiles)
+	}
+}
+
 // testCommand runs a project's tests under one scope: every *.test.zhex file
-// as its own process — the exit code is the whole contract — and every other
-// .zhex file's ## > doctests, then one summary line and exit 1 on any
-// failure. --gaps replaces the run with the list of public words referenced
-// by no doctest and no test file.
+// (discovering and isolating zero-arg word test-*() words, or falling back to
+// subprocess script execution for legacy files) and every other .zhex file's
+// ## > doctests, then a summary and exit 1 on any failure.
 func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) int {
-	path, report, gaps := "", "text", false
-	for _, arg := range args {
+	path, report, filter, trace, gaps := "", "text", "", false, false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		switch {
 		case arg == "--report=text" || arg == "--report=json":
 			report = strings.TrimPrefix(arg, "--report=")
+		case arg == "--trace":
+			trace = true
 		case arg == "--gaps":
 			gaps = true
-		case strings.HasPrefix(arg, "--"):
+		case arg == "-k":
+			if i+1 >= len(args) || args[i+1] == "" {
+				fmt.Fprintln(diagnostics, usage)
+				return 2
+			}
+			i++
+			filter = args[i]
+		case strings.HasPrefix(arg, "-k="):
+			filter = strings.TrimPrefix(arg, "-k=")
+			if filter == "" {
+				fmt.Fprintln(diagnostics, usage)
+				return 2
+			}
+		case strings.HasPrefix(arg, "-"):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
 		case path == "":
@@ -44,7 +239,7 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 			return 2
 		}
 	}
-	if gaps && report == "json" {
+	if gaps && (report == "json" || filter != "" || trace) {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
@@ -74,25 +269,36 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 	if gaps {
 		return testGaps(doctestFiles, testFiles, output, diagnostics)
 	}
-	passed, failed := 0, 0
+
+	lowerFilter := strings.ToLower(filter)
+	rep := newTestReporter(report, output, diagnostics)
+	startAll := time.Now()
+	passedFiles, failedFiles := 0, 0
+	passedTests, failedTests := 0, 0
+
 	for _, file := range doctestFiles {
-		if testDoctests(file, input, report, output, diagnostics) {
-			passed++
+		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
+			continue
+		}
+		if testDoctests(file, input, rep) {
+			passedFiles++
 		} else {
-			failed++
+			failedFiles++
 		}
 	}
 	for _, file := range testFiles {
-		if testFile(file, report, output, diagnostics) {
-			passed++
-		} else {
-			failed++
-		}
+		pf, ff, pt, ft := testFile(file, input, lowerFilter, trace, rep)
+		passedFiles += pf
+		failedFiles += ff
+		passedTests += pt
+		failedTests += ft
 	}
-	if report != "json" {
-		fmt.Fprintf(output, "%d files: %d passed, %d failed\n", passed+failed, passed, failed)
+	if lowerFilter != "" && passedFiles+failedFiles+passedTests+failedTests == 0 {
+		fmt.Fprintf(diagnostics, "no tests matched -k %q\n", filter)
+		return 1
 	}
-	if failed != 0 {
+	rep.finish(passedFiles, failedFiles, passedTests, failedTests, time.Since(startAll))
+	if failedFiles+failedTests != 0 {
 		return 1
 	}
 	return 0
@@ -124,11 +330,14 @@ func discoverTestFiles(root string) (testFiles, doctestFiles []string, err error
 
 // testDoctests runs one file's ## > doctests; a file with none passes the
 // same way a passing one does, and failures keep their full diagnostics.
-func testDoctests(file string, input io.Reader, report string, output, diagnostics io.Writer) bool {
+func testDoctests(file string, input io.Reader, rep *testReporter) bool {
+	start := time.Now()
 	source, err := os.ReadFile(file)
 	if err != nil {
-		fmt.Fprintln(diagnostics, err)
-		reportFail(output, report, file, err.Error())
+		if !rep.pretty {
+			fmt.Fprintln(rep.diagnostics, err)
+		}
+		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return false
 	}
 	dir := filepath.Dir(file)
@@ -136,35 +345,114 @@ func testDoctests(file string, input io.Reader, report string, output, diagnosti
 		return readModule(dir, name)
 	})
 	if len(failures) == 0 {
-		reportPass(output, report, file)
+		rep.passFile(file, time.Since(start))
 		return true
 	}
-	reportFail(output, report, file, firstLine(failures[0].Error()))
+	var full strings.Builder
 	for _, failure := range failures {
-		if report == "json" {
+		if rep.report == "json" {
 			if jsonReport, ok := lang.Report(failure); ok {
-				fmt.Fprintln(diagnostics, jsonReport)
+				fmt.Fprintln(rep.diagnostics, jsonReport)
 				continue
 			}
 		}
-		fmt.Fprintln(diagnostics, failure)
+		if rep.pretty {
+			full.WriteString(failure.Error())
+			full.WriteByte('\n')
+		} else {
+			fmt.Fprintln(rep.diagnostics, failure)
+		}
 	}
+	rep.failFile(file, firstLine(failures[0].Error()), time.Since(start), full.String())
 	return false
 }
 
-// testFile runs one .test.zhex file as its own process: the file is a plain
-// program, its exit code is the whole contract, and a crash cannot take the
-// runner with it. The failing file's captured failure line joins the FAIL
-// line; its stderr replays in full, or as its own JSON envelopes.
-func testFile(file, report string, output, diagnostics io.Writer) bool {
+// testFile compiles one .test.zhex file: if it declares word test-*() words,
+// each matching test runs in isolation; otherwise it falls back to running the
+// script-style file as its own process.
+func testFile(file string, input io.Reader, lowerFilter string, trace bool, rep *testReporter) (passedFiles, failedFiles, passedTests, failedTests int) {
+	start := time.Now()
+	source, err := os.ReadFile(file)
+	if err != nil {
+		if !rep.pretty {
+			fmt.Fprintln(rep.diagnostics, err)
+		}
+		rep.failFile(file, err.Error(), time.Since(start), err.Error())
+		return 0, 1, 0, 0
+	}
+	dir := filepath.Dir(file)
+	suite, err := lang.CompileTestFile(file, string(source), func(name string) (lang.ModuleSource, bool) {
+		return readModule(dir, name)
+	})
+	if err != nil {
+		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
+			return 0, 0, 0, 0
+		}
+		if rep.report == "json" {
+			if jsonReport, ok := lang.Report(err); ok {
+				fmt.Fprintln(rep.diagnostics, jsonReport)
+			}
+		} else if !rep.pretty {
+			fmt.Fprintln(rep.diagnostics, err)
+		}
+		rep.failFile(file, firstLine(err.Error()), time.Since(start), err.Error())
+		return 0, 1, 0, 0
+	}
+	if !suite.Discovered {
+		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
+			return 0, 0, 0, 0
+		}
+		if runLegacyTestFile(file, trace, rep) {
+			return 1, 0, 0, 0
+		}
+		return 0, 1, 0, 0
+	}
+
+	var matched []string
+	for _, name := range suite.Names() {
+		if lowerFilter == "" || strings.Contains(strings.ToLower(file+" :: "+name), lowerFilter) {
+			matched = append(matched, name)
+		}
+	}
+	if len(matched) == 0 {
+		return 0, 0, 0, 0
+	}
+	rep.fileHeader(file)
+	var traceWriter io.Writer
+	if trace {
+		traceWriter = rep.diagnostics
+	}
+	for _, name := range matched {
+		res := suite.RunTest(name, input, traceWriter)
+		if res.Err == nil {
+			rep.passTest(file, name, res.Duration)
+			passedTests++
+		} else {
+			rep.failTest(file, name, res.Duration, res.Err, res.Output)
+			failedTests++
+		}
+	}
+	return 0, 0, passedTests, failedTests
+}
+
+// runLegacyTestFile runs one script-style .test.zhex file as its own process:
+// its exit code is the whole contract, and a crash cannot take the runner with it.
+func runLegacyTestFile(file string, trace bool, rep *testReporter) bool {
+	start := time.Now()
 	bin, err := testBinary()
 	if err != nil {
-		fmt.Fprintln(diagnostics, err)
+		if !rep.pretty {
+			fmt.Fprintln(rep.diagnostics, err)
+		}
+		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return false
 	}
 	args := []string{"run", file}
-	if report == "json" {
+	if rep.report == "json" {
 		args = append(args, "--report=json")
+	}
+	if trace {
+		args = append(args, "--trace")
 	}
 	var outBuf, errBuf bytes.Buffer
 	cmd := exec.Command(bin, args...)
@@ -173,12 +461,14 @@ func testFile(file, report string, output, diagnostics io.Writer) bool {
 	var exit *exec.ExitError
 	if runErr != nil {
 		if !errors.As(runErr, &exit) {
-			fmt.Fprintln(diagnostics, runErr)
-			reportFail(output, report, file, runErr.Error())
+			if !rep.pretty {
+				fmt.Fprintln(rep.diagnostics, runErr)
+			}
+			rep.failFile(file, runErr.Error(), time.Since(start), runErr.Error())
 			return false
 		}
 	} else {
-		reportPass(output, report, file)
+		rep.passFile(file, time.Since(start))
 		return true
 	}
 	line := firstLine(errBuf.String())
@@ -188,18 +478,20 @@ func testFile(file, report string, output, diagnostics io.Writer) bool {
 	if line == "" {
 		line = fmt.Sprintf("exit status %d", exit.ExitCode())
 	}
-	reportFail(output, report, file, line)
-	if report == "json" {
-		if relayEnvelopes(errBuf.String(), diagnostics) {
+	rep.failFile(file, line, time.Since(start), errBuf.String())
+	if rep.report == "json" {
+		if relayEnvelopes(errBuf.String(), rep.diagnostics) {
 			return false
 		}
 		failure := lang.TestFailure(file, fmt.Sprintf("test file failed with exit status %d: %s", exit.ExitCode(), line), "run zhex run "+file+" to see the failing check")
 		if jsonReport, ok := lang.Report(failure); ok {
-			fmt.Fprintln(diagnostics, jsonReport)
+			fmt.Fprintln(rep.diagnostics, jsonReport)
 		}
 		return false
 	}
-	fmt.Fprint(diagnostics, errBuf.String())
+	if !rep.pretty {
+		fmt.Fprint(rep.diagnostics, errBuf.String())
+	}
 	return false
 }
 
@@ -215,20 +507,6 @@ func relayEnvelopes(stderrText string, diagnostics io.Writer) bool {
 		}
 	}
 	return relayed
-}
-
-// reportPass and reportFail print the per-file lines; --report=json keeps
-// stdout empty and lets the failure envelopes on stderr carry the run.
-func reportPass(output io.Writer, report, file string) {
-	if report != "json" {
-		fmt.Fprintf(output, "PASS %s\n", file)
-	}
-}
-
-func reportFail(output io.Writer, report, file, detail string) {
-	if report != "json" {
-		fmt.Fprintf(output, "FAIL %s: %s\n", file, detail)
-	}
 }
 
 // firstLine returns the first non-empty line — the stable first line of a
