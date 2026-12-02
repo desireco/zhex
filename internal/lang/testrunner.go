@@ -1,6 +1,12 @@
 package lang
 
-import "strings"
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"strings"
+	"time"
+)
 
 // PublicWord is one public word of a compiled file, with whether its doc
 // carries a doctest — the zhex test --gaps sweep maps these onto test-file
@@ -33,4 +39,130 @@ func PublicWords(file, source string, resolve func(name string) (ModuleSource, b
 // failure has no position, so line and column stay 0.
 func TestFailure(file, message, hint string) error {
 	return &diagnostic{pos: position{file: file}, code: CodeTestFailed, severity: "error", message: message, hint: hint}
+}
+
+// TestSuite holds a compiled .test.zhex file ready for per-test execution.
+// When Discovered is false, the file has no word test-*() declarations and
+// runs as a legacy script-style test file.
+type TestSuite struct {
+	Program    *Program
+	Discovered bool
+	tests      []*word
+	byName     map[string]*word
+}
+
+// TestCaseResult is the outcome of one isolated word test-*() execution.
+type TestCaseResult struct {
+	Name     string
+	Duration time.Duration
+	Output   string
+	Err      error
+}
+
+// CompileTestFile compiles a .test.zhex file and discovers every top-level
+// word test-*() in source order. A file with no word test-*() words returns
+// Discovered=false so script-style test files stay backwards compatible.
+func CompileTestFile(file, source string, resolve func(name string) (ModuleSource, bool)) (*TestSuite, error) {
+	p, err := CompileModules(file, source, resolve)
+	if err != nil {
+		return nil, err
+	}
+	var discovered []*word
+	for _, w := range p.words {
+		if w.module == "" && strings.HasPrefix(w.name, "test-") {
+			discovered = append(discovered, w)
+		}
+	}
+	if len(discovered) == 0 {
+		return &TestSuite{Program: p, Discovered: false}, nil
+	}
+	if len(p.body) > 0 {
+		return nil, annotateSource(withHint(
+			errorAt(p.body[0].pos, CodeTestFailed, "test file mixes word test-*() declarations with top-level statements"),
+			"move top-level statements into a word test-*() or helper word",
+		), p.sources)
+	}
+	byName := make(map[string]*word, len(discovered))
+	for _, w := range discovered {
+		if len(w.params) > 0 {
+			return nil, annotateSource(withHint(
+				errorAt(w.pos, CodeTestFailed, "test word %q cannot take parameters", w.name),
+				"test words take no parameters; drop the test- prefix or prefix with _ for helpers",
+			), p.sources)
+		}
+		ret := w.result
+		if inner, ok := resultInner(ret); ok {
+			ret = inner
+		}
+		if ret != unitType && ret != neverType {
+			return nil, annotateSource(withHint(
+				errorAt(w.pos, CodeTestFailed, "test word %q must return Unit, found %s", w.name, w.result),
+				"end the test word with a check.* assertion, or drop the test- prefix for a helper",
+			), p.sources)
+		}
+		byName[w.name] = w
+	}
+	return &TestSuite{Program: p, Discovered: true, tests: discovered, byName: byName}, nil
+}
+
+// Names returns the discovered word test-*() names in source order.
+func (s *TestSuite) Names() []string {
+	out := make([]string, len(s.tests))
+	for i, w := range s.tests {
+		out[i] = w.name
+	}
+	return out
+}
+
+// RunTest executes one discovered test word in isolation with fresh runtime
+// state (no leaked reporter, captured stdout, optional trace writer).
+func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestCaseResult {
+	w := s.byName[name]
+	if w == nil {
+		return TestCaseResult{Name: name, Err: TestFailure("", "unknown test "+name, "")}
+	}
+	reader, ok := input.(*bufio.Reader)
+	if !ok {
+		reader = bufio.NewReader(input)
+	}
+	var outBuf bytes.Buffer
+	r := runtime{
+		input:       reader,
+		output:      &outBuf,
+		diagnostics: io.Discard,
+		trace:       trace,
+		records:     programRecords(s.Program),
+	}
+	start := time.Now()
+	v, err := r.call(&expression{kind: "call", text: w.name, word: w, pos: w.pos}, nil)
+	if err == nil && v.result != nil && v.result.err != nil {
+		err = &propagation{cause: v.result.err, boundary: w.pos}
+	}
+	err = unwrapPropagation(err)
+	if err != nil {
+		err = annotateSource(err, s.Program.sources)
+	}
+	return TestCaseResult{
+		Name:     name,
+		Duration: time.Since(start),
+		Output:   outBuf.String(),
+		Err:      err,
+	}
+}
+
+// WithTestHint appends a runner rerun hint to a diagnostic when it doesn't
+// already contain one, returning a shallow copy so the original error stays
+// intact.
+func WithTestHint(err error, hint string) error {
+	d, ok := err.(*diagnostic)
+	if !ok || hint == "" {
+		return err
+	}
+	clone := *d
+	if clone.hint == "" {
+		clone.hint = hint
+	} else {
+		clone.hint = clone.hint + "\n  hint: " + hint
+	}
+	return &clone
 }
