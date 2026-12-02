@@ -10,6 +10,9 @@ word test-parse-small()
     let ids = day01.parse(_small-input())
     check.equal(ids, [10, 20, 10, 30, 10, 20, 40, 30])
 
+word test-parse-whitespace()
+    check.equal(day01.parse(" 10 \r\n \t\r\n20\n"), [10, 20])
+
 word test-part-one-small()
     let ids = day01.parse(_small-input())
     check.equal(day01.part-one(ids), 6000)

@@ -5,17 +5,17 @@
 
 ## Parse newline-separated container IDs into a list of integers.
 word parse(text: String) -> List<Int>
-    let ids: List<Int> = []
     flow text
         text.split "\n"
-        list.fold(ids, _append-id(_, _))
+        list.map(text.trim(_))
+        list.filter(_nonempty(_))
+        list.map(_parse-id(_))
 
-word _append-id(ids: List<Int>, line: String) -> List<Int>
-    let trimmed = text.trim(line)
-    if trimmed != ""
-        let id = text.to-int(trimmed) catch console.fail("Invalid container ID: " + trimmed)
-        list.append(ids, id)
-    ids
+word _nonempty(line: String) -> Bool
+    line != ""
+
+word _parse-id(line: String) -> Int
+    text.to-int(line) catch console.fail("Invalid container ID: " + line)
 
 word _count(counts: Map<Int, Int>, id: Int) -> Int
     match counts[id]
@@ -33,11 +33,10 @@ word rank-by-frequency(ids: List<Int>) -> List<Int>
     if map.length(counts) < 3
         console.fail("Expected at least three distinct container IDs")
 
-    list.sort-by(map.keys(counts), _count(counts, _))
+    counts |> map.keys |> list.sort-by(_count(counts, _))
 
 word _most-common(ranked: List<Int>) -> List<Int>
-    let distinct = list.length(ranked)
-    [ranked[distinct - 1], ranked[distinct - 2], ranked[distinct - 3]]
+    [ranked[-1], ranked[-2], ranked[-3]]
 
 word _least-common(ranked: List<Int>) -> List<Int>
     [ranked[0], ranked[1], ranked[2]]
@@ -47,11 +46,11 @@ word _multiply(ids: List<Int>) -> Int
 
 ## Multiply the three most common IDs in the list.
 word part-one(ids: List<Int>) -> Int
-    _multiply(_most-common(rank-by-frequency(ids)))
+    ids |> rank-by-frequency |> _most-common |> _multiply
 
 ## Multiply the three least common IDs in the list.
 word part-two(ids: List<Int>) -> Int
-    _multiply(_least-common(rank-by-frequency(ids)))
+    ids |> rank-by-frequency |> _least-common |> _multiply
 
 word _print-answer(ids: List<Int>, label: String) -> Unit
     let labels = list.map(ids, int.to-string(_))
@@ -60,16 +59,21 @@ word _print-answer(ids: List<Int>, label: String) -> Unit
 
 ## Print both answers from the list returned by rank-by-frequency.
 word print-answers(ranked: List<Int>) -> Unit
-    _print-answer(_most-common(ranked), "Top 3 IDs")
-    _print-answer(_least-common(ranked), "Bottom 3 IDs")
+    ranked |> _most-common |> _print-answer("Top 3 IDs")
+    ranked |> _least-common |> _print-answer("Bottom 3 IDs")
+
+word _read-into(input: Buffer) -> Unit
+    let line = read-line("") try
+    buffer.add-line(input, line)
 
 word load-input() -> String
     let input = buffer.new()
-    let end-of-input = "~end-of-input~"
-    var line = read-line("") catch (end-of-input)
-    while line != end-of-input
-        buffer.add-line(input, line)
-        line = read-line("") catch (end-of-input)
+    var reading = true
+    while reading
+        _read-into(input) catch failure
+            if error.detail(failure, "reason") != "end-of-file"
+                console.fail(error.message(failure))
+            reading = false
     buffer.to-text(input)
 
 word main()
