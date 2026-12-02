@@ -196,13 +196,12 @@ func TestExamples(t *testing.T) {
 }
 
 // Module folders under examples copy files because use resolves siblings
-// only (writer carries its own md.zhex; every folder with a .test.zhex
-// carries test.zhex). The copies must stay byte-equal to their original.
+// only (writer carries its own md.zhex). The copies must stay byte-equal
+// to their original.
 func TestDuplicatedModuleFiles(t *testing.T) {
 	root := "../../examples/modules"
 	copies := map[string][]string{
 		// original path: copy paths — add one line per new copy.
-		"test.zhex":         {"epub-book/test.zhex", "md-report/test.zhex", "pdf-doc/test.zhex", "text-diff/test.zhex", "writer/test.zhex"},
 		"md-report/md.zhex": {"writer/md.zhex"},
 	}
 	for original, duplicates := range copies {

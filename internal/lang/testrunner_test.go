@@ -125,7 +125,7 @@ func TestCompileTestFileRejectsInvalidTestWords(t *testing.T) {
 }
 
 func TestRunTestCapturesConsoleFailMessage(t *testing.T) {
-	source := `word test-deliberate-fail()
+	source := `word test-deliberate-fail() -> Unit
     console.fail("custom abort message")
 `
 	suite, err := CompileTestFile("abort.test.zhex", source, nil)
