@@ -80,33 +80,28 @@ var corpusTable = map[string]corpusRow{
 	"modules/html-page/html.zhex":    {blockers: []string{"error.new"}},
 	"modules/html-page/main.zhex":    {blockers: []string{"error.new"}},
 	"modules/math.test.zhex":         {blockers: []string{"check.equal"}},
-	"modules/md-report/md.test.zhex": {blockers: []string{"console.fail"}},
-	"modules/md-report/test.zhex":    {blockers: []string{"console.fail"}},
+	"modules/md-report/md.test.zhex": {blockers: []string{"check.equal"}},
 	// the zip module's byte surfaces need text.to-code-points, still
-	// outside the compiled subset; the test files add console.fail
+	// outside the compiled subset; the test files add check.equal
 	"modules/epub-book/main.zhex":      {blockers: []string{"text.to-code-points"}},
 	"modules/epub-book/epub.zhex":      {blockers: []string{"text.to-code-points"}},
-	"modules/epub-book/epub.test.zhex": {blockers: []string{"text.to-code-points", "console.fail"}},
+	"modules/epub-book/epub.test.zhex": {blockers: []string{"text.to-code-points", "check.equal"}},
 	"modules/epub-book/zip.zhex":       {blockers: []string{"text.to-code-points"}},
-	"modules/epub-book/zip.test.zhex":  {blockers: []string{"text.to-code-points", "console.fail"}},
-	"modules/epub-book/test.zhex":      {blockers: []string{"console.fail"}},
+	"modules/epub-book/zip.test.zhex":  {blockers: []string{"text.to-code-points", "check.equal"}},
 	"modules/pdf-doc/main.zhex":        {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap"}},
 	"modules/pdf-doc/pdf.zhex":         {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap"}},
-	"modules/pdf-doc/pdf.test.zhex":    {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap", "console.fail"}},
-	"modules/pdf-doc/test.zhex":        {blockers: []string{"console.fail"}},
+	"modules/pdf-doc/pdf.test.zhex":    {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap", "check.equal"}},
 	// the diff module's checked apply channel needs error.new, outside
-	// the compiled subset; the test files add console.fail
+	// the compiled subset; the test files add check.equal
 	"modules/text-diff/main.zhex":      {blockers: []string{"error.new"}},
 	"modules/text-diff/diff.zhex":      {blockers: []string{"list.insert"}},
-	"modules/text-diff/diff.test.zhex": {blockers: []string{"error.new", "console.fail"}},
-	"modules/text-diff/test.zhex":      {blockers: []string{"console.fail"}},
+	"modules/text-diff/diff.test.zhex": {blockers: []string{"error.new", "check.equal"}},
 	// the showcase's sentence pass needs text.sentences, still outside
-	// the compiled host subset; the test files add console.fail; the
+	// the compiled host subset; the test files add check.equal; the
 	// co-located md copy stays in-subset like its md-report twin
 	"modules/writer/main.zhex":        {blockers: []string{"text.repeat", "text.sentences"}},
 	"modules/writer/md.zhex":          {in: true},
-	"modules/writer/writer.test.zhex": {blockers: []string{"text.sentences", "console.fail"}},
-	"modules/writer/test.zhex":        {blockers: []string{"console.fail"}},
+	"modules/writer/writer.test.zhex": {blockers: []string{"text.sentences", "check.equal"}},
 }
 
 // corpusResolve mirrors the CLI's module reader: `use name` resolves the

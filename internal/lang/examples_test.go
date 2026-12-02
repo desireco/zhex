@@ -110,8 +110,8 @@ func TestExamples(t *testing.T) {
 		// sibling modules; epub.test pins the XML parts and archive bytes,
 		// zip.test pins CRC32 vectors and archive bytes.
 		{name: "modules/epub-book/main", want: "chapters: 2\nbook bytes: 2644\nmimetype first: 97\n"},
-		{name: "modules/epub-book/epub.test", want: "epub module tests passed\n"},
-		{name: "modules/epub-book/zip.test", want: "zip module tests passed\n"},
+		{name: "modules/epub-book/epub.test", want: "PASS test-utf8-vectors\nPASS test-container-xml\nPASS test-content-opf\nPASS test-nav-xhtml\nPASS test-chapter-xhtml\nPASS test-book-archive\n"},
+		{name: "modules/epub-book/zip.test", want: "PASS test-crc32-vectors\nPASS test-single-entry-archive\nPASS test-multi-entry-archive\nPASS test-empty-edges\n"},
 	}
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%s/%d", tc.name, i), func(t *testing.T) {
