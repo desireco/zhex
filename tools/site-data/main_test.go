@@ -925,3 +925,56 @@ func TestWasmManifestStaysOutOfThePublishedTree(t *testing.T) {
 		t.Fatalf(".gitignore has no /%s entry", wasmManifestPath)
 	}
 }
+
+func TestLoadAocRunsAndHighlightsCompanionTestFile(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, contents string) {
+		path := filepath.Join(root, "aoc", "2026", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("samples/day01.txt", "5\n")
+	write("day01.zhex", "word double(n: Int) -> Int\n    n * 2\n\nword main()\n    let line = read-line(\"\") catch \"0\"\n    let n = text.to-int(line) catch 0\n    print(double(n))\n")
+	write("day01.test.zhex", "use day01\n\nword test-double()\n    check.equal(day01.double(5), 10)\n")
+	write("samples/day02.txt", "1\n")
+	write("day02.zhex", "print(1)\n")
+
+	original := aocSpecs
+	defer func() { aocSpecs = original }()
+
+	specs := emptyYear(2026, 2)
+	specs[0].status = "solved"
+	specs[0].answers = []string{"10"}
+	specs[1].status = "solved"
+	specs[1].answers = []string{"1"}
+	aocSpecs = specs
+
+	days, err := loadAoc(root)
+	if err != nil {
+		t.Fatalf("loadAoc with companion test: %v", err)
+	}
+	if days[0].TestFile != "day01.test.zhex" {
+		t.Fatalf("day 1 TestFile = %q, want day01.test.zhex", days[0].TestFile)
+	}
+	if !strings.Contains(days[0].TestCode, "test-double") || !strings.Contains(days[0].TestCode, `class="tok-keyword"`) {
+		t.Fatalf("day 1 TestCode not highlighted: %q", days[0].TestCode)
+	}
+	wantOut := "PASS aoc/2026/day01.test.zhex :: test-double\n1 tests: 1 passed, 0 failed\n"
+	if days[0].TestOutput != wantOut {
+		t.Fatalf("day 1 TestOutput = %q, want %q", days[0].TestOutput, wantOut)
+	}
+	// Day 2 has no companion test file and loads cleanly with empty test fields.
+	if days[1].TestFile != "" || days[1].TestCode != "" || days[1].TestOutput != "" {
+		t.Fatalf("day 2 without test file populated test fields: %+v", days[1])
+	}
+
+	// A failing companion test fails loadAoc loudly, naming year, day, and test.
+	write("day01.test.zhex", "use day01\n\nword test-double()\n    check.equal(day01.double(5), 99)\n")
+	if _, err := loadAoc(root); err == nil || !strings.Contains(err.Error(), "2026") || !strings.Contains(err.Error(), "day 1") || !strings.Contains(err.Error(), "test-double") {
+		t.Fatalf("failing companion test error = %v", err)
+	}
+}

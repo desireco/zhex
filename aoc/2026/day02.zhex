@@ -1,0 +1,64 @@
+# Advent of Code 2026, day 2 — Fulminating Farmland.
+# https://adventofcode.com/2026/day/2
+# Waypoints repeat in r, o, y, g, b, v order. The robot starts at red.
+# Each instruction moves forward to the next waypoint of that color.
+
+const _waypoint-colors = "roygbv"
+const _cycle-length = 6
+
+## Trim the surrounding whitespace from the robot's program.
+word parse(text: String) -> String
+    text.trim(text)
+
+## Find a waypoint color's position in the cycle.
+word waypoint-index(color: String) -> Int
+    let index = text.index-of(_waypoint-colors, color)
+    if index < 0
+        console.fail("Invalid waypoint color: " + color)
+    index
+
+## Count the forward steps between two positions in the same cycle.
+word forward-steps(current: Int, target: Int) -> Int
+    let difference = target - current
+    if difference > 0
+        difference
+    else
+        difference + _cycle-length
+
+## Compute the robot's total travel distance.
+word part-one(program: String) -> Int
+    var current = 0
+    var distance = 0
+
+    for instruction in text.split(program, "")
+        let target = waypoint-index(instruction)
+        distance = distance + forward-steps(current, target)
+        current = target
+
+    distance
+
+## Always take the longest forward jump among the remaining instructions.
+word part-two(program: String) -> Int
+    let counts = array.new([_cycle-length], 0)
+    for instruction in text.split(program, "")
+        let target = waypoint-index(instruction)
+        counts[target] = counts[target] + 1
+
+    var current = 0
+    var distance = 0
+    # Greedy order starts at red and visits the other colors backward.
+    for offset in range(0, _cycle-length)
+        let target = int.mod-floor(-offset, _cycle-length)
+        let visits = counts[target]
+        if visits > 0
+            let first-jump = forward-steps(current, target)
+            let repeat-distance = (visits - 1) * _cycle-length
+            distance = distance + first-jump + repeat-distance
+            current = target
+
+    distance
+
+word main()
+    let program = read-line("") try |> parse
+    print(part-one(program))
+    print(part-two(program))

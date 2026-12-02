@@ -93,6 +93,12 @@ type AocDay struct {
 	// highlighted for the page; the "Show solution" reveal renders it after
 	// the run panel (#171, one block per day since #176).
 	Code string
+	// TestFile, TestCode, and TestOutput carry the companion dayNN.test.zhex
+	// file when present: loadAoc runs the suite at build time and highlights
+	// its source beside the solution.
+	TestFile   string `json:",omitempty"`
+	TestCode   string `json:",omitempty"`
+	TestOutput string `json:",omitempty"`
 	// Wasm is the compiled artifact's relative URL and WasmNote the fence
 	// diagnostic message, matching Example's fields; both stay empty until
 	// a day compiles.
@@ -506,6 +512,9 @@ func aocSamplePath(day int) string { return fmt.Sprintf("samples/day%02d.txt", d
 // aocSolutionPath names the day's solution under aoc/<year>.
 func aocSolutionPath(day int) string { return fmt.Sprintf("day%02d.zhex", day) }
 
+// aocTestPath names the day's optional companion test file under aoc/<year>.
+func aocTestPath(day int) string { return fmt.Sprintf("day%02d.test.zhex", day) }
+
 // aocSpecs is the AoC manifest, ordered by year and day. The page derives
 // its tabs and the upcoming year's teaser from this order (#137, #138, #145).
 var aocSpecs = append([]aocSpec{
@@ -582,6 +591,7 @@ var aocSpecs = append([]aocSpec{
 			"Top 3 IDs: 57, 43, 76\n57 * 43 * 76 = 186276",
 			"Bottom 3 IDs: 55, 45, 78\n55 * 45 * 78 = 193050",
 		}, "text"},
+		{2026, 2, "Fulminating Farmland", "Waypoints repeat in r, o, y, g, b, v order and the robot starts at red. Each instruction moves forward to the next waypoint of that color. Part one sums the forward travel distance in program order. Part two reorders the remaining instructions to maximize the total travel distance.", "solved", "samples/day02.txt", []string{"16", "25"}, "text"},
 	}...)
 
 func main() {
@@ -823,6 +833,41 @@ func loadAoc(root string) ([]AocDay, error) {
 				}
 			}
 			day.Code = string(highlight(string(source)))
+			testFile := aocTestPath(spec.day)
+			testRelPath := filepath.ToSlash(filepath.Join("aoc", fmt.Sprintf("%d", spec.year), testFile))
+			testFullPath := filepath.Join(root, "aoc", fmt.Sprintf("%d", spec.year), testFile)
+			testSrc, err := os.ReadFile(testFullPath)
+			if err != nil && !os.IsNotExist(err) {
+				return nil, fmt.Errorf("read aoc %d day %d test: %w", spec.year, spec.day, err)
+			}
+			if err == nil {
+				resolve := resolveSibling(testFullPath)
+				suite, err := lang.CompileTestFile(testRelPath, string(testSrc), resolve)
+				if err != nil {
+					return nil, fmt.Errorf("compile aoc %d day %d test: %w", spec.year, spec.day, err)
+				}
+				var testOut bytes.Buffer
+				if suite.Discovered {
+					passed := 0
+					for _, name := range suite.Names() {
+						res := suite.RunTest(name, strings.NewReader(""), nil)
+						if res.Err != nil {
+							return nil, fmt.Errorf("run aoc %d day %d test %s :: %s: %w", spec.year, spec.day, testRelPath, name, res.Err)
+						}
+						fmt.Fprintf(&testOut, "PASS %s :: %s\n", testRelPath, name)
+						passed++
+					}
+					fmt.Fprintf(&testOut, "%d tests: %d passed, 0 failed\n", passed, passed)
+				} else if err := lang.RunWithModules(testRelPath, string(testSrc), strings.NewReader(""), &testOut, nil, nil, resolve); err != nil {
+					var exit *lang.ExitError
+					if !errors.As(err, &exit) || exit.Status != 0 {
+						return nil, fmt.Errorf("run aoc %d day %d test: %w", spec.year, spec.day, err)
+					}
+				}
+				day.TestFile = testFile
+				day.TestCode = string(highlight(string(testSrc)))
+				day.TestOutput = testOut.String()
+			}
 		}
 		days = append(days, day)
 	}

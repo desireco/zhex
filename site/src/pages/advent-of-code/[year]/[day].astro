@@ -63,6 +63,18 @@ const titleText = day.Title ? `Day ${day.Day}: ${day.Title}` : `Day ${day.Day}`;
             <pre><code><Fragment set:html={day.Code} /></code></pre>
           </div>
         )}
+        {day.TestCode && (
+          <div class="program-code aoc-code">
+            <div class="code-label"><span>{day.TestFile}</span></div>
+            <pre><code><Fragment set:html={day.TestCode} /></code></pre>
+            {day.TestOutput && (
+              <>
+                <div class="code-label"><span>Test output</span></div>
+                <pre><samp>{day.TestOutput}</samp></pre>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </section>
 

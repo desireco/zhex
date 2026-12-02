@@ -196,6 +196,9 @@ for (const day of data.Aoc) {
   if (day.Status === 'part1' || day.Status === 'solved') {
     assert(day.Code, `aoc ${day.Year} day ${day.Day} carries source`);
     assert(dayPage.includes('class="program-code aoc-code"'), `${rel} renders labeled code block`);
+    if (day.TestCode) {
+      assert(day.TestFile && dayPage.includes(day.TestFile), `${rel} renders companion test file ${day.TestFile}`);
+    }
   }
 }
 // #88: the playground page carries the cover, the two modes, and the tour;
