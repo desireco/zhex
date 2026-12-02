@@ -1,16 +1,23 @@
 use day01
-use test
 
-# Small practice sample (mirrors samples/day01-small.txt).
-let small = "10\n20\n10\n30\n10\n20\n40\n30"
-let small-ids = day01.parse(small)
-test.check(list.length(small-ids) == 8, "day 1 parse small")
-test.check(day01.part-one(small-ids) == 6000, "day 1 part 1 small")
+word _small-input() -> String
+    "10\n20\n10\n30\n10\n20\n40\n30"
 
-# Official example (mirrors samples/day01.txt).
-let sample = "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76"
-let ids = day01.parse(sample)
-test.check(list.length(ids) == 21, "day 1 parse sample")
-test.check(day01.part-one(ids) == 186276, "day 1 part 1")
+word _sample-input() -> String
+    "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76"
 
-print "day 1 tests passed"
+word test-parse-small()
+    let ids = day01.parse(_small-input())
+    check.equal(ids, [10, 20, 10, 30, 10, 20, 40, 30])
+
+word test-part-one-small()
+    let ids = day01.parse(_small-input())
+    check.equal(day01.part-one(ids), 6000)
+
+word test-parse-sample()
+    let ids = day01.parse(_sample-input())
+    check.equal(list.length(ids), 21)
+
+word test-part-one-sample()
+    let ids = day01.parse(_sample-input())
+    check.equal(day01.part-one(ids), 186276)

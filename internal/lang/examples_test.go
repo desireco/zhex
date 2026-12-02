@@ -99,9 +99,8 @@ func TestExamples(t *testing.T) {
 		{name: "filter", args: []string{"alpha", "../../examples/no-such-file.txt"}, wantErr: "file-open"},
 		{name: "modules/main", input: "48\n18\n", want: "First number: Second number: 30\n6\n144\n"},
 		{name: "modules/main", input: "0\n5\n", want: "First number: Second number: Enter two positive integers.\n"},
-		// math.test is the zhex test seed: the .test.zhex file a plain
-		// `zhex run` executes and the `zhex test` runner discovers.
-		{name: "modules/math.test", want: "math module tests passed\n"},
+		// math.test uses discovered word test-*() + built-in check.* assertions.
+		{name: "modules/math.test", want: "PASS test-gcd\nPASS test-abs\nPASS test-to-int-fallback\n"},
 		{name: "modules/md-report/main", want: "## Weekly status \\& latency\n\nThree services reported\\; nothing is down\\.\n\n| service            | region   | latency |\n| ------------------ | -------- | ------- |\n| edge\\-cache        | eu\\-west | 12 ms   |\n| search\\-api \\(v2\\) | eu\\-west | 41 ms   |\n| auth               | us\\-east | 87 ms   |\n\n- no renderer\n- no template engine\\, just words\n\n[CommonMark](https://commonmark.org/help)\n\n```zhex\nlet title = md.heading(2, \"Weekly\")\nflow `inline code`\n    text.upper\n```\n"},
 		// html-page composes the html sibling module: escaped text by
 		// default, markup through element and one deliberate html.raw,
@@ -141,6 +140,25 @@ func TestExamples(t *testing.T) {
 				args = append(args, fixture)
 			}
 			var stderr bytes.Buffer
+			if strings.HasSuffix(path, ".test.zhex") {
+				suite, cerr := CompileTestFile(path, string(src), resolve)
+				if cerr != nil {
+					t.Fatalf("CompileTestFile: %v", cerr)
+				}
+				if suite.Discovered {
+					for _, name := range suite.Names() {
+						res := suite.RunTest(name, strings.NewReader(tc.input), nil)
+						if res.Err != nil {
+							t.Fatalf("test %s failed: %v", name, res.Err)
+						}
+						fmt.Fprintf(&out, "PASS %s\n", name)
+					}
+					if out.String() != tc.want {
+						t.Fatalf("got:\n%s\nwant:\n%s", out.String(), tc.want)
+					}
+					return
+				}
+			}
 			err = RunWithModulesOptions(path, string(src), strings.NewReader(tc.input), &out, RunOptions{Args: args, Diagnostics: &stderr}, resolve)
 			if tc.exited {
 				exit, ok := err.(*ExitError)

@@ -54,7 +54,7 @@ var corpusTable = map[string]corpusRow{
 	"modules/html-page/html.zhex":      {in: true},
 	"modules/html-page/main.zhex":      {in: true},
 	"modules/main.zhex":                {in: true, stdin: "48\n18\n"},
-	"modules/math.test.zhex":           {in: true},
+	"modules/math.test.zhex":           {blockers: []string{"check.equal"}},
 	"modules/math.zhex":                {in: true},
 	"modules/md-report/main.zhex":      {in: true},
 	"modules/md-report/md.test.zhex":   {in: true},

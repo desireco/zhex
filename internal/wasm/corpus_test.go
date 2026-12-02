@@ -79,7 +79,7 @@ var corpusTable = map[string]corpusRow{
 	"word-defaults.zhex":             {blockers: []string{"word parameter defaults"}},
 	"modules/html-page/html.zhex":    {blockers: []string{"error.new"}},
 	"modules/html-page/main.zhex":    {blockers: []string{"error.new"}},
-	"modules/math.test.zhex":         {blockers: []string{"console.fail"}},
+	"modules/math.test.zhex":         {blockers: []string{"check.equal"}},
 	"modules/md-report/md.test.zhex": {blockers: []string{"console.fail"}},
 	"modules/md-report/test.zhex":    {blockers: []string{"console.fail"}},
 	"modules/test.zhex":              {blockers: []string{"console.fail"}},

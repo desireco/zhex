@@ -431,7 +431,7 @@ var exampleSpecs = []exampleSpec{
 	{"file-work", "File work folder", "Create a work folder, write reports into it, inspect them, and remove the whole tree.", "", "Files and environment", []string{"."}, nil, "none", 0, ""},
 	{"env-config", "Env configuration", "Write a .env fixture, load it, read settings back as options, and clean up.", "", "Files and environment", []string{"."}, nil, "none", 0, ""},
 	{"modules/main", "Modules", "Split a program across files: main imports a sibling math library.", "48\n18\n", "Modules and documents", nil, []string{"math.zhex"}, "int", 2, "Two numbers, one per line"},
-	{"modules/math.test", "Math module tests", "Check a module's words from a .test.zhex file the zhex test runner discovers.", "", "Modules and documents", nil, []string{"math.zhex", "test.zhex"}, "none", 0, ""},
+	{"modules/math.test", "Math module tests", "Check a module's words with word test-*() and built-in check.* assertions.", "", "Modules and documents", nil, []string{"math.zhex"}, "none", 0, ""},
 	{"modules/md-report/main", "Markdown report", "Compose records and lists into a Markdown report through a pure-Zhex md module.", "", "Modules and documents", nil, []string{"md.zhex"}, "none", 0, ""},
 	{"modules/md-report/md.test", "Markdown parse and section editing tests", "Parse text into the md module's flat Doc of heading, paragraph, rule, list-item, quote, code-fence, and table blocks — nesting as indent fields — then edit sections (remove, replace, insert, promote, demote, move) by outline index and check the shapes from a .test.zhex file.", "", "Modules and documents", nil, []string{"md.zhex", "test.zhex"}, "none", 0, ""},
 	{"modules/html-page/main", "HTML page", "Compose a page from the html module: text escapes by default, markup nests through element with one deliberate raw, and a javascript: link is rejected.", "", "Modules and documents", nil, []string{"html.zhex"}, "none", 0, ""},
@@ -668,15 +668,38 @@ func loadExamples(root string) (pageData, error) {
 		for i, arg := range spec.args {
 			runArgs[i] = filepath.Join(root, arg)
 		}
-		if err := lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve); err != nil {
+		command := "zhex run examples/" + filename
+		for _, arg := range spec.args {
+			command += " " + arg
+		}
+		if strings.HasSuffix(filename, ".test.zhex") {
+			suite, err := lang.CompileTestFile(filename, string(source), resolve)
+			if err != nil {
+				return pageData{}, fmt.Errorf("compile website test example %s: %w", filename, err)
+			}
+			if suite.Discovered {
+				command = "zhex test examples/" + filename
+				passed := 0
+				for _, name := range suite.Names() {
+					res := suite.RunTest(name, strings.NewReader(spec.input), nil)
+					if res.Err != nil {
+						return pageData{}, fmt.Errorf("run website test %s :: %s: %w", filename, name, res.Err)
+					}
+					fmt.Fprintf(&output, "PASS examples/%s :: %s\n", filename, name)
+					passed++
+				}
+				fmt.Fprintf(&output, "%d tests: %d passed, 0 failed\n", passed, passed)
+			} else if err := lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve); err != nil {
+				var exit *lang.ExitError
+				if !errors.As(err, &exit) || exit.Status != 0 {
+					return pageData{}, fmt.Errorf("run website example %s: %w", filename, err)
+				}
+			}
+		} else if err := lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve); err != nil {
 			var exit *lang.ExitError
 			if !errors.As(err, &exit) || exit.Status != 0 {
 				return pageData{}, fmt.Errorf("run website example %s: %w", filename, err)
 			}
-		}
-		command := "zhex run examples/" + filename
-		for _, arg := range spec.args {
-			command += " " + arg
 		}
 		example := Example{
 			ID: spec.id, Title: spec.title, Description: spec.description,
