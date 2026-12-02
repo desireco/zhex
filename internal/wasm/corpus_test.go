@@ -82,7 +82,6 @@ var corpusTable = map[string]corpusRow{
 	"modules/math.test.zhex":         {blockers: []string{"check.equal"}},
 	"modules/md-report/md.test.zhex": {blockers: []string{"console.fail"}},
 	"modules/md-report/test.zhex":    {blockers: []string{"console.fail"}},
-	"modules/test.zhex":              {blockers: []string{"console.fail"}},
 	// the zip module's byte surfaces need text.to-code-points, still
 	// outside the compiled subset; the test files add console.fail
 	"modules/epub-book/main.zhex":      {blockers: []string{"text.to-code-points"}},

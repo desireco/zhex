@@ -68,15 +68,12 @@ func writeZhex(t *testing.T, dir, name, source string) string {
 	return path
 }
 
-// copyTestModule places the shipped assertion module beside a test file, the
-// sibling resolution rule use applies.
+// copyTestModule places a minimal legacy assertion module beside a test file,
+// exercising the sibling resolution rule use applies for script-style suites.
 func copyTestModule(t *testing.T, dir string) {
 	t.Helper()
-	source, err := os.ReadFile("../../examples/modules/test.zhex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeZhex(t, dir, "test.zhex", string(source))
+	const legacyHelper = "word check(condition: Bool, label: String)\n    if not condition\n        console.fail(label)\n"
+	writeZhex(t, dir, "test.zhex", legacyHelper)
 }
 
 const passingTestFile = `use test

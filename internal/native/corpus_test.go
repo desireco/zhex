@@ -78,7 +78,6 @@ var corpusTable = map[string]corpusRow{
 	"modules/writer/md.zhex":           {in: true},
 	"modules/writer/test.zhex":         {in: true},
 	"modules/writer/writer.test.zhex":  {in: true},
-	"modules/test.zhex":                {in: true},
 	"palindrome.zhex":                  {in: true, stdin: "racecar\n"},
 	"partials.zhex":                    {in: true},
 	"paths.zhex":                       {in: true},

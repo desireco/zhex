@@ -89,7 +89,6 @@ var engineTable = map[string]engineRow{
 	"modules/writer/md.zhex":           {},
 	"modules/writer/test.zhex":         {},
 	"modules/writer/writer.test.zhex":  {},
-	"modules/test.zhex":                {},
 	"palindrome.zhex":                  {stdin: "racecar\n"},
 	"partials.zhex":                    {},
 	"paths.zhex":                       {},
