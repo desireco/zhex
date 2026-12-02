@@ -722,6 +722,16 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: fromRT(loaded.Err)}}, nil
 		}
 		return value{result: &inputResult{}}, nil
+	case "check.equal":
+		return value{}, r.evalCheckEqual(x, args[0], args[1], args[2].text, true)
+	case "check.not-equal":
+		return value{}, r.evalCheckEqual(x, args[0], args[1], args[2].text, false)
+	case "check.true":
+		return value{}, r.evalCheckBool(x, args[0].boolean, true, args[1].text)
+	case "check.false":
+		return value{}, r.evalCheckBool(x, args[0].boolean, false, args[1].text)
+	case "check.fail":
+		return value{}, r.evalCheckFail(x, args[0].text)
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
 }

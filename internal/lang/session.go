@@ -228,7 +228,7 @@ func (s *Session) Enter(source string) (string, error) {
 		}
 	}
 	// A runtime per entry resets the recursion depth but keeps the session frame.
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, reporter: s.reporter}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, reporter: s.reporter, records: programRecords(p)}
 	v, err := r.block(p.body, s.frame)
 	s.reporter = r.reporter
 	if err != nil {

@@ -375,6 +375,26 @@ A `## >` example's expression failed to check or evaluate by itself. Fix the exp
 
 A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of its own — a failed `test.check` label, a deliberate exit, or a crash. Run `zhex run <file>` to see the failing check in place.
 
+## check-equal
+
+`check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally. Inspect the reported difference (value, index, key, field, or variant) and fix the code under test or the expected value.
+
+## check-not-equal
+
+`check.not-equal(actual, unexpected, label = "")` failed because both values are structurally equal. Fix the code under test or the expectation.
+
+## check-true
+
+`check.true(condition, label = "")` failed because the condition evaluated to `false`. Inspect the expression and fix the code under test or the expectation.
+
+## check-false
+
+`check.false(condition, label = "")` failed because the condition evaluated to `true`. Inspect the expression and fix the code under test or the expectation.
+
+## check-fail
+
+`check.fail(message)` triggered an explicit assertion failure. Inspect the failing branch and message.
+
 ## not-available-in-build
 
 The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet; the browser engine build has no filesystem or console arguments (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`). Run the program with `zhex run`, or rewrite it with constructs the build supports.

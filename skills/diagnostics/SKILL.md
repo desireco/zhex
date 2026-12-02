@@ -104,6 +104,46 @@ Fix: The failure lives inside the `Result` and surfaces through `try`; check the
 
 Learn: https://desireco.github.io/zhex/errors.html#buffer-range
 
+## check-equal
+
+`check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
+
+Fix: Inspect the reported difference (value, index, key, field, or variant) and fix the code under test or the expected value.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-equal
+
+## check-fail
+
+`check.fail(message)` triggered an explicit assertion failure.
+
+Fix: Inspect the failing branch and message.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-fail
+
+## check-false
+
+`check.false(condition, label = "")` failed because the condition evaluated to `true`.
+
+Fix: Inspect the expression and fix the code under test or the expectation.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-false
+
+## check-not-equal
+
+`check.not-equal(actual, unexpected, label = "")` failed because both values are structurally equal.
+
+Fix: Fix the code under test or the expectation.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-not-equal
+
+## check-true
+
+`check.true(condition, label = "")` failed because the condition evaluated to `false`.
+
+Fix: Inspect the expression and fix the code under test or the expectation.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-true
+
 ## collection-iterating
 
 An active iteration prevents mutation of the traversed collection.

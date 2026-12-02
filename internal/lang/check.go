@@ -78,6 +78,7 @@ var hostWords = []string{
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move",
 	"console.arg", "console.args-count", "console.exit", "console.fail",
 	"env.get", "env.load",
+	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 
 // builtinTrailingDefaults names the built-in words whose trailing parameters
@@ -94,6 +95,10 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"env.load":           {arity: 1, values: []value{{text: ".env"}}},
 	"text.pad-left":      {arity: 3, values: []value{{text: " "}}},
 	"text.pad-right":     {arity: 3, values: []value{{text: " "}}},
+	"check.equal":        {arity: 3, values: []value{{text: ""}}},
+	"check.not-equal":    {arity: 3, values: []value{{text: ""}}},
+	"check.true":         {arity: 2, values: []value{{text: ""}}},
+	"check.false":        {arity: 2, values: []value{{text: ""}}},
 }
 
 type builtinDefault struct {
@@ -175,7 +180,7 @@ type module struct {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "file", "console", "error", "list", "stack", "array", "map", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "file", "console", "error", "list", "stack", "array", "map", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
@@ -1516,6 +1521,20 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if x.text == "file.write-bytes" && i == 1 {
 				expected = "List<Int>"
 			}
+			if (x.text == "check.equal" || x.text == "check.not-equal") && len(x.args) >= 2 {
+				if i == 0 && needsExpectedType(arg) && !needsExpectedType(x.args[1]) {
+					t1, err := c.expressionExpected(x.args[1], env, "")
+					if err != nil {
+						return "", err
+					}
+					args[1] = t1
+					expected = t1
+				} else if i == 1 && args[1] != "" {
+					continue
+				} else if i == 1 && args[0] != "" {
+					expected = args[0]
+				}
+			}
 			var err error
 			args[i], err = c.expressionExpected(arg, env, expected)
 			if err != nil {
@@ -2431,6 +2450,21 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "env.load":
 			params = []valueType{stringType}
 			result = valueTypeResultUnitError
+		case "check.equal", "check.not-equal":
+			if len(args) < 2 || len(args) > 3 {
+				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 to 3 arguments, found %d", x.text, len(args)), x)
+			}
+			if err := c.checkComparable(x.pos, x.args[0], args[0], map[valueType]bool{}); err != nil {
+				return "", err
+			}
+			params = []valueType{args[0], args[0], stringType}
+			result = unitType
+		case "check.true", "check.false":
+			params = []valueType{boolType, stringType}
+			result = unitType
+		case "check.fail":
+			params = []valueType{stringType}
+			result = unitType
 		case "read-line":
 			params = []valueType{stringType}
 			result = stringResultType

@@ -127,6 +127,7 @@ type runtime struct {
 	hostReporter     func(ErrorReport) error
 	includeSensitive bool
 	correlation      string
+	records          map[string]*recordType
 }
 
 // Run checks a file before executing it against the supplied console streams.
@@ -186,7 +187,7 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	if diagnostics == nil {
 		diagnostics = io.Discard
 	}
-	r := runtime{input: reader, output: output, diagnostics: diagnostics, trace: options.Trace, args: options.Args, hostReporter: options.Reporter, includeSensitive: options.IncludeSensitive, correlation: options.Correlation}
+	r := runtime{input: reader, output: output, diagnostics: diagnostics, trace: options.Trace, args: options.Args, hostReporter: options.Reporter, includeSensitive: options.IncludeSensitive, correlation: options.Correlation, records: programRecords(p)}
 	var err error
 	if len(p.body) == 0 {
 		err = r.runEntryMain(p)

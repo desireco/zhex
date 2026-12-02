@@ -61,6 +61,11 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [bool-operand](https://desireco.github.io/zhex/errors.html#bool-operand): `and`/`or` need `Bool` on both sides.
 - [branch-type](https://desireco.github.io/zhex/errors.html#branch-type): The branches of an `if` or the cases of a `match` end in different types where the value is read.
 - [buffer-range](https://desireco.github.io/zhex/errors.html#buffer-range): `buffer.line` or `buffer.set-line` received an index outside the buffer's lines.
+- [check-equal](https://desireco.github.io/zhex/errors.html#check-equal): `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
+- [check-fail](https://desireco.github.io/zhex/errors.html#check-fail): `check.fail(message)` triggered an explicit assertion failure.
+- [check-false](https://desireco.github.io/zhex/errors.html#check-false): `check.false(condition, label = "")` failed because the condition evaluated to `true`.
+- [check-not-equal](https://desireco.github.io/zhex/errors.html#check-not-equal): `check.not-equal(actual, unexpected, label = "")` failed because both values are structurally equal.
+- [check-true](https://desireco.github.io/zhex/errors.html#check-true): `check.true(condition, label = "")` failed because the condition evaluated to `false`.
 - [collection-iterating](https://desireco.github.io/zhex/errors.html#collection-iterating): An active iteration prevents mutation of the traversed collection.
 - [collection-limit](https://desireco.github.io/zhex/errors.html#collection-limit): A list or array would exceed the runtime limit of 1,000,000 elements.
 - [compare-type](https://desireco.github.io/zhex/errors.html#compare-type): Equality comparison needs matching `Int`, `Bool`, or `String` values.

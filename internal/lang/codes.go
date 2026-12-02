@@ -131,6 +131,11 @@ const (
 	CodeDoctestMismatch Code = "doctest-mismatch"
 	CodeDoctestCheck    Code = "doctest-check"
 	CodeTestFailed      Code = "test-failed"
+	CodeCheckEqual      Code = "check-equal"
+	CodeCheckNotEqual   Code = "check-not-equal"
+	CodeCheckTrue       Code = "check-true"
+	CodeCheckFalse      Code = "check-false"
+	CodeCheckFail       Code = "check-fail"
 
 	CodeNotAvailableInBuild Code = "not-available-in-build"
 )
@@ -151,6 +156,7 @@ var diagnosticCodes = []Code{
 	CodeConsoleOutput, CodeConsoleInput, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange,
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileBytesRange, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileMakeFolder, CodeFileDelete, CodeFileDeleteFolder, CodeFileMove, CodeEnvRead, CodeEnvParse, CodeArgumentMissing,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
+	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,
 	CodeNotAvailableInBuild,
 }
 

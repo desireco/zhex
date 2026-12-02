@@ -886,6 +886,8 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("console.args-count", intType)
 	add("console.exit", neverType, intType)
 	add("console.fail", neverType, stringType)
+	add("check.true check.false", unitType, boolType, stringType)
+	add("check.fail", unitType, stringType)
 	add("env.get", "Option<String>", stringType)
 	add("env.load", valueTypeResultUnitError, stringType)
 	add("error.report", unitType, errorType)
@@ -994,6 +996,14 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		return termFromType(signature.result)
 	}
 	switch x.text {
+	case "check.equal", "check.not-equal":
+		if len(args) >= 2 {
+			s.equal(args[0], args[1], x.pos)
+		}
+		if len(args) >= 3 {
+			s.callArgument(x, args, 2, namedType("String"))
+		}
+		return namedType("Unit")
 	case "print":
 		if len(args) > 0 {
 			s.constrain(args[0], x.pos, "Int", "String", "Bool")
