@@ -24,7 +24,8 @@ word _count(counts: Map<Int, Int>, id: Int) -> Int
         case Option.None
             0
 
-word _rank-by-frequency(ids: List<Int>) -> List<Int>
+## Rank distinct IDs from least to most frequent, in first-seen order for ties.
+word rank-by-frequency(ids: List<Int>) -> List<Int>
     let counts: Map<Int, Int> = {}
     for id in ids
         counts[id] = _count(counts, id) + 1
@@ -46,18 +47,19 @@ word _multiply(ids: List<Int>) -> Int
 
 ## Multiply the three most common IDs in the list.
 word part-one(ids: List<Int>) -> Int
-    _multiply(_most-common(_rank-by-frequency(ids)))
+    _multiply(_most-common(rank-by-frequency(ids)))
 
 ## Multiply the three least common IDs in the list.
 word part-two(ids: List<Int>) -> Int
-    _multiply(_least-common(_rank-by-frequency(ids)))
+    _multiply(_least-common(rank-by-frequency(ids)))
 
 word _print-answer(ids: List<Int>, label: String) -> Unit
     let labels = list.map(ids, int.to-string(_))
     print(label + ": " + text.join(labels, ", "))
     print(text.join(labels, " * ") + " = " + _multiply(ids))
 
-word _print-answers(ranked: List<Int>) -> Unit
+## Print both answers from the list returned by rank-by-frequency.
+word print-answers(ranked: List<Int>) -> Unit
     _print-answer(_most-common(ranked), "Top 3 IDs")
     _print-answer(_least-common(ranked), "Bottom 3 IDs")
 
@@ -73,5 +75,5 @@ word load-input() -> String
 word main()
     flow load-input()
         parse
-        _rank-by-frequency
-        _print-answers
+        rank-by-frequency
+        print-answers
