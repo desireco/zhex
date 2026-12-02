@@ -87,6 +87,19 @@
     .demo-pager a span { color: var(--accent-strong); font: 750 var(--text-xs)/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; }
     .demo-pager .demo-pager-next { grid-column: 2; text-align: right; align-items: flex-end; }
     .demo-link { min-height: 44px; display: inline-flex; align-items: center; font-weight: 800; }
+    .demo-footer { grid-column: 1 / -1; }
+    .demo-footer-layout { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr); gap: var(--space-5) var(--space-7); align-items: start; padding-block: var(--space-6); border-top: 1px solid var(--line); }
+    .demo-footer-brand { display: grid; justify-items: start; gap: var(--space-3); }
+    .demo-footer-brand img { display: block; width: 138px; height: auto; }
+    .demo-footer-brand p { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+    .demo-footer-links { display: grid; grid-template-columns: repeat(2, max-content); justify-content: end; gap: var(--space-1) var(--space-6); }
+    .demo-footer-links a { min-height: 44px; display: inline-flex; align-items: center; font-size: 15px; font-weight: 750; white-space: nowrap; text-decoration: none; }
+    .demo-footer-links a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+    @media (max-width: 1200px) {
+      .demo-footer-layout { grid-template-columns: minmax(0, 1fr); }
+      .demo-footer-links { justify-content: start; }
+    }
+    @media (max-width: 680px) { .demo-footer-links { grid-template-columns: minmax(0, 1fr); gap: 0; } }
     .demo-editor { display: block; width: 100%; min-height: 96px; padding: 1rem; background: var(--paper); border: 1px solid var(--line); color: var(--ink); font: 14px/1.8 var(--mono); resize: vertical; }
     .demo-live-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
     .demo-live-input { flex: 1 1 12rem; min-height: 44px; padding: .65rem .85rem; background: var(--paper); border: 1px solid var(--line); color: var(--ink); font: 650 var(--text-sm)/1.5 var(--mono); }
@@ -274,6 +287,7 @@
         <p class="eyebrow">06 · Components</p>
         <h2>Few components, clear jobs.</h2>
         <div class="component-grid">
+          <div class="tile demo-footer"><h3>Site footer</h3><div class="demo-footer-layout"><div class="demo-footer-brand"><a href="../" aria-label="Zhex home"><img src="../logo.svg" width="138" height="41" alt=""></a><p>Small words. Big ideas.</p></div><nav class="demo-footer-links" aria-label="Footer specimen"><a href="design-system.html">Design system</a><a href="https://github.com/users/desireco/projects/8" target="_blank" rel="noopener">Project board ↗</a><a href="https://github.com/desireco/zhex/blob/main/docs/initial-language.md" target="_blank" rel="noopener">Language reference ↗</a><a href="../playground.html">Playground</a></nav></div><p>Keep the logo and tagline together. Resource links form two columns beside the identity, move below it at tablet widths, then become one column on phones. Preserve whole words and 44px link targets; pages with a floating back-to-top action reserve space beneath the links.</p></div>
           <div class="tile"><h3>Primary action</h3><p><a class="demo-button" href="#components">Read examples →</a></p><p>One solid action per viewport whenever possible.</p></div>
           <div class="tile"><h3>Text action</h3><p><a class="demo-link" href="#components">Review the roadmap →</a></p><p>Use for secondary navigation and lower commitment.</p></div>
           <div class="tile"><h3>Status</h3><p><span class="demo-status">Working Go interpreter</span></p><p>Pair color with explicit text; never use the dot alone.</p></div>

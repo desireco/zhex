@@ -479,16 +479,25 @@ pre {
 
 .site-footer {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 2rem;
-  align-items: center;
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr);
+  gap: 1.5rem 3rem;
+  align-items: start;
   padding-block: 2rem;
   border-top: 1px solid var(--line);
 }
 
+.footer-brand { display: grid; justify-items: start; gap: .75rem; }
 .site-footer .brand-logo { width: 138px; }
-.site-footer p { margin: 0; color: var(--muted); font-size: 14px; }
-.footer-links { justify-content: flex-end; }
+.site-footer p { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: normal; }
+.footer-links {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  justify-content: end;
+  gap: .25rem 2rem;
+}
+.footer-links a { white-space: nowrap; }
+/* Leave the fixed back-to-top action its own space below the footer links. */
+body:has(.to-top) .site-footer { padding-bottom: 6rem; }
 
 /* Examples */
 .page-intro {
@@ -1214,6 +1223,9 @@ pre {
 }
 
 @media (max-width: 920px) {
+  .site-footer { grid-template-columns: minmax(0, 1fr); }
+  .footer-links { justify-content: start; }
+
   .section-heading,
   .program-body,
   .roadmap-stage {
@@ -1331,25 +1343,12 @@ pre {
   .example-notes li,
   .roadmap-stage li { font-size: 17px; }
 
-  .site-footer {
-    grid-template-columns: 1fr;
-    gap: .6rem;
-  }
-
   .footer-links {
-    width: 100%;
-    align-items: flex-start;
-    flex-direction: column;
-    justify-content: flex-start;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
 
-  .footer-links a {
-    width: 100%;
-    max-width: 100%;
-    min-height: 40px;
-    overflow-wrap: anywhere;
-  }
+  .footer-links a { justify-self: start; }
 }
 
 @media (max-width: 390px) {
