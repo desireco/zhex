@@ -8,6 +8,11 @@ use input
 
 const _progress-every = 10
 
+## Print a progress dot once every ten units of work done.
+word _tick(done: Int, progress: Bool) -> Unit
+    if progress and done % _progress-every == 0
+        print(".")
+
 ## Report whether the map has a tree at column x, row y; past the edge is ground.
 word is-tree(grid: List<String>, x: Int, y: Int) -> Bool
     y < list.length(grid) and text.slice(grid[y], x, x + 1) == "#"
@@ -39,10 +44,8 @@ word count-squares(grid: List<String>, progress: Bool = false) -> Int
     var total = 0
     for y in range(0, list.length(grid))
         total = total + count-from-row(grid, y)
-        if progress and (y + 1) % _progress-every == 0
-            print(".")
+        _tick(y + 1, progress)
     total
-
 
 ## A tree's position on the map.
 type Point = record
@@ -58,7 +61,7 @@ word trees(grid: List<String>) -> List<Point>
     found
 
 ## The widest row.
-word width(grid: List<String>) -> Int
+word _width(grid: List<String>) -> Int
     var widest = 0
     for row in grid
         if text.length(row) > widest
@@ -68,9 +71,9 @@ word width(grid: List<String>) -> Int
 ## The key stride: twice the map's extent, so a corner off the map
 ## (negative, or past an edge) can never share a tree's key.
 word stride(grid: List<String>) -> Int
-    2 * (width(grid) + list.length(grid))
+    2 * (_width(grid) + list.length(grid))
 
-## The keys of every tree, y * width + x, for constant-time corner checks.
+## The keys of every tree, y * stride + x, for constant-time corner checks.
 word tree-keys(points: List<Point>, stride: Int) -> Set<Int>
     var keys: Set<Int> = set.new()
     for p in points
@@ -104,8 +107,7 @@ word count-pairs(points: List<Point>, keys: Set<Int>, stride: Int, progress: Boo
     var total = 0
     for i in range(0, list.length(points))
         total = total + count-diagonals(points[i], list.slice(points, i + 1), keys, stride)
-        if progress and i % _progress-every == _progress-every - 1
-            print(".")
+        _tick(i + 1, progress)
     total
 
 ## Count every square with trees at all four corners, at any rotation.
@@ -113,7 +115,9 @@ word count-rotated(grid: List<String>, progress: Bool = false) -> Int
     let points = trees(grid)
     let stride = stride(grid)
     let keys = tree-keys(points, stride)
-    let found = count-pairs(parity-list(points, 0), keys, stride, progress) + count-pairs(parity-list(points, 1), keys, stride, progress)
+    var found = 0
+    for parity in range(0, 2)
+        found = found + count-pairs(parity-list(points, parity), keys, stride, progress)
     found / 2
 
 word main()
