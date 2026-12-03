@@ -40,3 +40,29 @@ word test-is-tree()
 word test-progress-keeps-the-count()
     let grid = input.lines("#####\n#####\n#####\n#####\n#####")
     check.equal(day03.count-squares(grid, true), day03.count-squares(grid))
+
+## Count the squares at any rotation in a map given as rows.
+word _rotated(rows: List<String>) -> Int
+    day03.count-rotated(input.lines(text.join(rows, "\n")))
+
+word test-part-two-one-square()
+    check.equal(_rotated(["#...#", ".....", ".....", ".....", "#...#"]), 1)
+    check.equal(_rotated([".#...", "....#", ".....", "#....", "...#."]), 1)
+    check.equal(_rotated(["..#..", ".....", "#...#", ".....", "..#.."]), 1)
+    check.equal(_rotated(["....#..", ".......", "#......", ".......", "......#", ".......", "..#...."]), 1)
+
+word test-part-two-six-squares()
+    check.equal(_rotated(["#..#..#", ".......", ".......", "#..#..#", ".......", ".......", "#..#..#"]), 6)
+    check.equal(_rotated(["..#....", "....#..", ".#....#", "...#...", "#....#.", "..#....", "....#.."]), 6)
+
+word test-part-two-five-squares()
+    check.equal(_rotated(["#.###", ".##.#", "##.##", ".#.#.", ".##.#"]), 5)
+
+word test-part-two-full-grid()
+    check.equal(_rotated(["#######", "#######", "#######", "#######", "#######", "#######", "#######"]), 196)
+
+word test-part-two-small-shapes()
+    check.equal(_rotated(["##", "##"]), 1)
+    check.equal(_rotated([".#.", "#.#", ".#."]), 1)
+    check.equal(_rotated(["#.", ".#"]), 0)
+    check.equal(_rotated(["#.#", "#.#"]), 0)

@@ -2,8 +2,11 @@
 # https://adventofcode.com/2026/day/3
 # The map is a grid of trees (#) and ground (.).
 # Part 1: count the grid-aligned squares with a tree at each of the four corners.
+# Part 2: count the squares at any rotation — every square has two tree diagonals.
 
 use input
+
+const _progress-every = 10
 
 ## Report whether the map has a tree at column x, row y; past the edge is ground.
 word is-tree(grid: List<String>, x: Int, y: Int) -> Bool
@@ -31,15 +34,89 @@ word count-from-row(grid: List<String>, y: Int) -> Int
     total
 
 ## Count every grid-aligned square with trees at all four corners.
-## With progress, print a dot on its own line as each row is done.
+## With progress, a dot every ten rows done.
 word count-squares(grid: List<String>, progress: Bool = false) -> Int
     var total = 0
     for y in range(0, list.length(grid))
         total = total + count-from-row(grid, y)
-        if progress
+        if progress and (y + 1) % _progress-every == 0
             print(".")
     total
+
+
+## A tree's position on the map.
+type Point = record
+    x: Int
+    y: Int
+
+## List every tree on the map, row by row.
+word trees(grid: List<String>) -> List<Point>
+    var found: List<Point> = []
+    for y in range(0, list.length(grid))
+        for x in tree-columns(grid, y)
+            found = list.append(found, Point(x, y))
+    found
+
+## The widest row.
+word width(grid: List<String>) -> Int
+    var widest = 0
+    for row in grid
+        if text.length(row) > widest
+            widest = text.length(row)
+    widest
+
+## The key stride: twice the map's extent, so a corner off the map
+## (negative, or past an edge) can never share a tree's key.
+word stride(grid: List<String>) -> Int
+    2 * (width(grid) + list.length(grid))
+
+## The keys of every tree, y * width + x, for constant-time corner checks.
+word tree-keys(points: List<Point>, stride: Int) -> Set<Int>
+    var keys: Set<Int> = set.new()
+    for p in points
+        keys = set.add(keys, p.y * stride + p.x)
+    keys
+
+## The trees whose x + y has the given parity. The other corners of a square are
+## whole cells exactly when both ends of a diagonal share this parity.
+word parity-list(points: List<Point>, parity: Int) -> List<Point>
+    list.filter(points, _same-parity(_, parity))
+
+word _same-parity(p: Point, parity: Int) -> Bool
+    (p.x + p.y) % 2 == parity
+
+## Count the squares whose diagonal runs from a to each later tree in others.
+## The other two corners are the half-diagonal turned a quarter turn.
+word count-diagonals(a: Point, others: List<Point>, keys: Set<Int>, stride: Int) -> Int
+    var total = 0
+    for b in others
+        let cx = (a.x + b.x - b.y + a.y) / 2
+        let cy = (a.y + b.y - a.x + b.x) / 2
+        let dx = (a.x + b.x + b.y - a.y) / 2
+        let dy = (a.y + b.y + a.x - b.x) / 2
+        if set.contains(keys, cy * stride + cx) and set.contains(keys, dy * stride + dx)
+            total = total + 1
+    total
+
+## Count over every pair within one parity list. Each square has two diagonals,
+## so every square is found twice; with progress, a dot every ten trees done.
+word count-pairs(points: List<Point>, keys: Set<Int>, stride: Int, progress: Bool) -> Int
+    var total = 0
+    for i in range(0, list.length(points))
+        total = total + count-diagonals(points[i], list.slice(points, i + 1), keys, stride)
+        if progress and i % _progress-every == _progress-every - 1
+            print(".")
+    total
+
+## Count every square with trees at all four corners, at any rotation.
+word count-rotated(grid: List<String>, progress: Bool = false) -> Int
+    let points = trees(grid)
+    let stride = stride(grid)
+    let keys = tree-keys(points, stride)
+    let found = count-pairs(parity-list(points, 0), keys, stride, progress) + count-pairs(parity-list(points, 1), keys, stride, progress)
+    found / 2
 
 word main()
     let grid = input.lines(input.load())
     print(count-squares(grid, true))
+    print(count-rotated(grid, true))

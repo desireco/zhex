@@ -592,6 +592,7 @@ var aocSpecs = append([]aocSpec{
 			"Bottom 3 IDs: 55, 45, 78\n55 * 45 * 78 = 193050",
 		}, "text"},
 		{2026, 2, "Fulminating Farmland", "Waypoints repeat in r, o, y, g, b, v order and the robot starts at red. Each instruction moves forward to the next waypoint of that color. Part one sums the forward travel distance in program order. Part two reorders the remaining instructions to maximize the total travel distance.", "solved", "samples/day02.txt", []string{"16", "25"}, "text"},
+		{2026, 3, "Foggy Forest", "The map is a grid of trees (#) and ground (.). Part one counts grid-aligned squares with a tree at each corner. Part two counts squares at any rotation.", "solved", "samples/day03.txt", []string{"5", "6"}, "text"},
 	}...)
 
 func main() {
