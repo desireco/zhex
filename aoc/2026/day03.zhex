@@ -1,0 +1,44 @@
+# Advent of Code 2026, day 3 — Foggy Forest.
+# https://adventofcode.com/2026/day/3
+# The map is a grid of trees (#) and ground (.).
+# Part 1: count the grid-aligned squares with a tree at each of the four corners.
+
+use input
+
+## Report whether the map has a tree at column x, row y; past the edge is ground.
+word is-tree(grid: List<String>, x: Int, y: Int) -> Bool
+    y < list.length(grid) and text.slice(grid[y], x, x + 1) == "#"
+
+## List the columns that hold a tree in row y.
+word tree-columns(grid: List<String>, y: Int) -> List<Int>
+    var columns: List<Int> = []
+    for x in range(0, text.length(grid[y]))
+        if is-tree(grid, x, y)
+            columns = list.append(columns, x)
+    columns
+
+## Count the squares whose top edge joins two trees in row y.
+## Every grid-aligned square has exactly one top edge, so each is counted once.
+word count-from-row(grid: List<String>, y: Int) -> Int
+    let columns = tree-columns(grid, y)
+    var total = 0
+    for i in range(0, list.length(columns))
+        let left = columns[i]
+        for right in list.slice(columns, i + 1)
+            let side = right - left
+            if is-tree(grid, left, y + side) and is-tree(grid, right, y + side)
+                total = total + 1
+    total
+
+## Count every grid-aligned square with trees at all four corners.
+word count-squares(grid: List<String>) -> Int
+    var total = 0
+    for y in range(0, list.length(grid))
+        total = total + count-from-row(grid, y)
+    total
+
+word main()
+    flow input.load()
+        input.lines
+        count-squares
+        print

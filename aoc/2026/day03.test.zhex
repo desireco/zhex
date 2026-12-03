@@ -1,0 +1,38 @@
+use day03
+use input
+
+## Count the squares in a map given as rows.
+word _squares(rows: List<String>) -> Int
+    input.lines(text.join(rows, "\n")) |> day03.count-squares
+
+word test-single-squares()
+    check.equal(_squares(["#...#", ".....", ".....", ".....", "#...#"]), 1)
+    check.equal(_squares([".#..#", ".....", ".....", ".#..#", "....."]), 1)
+    check.equal(_squares([".....", ".....", ".##..", ".##..", "....."]), 1)
+    check.equal(_squares(["#.###", ".##.#", "##.##", ".#.#.", ".##.#"]), 1)
+
+word test-two-squares()
+    check.equal(_squares(["#..#", ".##.", ".##.", "#..#"]), 2)
+    check.equal(_squares(["#...#", ".....", "..#.#", ".....", "#.#.#"]), 2)
+    check.equal(_squares(["#...#..", ".......", "..#...#", ".......", "#...#..", ".......", "..#...#"]), 2)
+    check.equal(_squares([".##..", ".##.#", ".....", "#.##.", "..##."]), 2)
+
+word test-five-squares()
+    check.equal(_squares(["#.#.#", ".....", "#.#.#", ".....", "#.#.#"]), 5)
+
+word test-thirty-squares()
+    check.equal(_squares(["#####", "#####", "#####", "#####", "#####"]), 30)
+
+word test-no-squares()
+    check.equal(_squares(["..."]), 0)
+    check.equal(_squares(["#..#", "....", "#..."]), 0)
+    check.equal(_squares(["#", "#"]), 0)
+
+word test-is-tree()
+    let grid = input.lines("#.\n.#")
+    check.true(day03.is-tree(grid, 0, 0))
+    check.true(day03.is-tree(grid, 1, 1))
+    check.false(day03.is-tree(grid, 1, 0))
+    check.false(day03.is-tree(grid, 0, 1))
+    check.false(day03.is-tree(grid, 5, 0))
+    check.false(day03.is-tree(grid, 0, 5))
