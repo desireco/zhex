@@ -504,6 +504,30 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			return plainReadResult(result)
 		}
 		return result, nil
+	case "slice":
+		receiver, err := r.expression(x.left, env)
+		if err != nil {
+			return value{}, err
+		}
+		start := zhexrt.I64(0)
+		if x.args[0] != nil {
+			v, err := r.expression(x.args[0], env)
+			if err != nil {
+				return value{}, err
+			}
+			start = v.number
+		}
+		var end i128
+		hasEnd := false
+		if x.args[1] != nil {
+			v, err := r.expression(x.args[1], env)
+			if err != nil {
+				return value{}, err
+			}
+			end = v.number
+			hasEnd = true
+		}
+		return listSlice(receiver.list, start, end, hasEnd), nil
 	case "int":
 		return value{number: x.number}, nil
 	case "bool":

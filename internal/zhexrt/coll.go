@@ -327,6 +327,50 @@ func resolveIndex(index Int, n int64) (int64, bool) {
 	return idx, true
 }
 
+// ResolveSliceBound resolves a single slice bound against list length n >= 0,
+// clamping negative bounds (from the end) and out-of-range bounds to [0, n].
+// Safe for all 128-bit Int values, including MinInt128 and MaxInt128.
+func ResolveSliceBound(bound Int, n int64) int64 {
+	if !bound.Fits64() {
+		if bound.Negative() {
+			return 0
+		}
+		return n
+	}
+	b := bound.AsInt64()
+	if b < 0 {
+		b += n
+		if b < 0 {
+			return 0
+		}
+		return b
+	}
+	if b > n {
+		return n
+	}
+	return b
+}
+
+// ListSlice returns a fresh shallow copy of l.Items[start:end] using clamping
+// half-open bounds with negative offsets from the end.
+func ListSlice[T any](l *List[T], start, end Int) *List[T] {
+	n := int64(len(l.Items))
+	s := ResolveSliceBound(start, n)
+	e := ResolveSliceBound(end, n)
+	if s >= e {
+		return &List[T]{}
+	}
+	items := make([]T, e-s)
+	copy(items, l.Items[s:e])
+	return &List[T]{Items: items}
+}
+
+// ListSliceFrom returns a fresh shallow copy of l.Items[start:] using clamping
+// bounds with negative offsets from the end.
+func ListSliceFrom[T any](l *List[T], start Int) *List[T] {
+	return ListSlice(l, start, I64(int64(len(l.Items))))
+}
+
 // ListGet is the checked indexed read; plain reads harden the failure.
 func ListGet[T any](pos Pos, l *List[T], index Int) Result[T] {
 	idx, ok := resolveIndex(index, int64(len(l.Items)))

@@ -96,6 +96,7 @@ func watListGet(s watSpec) string    { return "$zhex_list_get_" + string(s) }
 func watListSet(s watSpec) string    { return "$zhex_list_set_" + string(s) }
 func watListFirst(s watSpec) string  { return "$zhex_list_first_" + string(s) }
 func watListLast(s watSpec) string   { return "$zhex_list_last_" + string(s) }
+func watListSlice(s watSpec) string  { return "$zhex_list_slice_" + string(s) }
 
 // The stack words (#236) lower onto the list repr with the top at the end;
 // underflow fails code 22, the interpreter's stack-range (the family's

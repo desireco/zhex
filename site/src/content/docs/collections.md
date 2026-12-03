@@ -38,6 +38,7 @@ Plain operations return ordinary values and raise runtime diagnostics when valid
 | `list.append(list, value)` | `List<T>` | Append a value of the list's element type and return the same list; fails with `collection-limit` if the size limit would be exceeded. |
 | `list.insert(list, index, value)` | `List<T>` | Insert `value` at the zero-based insertion point `index`, shifting the rest right, and return the same list; `index` runs `0` through the length inclusive — equal to the length appends — and anything else fails `list-range`. |
 | `list.length(list)` | `Int` | Return the number of elements. |
+| `list.slice(list, start[, end])` | `List<T>` | Return a fresh shallow copy of the half-open range `[start, end)` (defaulting `end` to the list length), with negative bounds counting from the end and clamping silently to `[0, length]`. |
 | `list.map(list, transform)` | `List<U>` | Call `transform` (`(T) -> U`) once per element, left to right; fresh outer list, shared elements, source unchanged. |
 | `list.filter(list, predicate)` | `List<T>` | Keep the elements whose `(T) -> Bool` predicate holds; same freshness rules as `list.map`. |
 | `list.select(list, predicate)` | `List<T>` | Keep the elements whose `(T) -> Bool` predicate holds, unmodified; `select` visits every element with no short-circuit; same freshness rules as `list.map`. |
@@ -57,6 +58,17 @@ let second = items[1]
 items[0] = second
 (items[8] = 0) catch problem
     print(error.code(problem))
+```
+
+Slice a list over a half-open range `[start, end)` with `xs[start:end]` (omitting `start`, `end`, or both as `xs[:end]`, `xs[start:]`, or `xs[:]`) or with `list.slice(xs, start[, end])` when composing in flows or partials. Negative bounds count from the end (`-k` resolves to `length - k`), and both resolved bounds clamp silently to `[0, length]`; when `start >= end`, the result is a fresh empty `List<T>`. Slicing is total — it returns a plain `List<T>` with no `try`/`catch` form — and builds a fresh shallow copy whose outer storage is independent of the source list, so slicing is safe during active iteration. Slicing applies to `List<T>` only (slice assignment is rejected at check time, and `text.slice` is unchanged):
+
+```zhex
+let nums: List<Int> = [10, 20, 30, 40, 50]
+let middle = nums[1:4]       # [20, 30, 40]
+let head = nums[:3]          # [10, 20, 30]
+let tail = nums[-2:]         # [40, 50]
+let copy = nums[:]           # [10, 20, 30, 40, 50]
+let last-three = nums |> list.slice -3
 ```
 
 The seven list callback words take ordinary function values — explicit partials such as `text.trim(_)`, word-name partials such as `passing(_)`, or let-bound callables; there is no lambda syntax. Callbacks run once per element, left to right, and may print or mutate unrelated values. A callback whose type returns a `Result` is rejected at check time, as is a `list.fold` accumulator, with `a Result cannot be returned from a callback` (`unhandled-result`). While callbacks run, the source list holds its traversal guard: mutating it, including through aliases, raises the `collection-iterating` runtime diagnostic before the change. `list.any` and `list.all` stop calling the predicate once the answer is determined, so effects from later elements' callbacks do not happen; `list.select` and `array.select` visit every element or row — they never short-circuit.

@@ -1201,6 +1201,8 @@ func (e *watEmitter) expr(x *expression) {
 		e.call(x)
 	case "index":
 		e.indexExpr(x)
+	case "slice":
+		e.sliceExpr(x)
 	case "field":
 		e.fieldExpr(x)
 	case "index-write":
@@ -1792,7 +1794,7 @@ func watThunkableBuiltin(text string) bool {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
 		"text.upper", "text.lower", "text.trim", "text.split", "text.join", "text.replace",
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
-		"text.to-int", "int.to-string", "print":
+		"text.to-int", "int.to-string", "print", "list.slice":
 		return true
 	}
 	return false
@@ -1837,6 +1839,12 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watTextToInt)
 	case "int.to-string":
 		e.line("call " + watIntToString)
+	case "list.slice":
+		_, inner, _ := collectionInner(x.args[0].typ)
+		if len(x.args) == 2 {
+			e.line("i64.const 9223372036854775807")
+		}
+		e.line("call " + watListSlice(watSpecOf(inner)))
 	case "print":
 		e.printCore(x, true)
 	default:
@@ -2142,6 +2150,16 @@ func (e *watEmitter) builtinCall(x *expression) {
 		if spec == watSpecRef && !isUnitValue(inner) {
 			e.castFromEqref(inner)
 		}
+	case "list.slice":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		if len(x.args) == 3 {
+			e.expr(x.args[2])
+		} else {
+			e.line("i64.const 9223372036854775807")
+		}
+		e.line("call " + watListSlice(watSpecOf(inner)))
 	case "stack.new":
 		// A zero-arg word has no inputType; the result type names the domain.
 		elem, _ := stackTypes(x.typ)
@@ -2615,6 +2633,22 @@ func (e *watEmitter) fieldExpr(x *expression) {
 // indexExpr emits a plain list/array read (or a map lookup returning an
 // Option); the checked List read is a Result helper (DESIGN-M4 §4) while
 // checked Array reads and all checked writes stay fenced.
+func (e *watEmitter) sliceExpr(x *expression) {
+	_, inner, _ := collectionInner(x.left.typ)
+	e.expr(x.left)
+	if x.args[0] != nil {
+		e.expr(x.args[0])
+	} else {
+		e.line("i64.const 0")
+	}
+	if x.args[1] != nil {
+		e.expr(x.args[1])
+	} else {
+		e.line("i64.const 9223372036854775807")
+	}
+	e.line("call " + watListSlice(watSpecOf(inner)))
+}
+
 func (e *watEmitter) indexExpr(x *expression) {
 	if x.checkedIndex {
 		kind, inner, ok := collectionInner(x.left.typ)

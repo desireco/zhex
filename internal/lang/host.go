@@ -248,6 +248,11 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return failedCollection(x.pos, CodeListRange, "list.last", "list index is out of range", map[string]string{"index": "-1", "length": "0"}), nil
 		}
 		return value{result: &inputResult{value: args[0].list.items[len(args[0].list.items)-1]}}, nil
+	case "list.slice":
+		if len(args) == 3 {
+			return listSlice(args[0].list, args[1].number, args[2].number, true), nil
+		}
+		return listSlice(args[0].list, args[1].number, i128{}, false), nil
 	case "list.length":
 		return value{number: zhexrt.I64(int64(len(args[0].list.items)))}, nil
 	case "list.map":

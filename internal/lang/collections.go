@@ -82,6 +82,21 @@ func listWrite(pos position, list *listValue, index i128, item value) value {
 	return value{result: &inputResult{}}
 }
 
+func listSlice(list *listValue, start, end i128, hasEnd bool) value {
+	n := int64(len(list.items))
+	s := zhexrt.ResolveSliceBound(start, n)
+	e := n
+	if hasEnd {
+		e = zhexrt.ResolveSliceBound(end, n)
+	}
+	if s >= e {
+		return value{list: &listValue{}}
+	}
+	items := make([]value, e-s)
+	copy(items, list.items[s:e])
+	return value{list: &listValue{items: items}}
+}
+
 func arrayShape(pos position, dims *listValue, operation string) ([]int64, int, value) {
 	if len(dims.items) < 1 || len(dims.items) > 32 {
 		return nil, 0, failedCollection(pos, CodeArrayRank, operation, "array rank must be between 1 and 32", map[string]string{"rank": strconv.Itoa(len(dims.items)), "min_rank": "1", "max_rank": "32"})

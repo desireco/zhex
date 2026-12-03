@@ -887,6 +887,9 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		return &expression{kind: "statement-value", pos: x.pos, end: s.steps[len(s.steps)-1].end, statement: s}
 	}
 	if allowAssignment && p.accept("=") {
+		if x.kind == "slice" {
+			panic(errorAt(x.pos, CodeExpectedExpression, "cannot assign to a slice"))
+		}
 		if x.kind != "index" {
 			panic(errorAt(x.pos, CodeExpectedExpression, "assignment requires an indexed collection"))
 		}
@@ -1046,13 +1049,32 @@ func (p *parser) unary() *expression {
 			continue
 		}
 		t := p.take()
+		if p.accept(":") {
+			var end *expression
+			if !p.at("]") {
+				end = p.expression(0)
+			}
+			slice := &expression{kind: "slice", pos: t.pos, left: x, args: []*expression{nil, end}}
+			slice.end = p.require("]").end
+			x = p.checkDepth(slice)
+			continue
+		}
 		index := &expression{kind: "index", pos: t.pos, left: x}
 		if !p.at("]") {
-			for {
-				index.args = append(index.args, p.expression(0))
-				if !p.accept(",") {
-					break
+			first := p.expression(0)
+			if p.accept(":") {
+				var end *expression
+				if !p.at("]") {
+					end = p.expression(0)
 				}
+				slice := &expression{kind: "slice", pos: t.pos, left: x, args: []*expression{first, end}}
+				slice.end = p.require("]").end
+				x = p.checkDepth(slice)
+				continue
+			}
+			index.args = append(index.args, first)
+			for p.accept(",") {
+				index.args = append(index.args, p.expression(0))
 			}
 		}
 		index.end = p.require("]").end
@@ -1111,6 +1133,9 @@ func (p *parser) primary() *expression {
 	if p.accept("(") {
 		x := p.oneLineCatch(p.expression(0))
 		if p.accept("=") {
+			if x.kind == "slice" {
+				panic(errorAt(x.pos, CodeExpectedExpression, "cannot assign to a slice"))
+			}
 			if x.kind != "index" {
 				panic(errorAt(x.pos, CodeExpectedExpression, "indexed assignment requires a collection index"))
 			}

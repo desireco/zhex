@@ -67,3 +67,44 @@ for index, value in customer.scores
     (call_expression
       (identifier)
       (identifier))))
+
+==================
+List slicing
+==================
+let mid = xs[1:4]
+let head = xs[:3]
+let tail = xs[-3:]
+let copy = xs[:]
+let last = list.slice(xs, -3)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (slice_expression
+      (identifier)
+      (integer)
+      (integer)))
+  (binding
+    (identifier)
+    (slice_expression
+      (identifier)
+      (integer)))
+  (binding
+    (identifier)
+    (slice_expression
+      (identifier)
+      (unary_expression
+        (integer))))
+  (binding
+    (identifier)
+    (slice_expression
+      (identifier)))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (identifier)
+      (unary_expression
+        (integer)))))

@@ -385,6 +385,45 @@ const watPreludeListI64 = `
 (func $zhex_list_last_i64 (param $list (ref $zhex_list_i64)) (result i64)
   (call $zhex_list_get_i64 (local.get $list)
     (i64.sub (i64.extend_i32_u (struct.get $zhex_list_i64 $len (local.get $list))) (i64.const 1))))
+
+(func $zhex_list_slice_i64 (param $list (ref $zhex_list_i64)) (param $start i64) (param $end i64) (result (ref $zhex_list_i64))
+  (local $n i64)
+  (local $s i32)
+  (local $count i32)
+  (local $i i32)
+  (local $src (ref null $zhex_arr_i64))
+  (local $fresh (ref null $zhex_arr_i64))
+  (local.set $n (i64.extend_i32_u (struct.get $zhex_list_i64 $len (local.get $list))))
+  (if (i64.lt_s (local.get $start) (i64.const 0))
+    (then
+      (local.set $start (i64.add (local.get $start) (local.get $n)))
+      (if (i64.lt_s (local.get $start) (i64.const 0))
+        (then (local.set $start (i64.const 0)))))
+    (else
+      (if (i64.gt_s (local.get $start) (local.get $n))
+        (then (local.set $start (local.get $n))))))
+  (if (i64.lt_s (local.get $end) (i64.const 0))
+    (then
+      (local.set $end (i64.add (local.get $end) (local.get $n)))
+      (if (i64.lt_s (local.get $end) (i64.const 0))
+        (then (local.set $end (i64.const 0)))))
+    (else
+      (if (i64.gt_s (local.get $end) (local.get $n))
+        (then (local.set $end (local.get $n))))))
+  (if (i64.ge_s (local.get $start) (local.get $end))
+    (then (return (call $zhex_list_new_i64))))
+  (local.set $s (i32.wrap_i64 (local.get $start)))
+  (local.set $count (i32.wrap_i64 (i64.sub (local.get $end) (local.get $start))))
+  (local.set $src (struct.get $zhex_list_i64 $items (local.get $list)))
+  (local.set $fresh (array.new_default $zhex_arr_i64 (local.get $count)))
+  (block $done
+    (loop $copy
+      (br_if $done (i32.ge_u (local.get $i) (local.get $count)))
+      (array.set $zhex_arr_i64 (local.get $fresh) (local.get $i)
+        (array.get $zhex_arr_i64 (ref.as_non_null (local.get $src)) (i32.add (local.get $s) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $copy)))
+  (struct.new $zhex_list_i64 (local.get $fresh) (local.get $count) (i32.const 0)))
 `
 
 // watPreludeListI32: List<Bool> — same shape as the i64 family.
@@ -460,6 +499,45 @@ const watPreludeListI32 = `
 (func $zhex_list_last_i32 (param $list (ref $zhex_list_i32)) (result i32)
   (call $zhex_list_get_i32 (local.get $list)
     (i64.sub (i64.extend_i32_u (struct.get $zhex_list_i32 $len (local.get $list))) (i64.const 1))))
+
+(func $zhex_list_slice_i32 (param $list (ref $zhex_list_i32)) (param $start i64) (param $end i64) (result (ref $zhex_list_i32))
+  (local $n i64)
+  (local $s i32)
+  (local $count i32)
+  (local $i i32)
+  (local $src (ref null $zhex_arr_i32))
+  (local $fresh (ref null $zhex_arr_i32))
+  (local.set $n (i64.extend_i32_u (struct.get $zhex_list_i32 $len (local.get $list))))
+  (if (i64.lt_s (local.get $start) (i64.const 0))
+    (then
+      (local.set $start (i64.add (local.get $start) (local.get $n)))
+      (if (i64.lt_s (local.get $start) (i64.const 0))
+        (then (local.set $start (i64.const 0)))))
+    (else
+      (if (i64.gt_s (local.get $start) (local.get $n))
+        (then (local.set $start (local.get $n))))))
+  (if (i64.lt_s (local.get $end) (i64.const 0))
+    (then
+      (local.set $end (i64.add (local.get $end) (local.get $n)))
+      (if (i64.lt_s (local.get $end) (i64.const 0))
+        (then (local.set $end (i64.const 0)))))
+    (else
+      (if (i64.gt_s (local.get $end) (local.get $n))
+        (then (local.set $end (local.get $n))))))
+  (if (i64.ge_s (local.get $start) (local.get $end))
+    (then (return (call $zhex_list_new_i32))))
+  (local.set $s (i32.wrap_i64 (local.get $start)))
+  (local.set $count (i32.wrap_i64 (i64.sub (local.get $end) (local.get $start))))
+  (local.set $src (struct.get $zhex_list_i32 $items (local.get $list)))
+  (local.set $fresh (array.new_default $zhex_arr_i32 (local.get $count)))
+  (block $done
+    (loop $copy
+      (br_if $done (i32.ge_u (local.get $i) (local.get $count)))
+      (array.set $zhex_arr_i32 (local.get $fresh) (local.get $i)
+        (array.get $zhex_arr_i32 (ref.as_non_null (local.get $src)) (i32.add (local.get $s) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $copy)))
+  (struct.new $zhex_list_i32 (local.get $fresh) (local.get $count) (i32.const 0)))
 `
 
 // watPreludeListRef: lists of reference values (strings, records, choices).
@@ -535,6 +613,45 @@ const watPreludeListRef = `
 (func $zhex_list_last_ref (param $list (ref $zhex_list_ref)) (result (ref null eq))
   (call $zhex_list_get_ref (local.get $list)
     (i64.sub (i64.extend_i32_u (struct.get $zhex_list_ref $len (local.get $list))) (i64.const 1))))
+
+(func $zhex_list_slice_ref (param $list (ref $zhex_list_ref)) (param $start i64) (param $end i64) (result (ref $zhex_list_ref))
+  (local $n i64)
+  (local $s i32)
+  (local $count i32)
+  (local $i i32)
+  (local $src (ref null $zhex_arr_ref))
+  (local $fresh (ref null $zhex_arr_ref))
+  (local.set $n (i64.extend_i32_u (struct.get $zhex_list_ref $len (local.get $list))))
+  (if (i64.lt_s (local.get $start) (i64.const 0))
+    (then
+      (local.set $start (i64.add (local.get $start) (local.get $n)))
+      (if (i64.lt_s (local.get $start) (i64.const 0))
+        (then (local.set $start (i64.const 0)))))
+    (else
+      (if (i64.gt_s (local.get $start) (local.get $n))
+        (then (local.set $start (local.get $n))))))
+  (if (i64.lt_s (local.get $end) (i64.const 0))
+    (then
+      (local.set $end (i64.add (local.get $end) (local.get $n)))
+      (if (i64.lt_s (local.get $end) (i64.const 0))
+        (then (local.set $end (i64.const 0)))))
+    (else
+      (if (i64.gt_s (local.get $end) (local.get $n))
+        (then (local.set $end (local.get $n))))))
+  (if (i64.ge_s (local.get $start) (local.get $end))
+    (then (return (call $zhex_list_new_ref))))
+  (local.set $s (i32.wrap_i64 (local.get $start)))
+  (local.set $count (i32.wrap_i64 (i64.sub (local.get $end) (local.get $start))))
+  (local.set $src (struct.get $zhex_list_ref $items (local.get $list)))
+  (local.set $fresh (array.new_default $zhex_arr_ref (local.get $count)))
+  (block $done
+    (loop $copy
+      (br_if $done (i32.ge_u (local.get $i) (local.get $count)))
+      (array.set $zhex_arr_ref (local.get $fresh) (local.get $i)
+        (array.get $zhex_arr_ref (ref.as_non_null (local.get $src)) (i32.add (local.get $s) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $copy)))
+  (struct.new $zhex_list_ref (local.get $fresh) (local.get $count) (i32.const 0)))
 `
 
 // watPreludeStackI64/I32/Ref: the stack words (#236) over the list repr —

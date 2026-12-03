@@ -553,6 +553,16 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			indexes[i] = s.expr(arg, env, false)
 		}
 		return s.index(receiver, indexes, x.pos, checked, false)
+	case "slice":
+		receiver := s.expr(x.left, env, false)
+		element := freshType()
+		s.equal(receiver, namedType("List", element), x.pos)
+		for _, arg := range x.args {
+			if arg != nil {
+				s.equal(s.expr(arg, env, false), namedType("Int"), arg.pos)
+			}
+		}
+		return namedType("List", element)
 	case "field":
 		result := s.expr(x.left, env, false)
 		for _, part := range strings.Split(x.text, ".") {
@@ -1159,6 +1169,18 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Result", element, namedType("Error"))
 		}
 		return element
+	case "list.slice":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", element), x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], namedType("Int"), x.pos)
+		}
+		if len(args) > 2 {
+			s.equal(args[2], namedType("Int"), x.pos)
+		}
+		return namedType("List", element)
 	case "array.new":
 		element := freshType()
 		if len(args) > 0 {

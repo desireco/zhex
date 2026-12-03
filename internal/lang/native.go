@@ -1290,6 +1290,8 @@ func (e *nativeEmitter) expr(x *expression) string {
 		return e.mapLiteral(x)
 	case "index":
 		return e.indexRead(x)
+	case "slice":
+		return e.sliceExpr(x)
 	case "index-write":
 		return e.indexWrite(x)
 	case "unary":
@@ -1504,6 +1506,23 @@ func (e *nativeEmitter) indexRead(x *expression) string {
 		return call
 	}
 	return e.hardUnwrap(call)
+}
+
+func (e *nativeEmitter) sliceExpr(x *expression) string {
+	start, end := x.args[0], x.args[1]
+	switch {
+	case start != nil && end != nil:
+		vals := e.exprs([]*expression{x.left, start, end})
+		return fmt.Sprintf("zhexrt.ListSlice(%s, %s, %s)", vals[0], vals[1], vals[2])
+	case start == nil && end != nil:
+		vals := e.exprs([]*expression{x.left, end})
+		return fmt.Sprintf("zhexrt.ListSlice(%s, zhexrt.I64(0), %s)", vals[0], vals[1])
+	case start != nil && end == nil:
+		vals := e.exprs([]*expression{x.left, start})
+		return fmt.Sprintf("zhexrt.ListSliceFrom(%s, %s)", vals[0], vals[1])
+	default:
+		return fmt.Sprintf("zhexrt.ListSliceFrom(%s, zhexrt.I64(0))", e.expr(x.left))
+	}
 }
 
 // indexWrite emits the plain indexed write (checked writes fence: the
@@ -2204,6 +2223,12 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "list.last":
 		need(1)
 		return fmt.Sprintf("zhexrt.ListLast(%s, %s)", pos, args[0])
+	case "list.slice":
+		if len(args) == 3 {
+			return fmt.Sprintf("zhexrt.ListSlice(%s, %s, %s)", args[0], args[1], args[2])
+		}
+		need(2)
+		return fmt.Sprintf("zhexrt.ListSliceFrom(%s, %s)", args[0], args[1])
 	case "list.length":
 		need(1)
 		return fmt.Sprintf("zhexrt.ListLength(%s)", args[0])
