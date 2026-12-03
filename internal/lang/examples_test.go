@@ -44,8 +44,8 @@ func TestExamples(t *testing.T) {
 		{name: "edit-distance", want: "kitten → sitting: 3\nempty → abc: 3\ncafé → cafe: 1\n"},
 		{name: "choices", want: "running\nCould not start: network unavailable\n7\n0\n"},
 		{name: "records", want: "Ada, age 36\n"},
-		{name: "collections", want: "3\nGrace\n3\n0: Ada\ncollection-iterating\n1: Grace\ncollection-iterating\n2: Lin\ncollection-iterating\n2\nLin\n1\n5\n0,0: 1\n0,1: 2\n0,2: 3\n1,0: 4\n1,1: 5\n1,2: 6\n6\n7\n12\n"},
-		{name: "composition", want: "32\n32\n32\n"},
+		{name: "collections", want: "3\nGrace\n3\n0: Ada\ncollection-iterating\n1: Grace\ncollection-iterating\n2: Lin\ncollection-iterating\n2\nLin\n1\n5\n0,0: 1\n0,1: 2\n0,2: 3\n1,0: 4\n1,1: 5\n1,2: 6\n6\n7\n12\n2\nGrace\n2\n"},
+		{name: "composition", want: "32\n32\n32\n32\n33\n"},
 		{name: "with-blocks", want: "he\n3\n"},
 		{name: "exit-status", input: "0\n", want: "Exit status (0..255): Exiting with status 0\n", exited: true, exitCode: 0},
 		{name: "exit-status", input: "oops\n", want: "Exit status (0..255): Invalid status: text-to-int\n", exited: true, exitCode: 2},
@@ -100,7 +100,7 @@ func TestExamples(t *testing.T) {
 		{name: "modules/main", input: "48\n18\n", want: "First number: Second number: 30\n6\n144\n"},
 		{name: "modules/main", input: "0\n5\n", want: "First number: Second number: Enter two positive integers.\n"},
 		// math.test uses discovered word test-*() + built-in check.* assertions.
-		{name: "modules/math.test", want: "PASS test-gcd\nPASS test-abs\nPASS test-to-int-fallback\n"},
+		{name: "modules/math.test", want: "PASS test-gcd\nPASS test-abs\nPASS test-to-int-fallback\nPASS test-min-input\n"},
 		{name: "modules/md-report/main", want: "## Weekly status \\& latency\n\nThree services reported\\; nothing is down\\.\n\n| service            | region   | latency |\n| ------------------ | -------- | ------- |\n| edge\\-cache        | eu\\-west | 12 ms   |\n| search\\-api \\(v2\\) | eu\\-west | 41 ms   |\n| auth               | us\\-east | 87 ms   |\n\n- no renderer\n- no template engine\\, just words\n\n[CommonMark](https://commonmark.org/help)\n\n```zhex\nlet title = md.heading(2, \"Weekly\")\nflow `inline code`\n    text.upper\n```\n"},
 		// html-page composes the html sibling module: escaped text by
 		// default, markup through element and one deliberate html.raw,

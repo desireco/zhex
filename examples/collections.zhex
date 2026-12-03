@@ -43,3 +43,9 @@ array.resize(grid, [3, 4], 7)
 print(grid[1, 2])
 print(grid[2, 3])
 print(array.length(grid))
+
+let tail = names[-2:]
+print(list.length(tail))
+print(tail[0])
+let middle = names |> list.slice 0, 2
+print(list.length(middle))

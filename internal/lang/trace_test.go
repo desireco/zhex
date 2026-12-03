@@ -24,7 +24,7 @@ func runTraced(t *testing.T, name, input string) (string, string) {
 
 func TestTraceComposition(t *testing.T) {
 	out, trace := runTraced(t, "composition", "")
-	if out != "32\n32\n32\n" {
+	if out != "32\n32\n32\n32\n33\n" {
 		t.Fatalf("output %q", out)
 	}
 	want := strings.Join([]string{
@@ -63,6 +63,26 @@ func TestTraceComposition(t *testing.T) {
 		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"flow-step","word":"print","value":"32","file":"../../examples/composition.zhex","line":17}`,
+		// Parenthesized expression pipes on lines 19 and 20 emit flow-step
+		// events for each step on their own line (#241).
+		`{"event":"flow-step","word":"square","value":"4","file":"../../examples/composition.zhex","line":19}`,
+		`{"event":"word-call","word":"square","file":"../../examples/composition.zhex","line":19,"args":["4"]}`,
+		`{"event":"binding","name":"n","value":"4","file":"../../examples/composition.zhex","line":1}`,
+		`{"event":"binding","name":"result","value":"16","file":"../../examples/composition.zhex","line":2}`,
+		`{"event":"word-return","word":"square","value":"16","file":"../../examples/composition.zhex","line":1}`,
+		`{"event":"flow-step","word":"double","value":"16","file":"../../examples/composition.zhex","line":19}`,
+		`{"event":"word-call","word":"double","file":"../../examples/composition.zhex","line":19,"args":["16"]}`,
+		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
+		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
+		`{"event":"flow-step","word":"square","value":"4","file":"../../examples/composition.zhex","line":20}`,
+		`{"event":"word-call","word":"square","file":"../../examples/composition.zhex","line":20,"args":["4"]}`,
+		`{"event":"binding","name":"n","value":"4","file":"../../examples/composition.zhex","line":1}`,
+		`{"event":"binding","name":"result","value":"16","file":"../../examples/composition.zhex","line":2}`,
+		`{"event":"word-return","word":"square","value":"16","file":"../../examples/composition.zhex","line":1}`,
+		`{"event":"flow-step","word":"double","value":"16","file":"../../examples/composition.zhex","line":20}`,
+		`{"event":"word-call","word":"double","file":"../../examples/composition.zhex","line":20,"args":["16"]}`,
+		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
+		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
 	}, "\n") + "\n"
 	if trace != want {
 		t.Fatalf("trace:\n%s\nwant:\n%s", trace, want)

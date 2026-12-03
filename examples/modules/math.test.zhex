@@ -12,3 +12,6 @@ word test-abs()
 word test-to-int-fallback()
     let n = text.to-int("not a number") catch 0
     check.equal(n, 0, "bad parse falls back to zero")
+
+word test-min-input()
+    check.equal(math.min-input, 1, "min-input constant")

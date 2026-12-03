@@ -7,14 +7,14 @@ These source files are runnable Zhex programs validated by the interpreter's tes
 | File | Input | Result after the prompt | Purpose |
 | --- | --- | --- | --- |
 | [hello.zhex](../examples/hello.zhex) | `Ada` | `Hello, Ada!` | Read a whole line, build a string, print it. |
-| [composition.zhex](../examples/composition.zhex) | None | `32`, `32`, `32` | Typed words, inferred locals, and flow composition in three spellings: a block flow, a block whose last step line pipes steps with `|>`, and the one-line `|>` form. |
+| [composition.zhex](../examples/composition.zhex) | None | `32`, `32`, `32`, `32`, `33` | Typed words, inferred locals, and flow composition across block flows, a pipe-separated step line, a one-line `|>` flow, and parenthesized `|>` expressions inside calls and arithmetic. |
 | [with-blocks.zhex](../examples/with-blocks.zhex) | None | `he`, `3` | With blocks: a fixed seed under `with text` and a fused `with list` form, every step receiving the seed. |
 | [calls.zhex](../examples/calls.zhex) | None | `Hello, Ada`, `Hello, Grace`, `3`, `3`, `7`, `2`, `1`, `3` | Simple and parenthesized calls, defaults, zero-argument words, and cases that still need parentheses. |
 | [word-defaults.zhex](../examples/word-defaults.zhex) | None | `Hello Grace`, `default ran`, `Hello Ada`, `1`, `1` | Infer a parameter type from a default, evaluate it only when omitted, and give each call a fresh mutable default. |
 | [partials.zhex](../examples/partials.zhex) | None | `12`, `12`, `12`, `1`, `1`, `12`, `aDa`, `7`, `1`, `8`, `text-to-int`, `3` | Word and built-in partials, typed function values, captures, fresh deferred defaults, a flow step, and invocation-time error handling. |
 | [records.zhex](../examples/records.zhex) | None | `Ada, age 36` | A nominal record declaration, a positional constructor, typed binding, field reads, and a word that accepts the record. |
 | [choices.zhex](../examples/choices.zhex) | None | `running`, `Could not start: network unavailable`, `7`, `0` | Concrete and one-parameter alternatives, payload binding, contextual nullary types, and exhaustive matching with a default. |
-| [collections.zhex](../examples/collections.zhex) | None | `3` and `Grace`, then `3` — the length after a flow chains two `list.append` steps — then list indices and array coordinates, each append reports `collection-iterating`, `2`, `Lin` from `list.select`, `1`, `5` from `array.select`, then `6`, `7`, `12` after resize | Shared list mutation and indexing, a flow chaining `list.append` steps (mutation words return their receiver), dual-binding traversal, predicate selection of elements and rows, row-major array access, pre-mutation guards, overlap-preserving resize, and fill values. |
+| [collections.zhex](../examples/collections.zhex) | None | `3` and `Grace`, then `3` — the length after a flow chains two `list.append` steps — then list indices and array coordinates, each append reports `collection-iterating`, `2`, `Lin` from `list.select`, `1`, `5` from `array.select`, `6`, `7`, `12` after resize, then `2`, `Grace`, `2` from `names[-2:]` and `list.slice` | Shared list mutation and indexing, a flow chaining `list.append` steps (mutation words return their receiver), dual-binding traversal, predicate selection of elements and rows, row-major array access, pre-mutation guards, overlap-preserving resize, fill values, and list slicing (`xs[start:end]` and `list.slice`). |
 | [maps.zhex](../examples/maps.zhex) | None | `1`, `3`, `Ada: 11`, `Morgan has no score`, `Ada: 11`, `Grace: 9`, `Nancy: 23`, `4`, `4` | Inferred and empty typed maps, optional lookups, insertion order, update/removal, and map operations composed in flows. |
 | [temporal.zhex](../examples/temporal.zhex) | None | Noon and 1 p.m. after the DST transition | Calendar-day and elapsed-duration arithmetic in a named zone. |
 | [json-config.zhex](../examples/json-config.zhex) | None | `3`, `true`, `{"retries":3,"verbose":true}` | Decode a typed record with a default for a missing field, then encode the complete value. |
@@ -30,7 +30,7 @@ These source files are runnable Zhex programs validated by the interpreter's tes
 | [env-config.zhex](../examples/env-config.zhex) | None (argument: `.`) | The loaded title, the set-but-empty mode, the missing limit, then `report configured` | Write a report.env fixture, load it with `env.load` (first assignment wins), and read each setting back through `env.get` Option matches. |
 | [recovery.zhex](../examples/recovery.zhex) | None | A fallback message, then `Retries: 3` | Catch invalid numeric text and continue with a default value. |
 | [exit-status.zhex](../examples/exit-status.zhex) | `0` | `Exiting with status 0` after the prompt | Validate a requested status, recover malformed input in `catch`, and terminate with `console.exit`. |
-| [modules/main.zhex](../examples/modules/main.zhex) | `48`, `18` | `30`, `6`, `144` | A two-file program: `use math` imports the sibling `math.zhex`, calls its words qualified, and keeps one helper underscore-private. |
+| [modules/main.zhex](../examples/modules/main.zhex) | `48`, `18` | `30`, `6`, `144` | A two-file program: `use math` imports the sibling `math.zhex`, reads its public `const min-input`, calls its words qualified, and keeps one helper underscore-private. |
 | [modules/md-report/main.zhex](../examples/modules/md-report/main.zhex) | None | The escaped heading and paragraph, the aligned pipe table, both lists, the link, and the fenced code block | A two-file program: `use md` imports the sibling `md.zhex` and renders records and lists into a Markdown report accumulated in a buffer. |
 | [modules/md-report/md.test.zhex](../examples/modules/md-report/md.test.zhex) | None | `md parse, section editing, round-trip, and html export tests passed` | A three-file program: the md module's `md.parse` slices, section and block editing, the round-trip and canonicalization laws, and the HTML export, checked through the sibling `test` module's `check`. |
 | [modules/html-page/main.zhex](../examples/modules/html-page/main.zhex) | None | A complete HTML status page | A two-file program over the `html` composition module: `escape-text` and `attr` escape text by default, markup nests through `element` with one deliberate `html.raw`, and `link` rejects a `javascript:` target. |
@@ -81,7 +81,7 @@ Fizz
 FizzBuzz
 ```
 
-The collections example first chains `list.append` steps in a flow (mutation words return their receiver, so the list threads through) and prints the grown length, then also prints the zero-based list index with each name, reports the guarded append, selects the short names with `list.select` and the rows whose first cell is big with `array.select` (one row per call as a `List<Int>`, rectangle preserved), then visits the 2×3 array in row-major coordinate order before showing preserved and new values after resize:
+The collections example first chains `list.append` steps in a flow (mutation words return their receiver, so the list threads through) and prints the grown length, then also prints the zero-based list index with each name, reports the guarded append, selects the short names with `list.select` and the rows whose first cell is big with `array.select` (one row per call as a `List<Int>`, rectangle preserved), visits the 2×3 array in row-major coordinate order before showing preserved and new values after resize, and ends by slicing `names` with `names[-2:]` and `list.slice`:
 
 ```text
 3
@@ -93,6 +93,10 @@ collection-iterating
 collection-iterating
 2: Lin
 collection-iterating
+2
+Lin
+1
+5
 0,0: 1
 0,1: 2
 0,2: 3
@@ -102,6 +106,9 @@ collection-iterating
 6
 7
 12
+2
+Grace
+2
 ```
 
 ## Input and output

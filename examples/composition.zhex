@@ -15,3 +15,6 @@ flow 4
     double |> print
 
 4 |> square |> double |> print
+
+print(4 |> square |> double)
+print((4 |> square |> double) + 1)

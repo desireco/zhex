@@ -1,5 +1,5 @@
 # Two files, one program: main imports the math library beside it and
-# composes its words, including a flow step.
+# uses its public constant and words, including a flow step.
 
 use math
 
@@ -8,7 +8,7 @@ let a = text.to-int a-line try
 let b-line = read-line "Second number: " try
 let b = text.to-int b-line try
 
-if a <= 0 or b <= 0
+if a < math.min-input or b < math.min-input
     print "Enter two positive integers."
 else
     flow a - b
