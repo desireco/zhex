@@ -37,7 +37,7 @@ Blank lines are ignored. A `#` starts a comment through the end of that line:
 let line = read-line("Count: ") try
 ```
 
-A `##` comment block directly above a `word` declaration is that word's doc, shown by `words` beneath the signature. The `##` lines must start at column 1 and be contiguous; one optional space after `##` is stripped from each line. A blank line or a plain `#` comment between the block and `word` leaves them plain comments, and `##` anywhere else — including indented inside a word body — stays a plain comment too. `###` reads as `##` plus the text `#…`. Only user words take docs; see [words and flows](words-and-flows.html).
+A `##` comment block directly above a `word` or `const` declaration is that declaration's doc (for words, shown by `words` beneath the signature). The `##` lines must start at column 1 and be contiguous; one optional space after `##` is stripped from each line. A blank line or a plain `#` comment between the block and the declaration leaves them plain comments, and `##` anywhere else — including indented inside a word body — stays a plain comment too. `###` reads as `##` plus the text `#…`. See [words and flows](words-and-flows.html) and [values and operators](values.html#module-constants).
 
 The parser limits syntax nesting and expression-tree depth to 256 so excessively deep source becomes a language diagnostic.
 
@@ -47,9 +47,9 @@ Names start with an ASCII letter or underscore and can contain ASCII letters, di
 
 That means spacing can change how a line is read: `a-b` is a name, while `a - b` subtracts. Put spaces around subtraction between names.
 
-A dot qualifies an operation by its owner, as in `text.reverse` or `math.gcd`. The dot is not general punctuation for other names. A leading underscore on a module word makes that word private to its module; see [modules](modules.html).
+A dot qualifies an operation or constant by its owner, as in `text.reverse`, `math.gcd`, or `math.pi`. The dot is not general punctuation for other names. A leading underscore on a module word, type, or constant makes it private to its module; see [modules](modules.html).
 
-Keywords such as `word`, `let`, `if`, `for`, `flow`, `with`, `try`, `and`, `or`, and `not` cannot be used as binding or word names. `use` is also reserved and only allowed at file top level.
+Keywords such as `word`, `let`, `var`, `const`, `if`, `for`, `flow`, `with`, `try`, `and`, `or`, and `not` cannot be used as binding or word names. `use` is also reserved and only allowed at file top level.
 
 ## Strings
 

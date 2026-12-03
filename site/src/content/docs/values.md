@@ -1,6 +1,6 @@
 ---
 title: Values and operators
-description: Reference Zhex value types, bindings, lexical scope, operators, and checked integer arithmetic.
+description: Reference Zhex value types, bindings, module constants, lexical scope, operators, and checked integer arithmetic.
 section: Language
 order: 20
 ---
@@ -42,6 +42,22 @@ print(greeting + " " + int.to-string(count))
 Bindings live in lexical block scope. A nested block may shadow an outer name; two bindings with the same name in one scope are an error. Word parameters are immutable. A word does not capture top-level local bindings; pass values through parameters instead.
 
 An `if`, `match`, or `flow` block may supply the entire right-hand side of a `let`, `var`, or assignment. See [words and flows](words-and-flows.html) for a complete example.
+
+## Module constants
+
+`const name = expr` or `const name: Type = expr` declares a top-level compile-time constant visible to every word in the file:
+
+```zhex
+## Maximum retry attempts for a request.
+const max-retries = 3
+const banner: String = "Retries: " + max-retries
+```
+
+`const` is allowed only at file top level; placing it inside a word or block is a `const-location` error. Assigning to a constant is an `immutable-name` error, and word parameters, `let`/`var` bindings, loop bindings, `match` arm bindings, and `catch` bindings cannot shadow a module constant (`duplicate-name`).
+
+A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
+
+Constant initializers are checked and folded at compile time from pure constant expressions: literals, unary and binary operators (including string-context `Int` `+`), grouping parentheses, references to other constants (local or imported `mod.name`) and record field reads on them, and value-only record or choice constructors with constant field defaults. Word calls, built-in calls, partials, collection literals, `if`, `match`, `flow`, `with`, `try`, `catch`, and runtime bindings are rejected (`const-expr`). Cyclic references between constants fail `const-cycle`, and division or remainder by zero and integer overflow fail at check time. See [modules](modules.html) for cross-module constants and privacy.
 
 ## Operators
 
