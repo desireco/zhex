@@ -2,7 +2,14 @@
 
 The repository includes syntax highlighting for `.zhex` files in Vim/Neovim, VS Code, and Zed. Themes choose the colors. The packages recognize current keywords, types, word definitions, calls, numbers, strings, escapes, and comments. They provide four-space indentation settings and line-comment support; the Zed and VS Code extensions additionally auto-indent block bodies and close bracket pairs, and VS Code outdents Enter on a line holding only the block's indentation.
 
-These are local packages. Extension-store publication, language-server completion, live compiler diagnostics, and formatting are future work. Clone the public repository to obtain the source.
+These are local packages. The `zhex` CLI ships a canonical formatter (`zhex fmt`) and a Language Server Protocol server (`zhex lsp`) that work with any editor supporting external formatters or LSP over stdio. Extension-store publication remains future work. Clone the public repository to obtain the source.
+
+## Formatting and language server
+
+Ensure `zhex` is on your `PATH` (for example, `go build -o bin/zhex ./cmd/zhex` or `go install ./cmd/zhex`):
+
+- **`zhex fmt [-w|--write] [--check] [path...]`** — canonical source formatter. Formats standard input to standard output when no path (or `-`) is given, formats files or directories in place with `-w`/`--write`, and exits nonzero without modifying files when `--check` finds unformatted source.
+- **`zhex lsp`** — Language Server Protocol server over stdio. Provides live checker diagnostics with catalog codes and learn URLs, hover signatures and `##` doc comments, go-to-definition across sibling modules, document symbols, completions, and document formatting.
 
 ## Vim and Neovim
 
@@ -30,7 +37,18 @@ vim.cmd('filetype plugin on')
 vim.cmd('syntax enable')
 ```
 
-Reopen a `.zhex` file. `:set filetype?` should report `zhex`. The plugin sets buffer-local spacing and comment options, and defines an undo command for those options when the filetype changes. It uses standard Vim syntax files, so no Tree-sitter installation is required for Vim or Neovim.
+Reopen a `.zhex` file. `:set filetype?` should report `zhex`. The plugin sets buffer-local spacing, comment, and `formatprg=zhex fmt` options, and defines an undo command for those options when the filetype changes. In Vim or Neovim, `gq` (for example `gggqG` for the whole buffer) formats through `zhex fmt`. It uses standard Vim syntax files, so no Tree-sitter installation is required for Vim or Neovim.
+
+In Neovim 0.11+, enable the built-in LSP client for `zhex lsp`:
+
+```lua
+vim.lsp.config('zhex', {
+  cmd = { 'zhex', 'lsp' },
+  filetypes = { 'zhex' },
+  root_markers = { '.git' },
+})
+vim.lsp.enable('zhex')
+```
 
 ## VS Code
 
@@ -53,6 +71,17 @@ code --install-extension dist/editors/zhex-0.0.1.vsix
 
 Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments. Its indentation rules are the Zed config's patterns verbatim (a Go test pins the two files together): Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. An `onEnterRules` entry covers what Zed's configuration cannot express: Enter on a line that holds only the block's indentation outdents the new line one level, so a single-level body line lands the cursor at column 1, and deeper lines step out one level per press; VS Code's default `editor.trimAutoWhitespace` empties the line above when its indentation was auto-inserted. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace.
 
+For formatting and LSP in VS Code, run `zhex fmt -w <file>` (or wire `zhex fmt` through a custom-formatter extension reading stdin/stdout) and point a generic stdio LSP client extension at `zhex lsp` for the `zhex` language ID:
+
+```json
+{
+  "zhex": {
+    "command": "zhex",
+    "args": ["lsp"]
+  }
+}
+```
+
 ## Zed
 
 The Zed extension uses the included Tree-sitter grammar. Prepare a dev-extension folder that refers to the grammar in your local Git checkout:
@@ -68,6 +97,32 @@ Zed compiles the grammar itself during the **Install Dev Extension** step. If yo
 Zed downloads its grammar build tools when needed. See [Zed's dev-extension instructions](https://zed.dev/docs/extensions/developing-extensions) for Rust and WASI SDK requirements. If installing from `editors/zed` directly, its pinned remote grammar fetches from the GitHub repository; the prepared local folder avoids that network fetch.
 
 Zed also auto-indents: Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. The extension also auto-closes `(`, `[`, `{`, and quotes, and treats hyphens and dots as word characters. Bracket matching and an outline of word, record, choice, and alias definitions are included. The editor grammar recognizes statements line by line for highlighting, including `with` blocks under both the explicit `flow` seed and the fused form that drops `flow`, and one-line flows written with `|>` on their own line or as a binding's right-hand side. Inside a flow or with block, a step line may use `|>` — a leading pipe or pipes between steps; every segment is an ordinary step, exactly as if it stood on its own line. For highlighting, the grammar attaches a `|>` line to the statement line above it, so `square` followed by `|> double` and `|> print` on their own lines is one flow node; the same attachment applies to any preceding statement line, even outside a block. The Go interpreter remains the validator: it rejects a `|>` line outside a block with `flow-location`. Zed's language configuration has no on-enter rules, so the blank-line outdent the VS Code extension provides cannot be expressed there: Enter on a blank line clears the line's own indentation and re-indents the new line to the last non-blank line's level, a decrease pattern matching whitespace-only lines would outdent every newly created line, and the tree-sitter indent queries need block nodes the flat grammar does not have.
+
+To enable `zhex fmt` and `zhex lsp` in Zed, add them to your Zed `settings.json`:
+
+```json
+{
+  "lsp": {
+    "zhex": {
+      "binary": {
+        "path": "zhex",
+        "arguments": ["lsp"]
+      }
+    }
+  },
+  "languages": {
+    "Zhex": {
+      "language_servers": ["zhex"],
+      "formatter": {
+        "external": {
+          "command": "zhex",
+          "arguments": ["fmt"]
+        }
+      }
+    }
+  }
+}
+```
 
 ## Verification and maintenance
 

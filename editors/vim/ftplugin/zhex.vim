@@ -7,4 +7,5 @@ setlocal expandtab shiftwidth=4 softtabstop=4 tabstop=4
 setlocal commentstring=#\ %s
 setlocal comments=:#
 setlocal iskeyword+=45,46
-let b:undo_ftplugin = 'setlocal expandtab< shiftwidth< softtabstop< tabstop< commentstring< comments< iskeyword<'
+setlocal formatprg=zhex\ fmt
+let b:undo_ftplugin = 'setlocal expandtab< shiftwidth< softtabstop< tabstop< commentstring< comments< iskeyword< formatprg<'
