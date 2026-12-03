@@ -38,7 +38,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{err: err}}, nil
 	}
 	switch x.text {
-	case "date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string":
+	case "date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds":
 		return temporalBuiltin(x, args)
 	case "instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration":
 		return temporalBuiltin(x, args)
@@ -443,6 +443,10 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			bits = zhexrt.Xor
 		}
 		return value{number: bits(args[0].number, args[1].number)}, nil
+	case "int.popcount":
+		return value{number: zhexrt.Popcount(args[0].number)}, nil
+	case "int.count-trailing-zeros":
+		return value{number: zhexrt.CountTrailingZeros(args[0].number)}, nil
 	case "int.shift-left", "int.shift-right":
 		// The js engine build carries the owner's 64-bit ruling (#231 rule
 		// 3): a count of 64 or more fails int-shift-width at runtime there,
@@ -465,7 +469,13 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		if err := r.write(x.pos, args[0].text); err != nil {
 			return value{}, err
 		}
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
 		line, err := r.input.ReadString('\n')
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
 		if err == io.EOF && len(line) == 0 {
 			e := errorAt(x.pos, CodeConsoleInput, "end of input").(*diagnostic)
 			e.details = map[string]string{"reason": "end-of-file"}
@@ -503,6 +513,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{boolean: zhexrt.TextContains(args[0].text, args[1].text)}, nil
 	case "text.index-of":
 		return value{number: zhexrt.TextIndexOf(args[0].text, args[1].text)}, nil
+	case "text.code-at":
+		return value{number: zhexrt.TextCodeAt(args[0].text, args[1].number)}, nil
 	case "text.slice":
 		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, args[2].number)}, nil
 	case "text.replace":
@@ -702,6 +714,9 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "console.fail":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
 		return value{}, &ExitError{Status: 1}
+	case "console.err":
+		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
+		return value{}, nil
 	case "console.exit":
 		status := args[0].number
 		if status.Negative() || zhexrt.Cmp(status, zhexrt.I64(255)) > 0 {

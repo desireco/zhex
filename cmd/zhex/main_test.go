@@ -190,7 +190,7 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
+		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [--heartbeat=<duration>] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -1019,12 +1019,19 @@ func TestRunCommandTraceModesAndProfile(t *testing.T) {
 	}
 
 	// Invalid flag values exit 2 with usage.
-	for _, flag := range []string{"--trace=bogus", "--profile=bogus"} {
+	for _, flag := range []string{"--trace=bogus", "--profile=bogus", "--heartbeat=0", "--heartbeat=-1s", "--heartbeat=bogus"} {
 		out.Reset()
 		diag.Reset()
 		if code := run([]string{"run", path, flag}, strings.NewReader(""), &out, &diag); code != 2 || !strings.Contains(diag.String(), "usage:") {
 			t.Fatalf("%s: code=%d stderr=%q", flag, code, diag.String())
 		}
+	}
+
+	// Valid --heartbeat flag accepted and produces normal output.
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--heartbeat=5s"}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "true\n" {
+		t.Fatalf("--heartbeat=5s: code=%d out=%q err=%q", code, out.String(), diag.String())
 	}
 }
 

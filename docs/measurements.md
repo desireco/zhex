@@ -133,3 +133,4 @@ Five-run median wall time on `aoc/2026/day03.zhex` against `aoc/2026/data/day03.
 - `--profile` sits under the ~15% threshold from [performance-plan.md](performance-plan.md), so exact two-clock-read timing stays the default (no sampled-clock fallback needed).
 - `--trace=words` cuts full-trace wall time roughly in half by dropping `binding` events; `--trace=count` stays within 16% of plain execution while counting every word, built-in, and binding.
 - Default runs (`--trace` and `--profile` off) keep the `nil`-pointer fast path with zero overhead.
+- `--heartbeat=1s` (Wave 2, #256): 2765.7 ms median vs 2740.7 ms plain (**+0.9%**, lock-free atomics, zero allocations per call).

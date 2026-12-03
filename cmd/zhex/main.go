@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"zhex/internal/lang"
 	"zhex/internal/lsp"
@@ -28,7 +30,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [--heartbeat=<duration>] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -63,9 +65,10 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return 2
 	}
 	file, report := "", "text"
-	var trace, profile io.Writer
+	var trace, profile, heartbeat io.Writer
 	var traceMode lang.TraceMode
 	var profileMode lang.ProfileMode
+	var heartbeatInterval time.Duration
 	var programArgs []string
 	for _, arg := range args[1:] {
 		switch {
@@ -95,6 +98,14 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		case strings.HasPrefix(arg, "--profile="):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
+		case strings.HasPrefix(arg, "--heartbeat="):
+			d, ok := parseHeartbeatDuration(strings.TrimPrefix(arg, "--heartbeat="))
+			if !ok {
+				fmt.Fprintln(diagnostics, usage)
+				return 2
+			}
+			heartbeat = diagnostics
+			heartbeatInterval = d
 		case strings.HasPrefix(arg, "--"):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
@@ -116,13 +127,15 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 	if err == nil {
 		dir := filepath.Dir(file)
 		err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{
-			Trace:           trace,
-			TraceMode:       traceMode,
-			TraceReportJSON: report == "json",
-			Profile:         profile,
-			ProfileMode:     profileMode,
-			Args:            programArgs,
-			Diagnostics:     diagnostics,
+			Trace:             trace,
+			TraceMode:         traceMode,
+			TraceReportJSON:   report == "json",
+			Profile:           profile,
+			ProfileMode:       profileMode,
+			Heartbeat:         heartbeat,
+			HeartbeatInterval: heartbeatInterval,
+			Args:              programArgs,
+			Diagnostics:       diagnostics,
 		}, func(name string) (lang.ModuleSource, bool) {
 			return readModule(dir, name)
 		})
@@ -142,6 +155,19 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func parseHeartbeatDuration(raw string) (time.Duration, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	if d, err := time.ParseDuration(raw); err == nil {
+		return d, d > 0
+	}
+	if secs, err := strconv.ParseFloat(raw, 64); err == nil && secs > 0 {
+		return time.Duration(secs * float64(time.Second)), true
+	}
+	return 0, false
 }
 
 // compileCmd implements `zhex compile <file.zhex> [-o <out>]

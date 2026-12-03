@@ -64,6 +64,37 @@ func TextIndexOf(s, sub string) Int {
 	return I64(int64(utf8.RuneCountInString(s[:at])))
 }
 
+// TextCodeAt returns the Unicode code point at 0-based character index, or -1
+// when index is out of bounds. Allocates nothing; uses a tight ASCII byte scan
+// when all bytes up to index are ASCII.
+func TextCodeAt(s string, index Int) Int {
+	if index.Negative() || !index.Fits64() {
+		return I64(-1)
+	}
+	want := index.AsInt64()
+	if want >= int64(len(s)) {
+		return I64(-1)
+	}
+	ascii := true
+	for i := int64(0); i <= want; i++ {
+		if s[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return I64(int64(s[want]))
+	}
+	var cur int64
+	for _, r := range s {
+		if cur == want {
+			return I64(int64(r))
+		}
+		cur++
+	}
+	return I64(-1)
+}
+
 func TextSlice(pos Pos, s string, start, end Int) string {
 	runes := []rune(s)
 	length := I64(int64(len(runes)))

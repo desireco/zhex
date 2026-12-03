@@ -44,6 +44,12 @@ func PrintInt(pos Pos, n Int) Unit {
 	return Unit{}
 }
 
+// ConsoleErr writes one line of text to stderr without exiting.
+func ConsoleErr(text string) Unit {
+	_, _ = io.WriteString(os.Stderr, text+"\n")
+	return Unit{}
+}
+
 func PrintBool(pos Pos, value bool) Unit {
 	write(pos, strconv.FormatBool(value)+"\n")
 	return Unit{}

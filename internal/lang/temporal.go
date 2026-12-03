@@ -57,6 +57,10 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 			return value{}, errorAt(x.pos, CodeTemporalRange, "duration is outside the supported range")
 		}
 		return value{number: ns}, nil
+	case "duration.between":
+		return value{number: zhexrt.I64(int64(args[1].moment.Sub(args[0].moment)))}, nil
+	case "duration.to-milliseconds":
+		return value{number: zhexrt.I64(time.Duration(args[0].number.AsInt64()).Milliseconds())}, nil
 	case "date.to-string":
 		return value{text: args[0].moment.Format("2006-01-02")}, nil
 	case "time.to-string":

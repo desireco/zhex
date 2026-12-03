@@ -123,7 +123,8 @@ type runtime struct {
 	traceReportJSON  bool
 	traceStart       time.Time
 	traceCounts      map[traceCountKey]int
-	prof             *profiler // nil disables profiling (zero cost)
+	prof             *profiler  // nil disables profiling (zero cost)
+	heartbeat        *heartbeat // nil disables periodic heartbeats (zero cost)
 	depth            int
 	defaultDepth     int
 	args             []string
@@ -192,6 +193,10 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	if diagnostics == nil {
 		diagnostics = io.Discard
 	}
+	hb := newHeartbeat(options.Heartbeat, options.HeartbeatInterval)
+	if hb != nil {
+		defer hb.stop()
+	}
 	r := runtime{
 		input:            reader,
 		output:           output,
@@ -200,6 +205,7 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 		traceMode:        options.TraceMode,
 		traceReportJSON:  options.TraceReportJSON,
 		prof:             newProfiler(options.Profile, options.ProfileMode),
+		heartbeat:        hb,
 		args:             options.Args,
 		hostReporter:     options.Reporter,
 		includeSensitive: options.IncludeSensitive,
@@ -844,6 +850,9 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		args = append(args, v)
+	}
+	if r.heartbeat != nil {
+		r.heartbeat.enter(x)
 	}
 	if r.prof != nil {
 		r.prof.push(wordProfileName(x.word), x.word.pos.file, x.word.pos.line)

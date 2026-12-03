@@ -21,9 +21,11 @@ type RunOptions struct {
 	Trace            io.Writer
 	TraceMode        TraceMode
 	TraceReportJSON  bool // when true with TraceCount, emit JSON summary instead of text table
-	Profile          io.Writer
-	ProfileMode      ProfileMode
-	Diagnostics      io.Writer // console.fail output; nil discards it
+	Profile           io.Writer
+	ProfileMode       ProfileMode
+	Heartbeat         io.Writer     // nil disables periodic progress heartbeats (zero cost)
+	HeartbeatInterval time.Duration // interval between heartbeats; <= 0 disables
+	Diagnostics       io.Writer     // console.fail output; nil discards it
 	Args             []string
 	Reporter         func(ErrorReport) error
 	IncludeSensitive bool

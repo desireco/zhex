@@ -64,20 +64,20 @@ type checker struct {
 }
 
 var hostWords = []string{
-	"date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string",
+	"date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds",
 	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
 	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
 	"stack.new", "stack.push", "stack.pop", "stack.peek", "stack.length", "stack.dup", "stack.swap", "stack.drop",
-	"list.new", "list.length", "list.append", "list.map", "list.filter", "list.select", "list.fold", "list.find", "list.any", "list.all", "list.contains", "list.sort", "list.sort-by", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.set-reporter", "error.report", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.append", "list.map", "list.filter", "list.select", "list.fold", "list.find", "list.any", "list.all", "list.contains", "list.sort", "list.sort-by", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.set-reporter", "error.report", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
-	"text.trim", "text.contains", "text.index-of", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
+	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move",
-	"console.arg", "console.args-count", "console.exit", "console.fail",
+	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err",
 	"env.get", "env.load",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
@@ -2151,6 +2151,10 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			params, result = []valueType{dateType, intType}, dateType
 		case "duration.new":
 			params, result = []valueType{intType}, durationType
+		case "duration.between":
+			params, result = []valueType{instantType, instantType}, durationType
+		case "duration.to-milliseconds":
+			params, result = []valueType{durationType}, intType
 		case "instant.now":
 			params, result = nil, instantType
 		case "instant.parse":
@@ -2442,6 +2446,9 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right":
 			params = []valueType{intType, intType}
 			result = intType
+		case "int.popcount", "int.count-trailing-zeros":
+			params = []valueType{intType}
+			result = intType
 		case "text.reverse":
 			params = []valueType{stringType}
 			result = stringType
@@ -2459,6 +2466,9 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			result = boolType
 		case "text.index-of":
 			params = []valueType{stringType, stringType}
+			result = intType
+		case "text.code-at":
+			params = []valueType{stringType, intType}
 			result = intType
 		case "text.slice":
 			params = []valueType{stringType, intType, intType}
@@ -2564,6 +2574,9 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "console.fail":
 			params = []valueType{stringType}
 			result = neverType
+		case "console.err":
+			params = []valueType{stringType}
+			result = unitType
 		case "console.arg":
 			params = []valueType{intType}
 			result = stringResultType

@@ -2038,6 +2038,12 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			"int.or":  "Or",
 			"int.xor": "Xor",
 		}[x.text], args[0], args[1])
+	case "int.popcount":
+		need(1)
+		return fmt.Sprintf("zhexrt.Popcount(%s)", args[0])
+	case "int.count-trailing-zeros":
+		need(1)
+		return fmt.Sprintf("zhexrt.CountTrailingZeros(%s)", args[0])
 	case "int.shift-left", "int.shift-right":
 		need(2)
 		// The shared checked bodies (#231): int-shift-count on a negative
@@ -2057,6 +2063,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "console.fail":
 		need(1)
 		return fmt.Sprintf("zhexrt.FailWith(%s)", args[0])
+	case "console.err":
+		need(1)
+		return fmt.Sprintf("zhexrt.ConsoleErr(%s)", args[0])
 	case "env.get":
 		need(1)
 		return fmt.Sprintf("zhexrt.EnvGet(%s)", args[0])
@@ -2136,6 +2145,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "text.index-of":
 		need(2)
 		return fmt.Sprintf("zhexrt.TextIndexOf(%s, %s)", args[0], args[1])
+	case "text.code-at":
+		need(2)
+		return fmt.Sprintf("zhexrt.TextCodeAt(%s, %s)", args[0], args[1])
 	case "text.slice":
 		need(3)
 		return fmt.Sprintf("zhexrt.TextSlice(%s, %s, %s, %s)", pos, args[0], args[1], args[2])

@@ -142,6 +142,20 @@ func And(a, b Int) Int { return Int{Lo: a.Lo & b.Lo, Hi: a.Hi & b.Hi} }
 func Or(a, b Int) Int  { return Int{Lo: a.Lo | b.Lo, Hi: a.Hi | b.Hi} }
 func Xor(a, b Int) Int { return Int{Lo: a.Lo ^ b.Lo, Hi: a.Hi ^ b.Hi} }
 
+// Popcount returns the number of 1-bits in the 128-bit two's-complement value.
+func Popcount(a Int) Int {
+	return I64(int64(bits.OnesCount64(a.Lo) + bits.OnesCount64(uint64(a.Hi))))
+}
+
+// CountTrailingZeros returns the number of trailing 0-bits in the 128-bit
+// two's-complement value (128 when a is 0).
+func CountTrailingZeros(a Int) Int {
+	if a.Lo != 0 {
+		return I64(int64(bits.TrailingZeros64(a.Lo)))
+	}
+	return I64(int64(64 + bits.TrailingZeros64(uint64(a.Hi))))
+}
+
 // shiftCount splits a nonnegative count for the limb shift helpers:
 // ok is false when the count is the width or more, where the clamped
 // mathematical result applies instead.
