@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +27,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json]"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...]"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -49,6 +50,9 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 	}
 	if len(args) >= 1 && args[0] == "errors" {
 		return errorsCmd(args[1:], output, diagnostics)
+	}
+	if len(args) >= 1 && args[0] == "fmt" {
+		return fmtCmd(args[1:], input, output, diagnostics)
 	}
 	if len(args) < 2 || args[0] != "run" {
 		fmt.Fprintln(diagnostics, usage)
@@ -480,4 +484,147 @@ func commentOnly(source string) bool {
 		comments = true
 	}
 	return comments
+}
+
+// fmtCmd implements `zhex fmt [-w|--write] [--check] [path...]`.
+func fmtCmd(args []string, input io.Reader, output, diagnostics io.Writer) int {
+	write := false
+	check := false
+	var paths []string
+	for _, arg := range args {
+		switch {
+		case arg == "-w" || arg == "--write":
+			write = true
+		case arg == "--check":
+			check = true
+		case arg == "-":
+			paths = append(paths, arg)
+		case strings.HasPrefix(arg, "-"):
+			fmt.Fprintln(diagnostics, usage)
+			return 2
+		default:
+			paths = append(paths, arg)
+		}
+	}
+	if write && check {
+		fmt.Fprintln(diagnostics, usage)
+		return 2
+	}
+
+	formatStdin := func() (changed bool, code int) {
+		raw, err := io.ReadAll(input)
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return false, 1
+		}
+		formatted, err := lang.Format("<stdin>", string(raw))
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return false, 1
+		}
+		if check {
+			return formatted != string(raw), 0
+		}
+		fmt.Fprint(output, formatted)
+		return false, 0
+	}
+
+	if len(paths) == 0 {
+		changed, code := formatStdin()
+		if code != 0 {
+			return code
+		}
+		if check && changed {
+			return 1
+		}
+		return 0
+	}
+
+	type target struct {
+		path  string
+		stdin bool
+		mode  fs.FileMode
+	}
+	var targets []target
+	for _, p := range paths {
+		if p == "-" {
+			targets = append(targets, target{path: "-", stdin: true})
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		if !info.IsDir() {
+			targets = append(targets, target{path: p, mode: info.Mode().Perm()})
+			continue
+		}
+		err = filepath.WalkDir(p, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".zhex") {
+				return nil
+			}
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			targets = append(targets, target{path: path, mode: fi.Mode().Perm()})
+			return nil
+		})
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+	}
+
+	changed := false
+	for _, t := range targets {
+		if t.stdin {
+			c, code := formatStdin()
+			if code != 0 {
+				return code
+			}
+			if c {
+				changed = true
+			}
+			continue
+		}
+		raw, err := os.ReadFile(t.path)
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		formatted, err := lang.Format(t.path, string(raw))
+		if err != nil {
+			fmt.Fprintln(diagnostics, err)
+			return 1
+		}
+		differs := formatted != string(raw)
+		if check {
+			if differs {
+				fmt.Fprintln(output, t.path)
+				changed = true
+			}
+		} else if write {
+			if differs {
+				mode := t.mode
+				if mode == 0 {
+					mode = 0644
+				}
+				if err := os.WriteFile(t.path, []byte(formatted), mode); err != nil {
+					fmt.Fprintln(diagnostics, err)
+					return 1
+				}
+			}
+		} else {
+			fmt.Fprint(output, formatted)
+		}
+	}
+	if check && changed {
+		return 1
+	}
+	return 0
 }

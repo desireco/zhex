@@ -169,7 +169,7 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json]\n" {
+		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...]\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -795,6 +795,122 @@ func TestErrorsCommandEmitsTheCatalogAsJSON(t *testing.T) {
 func TestErrorsCommandUsage(t *testing.T) {
 	for _, args := range [][]string{{"errors", "one", "two"}, {"errors", "--bogus"}, {"errors", "division-zero", "--json"}} {
 		var out, diagnostics bytes.Buffer
+		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "usage:") {
+			t.Fatalf("args %v: code %d, stdout %q, stderr %q", args, code, out.String(), diagnostics.String())
+		}
+	}
+}
+
+func TestFmtCommandStdin(t *testing.T) {
+	for _, args := range [][]string{{"fmt"}, {"fmt", "-"}} {
+		var out, diagnostics bytes.Buffer
+		code := run(args, strings.NewReader("let x=1+2\n"), &out, &diagnostics)
+		if code != 0 || out.String() != "let x = 1 + 2\n" || diagnostics.Len() != 0 {
+			t.Fatalf("args %v: code %d, stdout %q, stderr %q", args, code, out.String(), diagnostics.String())
+		}
+	}
+
+	// Stdin --check: fail when unformatted, pass when formatted.
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"fmt", "--check"}, strings.NewReader("let x=1+2\n"), &out, &diagnostics); code != 1 || out.Len() != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("stdin --check unformatted: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+	out.Reset()
+	diagnostics.Reset()
+	if code := run([]string{"fmt", "--check"}, strings.NewReader("let x = 1 + 2\n"), &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("stdin --check formatted: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+}
+
+func TestFmtCommandFileCheckAndWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "prog.zhex")
+	if err := os.WriteFile(path, []byte("let x=1+2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default prints formatted output without modifying file.
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"fmt", path}, strings.NewReader(""), &out, &diagnostics); code != 0 || out.String() != "let x = 1 + 2\n" || diagnostics.Len() != 0 {
+		t.Fatalf("fmt file: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+	raw, _ := os.ReadFile(path)
+	if string(raw) != "let x=1+2\n" {
+		t.Fatalf("fmt without -w modified file: %q", string(raw))
+	}
+
+	// --check reports unformatted file and exits 1.
+	out.Reset()
+	diagnostics.Reset()
+	if code := run([]string{"fmt", "--check", path}, strings.NewReader(""), &out, &diagnostics); code != 1 || out.String() != path+"\n" || diagnostics.Len() != 0 {
+		t.Fatalf("fmt --check fail: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	// -w rewrites in place and exits 0.
+	out.Reset()
+	diagnostics.Reset()
+	if code := run([]string{"fmt", "-w", path}, strings.NewReader(""), &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("fmt -w: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+	raw, _ = os.ReadFile(path)
+	if string(raw) != "let x = 1 + 2\n" {
+		t.Fatalf("after -w, got %q", string(raw))
+	}
+
+	// --check now passes with exit 0.
+	out.Reset()
+	diagnostics.Reset()
+	if code := run([]string{"fmt", "--check", path}, strings.NewReader(""), &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("fmt --check pass: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+}
+
+func TestFmtCommandDirectoryWalk(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "nested")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	clean := filepath.Join(dir, "a.zhex")
+	dirty := filepath.Join(sub, "b.zhex")
+	ignored := filepath.Join(sub, "notes.txt")
+	if err := os.WriteFile(clean, []byte("let a = 1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dirty, []byte("let b=2+3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ignored, []byte("not zhex ((("), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"fmt", "--check", dir}, strings.NewReader(""), &out, &diagnostics); code != 1 || out.String() != dirty+"\n" || diagnostics.Len() != 0 {
+		t.Fatalf("dir --check: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	out.Reset()
+	diagnostics.Reset()
+	if code := run([]string{"fmt", "--write", dir}, strings.NewReader(""), &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("dir --write: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+	raw, _ := os.ReadFile(dirty)
+	if string(raw) != "let b = 2 + 3\n" {
+		t.Fatalf("dirty file not formatted: %q", string(raw))
+	}
+}
+
+func TestFmtCommandErrorsAndUsage(t *testing.T) {
+	// Syntax error exits 1 with annotated diagnostic.
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"fmt"}, strings.NewReader("let x = (\n"), &out, &diagnostics); code != 1 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "<stdin>:1:") {
+		t.Fatalf("syntax error: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	// Bad flags exit 2 with usage.
+	for _, args := range [][]string{{"fmt", "--bogus"}, {"fmt", "-x"}, {"fmt", "-w", "--check"}} {
+		out.Reset()
+		diagnostics.Reset()
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "usage:") {
 			t.Fatalf("args %v: code %d, stdout %q, stderr %q", args, code, out.String(), diagnostics.String())
 		}

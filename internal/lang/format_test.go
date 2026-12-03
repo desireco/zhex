@@ -1,0 +1,281 @@
+package lang
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFormatUnit(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "empty and whitespace only",
+			in:   "   \r\n  \n\n",
+			want: "",
+		},
+		{
+			name: "binary operators and spacing",
+			in:   "let x=1+2*3-4/2%2\nlet ok=x<10 and x>=1 or x==0 and x!=5\n",
+			want: "let x = 1 + 2 * 3 - 4 / 2 % 2\nlet ok = x < 10 and x >= 1 or x == 0 and x != 5\n",
+		},
+		{
+			name: "unary minus in all positions",
+			in: strings.Join([]string{
+				"let a = - 1",
+				"let b = - offset",
+				"let c = a+- b",
+				"let d = a - - b",
+				"let e = ( - x )",
+				"let f = [ - 1 , - 2 ]",
+				"let g = xs[ - 2 : ]",
+				"let h = xs[ : - 1 ]",
+				"let i = foo( - 1 , - 2 )",
+				"let j = Point( x : - 1 , y : - 2 )",
+				"let k = - a - 1",
+				"word neg() -> Int",
+				"    return - 1",
+				"let flag = not  x",
+				"let n = text.to-int(\"5\") try-1",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"let a = -1",
+				"let b = -offset",
+				"let c = a + -b",
+				"let d = a - -b",
+				"let e = (-x)",
+				"let f = [-1, -2]",
+				"let g = xs[-2:]",
+				"let h = xs[:-1]",
+				"let i = foo(-1, -2)",
+				"let j = Point(x: -1, y: -2)",
+				"let k = -a - 1",
+				"word neg() -> Int",
+				"    return -1",
+				"let flag = not x",
+				"let n = text.to-int(\"5\") try - 1",
+				"",
+			}, "\n"),
+		},
+		{
+			name: "slice colons tight vs map and record colons spaced",
+			in: strings.Join([]string{
+				"let a = xs[ 1 : 4 ]",
+				"let b = xs[ : 3 ]",
+				"let c = xs[ - 3 : ]",
+				"let d = xs[ : ]",
+				"let e = xs[ a+1 : b-1 ]",
+				"let m: Map<String, Int> = { \"a\" : 1 , \"b\" : 2 }",
+				"let list-of-maps = [ { \"k\" : 1 } , Person( name : \"Ada\" , age : 36 ) ]",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"let a = xs[1:4]",
+				"let b = xs[:3]",
+				"let c = xs[-3:]",
+				"let d = xs[:]",
+				"let e = xs[a + 1:b - 1]",
+				"let m: Map<String, Int> = {\"a\": 1, \"b\": 2}",
+				"let list-of-maps = [{\"k\": 1}, Person(name: \"Ada\", age: 36)]",
+				"",
+			}, "\n"),
+		},
+		{
+			name: "type annotations generics and comparisons",
+			in: strings.Join([]string{
+				"type Box < T > = choice",
+				"    Full( value : T )",
+				"    Empty",
+				"type Names = alias List < String >",
+				"word process( m : Map < String , List < Int > > , cb : ( List < Int > ) -> Option < Int > ) -> Result < Int , Error >",
+				"    if a < b and c > d",
+				"        if ( a < b ) and ( c > d )",
+				"            return ok( 1 )",
+				"    ok( 0 )",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"type Box<T> = choice",
+				"    Full(value: T)",
+				"    Empty",
+				"type Names = alias List<String>",
+				"word process(m: Map<String, List<Int>>, cb: (List<Int>) -> Option<Int>) -> Result<Int, Error>",
+				"    if a < b and c > d",
+				"        if (a < b) and (c > d)",
+				"            return ok(1)",
+				"    ok(0)",
+				"",
+			}, "\n"),
+		},
+		{
+			name: "const word flow pipe with keywords",
+			in: strings.Join([]string{
+				"const _n=6",
+				"word add( a : Int , b : Int = 1 ) -> Int",
+				"    a+b",
+				"let xs = [ 4 ]|>list.append  4|>list.length",
+				"let ys = flow [ 1 , 2 ]",
+				"    list.append  3",
+				"let zs = [ 1 , 2 ]",
+				"with list",
+				"    append  3",
+				"if ( x == 1 )",
+				"    print( \"ok\" )",
+				"elif ( x == 2 )",
+				"    print( \"two\" )",
+				"while ( x < 3 )",
+				"    x = x+1",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"const _n = 6",
+				"word add(a: Int, b: Int = 1) -> Int",
+				"    a + b",
+				"let xs = [4] |> list.append 4 |> list.length",
+				"let ys = flow [1, 2]",
+				"    list.append 3",
+				"let zs = [1, 2]",
+				"with list",
+				"    append 3",
+				"if (x == 1)",
+				"    print(\"ok\")",
+				"elif (x == 2)",
+				"    print(\"two\")",
+				"while (x < 3)",
+				"    x = x + 1",
+				"",
+			}, "\n"),
+		},
+		{
+			name: "comments doc comments crlf blank lines and trailing spaces",
+			in: "##   Adds two numbers.   \r\n" +
+				"## > add(1,   2)\r\n" +
+				"word add(a:Int,b:Int)->Int   \r\n" +
+				"    # inline   indentation preserved   \r\n" +
+				"    a+b    # sum them   \r\n" +
+				"\r\n\r\n\r\n" +
+				"let s = \"a  +  b # not a comment\"\r\n\r\n",
+			want: "##   Adds two numbers.\n" +
+				"## > add(1,   2)\n" +
+				"word add(a: Int, b: Int) -> Int\n" +
+				"    # inline   indentation preserved\n" +
+				"    a + b # sum them\n" +
+				"\n" +
+				"let s = \"a  +  b # not a comment\"\n",
+		},
+		{
+			name: "postfix field access",
+			in:   "let x = bytes[ 0 ].x\nlet y = get-point( 1 ).y\n",
+			want: "let x = bytes[0].x\nlet y = get-point(1).y\n",
+		},
+		{
+			name: "multiline delimited expressions",
+			in: strings.Join([]string{
+				"let xs = [",
+				"    - 1,",
+				"    - 2",
+				"]",
+				"let total = (",
+				"    a",
+				"    - b",
+				")",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"let xs = [",
+				"    -1,",
+				"    -2",
+				"]",
+				"let total = (",
+				"    a",
+				"    - b",
+				")",
+				"",
+			}, "\n"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Format("test.zhex", tc.in)
+			if err != nil {
+				t.Fatalf("Format failed: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("Format mismatch:\ngot:\n%q\nwant:\n%q", got, tc.want)
+			}
+			// Idempotence check.
+			again, err := Format("test.zhex", got)
+			if err != nil {
+				t.Fatalf("second Format failed: %v", err)
+			}
+			if again != got {
+				t.Fatalf("Format not idempotent:\nfirst:\n%q\nsecond:\n%q", got, again)
+			}
+		})
+	}
+}
+
+func TestFormatSyntaxError(t *testing.T) {
+	in := "let x = (\n"
+	_, err := Format("broken.zhex", in)
+	if err == nil {
+		t.Fatal("expected syntax error, got nil")
+	}
+	if !strings.Contains(err.Error(), "broken.zhex:1:") {
+		t.Fatalf("expected annotated diagnostic with file:line, got %q", err.Error())
+	}
+}
+
+func TestFormatCorpusGate(t *testing.T) {
+	roots := []string{"../../examples", "../../aoc"}
+	count := 0
+	for _, root := range roots {
+		if _, err := os.Stat(root); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			t.Fatalf("stat %s: %v", root, err)
+		}
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".zhex") {
+				return nil
+			}
+			count++
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+			formatted, err := Format(path, string(raw))
+			if err != nil {
+				t.Fatalf("Format(%s) failed: %v", path, err)
+			}
+			second, err := Format(path, formatted)
+			if err != nil {
+				t.Fatalf("second Format(%s) failed: %v", path, err)
+			}
+			if second != formatted {
+				t.Fatalf("Format(%s) is not idempotent", path)
+			}
+			if _, err := parse(path, formatted); err != nil {
+				t.Fatalf("parse(Format(%s)) failed: %v", path, err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", root, err)
+		}
+	}
+	if count == 0 {
+		t.Fatal("corpus gate found zero .zhex files")
+	}
+}
