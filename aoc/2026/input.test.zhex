@@ -1,0 +1,8 @@
+use input
+
+word test-lines-trims-and-drops-blanks()
+    check.equal(input.lines(" #..# \n\n .##.\n"), ["#..#", ".##."])
+
+word test-lines-empty()
+    check.equal(input.lines(""), [])
+    check.equal(input.lines(" \n\n"), [])

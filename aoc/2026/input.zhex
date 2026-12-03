@@ -1,0 +1,26 @@
+# Shared stdin reading for the 2026 puzzles.
+
+## Read all of stdin into one text; a read failure other than end-of-input exits.
+word load() -> String
+    let collected = buffer.new()
+    var reading = true
+    while reading
+        _read-into(collected) catch failure
+            if error.detail(failure, "reason") != "end-of-file"
+                console.fail(error.message(failure))
+            reading = false
+    buffer.to-text(collected)
+
+word _read-into(collected: Buffer) -> Unit
+    let line = read-line("") try
+    buffer.add-line(collected, line)
+
+## Split text into trimmed lines, dropping blank ones.
+word lines(text: String) -> List<String>
+    flow text
+        text.split "\n"
+        list.map(text.trim(_))
+        list.filter(_nonempty(_))
+
+word _nonempty(line: String) -> Bool
+    line != ""

@@ -3,16 +3,12 @@
 # Part 1: find the three most common IDs and multiply them together.
 # Part 2: multiply the three least common IDs.
 
+use input
+
 ## Parse newline-separated container IDs into a list of integers.
 word parse(text: String) -> List<Int>
-    flow text
-        text.split "\n"
-        list.map(text.trim(_))
-        list.filter(_nonempty(_))
+    flow input.lines(text)
         list.map(_parse-id(_))
-
-word _nonempty(line: String) -> Bool
-    line != ""
 
 word _parse-id(line: String) -> Int
     text.to-int(line) catch console.fail("Invalid container ID: " + line)
@@ -65,22 +61,8 @@ word print-answers(ranked: List<Int>) -> Unit
     ranked |> _most-common |> _print-answer("Top 3 IDs")
     ranked |> _least-common |> _print-answer("Bottom 3 IDs")
 
-word _read-into(input: Buffer) -> Unit
-    let line = read-line("") try
-    buffer.add-line(input, line)
-
-word load-input() -> String
-    let input = buffer.new()
-    var reading = true
-    while reading
-        _read-into(input) catch failure
-            if error.detail(failure, "reason") != "end-of-file"
-                console.fail(error.message(failure))
-            reading = false
-    buffer.to-text(input)
-
 word main()
-    flow load-input()
+    flow input.load()
         parse
         rank-by-frequency
         print-answers
