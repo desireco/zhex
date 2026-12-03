@@ -123,5 +123,5 @@ word count-rotated(grid: List<String>, progress: Bool = false) -> Int
 
 word main()
     let grid = input.lines(input.load())
-    print(count-squares(grid, true))
-    print(count-rotated(grid, true))
+    print("Part one: " + count-squares(grid, true))
+    print("Part two: " + count-rotated(grid, true))
