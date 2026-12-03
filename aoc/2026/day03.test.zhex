@@ -36,3 +36,7 @@ word test-is-tree()
     check.false(day03.is-tree(grid, 0, 1))
     check.false(day03.is-tree(grid, 5, 0))
     check.false(day03.is-tree(grid, 0, 5))
+
+word test-progress-keeps-the-count()
+    let grid = input.lines("#####\n#####\n#####\n#####\n#####")
+    check.equal(day03.count-squares(grid, true), day03.count-squares(grid))

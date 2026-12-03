@@ -31,14 +31,15 @@ word count-from-row(grid: List<String>, y: Int) -> Int
     total
 
 ## Count every grid-aligned square with trees at all four corners.
-word count-squares(grid: List<String>) -> Int
+## With progress, print a dot on its own line as each row is done.
+word count-squares(grid: List<String>, progress: Bool = false) -> Int
     var total = 0
     for y in range(0, list.length(grid))
         total = total + count-from-row(grid, y)
+        if progress
+            print(".")
     total
 
 word main()
-    flow input.load()
-        input.lines
-        count-squares
-        print
+    let grid = input.lines(input.load())
+    print(count-squares(grid, true))
