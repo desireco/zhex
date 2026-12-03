@@ -8,10 +8,10 @@ use input
 
 const _progress-every = 10
 
-## Print a progress dot once every ten units of work done.
-word _tick(done: Int, progress: Bool) -> Unit
-    if progress and done % _progress-every == 0
-        print(".")
+## Print one dot per ten units of work on a single line, before the answer.
+word _report-progress(done: Int, progress: Bool) -> Unit
+    if progress and done >= _progress-every
+        print(text.repeat(".", done / _progress-every))
 
 ## Report whether the map has a tree at column x, row y; past the edge is ground.
 word is-tree(grid: List<String>, x: Int, y: Int) -> Bool
@@ -39,12 +39,12 @@ word count-from-row(grid: List<String>, y: Int) -> Int
     total
 
 ## Count every grid-aligned square with trees at all four corners.
-## With progress, a dot every ten rows done.
+## With progress, a dot per ten rows on a line before the answer.
 word count-squares(grid: List<String>, progress: Bool = false) -> Int
     var total = 0
     for y in range(0, list.length(grid))
         total = total + count-from-row(grid, y)
-        _tick(y + 1, progress)
+    _report-progress(list.length(grid), progress)
     total
 
 ## A tree's position on the map.
@@ -102,22 +102,23 @@ word count-diagonals(a: Point, others: List<Point>, keys: Set<Int>, stride: Int)
     total
 
 ## Count over every pair within one parity list. Each square has two diagonals,
-## so every square is found twice; with progress, a dot every ten trees done.
-word count-pairs(points: List<Point>, keys: Set<Int>, stride: Int, progress: Bool) -> Int
+## so every square is found twice.
+word count-pairs(points: List<Point>, keys: Set<Int>, stride: Int) -> Int
     var total = 0
     for i in range(0, list.length(points))
         total = total + count-diagonals(points[i], list.slice(points, i + 1), keys, stride)
-        _tick(i + 1, progress)
     total
 
 ## Count every square with trees at all four corners, at any rotation.
+## With progress, a dot per ten trees on a line before the answer.
 word count-rotated(grid: List<String>, progress: Bool = false) -> Int
     let points = trees(grid)
     let stride = stride(grid)
     let keys = tree-keys(points, stride)
     var found = 0
     for parity in range(0, 2)
-        found = found + count-pairs(parity-list(points, parity), keys, stride, progress)
+        found = found + count-pairs(parity-list(points, parity), keys, stride)
+    _report-progress(list.length(points), progress)
     found / 2
 
 word main()
