@@ -2,14 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"zhex/internal/lang"
@@ -22,6 +26,16 @@ var testBinary = os.Executable
 // testIsTTY reports whether output should use interactive color/symbol styling.
 // Overridable in tests to verify both TTY and non-TTY/NO_COLOR output.
 var testIsTTY = isTTYWriter
+
+// watchPollInterval is the polling cadence for `zhex test --watch`.
+// Overridable in tests for fast, deterministic watch runs.
+var watchPollInterval = 150 * time.Millisecond
+
+// watchSignalContext returns a context cancelled when watch mode should stop.
+// Overridable in tests to stop the watch loop cleanly.
+var watchSignalContext = func() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
 
 func isTTYWriter(w io.Writer) bool {
 	if os.Getenv("NO_COLOR") != "" {
@@ -206,7 +220,8 @@ func (r *testReporter) finish(passedFiles, failedFiles, passedTests, failedTests
 // subprocess script execution for legacy files) and every other .zhex file's
 // ## > doctests, then a summary and exit 1 on any failure.
 func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) int {
-	path, report, filter, trace, gaps := "", "text", "", false, false
+	path, report, filter := "", "text", ""
+	trace, gaps, watch, recursive := false, false, false, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -216,6 +231,13 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 			trace = true
 		case arg == "--gaps":
 			gaps = true
+		case arg == "-w" || arg == "--watch":
+			watch = true
+		case arg == "-r" || arg == "--recursive":
+			recursive = true
+		case arg == "-wr" || arg == "-rw":
+			watch = true
+			recursive = true
 		case arg == "-k":
 			if i+1 >= len(args) || args[i+1] == "" {
 				fmt.Fprintln(diagnostics, usage)
@@ -239,7 +261,7 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 			return 2
 		}
 	}
-	if gaps && (report == "json" || filter != "" || trace) {
+	if gaps && (report == "json" || filter != "" || trace || watch) {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
@@ -252,22 +274,49 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 		fmt.Fprintln(diagnostics, err)
 		return 1
 	}
+	if !info.IsDir() && !strings.HasSuffix(root, ".zhex") {
+		fmt.Fprintf(diagnostics, "%s is not a .zhex file\n", root)
+		return 1
+	}
+	if watch {
+		return watchTests(root, info.IsDir(), recursive, report, filter, trace, input, output, diagnostics)
+	}
+	if gaps {
+		var testFiles, doctestFiles []string
+		if info.IsDir() {
+			if testFiles, doctestFiles, err = discoverTestFiles(root, true); err != nil {
+				fmt.Fprintln(diagnostics, err)
+				return 1
+			}
+		} else if strings.HasSuffix(root, ".test.zhex") {
+			testFiles = []string{root}
+		} else {
+			doctestFiles = []string{root}
+		}
+		return testGaps(doctestFiles, testFiles, output, diagnostics)
+	}
+	return runTestsOnce(root, true, report, filter, trace, input, output, diagnostics)
+}
+
+func runTestsOnce(root string, recursive bool, report, filter string, trace bool, input io.Reader, output, diagnostics io.Writer) int {
+	info, err := os.Stat(root)
+	if err != nil {
+		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
 	var testFiles, doctestFiles []string
 	if info.IsDir() {
-		if testFiles, doctestFiles, err = discoverTestFiles(root); err != nil {
+		if testFiles, doctestFiles, err = discoverTestFiles(root, recursive); err != nil {
 			fmt.Fprintln(diagnostics, err)
 			return 1
 		}
-	} else if strings.HasSuffix(path, ".test.zhex") {
-		testFiles = []string{path}
-	} else if strings.HasSuffix(path, ".zhex") {
-		doctestFiles = []string{path}
+	} else if strings.HasSuffix(root, ".test.zhex") {
+		testFiles = []string{root}
+	} else if strings.HasSuffix(root, ".zhex") {
+		doctestFiles = []string{root}
 	} else {
-		fmt.Fprintf(diagnostics, "%s is not a .zhex file\n", path)
+		fmt.Fprintf(diagnostics, "%s is not a .zhex file\n", root)
 		return 1
-	}
-	if gaps {
-		return testGaps(doctestFiles, testFiles, output, diagnostics)
 	}
 
 	lowerFilter := strings.ToLower(filter)
@@ -304,15 +353,119 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 	return 0
 }
 
+type fileStamp struct {
+	modTime time.Time
+	size    int64
+}
+
+func watchTests(root string, isDir, recursive bool, report, filter string, trace bool, input io.Reader, output, diagnostics io.Writer) int {
+	ctx, stop := watchSignalContext()
+	defer stop()
+
+	pretty := report == "text" && testIsTTY(output)
+	printHeader := func(changed []string) {
+		if report == "json" {
+			return
+		}
+		scope := root
+		if isDir && recursive {
+			scope += " (recursive)"
+		}
+		if pretty {
+			fmt.Fprint(output, "\x1b[2J\x1b[H")
+			if len(changed) == 0 {
+				fmt.Fprintf(output, "\x1b[2mWatching %s — Ctrl+C to stop\x1b[0m\n\n", scope)
+			} else {
+				fmt.Fprintf(output, "\x1b[2mWatching %s — changed: %s (%s) — Ctrl+C to stop\x1b[0m\n\n",
+					scope, strings.Join(changed, ", "), time.Now().Format("15:04:05"))
+			}
+			return
+		}
+		if len(changed) == 0 {
+			fmt.Fprintf(output, "Watching %s\n", scope)
+		} else {
+			fmt.Fprintf(output, "Changed: %s\n", strings.Join(changed, ", "))
+		}
+	}
+
+	prev := snapshotWatchedFiles(root, isDir, recursive)
+	printHeader(nil)
+	runTestsOnce(root, recursive, report, filter, trace, input, output, diagnostics)
+
+	ticker := time.NewTicker(watchPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return 0
+		case <-ticker.C:
+			curr := snapshotWatchedFiles(root, isDir, recursive)
+			if changed := diffSnapshots(prev, curr); len(changed) > 0 {
+				prev = curr
+				printHeader(changed)
+				runTestsOnce(root, recursive, report, filter, trace, input, output, diagnostics)
+			}
+		}
+	}
+}
+
+func snapshotWatchedFiles(root string, isDir, recursive bool) map[string]fileStamp {
+	snaps := map[string]fileStamp{}
+	watchRoot := root
+	watchRecursive := recursive
+	if !isDir {
+		// Watching a single file also watches its sibling .zhex modules so
+		// edits to the module under test re-run the test file.
+		watchRoot = filepath.Dir(root)
+		watchRecursive = false
+	}
+	_ = filepath.WalkDir(watchRoot, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if entry.IsDir() {
+			if path != watchRoot && (!watchRecursive || skippedFolders[entry.Name()]) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".zhex") {
+			return nil
+		}
+		if info, err := entry.Info(); err == nil {
+			snaps[path] = fileStamp{modTime: info.ModTime(), size: info.Size()}
+		}
+		return nil
+	})
+	return snaps
+}
+
+func diffSnapshots(prev, curr map[string]fileStamp) []string {
+	var changed []string
+	for path, stamp := range curr {
+		if old, ok := prev[path]; !ok || !old.modTime.Equal(stamp.modTime) || old.size != stamp.size {
+			changed = append(changed, path)
+		}
+	}
+	for path := range prev {
+		if _, ok := curr[path]; !ok {
+			changed = append(changed, path)
+		}
+	}
+	sort.Strings(changed)
+	return changed
+}
+
 // discoverTestFiles collects the *.test.zhex files under root and the plain
-// .zhex files whose doctests join them, skipping the skippedFolders.
-func discoverTestFiles(root string) (testFiles, doctestFiles []string, err error) {
+// .zhex files whose doctests join them, skipping the skippedFolders. When
+// recursive is false, only files directly inside root are collected.
+func discoverTestFiles(root string, recursive bool) (testFiles, doctestFiles []string, err error) {
 	walk := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
-			if path != root && skippedFolders[entry.Name()] {
+			if path != root && (!recursive || skippedFolders[entry.Name()]) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -456,6 +609,7 @@ func runLegacyTestFile(file string, trace bool, rep *testReporter) bool {
 	}
 	var outBuf, errBuf bytes.Buffer
 	cmd := exec.Command(bin, args...)
+	cmd.Env = append(os.Environ(), "ZHEX_INTERNAL_LEGACY_TEST=1")
 	cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
 	runErr := cmd.Run()
 	var exit *exec.ExitError
@@ -483,7 +637,7 @@ func runLegacyTestFile(file string, trace bool, rep *testReporter) bool {
 		if relayEnvelopes(errBuf.String(), rep.diagnostics) {
 			return false
 		}
-		failure := lang.TestFailure(file, fmt.Sprintf("test file failed with exit status %d: %s", exit.ExitCode(), line), "run zhex run "+file+" to see the failing check")
+		failure := lang.TestFailure(file, fmt.Sprintf("test file failed with exit status %d: %s", exit.ExitCode(), line), "run zhex test "+file+" to see the failing check")
 		if jsonReport, ok := lang.Report(failure); ok {
 			fmt.Fprintln(rep.diagnostics, jsonReport)
 		}

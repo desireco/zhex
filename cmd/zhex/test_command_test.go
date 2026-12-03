@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // buildZhexOnce builds the CLI a single time for the test-command tests;
@@ -423,5 +425,108 @@ word test-bad()
 	code, out, diagnostics = runZhexTest(t, []string{"test", file})
 	if code != 1 || strings.Contains(out, "\x1b[") || strings.Contains(diagnostics, "\x1b[") {
 		t.Fatalf("non-TTY emitted ANSI escapes: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func waitForSubstring(t *testing.T, buf *syncBuffer, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(buf.String(), want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %q in output:\n%s", want, buf.String())
+}
+
+func TestTestCommandWatchCurrentDirVsRecursive(t *testing.T) {
+	prevPoll := watchPollInterval
+	prevSig := watchSignalContext
+	watchPollInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		watchPollInterval = prevPoll
+		watchSignalContext = prevSig
+	})
+
+	// --gaps and --watch together are rejected with exit 2.
+	if code, _, diagnostics := runZhexTest(t, []string{"test", "--gaps", "-w"}); code != 2 || !strings.Contains(diagnostics, "usage:") {
+		t.Fatalf("--gaps -w: code=%d stderr=%q", code, diagnostics)
+	}
+
+	root := t.TempDir()
+	modFile := writeZhex(t, root, "calc.zhex", "word double(n: Int) -> Int\n    n + 1\n")
+	writeZhex(t, root, "calc.test.zhex", "use calc\n\nword test-double()\n    check.equal(calc.double(3), 6)\n")
+
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subTest := writeZhex(t, sub, "sub.test.zhex", "word test-sub()\n    check.equal(1, 2)\n")
+
+	// 1. Default watch (-w): current folder only; ignores sub/ and re-runs on calc.zhex fix.
+	ctx, cancel := context.WithCancel(context.Background())
+	watchSignalContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+
+	var out, diag syncBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- run([]string{"test", root, "-w"}, strings.NewReader(""), &out, &diag)
+	}()
+
+	waitForSubstring(t, &out, "FAIL "+filepath.Join(root, "calc.test.zhex")+" :: test-double")
+	if strings.Contains(out.String(), "sub.test.zhex") {
+		cancel()
+		<-done
+		t.Fatalf("non-recursive watch unexpectedly ran subfolder test:\n%s", out.String())
+	}
+
+	// Edit calc.zhex so test-double passes.
+	if err := os.WriteFile(modFile, []byte("word double(n: Int) -> Int\n    n * 2\n"), 0o644); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	waitForSubstring(t, &out, "PASS "+filepath.Join(root, "calc.test.zhex")+" :: test-double")
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("watch exit code = %d, want 0", code)
+	}
+
+	// 2. Recursive watch (-w -r): includes sub/ and re-runs when sub/sub.test.zhex changes.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	watchSignalContext = func() (context.Context, context.CancelFunc) { return ctx2, cancel2 }
+
+	var out2, diag2 syncBuffer
+	done2 := make(chan int, 1)
+	go func() {
+		done2 <- run([]string{"test", root, "-w", "-r"}, strings.NewReader(""), &out2, &diag2)
+	}()
+
+	waitForSubstring(t, &out2, "FAIL "+subTest+" :: test-sub")
+	if err := os.WriteFile(subTest, []byte("word test-sub()\n    check.equal(2, 2)\n"), 0o644); err != nil {
+		cancel2()
+		t.Fatal(err)
+	}
+	waitForSubstring(t, &out2, "PASS "+subTest+" :: test-sub")
+	cancel2()
+	if code := <-done2; code != 0 {
+		t.Fatalf("recursive watch exit code = %d, want 0", code)
 	}
 }

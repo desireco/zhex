@@ -169,7 +169,7 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
+		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -938,6 +938,25 @@ func TestLspCommandShutdownAndUsage(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"id":1`) || !strings.Contains(out.String(), `"result":null`) {
 		t.Fatalf("unexpected lsp response: %q", out.String())
+	}
+}
+
+func TestRunRejectsTestFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "sample.test.zhex")
+	if err := os.WriteFile(file, []byte("word test-one()\n    check.true(true)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"run", file}, strings.NewReader(""), &out, &diagnostics)
+	if code != 2 {
+		t.Fatalf("expected exit 2, got %d (stderr: %q)", code, diagnostics.String())
+	}
+	if out.Len() != 0 {
+		t.Fatalf("expected empty stdout, got %q", out.String())
+	}
+	want := file + " is a test file; run it with:\n  zhex test " + file + "\n"
+	if diagnostics.String() != want {
+		t.Fatalf("diagnostics = %q, want %q", diagnostics.String(), want)
 	}
 }
 
