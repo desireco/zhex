@@ -35,7 +35,7 @@ print(identity(7))
 
 This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)). An `if`, `match`, or `flow` can produce a value. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
 
-A contiguous block of `##` comments directly above a word declares that word's doc (see [syntax](syntax.html)); `words` prints it indented four spaces beneath the signature:
+A contiguous block of `##` comments directly above a `word` or `const` declaration attaches as its doc (see [syntax](syntax.html)); for words, `words` prints it indented four spaces beneath the signature:
 
 ```zhex
 ## Greatest common divisor, by repeated subtraction.
@@ -51,7 +51,7 @@ gcd(a: Int, b: Int) -> Int
     Greatest common divisor, by repeated subtraction.
 ```
 
-Only user words take docs — a module's words list qualified, as in `math.gcd(...)`, and records, choices, and built-ins get none. A doc lives on its word: redefining the word replaces the doc, and a doc-less redefinition clears it; a doc change alone never makes a redefinition incompatible. A blank doc line (`##` alone) renders as an empty line.
+User words and `const` declarations take docs — a module's words list qualified in `words`, as in `math.gcd(...)`, while records, choices, and built-ins get none. A doc lives on its word: redefining the word replaces the doc, and a doc-less redefinition clears it; a doc change alone never makes a redefinition incompatible. A blank doc line (`##` alone) renders as an empty line.
 
 A doc line of the form `## > expression` is a doctest, and the doc lines after it are its expected output until a blank doc line, the next `## >` line, or the end of the doc ends them: a blank line returns the doc to prose, while prose directly after an example reads as output and mismatches. `zhex doctests <file.zhex>` evaluates each expression in the owning module's scope (bare calls resolve inside the module), renders the value exactly as the REPL echoes a bare expression, and compares it with the expected output; `Unit` has no visible value, and a bare `Result` is rejected, so a fallible example uses `try`:
 

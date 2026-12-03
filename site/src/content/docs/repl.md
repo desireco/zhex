@@ -11,7 +11,7 @@ Start an interactive session with:
 zhex repl
 ```
 
-The REPL checks and runs each submitted entry. Defined words, values, and adopted modules persist across entries. Use Ctrl-D or call the preloaded ordinary word `bye()` to exit with status 0. The simple zero-argument form `bye` does the same. `bye()` appears in `words` and follows the usual word-redefinition rules; it is available only in the REPL.
+The REPL checks and runs each submitted entry. Defined words, `const` declarations, values, and adopted modules persist across entries. Use Ctrl-D or call the preloaded ordinary word `bye()` to exit with status 0. The simple zero-argument form `bye` does the same. `bye()` appears in `words` and follows the usual word-redefinition rules; it is available only in the REPL.
 
 ## Enter a word
 
@@ -141,7 +141,7 @@ twice(n: Int) -> Int
 
 After a compatible redefinition, callers already checked against the earlier word keep using that definition and its defaults. New entries use the replacement.
 
-Ctrl-D exits with status 0; `bye()` does the same. A final input line without a newline still runs. `use name` resolves `name.zhex` in the working directory and adopts that module's qualified words for the rest of the session.
+Ctrl-D exits with status 0; `bye()` does the same. A final input line without a newline still runs. `use name` resolves `name.zhex` in the working directory and adopts that module's qualified words and public constants (`name.const`) for the rest of the session.
 
 ## Trace a session
 
