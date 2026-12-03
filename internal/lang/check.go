@@ -36,7 +36,7 @@ func (s *scope) define(pos position, name string, typ valueType, mutable bool) (
 	if s.bindings[name] != nil {
 		return nil, errorAt(pos, CodeDuplicateName, "name %q is already defined in this scope", name)
 	}
-	b := &binding{name: name, typ: typ, mutable: mutable}
+	b := &binding{name: name, pos: pos, typ: typ, mutable: mutable}
 	s.bindings[name] = b
 	return b, nil
 }

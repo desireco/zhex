@@ -1,0 +1,782 @@
+package lsp
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"zhex/internal/lang"
+)
+
+// Server implements a Language Server Protocol (LSP) server for Zhex over a
+// JSON-RPC 2.0 Content-Length framed byte stream (typically stdin/stdout).
+type Server struct {
+	in       *bufio.Reader
+	out      io.Writer
+	docs     map[string]string         // uri -> current source text
+	infos    map[string]*lang.FileInfo // uri -> latest inspected file info
+	shutdown bool
+}
+
+// NewServer constructs an LSP server reading from in and writing to out.
+func NewServer(in io.Reader, out io.Writer) *Server {
+	return &Server{
+		in:    bufio.NewReader(in),
+		out:   out,
+		docs:  make(map[string]string),
+		infos: make(map[string]*lang.FileInfo),
+	}
+}
+
+// Serve runs the JSON-RPC message loop until the client sends exit or the
+// input stream reaches EOF.
+func (s *Server) Serve() error {
+	for {
+		payload, err := s.readMessage()
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+		var msg rpcMessage
+		if err := json.Unmarshal(payload, &msg); err != nil {
+			if err := s.sendError(nil, -32700, "parse error: "+err.Error()); err != nil {
+				return err
+			}
+			continue
+		}
+		stop, err := s.dispatch(&msg)
+		if err != nil {
+			return err
+		}
+		if stop {
+			return nil
+		}
+	}
+}
+
+type rpcMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcNullResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result"`
+}
+
+type rpcNotification struct {
+	JSONRPC string `json:"jsonrpc"`
+	Method  string `json:"method"`
+	Params  any    `json:"params"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (s *Server) readMessage() ([]byte, error) {
+	contentLength := -1
+	for {
+		line, err := s.in.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			if contentLength < 0 {
+				continue
+			}
+			break
+		}
+		if name, val, ok := strings.Cut(line, ":"); ok {
+			if strings.EqualFold(strings.TrimSpace(name), "Content-Length") {
+				n, err := strconv.Atoi(strings.TrimSpace(val))
+				if err != nil || n < 0 {
+					return nil, fmt.Errorf("invalid Content-Length %q", val)
+				}
+				contentLength = n
+			}
+		}
+	}
+	body := make([]byte, contentLength)
+	if _, err := io.ReadFull(s.in, body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func (s *Server) writeJSON(v any) error {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))
+	if _, err := io.WriteString(s.out, header); err != nil {
+		return err
+	}
+	_, err = s.out.Write(body)
+	return err
+}
+
+func (s *Server) sendResult(id json.RawMessage, result any) error {
+	if result == nil {
+		return s.writeJSON(rpcNullResponse{JSONRPC: "2.0", ID: id, Result: nil})
+	}
+	return s.writeJSON(rpcResponse{JSONRPC: "2.0", ID: id, Result: result})
+}
+
+func (s *Server) sendError(id json.RawMessage, code int, message string) error {
+	if len(id) == 0 {
+		id = json.RawMessage("null")
+	}
+	return s.writeJSON(rpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error:   &rpcError{Code: code, Message: message},
+	})
+}
+
+func (s *Server) sendNotification(method string, params any) error {
+	return s.writeJSON(rpcNotification{JSONRPC: "2.0", Method: method, Params: params})
+}
+
+func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
+	switch msg.Method {
+	case "initialize":
+		return false, s.sendResult(msg.ID, initializeResult{
+			Capabilities: serverCapabilities{
+				TextDocumentSync:           1, // Full
+				HoverProvider:              true,
+				DefinitionProvider:         true,
+				DocumentSymbolProvider:     true,
+				CompletionProvider:         &completionOptions{TriggerCharacters: []string{"."}},
+				DocumentFormattingProvider: true,
+			},
+			ServerInfo: &serverInfo{Name: "zhex-lsp"},
+		})
+
+	case "initialized":
+		return false, nil
+
+	case "shutdown":
+		s.shutdown = true
+		return false, s.sendResult(msg.ID, nil)
+
+	case "exit":
+		return true, nil
+
+	case "textDocument/didOpen":
+		var p didOpenParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, nil
+		}
+		s.docs[p.TextDocument.URI] = p.TextDocument.Text
+		return false, s.analyzeAndPublish(p.TextDocument.URI)
+
+	case "textDocument/didChange":
+		var p didChangeParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, nil
+		}
+		if len(p.ContentChanges) > 0 {
+			s.docs[p.TextDocument.URI] = p.ContentChanges[len(p.ContentChanges)-1].Text
+		}
+		return false, s.analyzeAndPublish(p.TextDocument.URI)
+
+	case "textDocument/didSave":
+		var p didSaveParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, nil
+		}
+		if p.Text != nil {
+			s.docs[p.TextDocument.URI] = *p.Text
+		}
+		return false, s.analyzeAndPublish(p.TextDocument.URI)
+
+	case "textDocument/didClose":
+		var p didCloseParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, nil
+		}
+		delete(s.docs, p.TextDocument.URI)
+		delete(s.infos, p.TextDocument.URI)
+		return false, s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
+			URI:         p.TextDocument.URI,
+			Diagnostics: []lspDiagnostic{},
+		})
+
+	case "textDocument/hover":
+		var p textDocumentPositionParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, s.sendError(msg.ID, -32602, "invalid params")
+		}
+		return false, s.handleHover(msg.ID, p)
+
+	case "textDocument/definition":
+		var p textDocumentPositionParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, s.sendError(msg.ID, -32602, "invalid params")
+		}
+		return false, s.handleDefinition(msg.ID, p)
+
+	case "textDocument/documentSymbol":
+		var p documentSymbolParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, s.sendError(msg.ID, -32602, "invalid params")
+		}
+		return false, s.handleDocumentSymbol(msg.ID, p)
+
+	case "textDocument/completion":
+		var p completionParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, s.sendError(msg.ID, -32602, "invalid params")
+		}
+		return false, s.handleCompletion(msg.ID, p)
+
+	case "textDocument/formatting":
+		var p documentFormattingParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			return false, s.sendError(msg.ID, -32602, "invalid params")
+		}
+		return false, s.handleFormatting(msg.ID, p)
+
+	default:
+		if len(msg.ID) > 0 && string(msg.ID) != "null" {
+			return false, s.sendError(msg.ID, -32601, "method not found: "+msg.Method)
+		}
+		return false, nil
+	}
+}
+
+func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, bool) {
+	dir := filepath.Dir(entryPath)
+	return func(name string) (lang.ModuleSource, bool) {
+		modPath := filepath.Join(dir, name+".zhex")
+		cleanTarget := filepath.Clean(modPath)
+		// Prefer open in-memory documents over disk.
+		for uri, text := range s.docs {
+			if filepath.Clean(uriToPath(uri)) == cleanTarget {
+				return lang.ModuleSource{Path: modPath, Source: text}, true
+			}
+		}
+		data, err := os.ReadFile(modPath)
+		if err != nil {
+			return lang.ModuleSource{}, false
+		}
+		return lang.ModuleSource{Path: modPath, Source: string(data)}, true
+	}
+}
+
+func (s *Server) ensureInfo(uri string) (*lang.FileInfo, string, bool) {
+	text, ok := s.docs[uri]
+	if !ok {
+		return nil, "", false
+	}
+	if info, ok := s.infos[uri]; ok && info != nil {
+		return info, text, true
+	}
+	path := uriToPath(uri)
+	info, _ := lang.Inspect(path, text, s.resolverFor(path))
+	s.infos[uri] = info
+	return info, text, info != nil
+}
+
+func (s *Server) analyzeAndPublish(uri string) error {
+	text, ok := s.docs[uri]
+	if !ok {
+		return nil
+	}
+	path := uriToPath(uri)
+	info, err := lang.Inspect(path, text, s.resolverFor(path))
+	s.infos[uri] = info
+
+	diags := []lspDiagnostic{}
+	if err != nil {
+		diags = append(diags, buildLSPDiagnostic(path, text, err))
+	}
+	return s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
+		URI:         uri,
+		Diagnostics: diags,
+	})
+}
+
+func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic {
+	info, ok := lang.UnwrapDiagnostic(err)
+	if !ok {
+		return lspDiagnostic{
+			Range:    lspRange{Start: lspPosition{Line: 0, Character: 0}, End: lspPosition{Line: 0, Character: 0}},
+			Severity: 1,
+			Source:   "zhex",
+			Message:  err.Error(),
+		}
+	}
+
+	msg := info.Message
+	if info.Hint != "" {
+		msg += "\nHint: " + info.Hint
+	}
+
+	var desc *codeDescription
+	if info.URL != "" {
+		desc = &codeDescription{Href: info.URL}
+	}
+
+	sameFile := info.File == "" || filepath.Clean(info.File) == filepath.Clean(entryPath)
+	if !sameFile {
+		modName := strings.TrimSuffix(filepath.Base(info.File), ".zhex")
+		line := findUseLine(entrySource, modName)
+		endChar := 0
+		lines := strings.Split(entrySource, "\n")
+		if line >= 0 && line < len(lines) {
+			endChar = utf8.RuneCountInString(strings.TrimSuffix(lines[line], "\r"))
+		}
+		return lspDiagnostic{
+			Range: lspRange{
+				Start: lspPosition{Line: line, Character: 0},
+				End:   lspPosition{Line: line, Character: endChar},
+			},
+			Severity:        1,
+			Code:            info.Code,
+			CodeDescription: desc,
+			Source:          "zhex",
+			Message:         fmt.Sprintf("%s:%d:%d: %s", filepath.Base(info.File), info.Line, info.Column, msg),
+		}
+	}
+
+	line := info.Line - 1
+	if line < 0 {
+		line = 0
+	}
+	startChar := info.Column - 1
+	if startChar < 0 {
+		startChar = 0
+	}
+	endChar := startChar + 1
+	if info.SpanStartColumn > 0 && info.SpanEndColumn > info.SpanStartColumn {
+		startChar = info.SpanStartColumn - 1
+		endChar = info.SpanEndColumn - 1
+	}
+	return lspDiagnostic{
+		Range: lspRange{
+			Start: lspPosition{Line: line, Character: startChar},
+			End:   lspPosition{Line: line, Character: endChar},
+		},
+		Severity:        1,
+		Code:            info.Code,
+		CodeDescription: desc,
+		Source:          "zhex",
+		Message:         msg,
+	}
+}
+
+func findUseLine(source, modName string) int {
+	for i, raw := range strings.Split(source, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if trimmed == "use "+modName || strings.HasPrefix(trimmed, "use "+modName+" ") || strings.HasPrefix(trimmed, "use "+modName+"#") {
+			return i
+		}
+	}
+	return 0
+}
+
+func (s *Server) handleHover(id json.RawMessage, p textDocumentPositionParams) error {
+	info, _, ok := s.ensureInfo(p.TextDocument.URI)
+	if !ok {
+		return s.sendResult(id, nil)
+	}
+	h, found := info.HoverAt(p.Position.Line+1, p.Position.Character+1)
+	if !found {
+		return s.sendResult(id, nil)
+	}
+	res := lspHover{
+		Contents: markupContent{
+			Kind:  "markdown",
+			Value: h.Contents,
+		},
+	}
+	if h.StartLine > 0 && h.EndLine > 0 {
+		res.Range = &lspRange{
+			Start: lspPosition{Line: h.StartLine - 1, Character: max0(h.StartColumn - 1)},
+			End:   lspPosition{Line: h.EndLine - 1, Character: max0(h.EndColumn - 1)},
+		}
+	}
+	return s.sendResult(id, res)
+}
+
+func (s *Server) handleDefinition(id json.RawMessage, p textDocumentPositionParams) error {
+	info, _, ok := s.ensureInfo(p.TextDocument.URI)
+	if !ok {
+		return s.sendResult(id, nil)
+	}
+	loc, found := info.DefinitionAt(p.Position.Line+1, p.Position.Character+1)
+	if !found || loc.File == "" {
+		return s.sendResult(id, nil)
+	}
+	startChar := max0(loc.Column - 1)
+	endChar := startChar
+	if loc.EndCol > loc.Column {
+		endChar = loc.EndCol - 1
+	}
+	line := max0(loc.Line - 1)
+	return s.sendResult(id, lspLocation{
+		URI: pathToURI(loc.File),
+		Range: lspRange{
+			Start: lspPosition{Line: line, Character: startChar},
+			End:   lspPosition{Line: line, Character: endChar},
+		},
+	})
+}
+
+func (s *Server) handleDocumentSymbol(id json.RawMessage, p documentSymbolParams) error {
+	info, _, ok := s.ensureInfo(p.TextDocument.URI)
+	if !ok {
+		return s.sendResult(id, []lspDocumentSymbol{})
+	}
+	syms := info.Symbols()
+	out := make([]lspDocumentSymbol, 0, len(syms))
+	for _, sym := range syms {
+		out = append(out, toLSPDocumentSymbol(sym))
+	}
+	return s.sendResult(id, out)
+}
+
+func toLSPDocumentSymbol(sym lang.SymbolInfo) lspDocumentSymbol {
+	selLine := sym.SelectionLine
+	if selLine <= 0 {
+		selLine = sym.StartLine
+	}
+	selStart := sym.SelectionCol
+	if selStart <= 0 {
+		selStart = sym.StartColumn
+	}
+	selEnd := sym.SelectionEnd
+	if selEnd < selStart {
+		selEnd = selStart
+	}
+	ds := lspDocumentSymbol{
+		Name:   sym.Name,
+		Detail: sym.Detail,
+		Kind:   lspSymbolKind(sym.Kind),
+		Range: lspRange{
+			Start: lspPosition{Line: max0(sym.StartLine - 1), Character: max0(sym.StartColumn - 1)},
+			End:   lspPosition{Line: max0(sym.EndLine - 1), Character: max0(sym.EndColumn - 1)},
+		},
+		SelectionRange: lspRange{
+			Start: lspPosition{Line: max0(selLine - 1), Character: max0(selStart - 1)},
+			End:   lspPosition{Line: max0(selLine - 1), Character: max0(selEnd - 1)},
+		},
+	}
+	if len(sym.Children) > 0 {
+		ds.Children = make([]lspDocumentSymbol, 0, len(sym.Children))
+		for _, ch := range sym.Children {
+			ds.Children = append(ds.Children, toLSPDocumentSymbol(ch))
+		}
+	}
+	return ds
+}
+
+func (s *Server) handleCompletion(id json.RawMessage, p completionParams) error {
+	info, text, ok := s.ensureInfo(p.TextDocument.URI)
+	if !ok {
+		return s.sendResult(id, []lspCompletionItem{})
+	}
+	prefix := completionPrefix(text, p.Position.Line, p.Position.Character)
+	items := info.CompletionsAt(p.Position.Line+1, p.Position.Character+1, prefix)
+	out := make([]lspCompletionItem, 0, len(items))
+	for _, item := range items {
+		ci := lspCompletionItem{
+			Label:  item.Label,
+			Kind:   lspCompletionKind(item.Kind),
+			Detail: item.Detail,
+		}
+		if item.Doc != "" {
+			ci.Documentation = &markupContent{Kind: "markdown", Value: item.Doc}
+		}
+		out = append(out, ci)
+	}
+	return s.sendResult(id, out)
+}
+
+func (s *Server) handleFormatting(id json.RawMessage, p documentFormattingParams) error {
+	text, ok := s.docs[p.TextDocument.URI]
+	if !ok {
+		return s.sendResult(id, []lspTextEdit{})
+	}
+	path := uriToPath(p.TextDocument.URI)
+	formatted, err := lang.Format(path, text)
+	if err != nil || formatted == text {
+		return s.sendResult(id, []lspTextEdit{})
+	}
+	lines := strings.Split(text, "\n")
+	endLine := len(lines) - 1
+	endChar := utf8.RuneCountInString(strings.TrimSuffix(lines[endLine], "\r"))
+	return s.sendResult(id, []lspTextEdit{
+		{
+			Range: lspRange{
+				Start: lspPosition{Line: 0, Character: 0},
+				End:   lspPosition{Line: endLine, Character: endChar},
+			},
+			NewText: formatted,
+		},
+	})
+}
+
+func completionPrefix(source string, line, character int) string {
+	lines := strings.Split(source, "\n")
+	if line < 0 || line >= len(lines) {
+		return ""
+	}
+	runes := []rune(strings.TrimSuffix(lines[line], "\r"))
+	if character > len(runes) {
+		character = len(runes)
+	}
+	if character <= 0 {
+		return ""
+	}
+	start := character
+	for start > 0 {
+		r := runes[start-1]
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+			start--
+			continue
+		}
+		break
+	}
+	return string(runes[start:character])
+}
+
+func uriToPath(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	p := u.Path
+	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.Clean(filepath.FromSlash(p))
+}
+
+func pathToURI(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	slash := filepath.ToSlash(path)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	return (&url.URL{Scheme: "file", Path: slash}).String()
+}
+
+func max0(n int) int {
+	if n < 0 {
+		return 0
+	}
+	return n
+}
+
+func lspSymbolKind(kind string) int {
+	switch kind {
+	case "function":
+		return 12
+	case "constant":
+		return 14
+	case "struct":
+		return 23
+	case "enum":
+		return 10
+	case "field":
+		return 8
+	case "enum-member":
+		return 22
+	case "type":
+		return 26
+	default:
+		return 13 // Variable
+	}
+}
+
+func lspCompletionKind(kind string) int {
+	switch kind {
+	case "function":
+		return 3
+	case "constant":
+		return 21
+	case "struct":
+		return 22
+	case "enum":
+		return 13
+	case "type":
+		return 25
+	case "module":
+		return 9
+	case "keyword":
+		return 14
+	case "variable":
+		return 6
+	case "field":
+		return 5
+	default:
+		return 1 // Text
+	}
+}
+
+// LSP protocol types (subset used by zhex lsp).
+
+type initializeResult struct {
+	Capabilities serverCapabilities `json:"capabilities"`
+	ServerInfo   *serverInfo        `json:"serverInfo,omitempty"`
+}
+
+type serverInfo struct {
+	Name string `json:"name"`
+}
+
+type serverCapabilities struct {
+	TextDocumentSync           int                `json:"textDocumentSync"`
+	HoverProvider              bool               `json:"hoverProvider"`
+	DefinitionProvider         bool               `json:"definitionProvider"`
+	DocumentSymbolProvider     bool               `json:"documentSymbolProvider"`
+	CompletionProvider         *completionOptions `json:"completionProvider,omitempty"`
+	DocumentFormattingProvider bool               `json:"documentFormattingProvider"`
+}
+
+type completionOptions struct {
+	TriggerCharacters []string `json:"triggerCharacters,omitempty"`
+}
+
+type textDocumentIdentifier struct {
+	URI string `json:"uri"`
+}
+
+type textDocumentItem struct {
+	URI        string `json:"uri"`
+	LanguageID string `json:"languageId"`
+	Version    int    `json:"version"`
+	Text       string `json:"text"`
+}
+
+type didOpenParams struct {
+	TextDocument textDocumentItem `json:"textDocument"`
+}
+
+type contentChangeEvent struct {
+	Text string `json:"text"`
+}
+
+type didChangeParams struct {
+	TextDocument   textDocumentIdentifier `json:"textDocument"`
+	ContentChanges []contentChangeEvent   `json:"contentChanges"`
+}
+
+type didSaveParams struct {
+	TextDocument textDocumentIdentifier `json:"textDocument"`
+	Text         *string                `json:"text,omitempty"`
+}
+
+type didCloseParams struct {
+	TextDocument textDocumentIdentifier `json:"textDocument"`
+}
+
+type lspPosition struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+type lspRange struct {
+	Start lspPosition `json:"start"`
+	End   lspPosition `json:"end"`
+}
+
+type textDocumentPositionParams struct {
+	TextDocument textDocumentIdentifier `json:"textDocument"`
+	Position     lspPosition            `json:"position"`
+}
+
+type completionParams struct {
+	TextDocument textDocumentIdentifier `json:"textDocument"`
+	Position     lspPosition            `json:"position"`
+}
+
+type documentSymbolParams struct {
+	TextDocument textDocumentIdentifier `json:"textDocument"`
+}
+
+type documentFormattingParams struct {
+	TextDocument textDocumentIdentifier `json:"textDocument"`
+}
+
+type markupContent struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+type lspHover struct {
+	Contents markupContent `json:"contents"`
+	Range    *lspRange     `json:"range,omitempty"`
+}
+
+type lspLocation struct {
+	URI   string   `json:"uri"`
+	Range lspRange `json:"range"`
+}
+
+type lspDocumentSymbol struct {
+	Name           string              `json:"name"`
+	Detail         string              `json:"detail,omitempty"`
+	Kind           int                 `json:"kind"`
+	Range          lspRange            `json:"range"`
+	SelectionRange lspRange            `json:"selectionRange"`
+	Children       []lspDocumentSymbol `json:"children,omitempty"`
+}
+
+type lspCompletionItem struct {
+	Label         string         `json:"label"`
+	Kind          int            `json:"kind,omitempty"`
+	Detail        string         `json:"detail,omitempty"`
+	Documentation *markupContent `json:"documentation,omitempty"`
+}
+
+type lspTextEdit struct {
+	Range   lspRange `json:"range"`
+	NewText string   `json:"newText"`
+}
+
+type codeDescription struct {
+	Href string `json:"href"`
+}
+
+type lspDiagnostic struct {
+	Range           lspRange         `json:"range"`
+	Severity        int              `json:"severity"`
+	Code            string           `json:"code,omitempty"`
+	CodeDescription *codeDescription `json:"codeDescription,omitempty"`
+	Source          string           `json:"source"`
+	Message         string           `json:"message"`
+}
+
+type publishDiagnosticsParams struct {
+	URI         string          `json:"uri"`
+	Diagnostics []lspDiagnostic `json:"diagnostics"`
+}

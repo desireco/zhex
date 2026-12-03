@@ -1,0 +1,348 @@
+package lsp
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+type testClient struct {
+	t      *testing.T
+	w      io.Writer
+	r      *bufio.Reader
+	nextID int
+}
+
+func newTestClient(t *testing.T, w io.Writer, r io.Reader) *testClient {
+	return &testClient{t: t, w: w, r: bufio.NewReader(r)}
+}
+
+func (c *testClient) send(v any) {
+	c.t.Helper()
+	body, err := json.Marshal(v)
+	if err != nil {
+		c.t.Fatalf("marshal: %v", err)
+	}
+	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))
+	if _, err := io.WriteString(c.w, header); err != nil {
+		c.t.Fatalf("write header: %v", err)
+	}
+	if _, err := c.w.Write(body); err != nil {
+		c.t.Fatalf("write body: %v", err)
+	}
+}
+
+func (c *testClient) request(method string, params any) int {
+	c.nextID++
+	id := c.nextID
+	c.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"method":  method,
+		"params":  params,
+	})
+	return id
+}
+
+func (c *testClient) notify(method string, params any) {
+	c.send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  method,
+		"params":  params,
+	})
+}
+
+type rawRPC struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+func (c *testClient) read() rawRPC {
+	c.t.Helper()
+	contentLength := -1
+	for {
+		line, err := c.r.ReadString('\n')
+		if err != nil {
+			c.t.Fatalf("read header: %v", err)
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			if contentLength < 0 {
+				continue
+			}
+			break
+		}
+		if name, val, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(name), "Content-Length") {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				c.t.Fatalf("bad Content-Length: %v", err)
+			}
+			contentLength = n
+		}
+	}
+	body := make([]byte, contentLength)
+	if _, err := io.ReadFull(c.r, body); err != nil {
+		c.t.Fatalf("read body: %v", err)
+	}
+	var msg rawRPC
+	if err := json.Unmarshal(body, &msg); err != nil {
+		c.t.Fatalf("unmarshal response %q: %v", string(body), err)
+	}
+	return msg
+}
+
+func TestLSPServerEndToEnd(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.Serve()
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+
+	// 1. initialize
+	client.request("initialize", map[string]any{"capabilities": map[string]any{}})
+	resp := client.read()
+	if resp.Error != nil {
+		t.Fatalf("initialize error: %+v", resp.Error)
+	}
+	var initRes initializeResult
+	if err := json.Unmarshal(resp.Result, &initRes); err != nil {
+		t.Fatalf("unmarshal initialize: %v", err)
+	}
+	if initRes.Capabilities.TextDocumentSync != 1 ||
+		!initRes.Capabilities.HoverProvider ||
+		!initRes.Capabilities.DefinitionProvider ||
+		!initRes.Capabilities.DocumentSymbolProvider ||
+		!initRes.Capabilities.DocumentFormattingProvider ||
+		initRes.Capabilities.CompletionProvider == nil ||
+		len(initRes.Capabilities.CompletionProvider.TriggerCharacters) != 1 ||
+		initRes.Capabilities.CompletionProvider.TriggerCharacters[0] != "." {
+		t.Fatalf("unexpected capabilities: %+v", initRes.Capabilities)
+	}
+	client.notify("initialized", map[string]any{})
+
+	// Use a temp dir path (files do NOT exist on disk; sibling resolution must use in-memory docs).
+	dir := t.TempDir()
+	mathURI := pathToURI(filepath.Join(dir, "math.zhex"))
+	mainURI := pathToURI(filepath.Join(dir, "main.zhex"))
+
+	mathSrc := "## Adds two numbers.\nword add(a: Int, b: Int) -> Int\n    a + b\n"
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: mathURI, LanguageID: "zhex", Version: 1, Text: mathSrc},
+	})
+	notif := client.read()
+	if notif.Method != "textDocument/publishDiagnostics" {
+		t.Fatalf("expected publishDiagnostics, got %q", notif.Method)
+	}
+	var diagParams publishDiagnosticsParams
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if diagParams.URI != mathURI || len(diagParams.Diagnostics) != 0 {
+		t.Fatalf("expected 0 diagnostics for valid math.zhex, got %+v", diagParams)
+	}
+
+	// 2. didOpen with error -> diagnostics with code & docs URL
+	brokenMain := "use math\nlet x = math.add(1, \"oops\")\n"
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: mainURI, LanguageID: "zhex", Version: 1, Text: brokenMain},
+	})
+	notif = client.read()
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if diagParams.URI != mainURI || len(diagParams.Diagnostics) != 1 {
+		t.Fatalf("expected 1 diagnostic for broken main.zhex, got %+v", diagParams)
+	}
+	d := diagParams.Diagnostics[0]
+	if d.Severity != 1 || d.Source != "zhex" || d.Code == "" || d.CodeDescription == nil || !strings.Contains(d.CodeDescription.Href, "#"+d.Code) || d.Range.Start.Line != 1 {
+		t.Fatalf("unexpected diagnostic: %+v", d)
+	}
+
+	// 3. didChange fixes the error -> clears diagnostics
+	goodMain := strings.Join([]string{
+		"use math",
+		"",
+		"## Answer constant.",
+		"const ANSWER = 42",
+		"",
+		"type Point = record",
+		"    x: Int",
+		"    y: Int",
+		"",
+		"## Compute total.",
+		"word total(n: Int) -> Int",
+		"    let doubled = math.add(n, n)",
+		"    doubled + ANSWER",
+		"",
+		"let p = Point(1, 2)",
+		"print(total(p.x))",
+		"",
+	}, "\n")
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: goodMain}},
+	})
+	notif = client.read()
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if len(diagParams.Diagnostics) != 0 {
+		t.Fatalf("expected cleared diagnostics, got %+v", diagParams.Diagnostics)
+	}
+
+	// 4. hover on `math.add` (0-based line 11, char 20)
+	client.request("textDocument/hover", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 11, Character: 20},
+	})
+	resp = client.read()
+	var hover lspHover
+	if err := json.Unmarshal(resp.Result, &hover); err != nil {
+		t.Fatalf("unmarshal hover: %v", err)
+	}
+	if hover.Contents.Kind != "markdown" || !strings.Contains(hover.Contents.Value, "word math.add(a: Int, b: Int) -> Int") || !strings.Contains(hover.Contents.Value, "Adds two numbers.") {
+		t.Fatalf("unexpected hover: %+v", hover)
+	}
+
+	// 5. definition: cross-module `math.add` (in memory!)
+	client.request("textDocument/definition", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 11, Character: 20},
+	})
+	resp = client.read()
+	var loc lspLocation
+	if err := json.Unmarshal(resp.Result, &loc); err != nil {
+		t.Fatalf("unmarshal definition: %v", err)
+	}
+	if loc.URI != mathURI || loc.Range.Start.Line != 1 {
+		t.Fatalf("unexpected cross-module definition: %+v (want %s line 1)", loc, mathURI)
+	}
+
+	// 6. definition: same-file `total` call on line 15, char 8 (`print(total(p.x))`)
+	client.request("textDocument/definition", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 15, Character: 8},
+	})
+	resp = client.read()
+	if err := json.Unmarshal(resp.Result, &loc); err != nil {
+		t.Fatalf("unmarshal same-file definition: %v", err)
+	}
+	if loc.URI != mainURI || loc.Range.Start.Line != 10 {
+		t.Fatalf("unexpected same-file definition: %+v", loc)
+	}
+
+	// 7. documentSymbol
+	client.request("textDocument/documentSymbol", documentSymbolParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+	})
+	resp = client.read()
+	var syms []lspDocumentSymbol
+	if err := json.Unmarshal(resp.Result, &syms); err != nil {
+		t.Fatalf("unmarshal symbols: %v", err)
+	}
+	if len(syms) != 3 || syms[0].Name != "ANSWER" || syms[1].Name != "Point" || len(syms[1].Children) != 2 || syms[2].Name != "total" {
+		t.Fatalf("unexpected documentSymbol: %+v", syms)
+	}
+
+	// 8. completion: `math.` (in-memory module) and `list.`
+	compDoc := goodMain + "math.\n"
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: compDoc}},
+	})
+	_ = client.read() // publishDiagnostics for incomplete line
+	compLine := strings.Count(goodMain, "\n")
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: compLine, Character: 5},
+	})
+	resp = client.read()
+	var items []lspCompletionItem
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal completions: %v", err)
+	}
+	foundAdd := false
+	for _, it := range items {
+		if it.Label == "add" {
+			foundAdd = true
+		}
+	}
+	if !foundAdd {
+		t.Fatalf("expected 'add' in math. completions, got %+v", items)
+	}
+
+	// 9. formatting
+	unformattedURI := pathToURI(filepath.Join(dir, "fmt.zhex"))
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: unformattedURI, LanguageID: "zhex", Version: 1, Text: "let a=1+2\n"},
+	})
+	_ = client.read()
+	client.request("textDocument/formatting", documentFormattingParams{
+		TextDocument: textDocumentIdentifier{URI: unformattedURI},
+	})
+	resp = client.read()
+	var edits []lspTextEdit
+	if err := json.Unmarshal(resp.Result, &edits); err != nil {
+		t.Fatalf("unmarshal formatting: %v", err)
+	}
+	if len(edits) != 1 || edits[0].NewText != "let a = 1 + 2\n" {
+		t.Fatalf("unexpected formatting edits: %+v", edits)
+	}
+
+	// Already formatted -> empty edits []
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: unformattedURI},
+		ContentChanges: []contentChangeEvent{{Text: "let a = 1 + 2\n"}},
+	})
+	_ = client.read()
+	client.request("textDocument/formatting", documentFormattingParams{
+		TextDocument: textDocumentIdentifier{URI: unformattedURI},
+	})
+	resp = client.read()
+	if err := json.Unmarshal(resp.Result, &edits); err != nil {
+		t.Fatalf("unmarshal clean formatting: %v", err)
+	}
+	if len(edits) != 0 {
+		t.Fatalf("expected 0 edits for clean doc, got %+v", edits)
+	}
+
+	// 10. didClose clears diagnostics
+	client.notify("textDocument/didClose", didCloseParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+	})
+	notif = client.read()
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal didClose diagnostics: %v", err)
+	}
+	if diagParams.URI != mainURI || len(diagParams.Diagnostics) != 0 {
+		t.Fatalf("expected empty diagnostics on didClose, got %+v", diagParams)
+	}
+
+	// 11. shutdown + exit
+	client.request("shutdown", nil)
+	resp = client.read()
+	if resp.Error != nil || string(resp.Result) != "null" {
+		t.Fatalf("unexpected shutdown response: %+v", resp)
+	}
+	client.notify("exit", nil)
+	_ = inW.Close()
+
+	if err := <-done; err != nil {
+		t.Fatalf("Serve returned error: %v", err)
+	}
+}

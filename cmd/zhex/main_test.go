@@ -169,7 +169,7 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...]\n" {
+		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -915,4 +915,33 @@ func TestFmtCommandErrorsAndUsage(t *testing.T) {
 			t.Fatalf("args %v: code %d, stdout %q, stderr %q", args, code, out.String(), diagnostics.String())
 		}
 	}
+}
+
+func TestLspCommandShutdownAndUsage(t *testing.T) {
+	// Reject unexpected args/flags with exit 2.
+	for _, args := range [][]string{{"lsp", "--stdio"}, {"lsp", "extra"}} {
+		var out, diagnostics bytes.Buffer
+		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "usage:") {
+			t.Fatalf("args %v: code %d, stdout %q, stderr %q", args, code, out.String(), diagnostics.String())
+		}
+	}
+
+	// Clean shutdown + exit round-trip over stdio framing.
+	shutdownReq := `{"jsonrpc":"2.0","id":1,"method":"shutdown"}`
+	exitNotif := `{"jsonrpc":"2.0","method":"exit"}`
+	wire := "Content-Length: " + strconvItoa(len(shutdownReq)) + "\r\n\r\n" + shutdownReq +
+		"Content-Length: " + strconvItoa(len(exitNotif)) + "\r\n\r\n" + exitNotif
+
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"lsp"}, strings.NewReader(wire), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("lsp shutdown/exit: code %d, stderr %q", code, diagnostics.String())
+	}
+	if !strings.Contains(out.String(), `"id":1`) || !strings.Contains(out.String(), `"result":null`) {
+		t.Fatalf("unexpected lsp response: %q", out.String())
+	}
+}
+
+func strconvItoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
 }

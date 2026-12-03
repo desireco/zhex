@@ -212,6 +212,7 @@ const (
 
 type binding struct {
 	name        string
+	pos         position
 	typ         valueType
 	mutable     bool
 	consumed    bool   // a stored Result can be handled only once
