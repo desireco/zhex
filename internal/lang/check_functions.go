@@ -2,6 +2,32 @@ package lang
 
 import "fmt"
 
+// hasFlowLeadingHole reports whether a call-shaped flow step starts with a
+// standalone `_` hole (before flow-value prepending with offset==1, or after
+// check.go prepends flow-value at x.args[0]).
+func hasFlowLeadingHole(x *expression, offset int) bool {
+	if offset == 1 && len(x.args) > 0 && x.args[0].kind == "hole" {
+		return true
+	}
+	return len(x.args) > 1 && x.args[0].kind == "flow-value" && x.args[1].kind == "hole"
+}
+
+func argumentCountError(x *expression, minimum, maximum, found int, flowHoleHint bool) error {
+	var err error
+	if minimum != maximum {
+		err = errorAt(x.pos, CodeArgumentCount, "%s requires %d to %d arguments, found %d", x.text, minimum, maximum, found)
+	} else if maximum == 1 {
+		err = errorAt(x.pos, CodeArgumentCount, "%s requires 1 argument, found %d", x.text, found)
+	} else {
+		err = errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments, found %d", x.text, maximum, found)
+	}
+	err = withSpan(err, x)
+	if flowHoleHint {
+		err = withHint(err, "flow steps pass the current value as the first argument automatically; omit the leading _")
+	}
+	return err
+}
+
 // checkFunctionCall resolves callable bindings before ordinary words. A
 // same-named non-callable value does not shadow an existing word call.
 func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool, error) {
@@ -46,7 +72,7 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 		return "", true, errorAt(x.pos, CodeArgumentType, "named arguments are only supported for record constructors")
 	}
 	if len(x.args) < minimum || len(x.args) > len(params) {
-		return "", true, withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires %d to %d arguments, found %d", x.text, minimum, len(params), len(x.args)), x)
+		return "", true, argumentCountError(x, minimum, len(params), len(x.args), len(x.args) > len(params) && hasFlowLeadingHole(x, 0))
 	}
 	for i, arg := range x.args {
 		if arg.kind == "hole" {
@@ -125,7 +151,7 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 	for i, arg := range x.args {
 		args[i] = solver.expr(arg, terms, false)
 	}
-	result := solver.call(x, args, false)
+	result := solver.call(x, args, false, 0)
 	expectedType := c.expected
 	if expectedType == "" {
 		expectedType = x.inferredPartial

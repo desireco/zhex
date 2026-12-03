@@ -501,7 +501,7 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		}
 		if x.bare {
 			if word, _ := s.checker.resolveWord(x.text); word != nil || HostWord(x.text) {
-				return s.call(x, nil, checked)
+				return s.call(x, nil, checked, 0)
 			}
 		}
 		if s.err == nil {
@@ -844,7 +844,7 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 				} else {
 					previous, previousWord := s.checker, s.current
 					s.checker, s.current = view, current
-					target := s.call(x, args, checked)
+					target := s.call(x, args, checked, offset)
 					s.checker, s.current = previous, previousWord
 					s.equal(deferred, target, x.pos)
 				}
@@ -853,7 +853,7 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 		}
 	}
 	if result == nil {
-		result = s.call(x, args, checked)
+		result = s.call(x, args, checked, offset)
 	}
 	if len(holes) == 0 {
 		return result
@@ -973,7 +973,7 @@ func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i 
 	s.equal(actual, expected, x.pos)
 }
 
-func (s *returnInference) call(x *expression, args []*typeConstraint, checked bool) *typeConstraint {
+func (s *returnInference) call(x *expression, args []*typeConstraint, checked bool, offset int) *typeConstraint {
 	if choice, index := s.checker.resolveVariant(x.text); choice != nil {
 		param := freshType()
 		result := namedType(choice.id())
@@ -1013,6 +1013,16 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			}
 			return freshType()
 		}
+		if len(args) > len(word.params) {
+			if s.err == nil {
+				minimum := len(word.params)
+				for minimum > 0 && word.params[minimum-1].defaultExpr != nil {
+					minimum--
+				}
+				s.err = argumentCountError(x, minimum, len(word.params), len(args), hasFlowLeadingHole(x, offset))
+			}
+			return freshType()
+		}
 		for i := range args {
 			if i < len(word.params) {
 				expected := termFromType(word.params[i].typ)
@@ -1025,6 +1035,16 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		return s.wordResult(word)
 	}
 	if signature, ok := inferenceBuiltins[x.text]; ok {
+		if len(args) > len(signature.params) {
+			if s.err == nil {
+				minimum := len(signature.params)
+				if d := builtinTrailingDefaults[x.text]; len(d.values) > 0 {
+					minimum = d.arity - len(d.values)
+				}
+				s.err = argumentCountError(x, minimum, len(signature.params), len(args), hasFlowLeadingHole(x, offset))
+			}
+			return freshType()
+		}
 		for i := range args {
 			if i < len(signature.params) {
 				s.callArgument(x, args, i, termFromType(signature.params[i]))

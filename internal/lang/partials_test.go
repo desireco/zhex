@@ -746,3 +746,84 @@ print(sort-ints([3, 1])[0])
 		t.Fatal("guessed overloaded partial type")
 	}
 }
+
+func TestFlowStepWithLeadingHoleDiagnosesAtStep(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		source   string
+		wantLine int
+	}{
+		{
+			name: "user word in main",
+			source: `word f(a: Int, b: Bool) -> Int
+    a
+
+word main()
+    flow 1
+        f(_, true)
+        print
+`,
+			wantLine: 6,
+		},
+		{
+			name: "user word with trailing default",
+			source: `word count(grid: Int, progress: Bool = false) -> Int
+    grid
+
+word main()
+    flow 1
+        count(_, true)
+        print
+`,
+			wantLine: 6,
+		},
+		{
+			name: "top-level flow",
+			source: `word f(a: Int, b: Bool) -> Int
+    a
+
+flow 1
+    f(_, true)
+    print
+`,
+			wantLine: 5,
+		},
+		{
+			name: "builtin in flow",
+			source: `word main()
+    flow "abc"
+        text.contains(_, "a")
+        print
+`,
+			wantLine: 3,
+		},
+		{
+			name: "top-level builtin in flow",
+			source: `flow "abc"
+    text.contains(_, "a")
+    print
+`,
+			wantLine: 2,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Compile("a.zhex", tc.source)
+			if err == nil {
+				t.Fatalf("expected error")
+			}
+			d, ok := err.(*diagnostic)
+			if !ok {
+				t.Fatalf("expected *diagnostic, got %T: %v", err, err)
+			}
+			if d.code != CodeArgumentCount {
+				t.Fatalf("code = %q, want %q (err: %v)", d.code, CodeArgumentCount, err)
+			}
+			if d.pos.line != tc.wantLine {
+				t.Fatalf("line = %d, want %d (err: %v)", d.pos.line, tc.wantLine, err)
+			}
+			if !strings.Contains(d.hint, "omit the leading _") {
+				t.Fatalf("missing flow hole hint in %q (err: %v)", d.hint, err)
+			}
+		})
+	}
+}
