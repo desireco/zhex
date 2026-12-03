@@ -1223,9 +1223,31 @@ func (e *nativeEmitter) emitFlow(s *statement, target string) {
 
 // stepValue emits one flow step receiving first as its first argument.
 func (e *nativeEmitter) stepValue(step *expression, first string) string {
+	prev := e.flowFirst
 	e.flowFirst = first
-	defer func() { e.flowFirst = "" }()
+	defer func() { e.flowFirst = prev }()
 	return e.expr(step)
+}
+
+// flowExpr emits a one-line flow standing in expression position into a
+// scratch buffer and hoists its statements into the enclosing expression's
+// preamble, returning the temporary holding its result.
+func (e *nativeEmitter) flowExpr(x *expression) string {
+	out := ""
+	if x.typ != unitType {
+		out = e.temp()
+		e.pre("var %s %s", out, e.goType(x.pos, x.typ))
+	}
+	savedB, savedPre := e.b, e.fn.pre
+	e.b, e.fn.pre = strings.Builder{}, &strings.Builder{}
+	e.emitFlow(x.statement, out)
+	body := e.b.String() + e.fn.pre.String()
+	e.b, e.fn.pre = savedB, savedPre
+	e.fn.pre.WriteString(body)
+	if out == "" {
+		return "zhexrt.Unit{}"
+	}
+	return out
 }
 
 // unwrapStep materializes a step's Result and unwraps it, propagating a
@@ -1309,6 +1331,9 @@ func (e *nativeEmitter) expr(x *expression) string {
 	case "catch":
 		return e.catchExpr(x)
 	case "statement-value":
+		if x.statement.kind == "flow" {
+			return e.flowExpr(x)
+		}
 		nativeFence(x.pos, "block values in expression position")
 	}
 	nativeFence(x.pos, x.kind+" expressions")

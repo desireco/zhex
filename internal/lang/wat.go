@@ -2954,6 +2954,8 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 // already in args[0], and steps whose extra args hold holes route to
 // partialCreation (DESIGN-M4 §3c).
 func (e *watEmitter) flowStatement(s *statement) {
+	prevCursor, prevType := e.flowCursor, e.flowCursorType
+	defer func() { e.flowCursor, e.flowCursorType = prevCursor, prevType }()
 	fid := e.nextID()
 	curType := s.expr.typ
 	cur := ""
@@ -2969,11 +2971,13 @@ func (e *watEmitter) flowStatement(s *statement) {
 		e.flowCursor, e.flowCursorType = cur, curType
 		e.call(step)
 		nextType := step.typ
-		if inner, fallible := resultInner(nextType); fallible {
-			res := e.temp("res", "(ref null "+watTypeResult+")")
-			e.line("local.set " + res)
-			e.emitResultUnwrap(res, inner)
-			nextType = inner
+		if step.propagate {
+			if inner, fallible := resultInner(nextType); fallible {
+				res := e.temp("res", "(ref null "+watTypeResult+")")
+				e.line("local.set " + res)
+				e.emitResultUnwrap(res, inner)
+				nextType = inner
+			}
 		}
 		if idx == len(s.steps)-1 {
 			return // the last step's value is the flow's value

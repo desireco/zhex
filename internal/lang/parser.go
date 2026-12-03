@@ -174,7 +174,10 @@ func (p *parser) require(kind string) token {
 // flow may start.
 func (p *parser) pipeLocation() error {
 	t := p.current()
-	return errorAt(t.pos, CodeFlowLocation, "a one-line flow must stand on its own line or be the right-hand side of a binding or assignment")
+	return withHint(
+		errorAt(t.pos, CodeFlowLocation, "a one-line flow cannot stand unparenthesized here"),
+		"parenthesize the flow like (x |> step), or move it to its own line, a binding, a return, or a call argument",
+	)
 }
 
 // startsLine reports whether tokens[i] is the first token on its line —
@@ -540,6 +543,9 @@ func (p *parser) parseStatement() *statement {
 	case p.accept("return"):
 		s.kind = "return"
 		s.expr = p.expression(0)
+		if p.at("|>") {
+			s.expr = p.inlinePipeFlow(s.expr, true)
+		}
 		p.require("newline")
 	case p.at("if"):
 		return p.parseIf()
@@ -691,7 +697,7 @@ func (p *parser) stepLine() []*expression {
 		if pipe && !p.at("name") {
 			panic(p.danglingPipe())
 		}
-		steps = append(steps, p.flowStep())
+		steps = append(steps, p.flowStep(true))
 		pipe = p.accept("|>")
 		if !pipe {
 			return steps
@@ -701,14 +707,20 @@ func (p *parser) stepLine() []*expression {
 
 // flowStep reads one call-shaped step — a name, arguments in parentheses or
 // bare, and an optional trailing try — the shape every flow step line and
-// every |> step shares.
-func (p *parser) flowStep() *expression {
+// every |> step shares. Inside a parenthesized call's argument list
+// (allowBareComma == false), a bare argument stops before `,` so the outer
+// call's comma separator stays unambiguous.
+func (p *parser) flowStep(allowBareComma bool) *expression {
 	step := p.name()
 	x := &expression{kind: "call", text: step.text, pos: step.pos, end: step.end}
 	if p.accept("(") {
 		p.callArguments(x)
 	} else if p.bareArgumentStart() && p.current().pos.line == x.end.line && p.current().pos.column > x.end.column {
-		x.args = p.bareArguments()
+		if allowBareComma {
+			x.args = p.bareArguments()
+		} else {
+			x.args = []*expression{p.argument()}
+		}
 		last, guard := trailingBareTry(x.args[len(x.args)-1])
 		if guard != nil {
 			x.args[len(x.args)-1] = last
@@ -725,18 +737,36 @@ func (p *parser) danglingPipe() error {
 	return errorAt(p.current().pos, CodeFlowStep, "expected a step after |>")
 }
 
-// pipeSteps reads a one-line flow's steps: `|> step` per separator through
-// the end of the line. The seed was parsed as a whole expression already.
-func (p *parser) pipeSteps() []*expression {
+// pipeStepsInline reads `|> step` per separator without consuming the
+// terminating token (newline, `)`, or `,`).
+func (p *parser) pipeStepsInline(allowBareComma bool) []*expression {
 	var steps []*expression
 	for p.accept("|>") {
 		if !p.at("name") {
 			panic(p.danglingPipe())
 		}
-		steps = append(steps, p.flowStep())
+		steps = append(steps, p.flowStep(allowBareComma))
 	}
+	return steps
+}
+
+// pipeSteps reads a one-line flow's steps: `|> step` per separator through
+// the end of the line. The seed was parsed as a whole expression already.
+func (p *parser) pipeSteps() []*expression {
+	steps := p.pipeStepsInline(true)
 	p.require("newline")
 	return steps
+}
+
+// inlinePipeFlow wraps x followed by one or more `|> step` segments into a
+// flow statement-value without consuming a trailing newline.
+func (p *parser) inlinePipeFlow(x *expression, allowBareComma bool) *expression {
+	if !p.at("|>") {
+		return x
+	}
+	s := &statement{kind: "flow", pos: x.pos, expr: x}
+	s.steps = p.pipeStepsInline(allowBareComma)
+	return &expression{kind: "statement-value", pos: x.pos, end: s.steps[len(s.steps)-1].end, statement: s}
 }
 
 // pipeFlow builds the one-line flow statement for a seed followed by |>,
@@ -818,7 +848,7 @@ func (p *parser) oneLineCatch(x *expression) *expression {
 func (p *parser) argument() *expression {
 	if p.at("_") {
 		next := p.tokens[p.index+1]
-		if next.kind == "," || next.kind == ")" || next.kind == "newline" || next.text == "try" || next.text == "catch" {
+		if next.kind == "," || next.kind == ")" || next.kind == "newline" || next.kind == "|>" || next.text == "try" || next.text == "catch" {
 			t := p.take()
 			return &expression{kind: "hole", text: "_", pos: t.pos, end: t.end}
 		}
@@ -1132,6 +1162,9 @@ func (p *parser) primary() *expression {
 	}
 	if p.accept("(") {
 		x := p.oneLineCatch(p.expression(0))
+		if p.at("|>") {
+			x = p.inlinePipeFlow(x, true)
+		}
 		if p.accept("=") {
 			if x.kind == "slice" {
 				panic(errorAt(x.pos, CodeExpectedExpression, "cannot assign to a slice"))
@@ -1189,7 +1222,11 @@ func (p *parser) callArguments(x *expression) {
 				anyNamed = true
 			}
 			names = append(names, name)
-			x.args = append(x.args, p.argument())
+			arg := p.argument()
+			if arg.kind != "hole" && p.at("|>") {
+				arg = p.inlinePipeFlow(arg, false)
+			}
+			x.args = append(x.args, arg)
 			if !p.accept(",") {
 				break
 			}

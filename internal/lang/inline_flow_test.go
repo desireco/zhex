@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// The one-line flow (#240): `x |> step |> step` writes what `flow x` plus
-// indented step lines writes, allowed only where the block flow stands —
-// its own line, the right-hand side of a binding or assignment, and the
-// last line of a word whose value is read.
+// The one-line flow (#240, #241): `x |> step |> step` writes what `flow x`
+// plus indented step lines writes. Outside blocks it stands on its own line,
+// as the right-hand side of a binding or assignment, after `return`, as a
+// parenthesized call argument, or inside parentheses `(...)`.
 
 // ------------------------------------------------------------- allowed places
 
@@ -124,15 +124,15 @@ func TestInlineFlowForbiddenPositionsFail(t *testing.T) {
 		source string
 		line   int
 	}{
-		{"inside a call", "word double(v: Int) -> Int\n    v + v\nprint(4 |> double)\n", 3},
 		{"inside a list literal", "let xs = [1 |> double]\n", 1},
 		{"inside a map literal", "let m = {1: 2 |> double}\n", 1},
 		{"in a condition", "if 4 |> double\n    print(1)\n", 1},
+		{"in a comparison condition", "let xs = [1]\nif xs |> list.length > 0\n    print(1)\n", 2},
 		{"in an index", "let xs = [1, 2]\nprint(xs[0 |> double])\n", 2},
-		{"after return", "word f() -> Int\n    return 4 |> double\n", 2},
 		{"after the flow keyword's seed", "flow 4 |> double\n", 1},
 		{"in a while condition", "while 4 |> double\n    print(1)\n", 1},
 		{"in a for-collection", "for x in [1] |> double\n    print(x)\n", 1},
+		{"after a partial hole", "word f(n: Int) -> Int\n    n\nlet p = f(_ |> f)\n", 3},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,11 +147,11 @@ func TestInlineFlowForbiddenPositionsFail(t *testing.T) {
 			if d.pos.line != tc.line {
 				t.Fatalf("error at line %d, want %d:\n%v", d.pos.line, tc.line, err)
 			}
-			if !strings.Contains(err.Error(), "a one-line flow must stand on its own line or be the right-hand side of a binding or assignment") {
+			if !strings.Contains(err.Error(), "a one-line flow cannot stand unparenthesized here") {
 				t.Fatalf("message mismatch:\n%v", err)
 			}
-			if strings.Contains(err.Error(), "hint:") {
-				t.Fatalf("flow-location carries no hint:\n%v", err)
+			if !strings.Contains(err.Error(), "(x |> step)") {
+				t.Fatalf("expected parenthesizing hint:\n%v", err)
 			}
 		})
 	}
@@ -178,9 +178,9 @@ func TestInlineFlowDanglingPipeNeedsAStep(t *testing.T) {
 func TestInlineFlowNeverSignalsIncomplete(t *testing.T) {
 	// A pipe in a forbidden position must not keep a REPL entry pending.
 	for _, source := range []string{
-		"print(4 |> double)\n",
+		"let xs = [1 |> double]\n",
 		"if 4 |> double\n    print(1)\n",
-		"return 4 |> double\n",
+		"while 4 |> double\n    print(1)\n",
 	} {
 		_, err := parse("repl", source)
 		if err == nil {
@@ -189,6 +189,10 @@ func TestInlineFlowNeverSignalsIncomplete(t *testing.T) {
 		if IsIncomplete(err) {
 			t.Fatalf("%q signalled incomplete: %v", source, err)
 		}
+	}
+	// An unclosed parenthesized call containing a pipe is legitimately incomplete.
+	if _, err := parse("repl", "print(4 |> double\n"); err == nil || !IsIncomplete(err) {
+		t.Fatalf("expected incomplete for unclosed call, got %v", err)
 	}
 }
 
@@ -292,5 +296,181 @@ func TestInlineFlowTraceMatchesTheBlockForm(t *testing.T) {
 	}, "\n") + "\n"
 	if inlineTrace.String() != want {
 		t.Fatalf("inline trace:\n%s\nwant:\n%s", inlineTrace.String(), want)
+	}
+}
+
+// --------------------------------------------------- expression positions #241
+
+func TestInlineFlowInReturn(t *testing.T) {
+	source := strings.Join([]string{
+		"word double(n: Int) -> Int",
+		"    n + n",
+		"word inc(n: Int) -> Int",
+		"    n + 1",
+		"word compute(x: Int) -> Result<Int, Error>",
+		"    if x > 0",
+		"        return x |> double |> inc |> ok",
+		"    return err(error.new(\"neg\", \"must be positive\"))",
+		"print(compute(4) try)",
+		"print(compute(0) catch -1)",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "9\n-1\n" {
+		t.Fatalf("got %q, want %q", out.String(), "9\n-1\n")
+	}
+
+	// return x |> f in a non-Result word fails word-result, not flow-location.
+	_, err := Compile("test.zhex", "word double(n: Int) -> Int\n    n + n\nword f() -> Int\n    return 4 |> double\n")
+	d, ok := err.(*diagnostic)
+	if !ok || d.code != CodeWordResult {
+		t.Fatalf("expected word-result error, got %v", err)
+	}
+}
+
+func TestInlineFlowInCallArguments(t *testing.T) {
+	source := strings.Join([]string{
+		"type Point = record",
+		"    x: Int",
+		"    y: Int",
+		"word double(n: Int) -> Int",
+		"    n + n",
+		"word inc(n: Int) -> Int",
+		"    n + 1",
+		"word add(a: Int, b: Int) -> Int",
+		"    a + b",
+		"print(3 |> double |> inc)",
+		"print(add(2 |> double, 3 |> inc))",
+		"print(add(2 |> add 1, 3 |> add 4))",
+		"let p = Point(x: 5 |> double, y: 6 |> inc)",
+		"print(p.x)",
+		"print(p.y)",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "7\n8\n10\n10\n7\n" {
+		t.Fatalf("got %q, want %q", out.String(), "7\n8\n10\n10\n7\n")
+	}
+}
+
+func TestInlineFlowInParenthesizedExpressions(t *testing.T) {
+	source := strings.Join([]string{
+		"word double(n: Int) -> Int",
+		"    n + n",
+		"word dec(n: Int) -> Int",
+		"    n - 1",
+		"print((3 |> double) + 1)",
+		"print(\"n=\" + (4 |> double |> int.to-string))",
+		"let xs = [10, 20, 30]",
+		"if (xs |> list.length) > 2",
+		"    print(\"many\")",
+		"let ys = [(2 |> double), (3 |> double)]",
+		"print(ys[(1 |> dec)])",
+		"var n = 3",
+		"var total = 0",
+		"while (n |> dec) > 0",
+		"    total = total + n",
+		"    n = n - 1",
+		"print(total)",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "7\nn=8\nmany\n4\n5\n" {
+		t.Fatalf("got %q, want %q", out.String(), "7\nn=8\nmany\n4\n5\n")
+	}
+}
+
+func TestInlineFlowNested(t *testing.T) {
+	source := strings.Join([]string{
+		"word double(n: Int) -> Int",
+		"    n + n",
+		"word inc(n: Int) -> Int",
+		"    n + 1",
+		"let xs = [1] |> list.append(2 |> double |> inc) |> list.append(3 |> double)",
+		"print(xs[0])",
+		"print(xs[1])",
+		"print(xs[2])",
+		"let v = (3 |> double) |> inc",
+		"print(v)",
+		"print(((2 |> inc) |> double) + 1)",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "1\n5\n6\n7\n7\n" {
+		t.Fatalf("got %q, want %q", out.String(), "1\n5\n6\n7\n7\n")
+	}
+}
+
+func TestInlineFlowTryAndCatchInExpressions(t *testing.T) {
+	source := strings.Join([]string{
+		"word double(n: Int) -> Int",
+		"    n + n",
+		"word parse-print(raw: String)",
+		"    print(raw |> text.to-int try |> double)",
+		"parse-print(\"21\") try",
+		"let a = (text.to-int(\"bad\") catch 5) |> double",
+		"let b = text.to-int(\"bad\") catch (4 |> double)",
+		"print(a)",
+		"print(b)",
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "42\n10\n8\n" {
+		t.Fatalf("got %q, want %q", out.String(), "42\n10\n8\n")
+	}
+
+	// A fallible step inside parens still requires try (try-input, not flow-location).
+	_, err := Compile("test.zhex", "let x = (\"42\" |> text.to-int) catch 0\n")
+	d, ok := err.(*diagnostic)
+	if !ok || d.code != CodeTryInput {
+		t.Fatalf("expected try-input error, got %v", err)
+	}
+}
+
+func TestInlineFlowBlockFlowStillRejectedInExpressions(t *testing.T) {
+	for _, source := range []string{
+		"print(flow 1\n    int.to-string)\n",
+		"let x = (flow 1\n    int.to-string)\n",
+		"word f() -> Result<Int, Error>\n    return flow 1\n        ok\n",
+	} {
+		if _, err := Compile("test.zhex", source); err == nil {
+			t.Fatalf("expected error for block flow in expression: %q", source)
+		}
+	}
+}
+
+func TestReplInlineFlowInExpressions(t *testing.T) {
+	var out bytes.Buffer
+	session := NewSession(strings.NewReader(""), &out, nil, nil)
+	if _, err := session.Enter("word double(n: Int) -> Int\n    n + n\n"); err != nil {
+		t.Fatal(err)
+	}
+	echo, err := session.Enter("(3 |> double)\n")
+	if err != nil || echo != "6" {
+		t.Fatalf("paren echo %q, err %v", echo, err)
+	}
+	if _, err := session.Enter("print(4 |> double)\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.Enter("print(\n    5 |> double\n)\n"); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "8\n10\n" {
+		t.Fatalf("repl out %q, want %q", out.String(), "8\n10\n")
 	}
 }

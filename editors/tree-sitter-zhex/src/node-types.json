@@ -137,7 +137,7 @@
     "fields": {
       "function": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",
@@ -148,7 +148,7 @@
     },
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "binary_expression",
@@ -529,6 +529,10 @@
         },
         {
           "type": "index_expression",
+          "named": true
+        },
+        {
+          "type": "inline_flow",
           "named": true
         },
         {
@@ -1576,7 +1580,18 @@
   {
     "type": "inline_flow",
     "named": true,
-    "fields": {},
+    "fields": {
+      "function": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "bare_call",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": true,
@@ -1944,6 +1959,10 @@
             "named": true
           },
           {
+            "type": "inline_flow",
+            "named": true
+          },
+          {
             "type": "integer",
             "named": true
           },
@@ -2124,6 +2143,10 @@
           "named": true
         },
         {
+          "type": "inline_flow",
+          "named": true
+        },
+        {
           "type": "integer",
           "named": true
         },
@@ -2235,6 +2258,10 @@
         },
         {
           "type": "index_expression",
+          "named": true
+        },
+        {
+          "type": "inline_flow",
           "named": true
         },
         {

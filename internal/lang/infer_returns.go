@@ -208,6 +208,16 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 				}
 			}
 			s.equal(value, result, stmt.pos)
+		} else if stmt.expr != nil && stmt.expr.kind == "statement-value" && stmt.expr.statement.kind == "flow" && len(stmt.expr.statement.steps) > 0 && stmt.expr.statement.steps[len(stmt.expr.statement.steps)-1].text == "ok" {
+			flow := stmt.expr.statement
+			value := s.flowSteps(flow, flow.steps[:len(flow.steps)-1], env)
+			result := s.results[s.current]
+			if isResult(s.current.result) {
+				if inner, ok := resultInner(s.current.result); ok {
+					result = termFromType(inner)
+				}
+			}
+			s.equal(value, result, stmt.pos)
 		} else {
 			s.expr(stmt.expr, env, false)
 		}
@@ -229,35 +239,7 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		}
 		return s.joinAnswer(left, right, stmt.pos, tail)
 	case "flow":
-		seed := s.expr(stmt.expr, env, false)
-		value := seed
-		for _, step := range stmt.steps {
-			if stmt.with != "" {
-				if err := s.checker.checkWithStep(step, stmt.with, func(name string) bool { return env[name] != nil }); err != nil {
-					if s.err == nil {
-						s.err = err
-					}
-					return freshType()
-				}
-			}
-			// A with block pins the seed as every step's first argument;
-			// a threaded flow hands each step the previous result.
-			first := value
-			if stmt.with != "" {
-				first = seed
-			}
-			args := []*typeConstraint{first}
-			for _, arg := range step.args {
-				args = append(args, s.expr(arg, env, false))
-			}
-			value = s.termCall(step, args, env, step.propagate, 1)
-			if step.propagate {
-				var family *typeConstraint
-				value, family = s.unwrapParts(value, step.pos)
-				s.recordEffect(family, step.pos)
-			}
-		}
-		return value
+		return s.flowSteps(stmt, stmt.steps, env)
 	case "while":
 		condition := s.expr(stmt.expr, env, false)
 		if typ, ok := constraintType(condition); ok && typ != boolType && s.err == nil {
@@ -295,6 +277,38 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 	s.err = errorAt(stmt.pos, CodeUnsupportedCode, "unsupported inference statement %q", stmt.kind)
 	return freshType()
 }
+func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env inferScope) *typeConstraint {
+	seed := s.expr(stmt.expr, env, false)
+	value := seed
+	for _, step := range steps {
+		if stmt.with != "" {
+			if err := s.checker.checkWithStep(step, stmt.with, func(name string) bool { return env[name] != nil }); err != nil {
+				if s.err == nil {
+					s.err = err
+				}
+				return freshType()
+			}
+		}
+		// A with block pins the seed as every step's first argument;
+		// a threaded flow hands each step the previous result.
+		first := value
+		if stmt.with != "" {
+			first = seed
+		}
+		args := []*typeConstraint{first}
+		for _, arg := range step.args {
+			args = append(args, s.expr(arg, env, false))
+		}
+		value = s.termCall(step, args, env, step.propagate, 1)
+		if step.propagate {
+			var family *typeConstraint
+			value, family = s.unwrapParts(value, step.pos)
+			s.recordEffect(family, step.pos)
+		}
+	}
+	return value
+}
+
 func (s *returnInference) unwrapParts(result *typeConstraint, pos position) (*typeConstraint, *typeConstraint) {
 	inner, family := freshType(), freshType()
 	s.equal(result, namedType("Result", inner, family), pos)

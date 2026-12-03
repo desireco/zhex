@@ -472,9 +472,9 @@ Learn: https://desireco.github.io/zhex/errors.html#file-write
 
 ## flow-location
 
-A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, or in a loop or `flow` header.
+A `|>` one-line flow appeared unparenthesized where a separator cannot stand — inside an operator expression, a list or map literal, an index, a condition, or a loop or `flow` header.
 
-Fix: Write the pipe as its own statement line or as the right-hand side of a binding or assignment, or use a `flow` block; inside one, `|>` separates a step line's steps.
+Fix: Parenthesize the flow like `(x |> step)`, or move it to its own line, a binding or assignment right-hand side, after `return`, or a parenthesized call argument; inside a `flow` or `with` block, `|>` separates a step line's steps.
 
 Learn: https://desireco.github.io/zhex/errors.html#flow-location
 

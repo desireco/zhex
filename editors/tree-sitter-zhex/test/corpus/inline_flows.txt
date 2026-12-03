@@ -54,3 +54,60 @@ let m = "42" |> text.to-int try |> double
       (try_expression
         (identifier))
       (identifier))))
+
+==================
+One-line flow inside return, parentheses, and call arguments
+==================
+return x |> double |> ok
+print(a |> double, b |> inc)
+let p = Point(x: a |> double, y: b |> inc)
+if (xs |> list.length) > 0
+    print((x |> double) + 1)
+
+---
+
+(source_file
+  (return_statement
+    (inline_flow
+      (identifier)
+      (identifier)
+      (identifier)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (inline_flow
+        (identifier)
+        (identifier))
+      (inline_flow
+        (identifier)
+        (identifier))))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (inline_flow
+          (identifier)
+          (identifier)))
+      (named_argument
+        (identifier)
+        (inline_flow
+          (identifier)
+          (identifier)))))
+  (if_header
+    (binary_expression
+      (parenthesized_expression
+        (inline_flow
+          (identifier)
+          (identifier)))
+      (integer)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (binary_expression
+        (parenthesized_expression
+          (inline_flow
+            (identifier)
+            (identifier)))
+        (integer)))))

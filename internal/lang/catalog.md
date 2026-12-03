@@ -72,7 +72,7 @@ A token cannot start an expression where one is required.
 A `flow` block needs at least one step word. Write one step per line — or several separated by `|>`; the first receives the seed value.
 
 ## flow-location
-A `|>` one-line flow appeared where only a block flow may stand — inside a call, a list or map literal, a condition, an index, after `return`, or in a loop or `flow` header. Write the pipe as its own statement line or as the right-hand side of a binding or assignment, or use a `flow` block; inside one, `|>` separates a step line's steps.
+A `|>` one-line flow appeared unparenthesized where a separator cannot stand — inside an operator expression, a list or map literal, an index, a condition, or a loop or `flow` header. Parenthesize the flow like `(x |> step)`, or move it to its own line, a binding or assignment right-hand side, after `return`, or a parenthesized call argument; inside a `flow` or `with` block, `|>` separates a step line's steps.
 
 ## with-location
 A `with` line did not directly follow the expression line it continues. Put `with` on the next line below the seed expression, at the same indentation, with no blank line between. In the REPL, write the explicit `flow` form — `flow` on the seed line with `with` directly below it — because the REPL submits a bare seed line as its own entry.

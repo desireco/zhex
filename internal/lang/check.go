@@ -885,8 +885,12 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 				pending = s.binding
 			}
 		}
-		if s.kind == "return" && isResult(s.expr.typ) && (s.expr.kind != "call" || s.expr.text != "ok" && s.expr.text != "err") {
-			return "", errorAt(s.pos, CodeUnhandledResult, "return must construct a Result with ok or err")
+		if s.kind == "return" && isResult(s.expr.typ) {
+			directConstructor := s.expr.kind == "call" && (s.expr.text == "ok" || s.expr.text == "err")
+			flowConstructor := s.expr.kind == "statement-value" && s.expr.statement.kind == "flow" && len(s.expr.statement.steps) > 0 && (s.expr.statement.steps[len(s.expr.statement.steps)-1].text == "ok" || s.expr.statement.steps[len(s.expr.statement.steps)-1].text == "err")
+			if !directConstructor && !flowConstructor {
+				return "", errorAt(s.pos, CodeUnhandledResult, "return must construct a Result with ok or err")
+			}
 		}
 		if isResult(typ) {
 			constructor := s.kind == "expression" && s.expr.kind == "call" && (s.expr.text == "ok" || s.expr.text == "err")
