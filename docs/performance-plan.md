@@ -118,7 +118,7 @@ Day 3: the four-row scaling table becomes `zhex bench day03.zhex --stdin d50 --s
 heartbeat 5s: day03.zhex:31 count-from-row, 1,204,318 word calls
 ```
 
-The interpreter knows the executing statement and the call depth; a counter and a timer are the whole implementation. It answers the session's first question — *is it stuck?* — for every kind of slow, including a `while` that by design has no limit, and for a `read-line` that is waiting it says `waiting on read-line at line 40` instead of silence. No signal is ever sent to stdout, and the flag off is the nil path.
+The interpreter knows the executing statement and the call depth; a counter and a timer are the whole implementation. It answers the session's first question — *is it stuck?* — for every kind of slow, including a `while` that by design has no limit, and for a `read-line` that is waiting it says `waiting on read-line at line 40` instead of silence. No signal is ever sent to stdout, and the flag off is the nil path. The bar only has to move once a run is long enough that its result is out of sight: a summary line printed when a part finishes is fine for a three-second run, and a three-minute one needs the line to move while it runs.
 
 ### Phase 7 — Vocabulary for performant code
 
