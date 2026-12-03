@@ -3,10 +3,13 @@ package lang
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
+	"time"
 )
 
-// Trace step events per docs/diagnostics-plan.md Part 4 Phase A: one JSON
-// object per line, fields in declaration order.
+// Trace step events per docs/diagnostics-plan.md Part 4 Phase A and
+// docs/performance-plan.md Phase 2: one JSON object per line, fields in
+// declaration order, with monotonic t (microseconds since run start).
 
 type wordCallEvent struct {
 	Event string   `json:"event"`
@@ -14,6 +17,7 @@ type wordCallEvent struct {
 	File  string   `json:"file"`
 	Line  int      `json:"line"`
 	Args  []string `json:"args"`
+	T     int64    `json:"t"`
 }
 
 type bindingEvent struct {
@@ -22,15 +26,47 @@ type bindingEvent struct {
 	Value string `json:"value"`
 	File  string `json:"file"`
 	Line  int    `json:"line"`
+	T     int64  `json:"t"`
 }
 
-// valueEvent is the shared shape of the flow-step and word-return events.
+// valueEvent is the shared shape of the flow-step, with-step, and word-return events.
 type valueEvent struct {
 	Event string `json:"event"`
 	Word  string `json:"word"`
 	Value string `json:"value"`
 	File  string `json:"file"`
 	Line  int    `json:"line"`
+	T     int64  `json:"t"`
+}
+
+type traceCountKey struct {
+	event string
+	word  string
+}
+
+type traceCountRow struct {
+	Event string `json:"event"`
+	Word  string `json:"word"`
+	N     int    `json:"n"`
+}
+
+type traceCountSummary struct {
+	Event  string          `json:"event"`
+	Counts []traceCountRow `json:"counts"`
+}
+
+func (r *runtime) traceElapsed() int64 {
+	if r.traceStart.IsZero() {
+		return 0
+	}
+	return time.Since(r.traceStart).Microseconds()
+}
+
+func (r *runtime) countTraceEvent(event, word string) {
+	if r.traceCounts == nil {
+		r.traceCounts = make(map[traceCountKey]int)
+	}
+	r.traceCounts[traceCountKey{event: event, word: word}]++
 }
 
 // traceWordCall reports a program-word invocation after its arguments are
@@ -38,6 +74,11 @@ type valueEvent struct {
 // expressions, so its static type falls back to the call's input type.
 func (r *runtime) traceWordCall(x *expression, args []value) {
 	if r.trace == nil {
+		return
+	}
+	name := qualifiedName(x)
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("word-call", name)
 		return
 	}
 	rendered := make([]string, len(args))
@@ -50,20 +91,27 @@ func (r *runtime) traceWordCall(x *expression, args []value) {
 		}
 		rendered[i] = formatValue(a, typ)
 	}
-	r.emit(wordCallEvent{Event: "word-call", Word: qualifiedName(x), File: x.pos.file, Line: x.pos.line, Args: rendered})
+	r.emit(wordCallEvent{Event: "word-call", Word: name, File: x.pos.file, Line: x.pos.line, Args: rendered, T: r.traceElapsed()})
 }
 
 func (r *runtime) traceBinding(pos position, b *binding, v value) {
-	if r.trace == nil {
+	if r.trace == nil || r.traceMode == TraceWords {
 		return
 	}
-	r.emit(bindingEvent{Event: "binding", Name: b.name, Value: traceValue(v, b.typ), File: pos.file, Line: pos.line})
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("binding", b.name)
+		return
+	}
+	r.emit(bindingEvent{Event: "binding", Name: b.name, Value: traceValue(v, b.typ), File: pos.file, Line: pos.line, T: r.traceElapsed()})
 }
 
 // traceValue renders a value for the event stream. A binding without postfix
 // try holds a Result; those render as ok(inner) or err(message) — message
 // only, single line — per the agent-facing event vocabulary.
 func traceValue(v value, typ valueType) string {
+	if typ == "" {
+		return ""
+	}
 	inner, ok := resultInner(typ)
 	if !ok {
 		return formatValue(v, typ)
@@ -82,7 +130,12 @@ func (r *runtime) traceFlowStep(x *expression, v value) {
 	if r.trace == nil {
 		return
 	}
-	r.emit(valueEvent{Event: "flow-step", Word: qualifiedName(x), Value: formatValue(v, x.inputType), File: x.pos.file, Line: x.pos.line})
+	name := qualifiedName(x)
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("flow-step", name)
+		return
+	}
+	r.emit(valueEvent{Event: "flow-step", Word: name, Value: formatValue(v, x.inputType), File: x.pos.file, Line: x.pos.line, T: r.traceElapsed()})
 }
 
 // traceWithStep reports a with block's step: like a flow step, but the value
@@ -91,7 +144,55 @@ func (r *runtime) traceWithStep(x *expression, v value) {
 	if r.trace == nil {
 		return
 	}
-	r.emit(valueEvent{Event: "with-step", Word: qualifiedName(x), Value: formatValue(v, x.inputType), File: x.pos.file, Line: x.pos.line})
+	name := qualifiedName(x)
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("with-step", name)
+		return
+	}
+	r.emit(valueEvent{Event: "with-step", Word: name, Value: formatValue(v, x.inputType), File: x.pos.file, Line: x.pos.line, T: r.traceElapsed()})
+}
+
+func (r *runtime) traceBuiltinCall(x *expression, args []value) {
+	if r.trace == nil {
+		return
+	}
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("word-call", x.text)
+		return
+	}
+	rendered := make([]string, len(args))
+	fnParams, _, isFn := functionTypeParts(x.typ)
+	flowOffset := 0
+	if !isFn && len(args) == len(x.args)+1 && x.inputType != "" {
+		flowOffset = 1
+	}
+	for i, a := range args {
+		var typ valueType
+		if isFn && i < len(fnParams) {
+			typ = fnParams[i]
+		} else if flowOffset == 1 && i == 0 {
+			typ = x.inputType
+		} else if j := i - flowOffset; j >= 0 && j < len(x.args) {
+			typ = x.args[j].typ
+		}
+		rendered[i] = traceValue(a, typ)
+	}
+	r.emit(wordCallEvent{Event: "word-call", Word: x.text, File: x.pos.file, Line: x.pos.line, Args: rendered, T: r.traceElapsed()})
+}
+
+func (r *runtime) traceBuiltinReturn(x *expression, v value) {
+	if r.trace == nil {
+		return
+	}
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("word-return", x.text)
+		return
+	}
+	typ := x.typ
+	if _, res, ok := functionTypeParts(typ); ok {
+		typ = res
+	}
+	r.emit(valueEvent{Event: "word-return", Word: x.text, Value: traceValue(v, typ), File: x.pos.file, Line: x.pos.line, T: r.traceElapsed()})
 }
 
 func (r *runtime) traceWordReturn(w *word, v value) {
@@ -102,7 +203,42 @@ func (r *runtime) traceWordReturn(w *word, v value) {
 	if w.module != "" {
 		name = w.module + "." + w.name
 	}
-	r.emit(valueEvent{Event: "word-return", Word: name, Value: traceValue(v, w.result), File: w.pos.file, Line: w.pos.line})
+	if r.traceMode == TraceCount {
+		r.countTraceEvent("word-return", name)
+		return
+	}
+	r.emit(valueEvent{Event: "word-return", Word: name, Value: traceValue(v, w.result), File: w.pos.file, Line: w.pos.line, T: r.traceElapsed()})
+}
+
+// flushTraceCounts writes the aggregated count summary when TraceCount is active.
+func (r *runtime) flushTraceCounts() {
+	if r.trace == nil || r.traceMode != TraceCount {
+		return
+	}
+	rows := make([]traceCountRow, 0, len(r.traceCounts))
+	for k, n := range r.traceCounts {
+		rows = append(rows, traceCountRow{Event: k.event, Word: k.word, N: n})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].N != rows[j].N {
+			return rows[i].N > rows[j].N
+		}
+		if rows[i].Event != rows[j].Event {
+			return rows[i].Event < rows[j].Event
+		}
+		return rows[i].Word < rows[j].Word
+	})
+	if r.traceReportJSON {
+		r.emit(traceCountSummary{Event: "trace-count", Counts: rows})
+		return
+	}
+	func() {
+		defer func() { _ = recover() }()
+		fmt.Fprintf(r.trace, "%-12s %8s  %s\n", "event", "n", "word")
+		for _, row := range rows {
+			fmt.Fprintf(r.trace, "%-12s %8d  %s\n", row.Event, row.N, row.Word)
+		}
+	}()
 }
 
 // qualifiedName names a call for the event stream: a module's word carries

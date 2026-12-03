@@ -381,14 +381,15 @@ func TestRunWithModulesTracesQualifiedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stripped := stripTraceTimestamps(t, trace.String())
 	for _, want := range []string{
 		`{"event":"word-call","word":"math.double","file":"main.zhex","line":2,"args":["21"]}`,
 		`{"event":"word-return","word":"math.double","value":"42","file":"math.zhex","line":5}`,
 		`{"event":"flow-step","word":"math.halve","value":"84","file":"main.zhex","line":4}`,
 		`{"event":"word-call","word":"math.halve","file":"main.zhex","line":4,"args":["84"]}`,
 	} {
-		if !strings.Contains(trace.String(), want) {
-			t.Fatalf("trace misses %s:\n%s", want, trace.String())
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("trace misses %s:\n%s", want, stripped)
 		}
 	}
 }

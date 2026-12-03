@@ -28,7 +28,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -63,7 +63,9 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return 2
 	}
 	file, report := "", "text"
-	var trace io.Writer
+	var trace, profile io.Writer
+	var traceMode lang.TraceMode
+	var profileMode lang.ProfileMode
 	var programArgs []string
 	for _, arg := range args[1:] {
 		switch {
@@ -72,8 +74,27 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		case strings.HasPrefix(arg, "--report="):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
-		case arg == "--trace":
+		case arg == "--trace" || arg == "--trace=all":
 			trace = diagnostics
+			traceMode = lang.TraceAll
+		case arg == "--trace=words":
+			trace = diagnostics
+			traceMode = lang.TraceWords
+		case arg == "--trace=count":
+			trace = diagnostics
+			traceMode = lang.TraceCount
+		case strings.HasPrefix(arg, "--trace="):
+			fmt.Fprintln(diagnostics, usage)
+			return 2
+		case arg == "--profile" || arg == "--profile=text":
+			profile = diagnostics
+			profileMode = lang.ProfileText
+		case arg == "--profile=json":
+			profile = diagnostics
+			profileMode = lang.ProfileJSON
+		case strings.HasPrefix(arg, "--profile="):
+			fmt.Fprintln(diagnostics, usage)
+			return 2
 		case strings.HasPrefix(arg, "--"):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
@@ -94,7 +115,15 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 	source, err := os.ReadFile(file)
 	if err == nil {
 		dir := filepath.Dir(file)
-		err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{Trace: trace, Args: programArgs, Diagnostics: diagnostics}, func(name string) (lang.ModuleSource, bool) {
+		err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{
+			Trace:           trace,
+			TraceMode:       traceMode,
+			TraceReportJSON: report == "json",
+			Profile:         profile,
+			ProfileMode:     profileMode,
+			Args:            programArgs,
+			Diagnostics:     diagnostics,
+		}, func(name string) (lang.ModuleSource, bool) {
 			return readModule(dir, name)
 		})
 	}

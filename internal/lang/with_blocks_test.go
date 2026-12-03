@@ -316,13 +316,15 @@ func TestWithStepsEmitWithStepTraceEvents(t *testing.T) {
 	if err := RunWithTrace("test.zhex", source, strings.NewReader(""), &out, &trace); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{
+	stripped := stripTraceTimestamps(t, trace.String())
+	for _, want := range []string{
 		`{"event":"with-step","word":"text.upper","value":"zhex","file":"test.zhex","line":3}`,
 		`{"event":"with-step","word":"text.length","value":"zhex","file":"test.zhex","line":4}`,
 		`{"event":"with-step","word":"print","value":"zhex","file":"test.zhex","line":5}`,
-	}, "\n")
-	if !strings.Contains(trace.String(), want) {
-		t.Fatalf("trace events:\n%s", trace.String())
+	} {
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("trace events missing %s:\n%s", want, stripped)
+		}
 	}
 	if out.String() != "zhex\n" {
 		t.Fatal(out.String())

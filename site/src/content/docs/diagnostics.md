@@ -37,10 +37,10 @@ The event vocabulary is:
 
 | Event | Data |
 | --- | --- |
-| `word-call` | Program word name, source file and line, and rendered arguments. Built-in calls do not emit this event. |
-| `binding` | Name, rendered value, and source file and line. A result binding renders as `ok("value")` or `err("message")`. |
-| `flow-step` | Word name, the value passed to it, and source file and line. |
-| `word-return` | Program word name, returned value, and the word's source file and line. |
+| `word-call` | Word or built-in name, source file and line, rendered arguments, and monotonic `t` (µs since run start). |
+| `binding` | Name, rendered value, source file and line, and `t`. A result binding renders as `ok("value")` or `err("message")`. Dropped under `--trace=words`. |
+| `flow-step` | Word name, the value passed to it, source file and line, and `t`. |
+| `word-return` | Word or built-in name, returned value, source file and line, and `t`. |
 
 Values use the checked type for rendering: integers as digits, booleans as `true` or `false`, strings verbatim, Unit as an empty string, buffers as `buffer(n lines)`, and files as `file("path")`. Module word names are qualified. REPL traces use `"file":"repl"`.
 

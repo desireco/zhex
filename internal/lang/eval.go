@@ -119,6 +119,11 @@ type runtime struct {
 	output           io.Writer
 	diagnostics      io.Writer
 	trace            io.Writer // nil disables the JSONL step-event stream
+	traceMode        TraceMode
+	traceReportJSON  bool
+	traceStart       time.Time
+	traceCounts      map[traceCountKey]int
+	prof             *profiler // nil disables profiling (zero cost)
 	depth            int
 	defaultDepth     int
 	args             []string
@@ -187,13 +192,34 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	if diagnostics == nil {
 		diagnostics = io.Discard
 	}
-	r := runtime{input: reader, output: output, diagnostics: diagnostics, trace: options.Trace, args: options.Args, hostReporter: options.Reporter, includeSensitive: options.IncludeSensitive, correlation: options.Correlation, records: programRecords(p)}
+	r := runtime{
+		input:            reader,
+		output:           output,
+		diagnostics:      diagnostics,
+		trace:            options.Trace,
+		traceMode:        options.TraceMode,
+		traceReportJSON:  options.TraceReportJSON,
+		prof:             newProfiler(options.Profile, options.ProfileMode),
+		args:             options.Args,
+		hostReporter:     options.Reporter,
+		includeSensitive: options.IncludeSensitive,
+		correlation:      options.Correlation,
+		records:          programRecords(p),
+	}
+	if r.trace != nil {
+		r.traceStart = time.Now()
+		if r.traceMode == TraceCount {
+			r.traceCounts = make(map[traceCountKey]int)
+		}
+	}
 	var err error
 	if len(p.body) == 0 {
 		err = r.runEntryMain(p)
 	} else {
 		_, err = r.block(p.body, make(frame))
 	}
+	r.prof.finish()
+	r.flushTraceCounts()
 	boundary := position{}
 	if propagated, ok := err.(*propagation); ok {
 		boundary = propagated.boundary
@@ -741,7 +767,16 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			}
 			args = append(args, d.values[first:]...)
 		}
+		if r.trace != nil {
+			r.traceBuiltinCall(x, args)
+		}
+		if r.prof != nil {
+			r.prof.push(x.text, "", 0)
+		}
 		result, err := r.builtin(x, args)
+		if r.prof != nil {
+			r.prof.pop()
+		}
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {
 			d.operation = x.text
 		}
@@ -770,14 +805,29 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			}
 		}
 		if err == nil && isCheckedCollectionOperation(x.text) && !x.checkedCollection {
-			return plainReadResult(result)
+			result, err = plainReadResult(result)
+		}
+		if err == nil && r.trace != nil {
+			r.traceBuiltinReturn(x, result)
 		}
 		return result, err
 	}
 	if x.word.host != nil {
+		if r.trace != nil {
+			r.traceBuiltinCall(x, args)
+		}
+		if r.prof != nil {
+			r.prof.push(x.text, "", 0)
+		}
 		result, err := x.word.host(r, x, args)
+		if r.prof != nil {
+			r.prof.pop()
+		}
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {
 			d.operation = x.text
+		}
+		if err == nil && r.trace != nil {
+			r.traceBuiltinReturn(x, result)
 		}
 		return result, err
 	}
@@ -794,6 +844,10 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		args = append(args, v)
+	}
+	if r.prof != nil {
+		r.prof.push(wordProfileName(x.word), x.word.pos.file, x.word.pos.line)
+		defer r.prof.pop()
 	}
 	r.traceWordCall(x, args)
 	env := make(frame, len(x.word.params))

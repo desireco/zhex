@@ -77,6 +77,15 @@ func TestRunCommandRejectsMalformedReportFlag(t *testing.T) {
 	}
 }
 
+func stripCLIEventTime(t *testing.T, line string) string {
+	t.Helper()
+	idx := strings.LastIndex(line, `,"t":`)
+	if idx == -1 || !strings.HasSuffix(line, "}") {
+		t.Fatalf("expected trailing \"t\" timestamp in %q", line)
+	}
+	return line[:idx] + "}"
+}
+
 func TestRunCommandTrace(t *testing.T) {
 	path := "../../examples/composition.zhex"
 	var out, diagnostics bytes.Buffer
@@ -86,19 +95,17 @@ func TestRunCommandTrace(t *testing.T) {
 	}
 	// The full event stream is pinned by TestTraceComposition in internal/lang.
 	lines := strings.Split(strings.TrimSuffix(diagnostics.String(), "\n"), "\n")
-	if len(lines) != 48 {
-		t.Fatalf("expected 48 events, got %d: %q", len(lines), diagnostics.String())
+	if len(lines) != 58 {
+		t.Fatalf("expected 58 events, got %d: %q", len(lines), diagnostics.String())
 	}
 	for i, want := range map[int]string{
 		0:  `{"event":"flow-step","word":"square","value":"4","file":"` + path + `","line":9}`,
 		9:  `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":11}`,
-		19: `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":15}`,
-		29: `{"event":"flow-step","word":"print","value":"32","file":"` + path + `","line":17}`,
-		38: `{"event":"word-return","word":"double","value":"32","file":"` + path + `","line":5}`,
-		47: `{"event":"word-return","word":"double","value":"32","file":"` + path + `","line":5}`,
+		10: `{"event":"word-call","word":"print","file":"` + path + `","line":11,"args":["32"]}`,
+		57: `{"event":"word-return","word":"print","value":"","file":"` + path + `","line":20}`,
 	} {
-		if lines[i] != want {
-			t.Fatalf("event %d is %q, want %q", i, lines[i], want)
+		if got := stripCLIEventTime(t, lines[i]); got != want {
+			t.Fatalf("event %d is %q, want %q", i, got, want)
 		}
 	}
 
@@ -120,17 +127,29 @@ func TestRunCommandTraceErrorPath(t *testing.T) {
 	if code != 1 || out.String() != "4\n" {
 		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
 	}
-	want := strings.Join([]string{
+	lines := strings.Split(strings.TrimSuffix(diagnostics.String(), "\n"), "\n")
+	if len(lines) != 9 {
+		t.Fatalf("expected 5 events + 4 diagnostic lines, got %d:\n%s", len(lines), diagnostics.String())
+	}
+	for i, want := range []string{
 		`{"event":"word-call","word":"double","file":"` + path + `","line":4,"args":["2"]}`,
 		`{"event":"binding","name":"n","value":"2","file":"` + path + `","line":1}`,
 		`{"event":"word-return","word":"double","value":"4","file":"` + path + `","line":1}`,
+		`{"event":"word-call","word":"print","file":"` + path + `","line":4,"args":["4"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"` + path + `","line":4}`,
+	} {
+		if got := stripCLIEventTime(t, lines[i]); got != want {
+			t.Fatalf("event %d is %q, want %q", i, got, want)
+		}
+	}
+	wantDiag := strings.Join([]string{
 		path + ":5:9: division or remainder by zero",
 		"    print(1 / 0)",
 		"            ^",
 		"learn: https://desireco.github.io/zhex/errors.html#division-zero",
-	}, "\n") + "\n"
-	if diagnostics.String() != want {
-		t.Fatalf("stderr:\n%s\nwant:\n%s", diagnostics.String(), want)
+	}, "\n")
+	if gotDiag := strings.Join(lines[5:], "\n"); gotDiag != wantDiag {
+		t.Fatalf("diagnostic:\n%s\nwant:\n%s", gotDiag, wantDiag)
 	}
 }
 
@@ -146,20 +165,22 @@ func TestRunCommandTraceWithJSONReport(t *testing.T) {
 		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
 	}
 	lines := strings.Split(strings.TrimSuffix(diagnostics.String(), "\n"), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("stderr must be three events plus the report: %q", diagnostics.String())
+	if len(lines) != 6 {
+		t.Fatalf("stderr must be five events plus the report: %q", diagnostics.String())
 	}
 	for i, want := range []string{
 		`{"event":"word-call","word":"double","file":"` + path + `","line":4,"args":["2"]}`,
 		`{"event":"binding","name":"n","value":"2","file":"` + path + `","line":1}`,
 		`{"event":"word-return","word":"double","value":"4","file":"` + path + `","line":1}`,
+		`{"event":"word-call","word":"print","file":"` + path + `","line":4,"args":["4"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"` + path + `","line":4}`,
 	} {
-		if lines[i] != want {
-			t.Fatalf("line %d is %q, want %q", i, lines[i], want)
+		if got := stripCLIEventTime(t, lines[i]); got != want {
+			t.Fatalf("line %d is %q, want %q", i, got, want)
 		}
 	}
-	if !strings.Contains(lines[3], `"code":"division-zero"`) || !strings.Contains(lines[3], `"severity":"error"`) {
-		t.Fatalf("report line %q", lines[3])
+	if !strings.Contains(lines[5], `"code":"division-zero"`) || !strings.Contains(lines[5], `"severity":"error"`) {
+		t.Fatalf("report line %q", lines[5])
 	}
 }
 
@@ -169,7 +190,7 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
+		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [args...] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -938,6 +959,72 @@ func TestLspCommandShutdownAndUsage(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"id":1`) || !strings.Contains(out.String(), `"result":null`) {
 		t.Fatalf("unexpected lsp response: %q", out.String())
+	}
+}
+
+func TestRunCommandTraceModesAndProfile(t *testing.T) {
+	source := "word is-hash(s: String, i: Int) -> Bool\n    text.slice(s, i, i + 1) == \"#\"\n\nlet ok = is-hash(\"#.\", 0)\nprint(ok)\n"
+	path := filepath.Join(t.TempDir(), "p.zhex")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// --trace=words drops bindings and keeps built-in calls.
+	var out, diag bytes.Buffer
+	if code := run([]string{"run", path, "--trace=words"}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "true\n" {
+		t.Fatalf("--trace=words: code=%d out=%q err=%q", code, out.String(), diag.String())
+	}
+	if strings.Contains(diag.String(), `"event":"binding"`) || !strings.Contains(diag.String(), `"word":"text.slice"`) {
+		t.Fatalf("--trace=words unexpected stderr:\n%s", diag.String())
+	}
+
+	// --trace=count prints summary table; with --report=json emits JSON summary.
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--trace=count"}, strings.NewReader(""), &out, &diag); code != 0 {
+		t.Fatalf("--trace=count: code=%d err=%q", code, diag.String())
+	}
+	if !strings.Contains(diag.String(), "text.slice") || strings.Contains(diag.String(), `{"event":`) {
+		t.Fatalf("--trace=count unexpected stderr:\n%s", diag.String())
+	}
+
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--trace=count", "--report=json"}, strings.NewReader(""), &out, &diag); code != 0 {
+		t.Fatalf("--trace=count --report=json: code=%d err=%q", code, diag.String())
+	}
+	if !strings.Contains(diag.String(), `"event":"trace-count"`) || !strings.Contains(diag.String(), `"word":"text.slice"`) {
+		t.Fatalf("--trace=count --report=json unexpected stderr:\n%s", diag.String())
+	}
+
+	// --profile prints table; --profile=json prints JSON rows.
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--profile"}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "true\n" {
+		t.Fatalf("--profile: code=%d out=%q err=%q", code, out.String(), diag.String())
+	}
+	for _, want := range []string{"calls", "self µs", "total µs", "is-hash", "text.slice"} {
+		if !strings.Contains(diag.String(), want) {
+			t.Fatalf("--profile missing %q:\n%s", want, diag.String())
+		}
+	}
+
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--profile=json"}, strings.NewReader(""), &out, &diag); code != 0 {
+		t.Fatalf("--profile=json: code=%d err=%q", code, diag.String())
+	}
+	if !strings.Contains(diag.String(), `"word":"is-hash"`) || !strings.Contains(diag.String(), `"word":"text.slice"`) {
+		t.Fatalf("--profile=json unexpected stderr:\n%s", diag.String())
+	}
+
+	// Invalid flag values exit 2 with usage.
+	for _, flag := range []string{"--trace=bogus", "--profile=bogus"} {
+		out.Reset()
+		diag.Reset()
+		if code := run([]string{"run", path, flag}, strings.NewReader(""), &out, &diag); code != 2 || !strings.Contains(diag.String(), "usage:") {
+			t.Fatalf("%s: code=%d stderr=%q", flag, code, diag.String())
+		}
 	}
 }
 

@@ -4,9 +4,42 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+var traceTimeRe = regexp.MustCompile(`,"t":(\d+)\}$`)
+
+// stripTraceTimestamps verifies every non-empty trace line ends with a
+// non-negative, monotonically non-decreasing "t" field and strips it for
+// deterministic structural assertions.
+func stripTraceTimestamps(t *testing.T, trace string) string {
+	t.Helper()
+	if trace == "" {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSuffix(trace, "\n"), "\n")
+	var prev int64 = -1
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		m := traceTimeRe.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("trace line %d missing trailing \"t\" field: %s", i, line)
+		}
+		v, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil || v < 0 {
+			t.Fatalf("trace line %d invalid \"t\": %s", i, line)
+		}
+		if v < prev {
+			t.Fatalf("trace line %d timestamp went backwards (%d < %d): %s", i, v, prev, line)
+		}
+		prev = v
+		out[i] = traceTimeRe.ReplaceAllString(line, "}")
+	}
+	return strings.Join(out, "\n") + "\n"
+}
 
 func runTraced(t *testing.T, name, input string) (string, string) {
 	t.Helper()
@@ -38,6 +71,8 @@ func TestTraceComposition(t *testing.T) {
 		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"flow-step","word":"print","value":"32","file":"../../examples/composition.zhex","line":11}`,
+		`{"event":"word-call","word":"print","file":"../../examples/composition.zhex","line":11,"args":["32"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"../../examples/composition.zhex","line":11}`,
 		// The block with a pipe-separated step line emits the same events:
 		// every segment an ordinary step on its own line, so double and
 		// print both report line 15 (#242).
@@ -51,6 +86,8 @@ func TestTraceComposition(t *testing.T) {
 		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"flow-step","word":"print","value":"32","file":"../../examples/composition.zhex","line":15}`,
+		`{"event":"word-call","word":"print","file":"../../examples/composition.zhex","line":15,"args":["32"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"../../examples/composition.zhex","line":15}`,
 		// The one-line flow on line 17 emits the same events: each step a
 		// flow-step on the pipe's own line (#240).
 		`{"event":"flow-step","word":"square","value":"4","file":"../../examples/composition.zhex","line":17}`,
@@ -63,6 +100,8 @@ func TestTraceComposition(t *testing.T) {
 		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"flow-step","word":"print","value":"32","file":"../../examples/composition.zhex","line":17}`,
+		`{"event":"word-call","word":"print","file":"../../examples/composition.zhex","line":17,"args":["32"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"../../examples/composition.zhex","line":17}`,
 		// Parenthesized expression pipes on lines 19 and 20 emit flow-step
 		// events for each step on their own line (#241).
 		`{"event":"flow-step","word":"square","value":"4","file":"../../examples/composition.zhex","line":19}`,
@@ -74,6 +113,8 @@ func TestTraceComposition(t *testing.T) {
 		`{"event":"word-call","word":"double","file":"../../examples/composition.zhex","line":19,"args":["16"]}`,
 		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
+		`{"event":"word-call","word":"print","file":"../../examples/composition.zhex","line":19,"args":["32"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"../../examples/composition.zhex","line":19}`,
 		`{"event":"flow-step","word":"square","value":"4","file":"../../examples/composition.zhex","line":20}`,
 		`{"event":"word-call","word":"square","file":"../../examples/composition.zhex","line":20,"args":["4"]}`,
 		`{"event":"binding","name":"n","value":"4","file":"../../examples/composition.zhex","line":1}`,
@@ -83,9 +124,11 @@ func TestTraceComposition(t *testing.T) {
 		`{"event":"word-call","word":"double","file":"../../examples/composition.zhex","line":20,"args":["16"]}`,
 		`{"event":"binding","name":"n","value":"16","file":"../../examples/composition.zhex","line":5}`,
 		`{"event":"word-return","word":"double","value":"32","file":"../../examples/composition.zhex","line":5}`,
+		`{"event":"word-call","word":"print","file":"../../examples/composition.zhex","line":20,"args":["33"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"../../examples/composition.zhex","line":20}`,
 	}, "\n") + "\n"
-	if trace != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace, want)
+	if got := stripTraceTimestamps(t, trace); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -95,9 +138,17 @@ func TestTraceGCD(t *testing.T) {
 		t.Fatalf("output %q", out)
 	}
 	want := strings.Join([]string{
+		`{"event":"word-call","word":"read-line","file":"../../examples/gcd.zhex","line":10,"args":["First number: "]}`,
+		`{"event":"word-return","word":"read-line","value":"ok(\"48\")","file":"../../examples/gcd.zhex","line":10}`,
 		`{"event":"binding","name":"a-line","value":"48","file":"../../examples/gcd.zhex","line":10}`,
+		`{"event":"word-call","word":"text.to-int","file":"../../examples/gcd.zhex","line":11,"args":["48"]}`,
+		`{"event":"word-return","word":"text.to-int","value":"ok(\"48\")","file":"../../examples/gcd.zhex","line":11}`,
 		`{"event":"binding","name":"a","value":"48","file":"../../examples/gcd.zhex","line":11}`,
+		`{"event":"word-call","word":"read-line","file":"../../examples/gcd.zhex","line":12,"args":["Second number: "]}`,
+		`{"event":"word-return","word":"read-line","value":"ok(\"18\")","file":"../../examples/gcd.zhex","line":12}`,
 		`{"event":"binding","name":"b-line","value":"18","file":"../../examples/gcd.zhex","line":12}`,
+		`{"event":"word-call","word":"text.to-int","file":"../../examples/gcd.zhex","line":13,"args":["18"]}`,
+		`{"event":"word-return","word":"text.to-int","value":"ok(\"18\")","file":"../../examples/gcd.zhex","line":13}`,
 		`{"event":"binding","name":"b","value":"18","file":"../../examples/gcd.zhex","line":13}`,
 		`{"event":"word-call","word":"gcd","file":"../../examples/gcd.zhex","line":18,"args":["48","18"]}`,
 		`{"event":"binding","name":"a","value":"48","file":"../../examples/gcd.zhex","line":4}`,
@@ -116,9 +167,11 @@ func TestTraceGCD(t *testing.T) {
 		`{"event":"word-return","word":"gcd","value":"6","file":"../../examples/gcd.zhex","line":4}`,
 		`{"event":"word-return","word":"gcd","value":"6","file":"../../examples/gcd.zhex","line":4}`,
 		`{"event":"flow-step","word":"print","value":"6","file":"../../examples/gcd.zhex","line":19}`,
+		`{"event":"word-call","word":"print","file":"../../examples/gcd.zhex","line":19,"args":["6"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"../../examples/gcd.zhex","line":19}`,
 	}, "\n") + "\n"
-	if trace != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace, want)
+	if got := stripTraceTimestamps(t, trace); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -133,10 +186,14 @@ func TestTraceForLoopBinding(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		`{"event":"binding","name":"i","value":"0","file":"loop.zhex","line":1}`,
+		`{"event":"word-call","word":"print","file":"loop.zhex","line":2,"args":["0"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"loop.zhex","line":2}`,
 		`{"event":"binding","name":"i","value":"1","file":"loop.zhex","line":1}`,
+		`{"event":"word-call","word":"print","file":"loop.zhex","line":2,"args":["1"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"loop.zhex","line":2}`,
 	}, "\n") + "\n"
-	if trace.String() != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace.String(), want)
+	if got := stripTraceTimestamps(t, trace.String()); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -152,9 +209,11 @@ func TestTraceAssignmentBinding(t *testing.T) {
 	want := strings.Join([]string{
 		`{"event":"binding","name":"x","value":"1","file":"assign.zhex","line":1}`,
 		`{"event":"binding","name":"x","value":"2","file":"assign.zhex","line":2}`,
+		`{"event":"word-call","word":"print","file":"assign.zhex","line":3,"args":["2"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"assign.zhex","line":3}`,
 	}, "\n") + "\n"
-	if trace.String() != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace.String(), want)
+	if got := stripTraceTimestamps(t, trace.String()); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -177,9 +236,9 @@ func TestTraceResultBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := `{"event":"binding","name":"` + tc.binding + `","value":` + string(encoded) + `,"file":"result.zhex","line":1}` + "\n"
-			if trace.String() != want {
-				t.Fatalf("trace:\n%s\nwant:\n%s", trace.String(), want)
+			want := `{"event":"binding","name":"` + tc.binding + `","value":` + string(encoded) + `,"file":"result.zhex","line":1}`
+			if got := stripTraceTimestamps(t, trace.String()); !strings.Contains(got, want) {
+				t.Fatalf("trace missing %s:\n%s", want, got)
 			}
 		})
 	}
@@ -205,15 +264,17 @@ func TestTraceResourceRenderings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{
+	stripped := stripTraceTimestamps(t, trace.String())
+	for _, want := range []string{
 		`{"event":"word-call","word":"two","file":"res.zhex","line":7,"args":[]}`,
 		`{"event":"binding","name":"b","value":"buffer(0 lines)","file":"res.zhex","line":2}`,
 		`{"event":"word-return","word":"two","value":"buffer(2 lines)","file":"res.zhex","line":1}`,
 		`{"event":"binding","name":"b","value":"buffer(2 lines)","file":"res.zhex","line":7}`,
 		`{"event":"binding","name":"f","value":` + string(fileValue) + `,"file":"res.zhex","line":8}`,
-	}, "\n") + "\n"
-	if trace.String() != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace.String(), want)
+	} {
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("trace missing %s:\n%s", want, stripped)
+		}
 	}
 }
 
@@ -228,10 +289,12 @@ func TestTraceUnitValue(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		`{"event":"word-call","word":"log","file":"unit.zhex","line":4,"args":[]}`,
+		`{"event":"word-call","word":"print","file":"unit.zhex","line":2,"args":["hi"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"unit.zhex","line":2}`,
 		`{"event":"word-return","word":"log","value":"","file":"unit.zhex","line":1}`,
 	}, "\n") + "\n"
-	if trace.String() != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace.String(), want)
+	if got := stripTraceTimestamps(t, trace.String()); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 

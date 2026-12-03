@@ -116,3 +116,20 @@ Amortized list/buffer growth (a capacity field with doubling appends) and buffer
 - streaming text upper and line filter: 2.6–3.2× slower → 1.3–2.1× faster.
 
 Two rows still lose, both outside #187's no-redesign scope and filed as #188: the flow chain's residual 8.4× (the prelude's insertion sort, where the interpreter sorts in O(n log n)) and the network walk's 19× (map.put growing its key and value arrays one entry per put).
+
+## Profiling and trace overhead (Wave 1: #252, #253, #254)
+
+Five-run median wall time on `aoc/2026/day03.zhex` against `aoc/2026/data/day03.txt` (real input, including built-in calls in both trace and profile):
+
+| mode | median | min | vs plain |
+|---|---:|---:|---:|
+| plain (`zhex run`) | 2523.2 ms | 2510.3 ms | 1.00× |
+| `--profile` | 2766.7 ms | 2748.7 ms | 1.10× (+9.6%) |
+| `--profile=json` | 2801.3 ms | 2554.1 ms | 1.11× (+11.0%) |
+| `--trace=count` | 2914.6 ms | 2670.9 ms | 1.16× (+15.5%) |
+| `--trace=words` | 5593.1 ms | 5499.8 ms | 2.22× |
+| `--trace` (full) | 11019.0 ms | 10873.2 ms | 4.37× |
+
+- `--profile` sits under the ~15% threshold from [performance-plan.md](performance-plan.md), so exact two-clock-read timing stays the default (no sampled-clock fallback needed).
+- `--trace=words` cuts full-trace wall time roughly in half by dropping `binding` events; `--trace=count` stays within 16% of plain execution while counting every word, built-in, and binding.
+- Default runs (`--trace` and `--profile` off) keep the `nil`-pointer fast path with zero overhead.

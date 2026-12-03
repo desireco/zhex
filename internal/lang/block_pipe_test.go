@@ -154,11 +154,17 @@ func TestPipeStepLineTraceEventsPerSegment(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		`{"event":"flow-step","word":"int.to-string","value":"4","file":"test.zhex","line":2}`,
+		`{"event":"word-call","word":"int.to-string","file":"test.zhex","line":2,"args":["4"]}`,
+		`{"event":"word-return","word":"int.to-string","value":"4","file":"test.zhex","line":2}`,
 		`{"event":"flow-step","word":"text.length","value":"4","file":"test.zhex","line":2}`,
+		`{"event":"word-call","word":"text.length","file":"test.zhex","line":2,"args":["4"]}`,
+		`{"event":"word-return","word":"text.length","value":"1","file":"test.zhex","line":2}`,
 		`{"event":"flow-step","word":"print","value":"1","file":"test.zhex","line":2}`,
+		`{"event":"word-call","word":"print","file":"test.zhex","line":2,"args":["1"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"test.zhex","line":2}`,
 	}, "\n") + "\n"
-	if trace.String() != want {
-		t.Fatalf("trace:\n%s\nwant:\n%s", trace.String(), want)
+	if got := stripTraceTimestamps(t, trace.String()); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 

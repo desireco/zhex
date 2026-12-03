@@ -291,11 +291,17 @@ func TestInlineFlowTraceMatchesTheBlockForm(t *testing.T) {
 	// pipe's line, where the block's steps report their own lines.
 	want := strings.Join([]string{
 		`{"event":"flow-step","word":"int.to-string","value":"4","file":"test.zhex","line":1}`,
+		`{"event":"word-call","word":"int.to-string","file":"test.zhex","line":1,"args":["4"]}`,
+		`{"event":"word-return","word":"int.to-string","value":"4","file":"test.zhex","line":1}`,
 		`{"event":"flow-step","word":"text.length","value":"4","file":"test.zhex","line":1}`,
+		`{"event":"word-call","word":"text.length","file":"test.zhex","line":1,"args":["4"]}`,
+		`{"event":"word-return","word":"text.length","value":"1","file":"test.zhex","line":1}`,
 		`{"event":"flow-step","word":"print","value":"1","file":"test.zhex","line":1}`,
+		`{"event":"word-call","word":"print","file":"test.zhex","line":1,"args":["1"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"test.zhex","line":1}`,
 	}, "\n") + "\n"
-	if inlineTrace.String() != want {
-		t.Fatalf("inline trace:\n%s\nwant:\n%s", inlineTrace.String(), want)
+	if got := stripTraceTimestamps(t, inlineTrace.String()); got != want {
+		t.Fatalf("inline trace:\n%s\nwant:\n%s", got, want)
 	}
 }
 
