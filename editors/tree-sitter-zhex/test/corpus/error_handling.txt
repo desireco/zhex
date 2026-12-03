@@ -24,3 +24,37 @@ flow "42"
   (flow_header (string))
   (expression_statement (try_expression (identifier)))
   (expression_statement (identifier)))
+
+==================
+One-line catch fallback expressions
+==================
+let n = text.to-int("not a number") catch 0
+var x = 1
+x = text.to-int("bad") catch -1
+text.to-int("bad") catch console.fail("oops")
+check.equal((items[0] catch Section("")).text, "")
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (catch_expression (call_expression (identifier) (string)) (integer)))
+  (binding (identifier) (integer))
+  (assignment
+    (identifier)
+    (catch_expression (call_expression (identifier) (string)) (unary_expression (integer))))
+  (expression_statement
+    (catch_expression
+      (call_expression (identifier) (string))
+      (call_expression (identifier) (string))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (field_expression
+        (parenthesized_expression
+          (catch_expression
+            (index_expression (identifier) (integer))
+            (call_expression (identifier) (string))))
+        (identifier))
+      (string))))

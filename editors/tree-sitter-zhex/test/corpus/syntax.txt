@@ -283,3 +283,15 @@ while i < 3
   (binding (identifier) (integer))
   (while_header (binary_expression (identifier) (integer)))
   (assignment (identifier) (binary_expression (identifier) (integer))))
+
+==================
+Const bindings and postfix field access
+==================
+const LIMIT: Int = 10
+let count = stats(doc).words
+
+---
+
+(source_file
+  (binding (identifier) (type) (integer))
+  (binding (identifier) (field_expression (call_expression (identifier) (identifier)) (identifier))))
