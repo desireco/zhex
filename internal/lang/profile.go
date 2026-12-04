@@ -23,12 +23,13 @@ type profileKey struct {
 	line int
 }
 
-// profileRow is one word's aggregated timing record in --profile / --profile=json.
+// profileRow is one word's aggregated timing and allocation record in --profile / --profile=json.
 type profileRow struct {
 	Word    string `json:"word"`
 	File    string `json:"file"`
 	Line    int    `json:"line"`
 	Calls   int64  `json:"calls"`
+	Allocs  int64  `json:"allocs"`
 	SelfNs  int64  `json:"self_ns"`
 	TotalNs int64  `json:"total_ns"`
 }
@@ -37,6 +38,7 @@ type profileFrame struct {
 	key     profileKey
 	start   time.Time
 	childNs int64
+	allocs  int64
 }
 
 type profiler struct {
@@ -66,6 +68,12 @@ func (p *profiler) push(word, file string, line int) {
 		key:   key,
 		start: time.Now(),
 	})
+}
+
+func (p *profiler) alloc(n int64) {
+	if len(p.stack) > 0 {
+		p.stack[len(p.stack)-1].allocs += n
+	}
 }
 
 func (p *profiler) pop() {
@@ -100,9 +108,11 @@ func (p *profiler) pop() {
 	p.active[frame.key]--
 	if p.active[frame.key] == 0 {
 		row.TotalNs += elapsed
+		row.Allocs += frame.allocs
 	}
 	if len(p.stack) > 0 {
 		p.stack[len(p.stack)-1].childNs += elapsed
+		p.stack[len(p.stack)-1].allocs += frame.allocs
 	}
 }
 
@@ -141,11 +151,54 @@ func (p *profiler) finish() {
 			_, _ = p.out.Write(append(data, '\n'))
 			return
 		}
-		fmt.Fprintf(p.out, "%8s %10s %10s  %s\n", "calls", "self µs", "total µs", "word")
+		fmt.Fprintf(p.out, "%8s %10s %10s %10s  %s\n", "calls", "allocs", "self µs", "total µs", "word")
 		for _, row := range rows {
-			fmt.Fprintf(p.out, "%8d %10d %10d  %s\n", row.Calls, row.SelfNs/1000, row.TotalNs/1000, row.Word)
+			fmt.Fprintf(p.out, "%8d %10d %10d %10d  %s\n", row.Calls, row.Allocs, row.SelfNs/1000, row.TotalNs/1000, row.Word)
 		}
 	}()
+}
+
+// allocatingBuiltins lists host operations that construct a fresh heap-backed
+// string or collection value per call. Counted deterministically only when
+// --profile is active.
+var allocatingBuiltins = map[string]bool{
+	"int.to-string":        true,
+	"text.reverse":         true,
+	"text.upper":           true,
+	"text.lower":           true,
+	"text.trim":            true,
+	"text.slice":           true,
+	"text.replace":         true,
+	"text.split":           true,
+	"text.join":            true,
+	"text.to-code-points":  true,
+	"text.from-code-points": true,
+	"text.repeat":          true,
+	"text.pad-left":        true,
+	"text.pad-right":       true,
+	"text.wrap":            true,
+	"text.insert":          true,
+	"text.remove":          true,
+	"text.sentences":       true,
+	"list.new":             true,
+	"list.slice":           true,
+	"list.map":             true,
+	"list.filter":          true,
+	"list.select":          true,
+	"list.sort":            true,
+	"list.sort-by":         true,
+	"set.new":              true,
+	"set.values":           true,
+	"stack.new":            true,
+	"map.keys":             true,
+	"map.values":           true,
+	"array.new":            true,
+	"buffer.new":           true,
+	"buffer.to-text":       true,
+	"json.encode":          true,
+	"json.parse":           true,
+	"json.decode":          true,
+	"xml.decode":           true,
 }
 
 func wordProfileName(w *word) string {

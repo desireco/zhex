@@ -454,6 +454,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 	case "statement-value":
 		return r.statement(x.statement, env)
 	case "map":
+		if r.prof != nil {
+			r.prof.alloc(1)
+		}
 		keyType, _, _ := mapTypes(x.typ)
 		m := &mapValue{keyType: keyType, index: make(map[mapKey]int)}
 		for i := 0; i < len(x.args); i += 2 {
@@ -469,6 +472,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		}
 		return value{mapping: m}, nil
 	case "list":
+		if r.prof != nil {
+			r.prof.alloc(1)
+		}
 		items := make([]value, len(x.args))
 		for i, item := range x.args {
 			var err error
@@ -678,6 +684,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
+		if r.prof != nil && x.text == "+" && x.typ == stringType {
+			r.prof.alloc(1)
+		}
 		v, err := binary(x, left, right)
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {
 			d.operation = x.text
@@ -727,11 +736,17 @@ func (r *runtime) callFunction(fn *partialValue, pos position, args ...value) (v
 
 func (r *runtime) call(x *expression, args []value) (value, error) {
 	if x.partial {
+		if r.prof != nil {
+			r.prof.alloc(1)
+		}
 		target := *x
 		target.partial = false
 		return value{function: &partialValue{target: &target, values: append([]value(nil), args...), holes: append([]int(nil), x.holes...)}}, nil
 	}
 	if x.record != nil {
+		if r.prof != nil {
+			r.prof.alloc(1)
+		}
 		if x.record.choice {
 			return value{choice: &choiceValue{name: x.record.id() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: args}}, nil
 		}
@@ -778,6 +793,9 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		}
 		if r.prof != nil {
 			r.prof.push(x.text, "", 0)
+			if allocatingBuiltins[x.text] {
+				r.prof.alloc(1)
+			}
 		}
 		result, err := r.builtin(x, args)
 		if r.prof != nil {

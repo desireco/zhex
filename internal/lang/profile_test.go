@@ -160,6 +160,15 @@ print(fact(4))
 	if byWord["leaf"].TotalNs < byWord["text.slice"].TotalNs {
 		t.Errorf("parent leaf total (%d) < child text.slice total (%d)", byWord["leaf"].TotalNs, byWord["text.slice"].TotalNs)
 	}
+	// Deterministic allocation accounting: text.slice allocates 1 per call,
+	// rolled up to leaf and scan; recursive fact allocates 0.
+	if byWord["text.slice"].Allocs != 3 || byWord["leaf"].Allocs != 3 || byWord["scan"].Allocs != 3 {
+		t.Errorf("allocs: text.slice=%d leaf=%d scan=%d, want 3 each",
+			byWord["text.slice"].Allocs, byWord["leaf"].Allocs, byWord["scan"].Allocs)
+	}
+	if byWord["fact"].Allocs != 0 {
+		t.Errorf("fact allocs = %d, want 0", byWord["fact"].Allocs)
+	}
 
 	// Text table prints header and word names.
 	var outText, profText bytes.Buffer
@@ -170,7 +179,7 @@ print(fact(4))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"calls", "self µs", "total µs", "word", "leaf", "text.slice"} {
+	for _, want := range []string{"calls", "allocs", "self µs", "total µs", "word", "leaf", "text.slice"} {
 		if !strings.Contains(profText.String(), want) {
 			t.Fatalf("profile text missing %q:\n%s", want, profText.String())
 		}
