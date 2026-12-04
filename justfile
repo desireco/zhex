@@ -7,6 +7,14 @@ test: doctests aoc
     go test ./...
     just build-site
 
+# Verify the bar on the committed tree, then push main — a push publishes the website (GitHub Pages deploys on every push to main).
+publish:
+    git diff --quiet || (echo "publish: unstaged changes; commit first" && exit 1)
+    git diff --cached --quiet || (echo "publish: staged changes; commit first" && exit 1)
+    go vet ./...
+    just test
+    git push origin main
+
 # Check every example's ## > doctests and run its .test.zhex files with one built binary.
 doctests: build
     bin/zhex test examples

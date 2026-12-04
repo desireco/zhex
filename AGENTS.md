@@ -67,7 +67,7 @@ File every new ticket into the board's **Inbox** bucket with no status — never
 
 ## Verifying work
 
-- `just test` must pass for any change — it covers the interpreter, the wasm and native corpus differential gates, examples, and the website build; `go vet ./...` must be clean.
+- `just test` must pass for any change — it covers the interpreter, the wasm and native corpus differential gates, examples, and the website build; `go vet ./...` must be clean. `just publish` runs `go vet` and the bar on a clean tree and pushes `main`, which publishes the website (GitHub Pages deploys on every push to `main`).
 - `just bench` measures the interpreter with allocation counts; results and method live in `docs/measurements.md`.
 - Tests are the language definition: extend them test-first when changing behavior, and keep `ROADMAP.md`'s Done/Next/Future shape (the website generator validates it).
 - Run a program with `go run ./cmd/zhex run examples/hello.zhex`; `just site` builds and then serves the website locally and `just build-site` builds without serving (the site build compiles the examples' browser wasm artifacts, so `just site` and `just test` need the wasm-tools assembler — one-line installs on the website's compiling page; a missing install fails the build loudly with those hints). User-facing surfaces (website pages, llms.txt) show the canonical `zhex run examples/<file>.zhex` and `zhex compile examples/<file>.zhex` forms instead — the getting-started pages teach installing Git and Go and building the binary once with `go build -o bin/zhex ./cmd/zhex` (`bin\zhex.exe` on Windows), and `just build` runs the same recipe for development. Changes that touch the WebAssembly compiler also run `just corpus`.
