@@ -5,7 +5,7 @@ section: Tools
 order: 135
 ---
 
-**Status: experimental.** Laws checks proofs about a small part of Zhex today. It takes a Zhex implementation and predicates that describe the law, then asks Lean to check a proof of the generated theorem. [First milestone](https://github.com/desireco/zhex/issues/255)
+**Status: experimental.** Laws checks proofs about a pure, non-recursive subset of Zhex (`Int`, `Bool`, flat scalar records, and `Option<Int|Bool>`). It takes a Zhex implementation and predicates that describe the law, then asks Lean to check a proof of the generated theorem. [Implementation plan](https://github.com/desireco/zhex/blob/main/docs/laws-plan.md)
 
 ## Install Lean for proof checking
 
