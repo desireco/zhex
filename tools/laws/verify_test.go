@@ -170,6 +170,129 @@ end ZhexLawProof
 			t.Fatalf("%v\n%s\n%s", err, log, output)
 		}
 	})
+	t.Run("wave c bounded recursion", func(t *testing.T) {
+		waveCSrc := `word countdown(n: Int) -> Int
+    if n <= 0
+        0
+    else
+        countdown(n - 1)
+
+word countdown-requires(n: Int) -> Bool
+    n >= 0 and n <= 255
+
+word countdown-expects(n: Int, answer: Int) -> Bool
+    answer == 0
+`
+		waveCProof := `import LawModel
+
+namespace ZhexLawProof
+
+private theorem countdown_fuel_ok :
+    ∀ (k : Nat) (fuel : Nat), k < fuel → k ≤ 255 →
+      ZhexLaw.«word:countdown#fuel» fuel (k : Int) = Except.ok 0 := by
+  intro k
+  induction k with
+  | zero =>
+    intro fuel hlt _
+    cases fuel with
+    | zero => omega
+    | succ f =>
+      simp [ZhexLaw.«word:countdown#fuel», Laws.bind]
+  | succ k ih =>
+    intro fuel hlt hle
+    cases fuel with
+    | zero => omega
+    | succ f =>
+      have hr : Laws.inRange ((k : Int) + 1 - 1) := by
+        unfold Laws.inRange Laws.minInt Laws.maxInt
+        omega
+      have hsub : Laws.sub ((k : Int) + 1) 1 = Except.ok (k : Int) := by
+        unfold Laws.sub
+        dsimp only
+        rw [if_pos hr]
+        congr 1
+        omega
+      simp [ZhexLaw.«word:countdown#fuel», Laws.bind, hsub]
+      exact ih f (by omega) (by omega)
+
+theorem proof : ZhexLaw.Goal := by
+  intro n hRange
+  by_cases hOk : (0 ≤ n ∧ n ≤ 255)
+  · rcases hOk with ⟨hlo, hhi⟩
+    refine ⟨true, ?_, ?_⟩
+    · simp [ZhexLaw.«word:countdown-requires», Laws.enter, Laws.bind, hlo, hhi]
+    · intro _
+      refine ⟨0, ?_, ?_⟩
+      · have hEq : ((n.toNat : Nat) : Int) = n := by omega
+        have hFuel := countdown_fuel_ok n.toNat 256 (by omega) (by omega)
+        rw [hEq] at hFuel
+        simpa [ZhexLaw.«word:countdown»] using hFuel
+      · simp [ZhexLaw.«word:countdown-expects», Laws.enter, Laws.bind]
+  · refine ⟨false, ?_, by intro h; cases h⟩
+    by_cases h1 : 0 ≤ n
+    · have h2 : ¬(n ≤ 255) := by omega
+      simp [ZhexLaw.«word:countdown-requires», Laws.enter, Laws.bind, h1, h2]
+    · simp [ZhexLaw.«word:countdown-requires», Laws.enter, Laws.bind, h1]
+
+end ZhexLawProof
+`
+		writeLawFixture(t, project, "wavec-law.zhex", waveCSrc)
+		writeLawFixture(t, project, "WaveCProof.lean", waveCProof)
+		args := []string{"-library", library, "-word", "countdown", "-requires", "countdown-requires", "-expects", "countdown-expects", "-keep-artifacts"}
+		output, log, err := invoke(t, args, "wavec-law.zhex", "WaveCProof.lean")
+		if err != nil || !strings.Contains(output, "Verified countdown") || !strings.Contains(log, "Proof axioms:") {
+			t.Fatalf("%v\n%s\n%s", err, log, output)
+		}
+		// Differential depth-limit check: countdown(255) = 0, countdown(256) = depth-limit.
+		line, _, _ := strings.Cut(log, "\n")
+		recWork, _ := strings.CutPrefix(line, "Lean artifacts: ")
+		t.Cleanup(func() { _ = os.RemoveAll(recWork) })
+		pin := strings.TrimSpace(readLawFixture(t, filepath.Join(library, "lean-toolchain")))
+		leanCmd, err := pinnedLean(pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leanCmd, err = workingLean(leanCmd, recWork, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe := `import LawModel
+open ZhexLaw
+
+def showOutcome [ToString α] : Laws.Outcome α → String
+  | .ok value => toString value
+  | .error .integerOverflow => "integer-overflow"
+  | .error .divisionByZero => "division-zero"
+  | .error .invalidShiftCount => "int-shift-count"
+  | .error .depthLimit => "depth-limit"
+
+#eval IO.println (showOutcome («word:countdown» 0 255))
+#eval IO.println (showOutcome («word:countdown» 0 256))
+`
+		writeLawFixture(t, recWork, "ProbeRec.lean", probe)
+		var leanOut bytes.Buffer
+		if err := runLean(leanCmd, recWork, &leanOut, "ProbeRec.lean"); err != nil {
+			t.Fatalf("ProbeRec.lean failed: %v\n%s", err, leanOut.String())
+		}
+		if leanOut.String() != "0\ndepth-limit\n" {
+			t.Fatalf("unexpected recursive depth probe output: %q", leanOut.String())
+		}
+		// Verify the real Zhex interpreter matches at 255 and 256.
+		for _, tc := range []struct {
+			n    string
+			want string
+		}{{"255", "0\n"}, {"256", "depth-limit"}} {
+			var zout bytes.Buffer
+			err := lang.Run("rec-check.zhex", waveCSrc+"\nprint(countdown("+tc.n+"))\n", strings.NewReader(""), &zout)
+			if tc.want == "depth-limit" {
+				if err == nil || !strings.Contains(err.Error(), "depth-limit") {
+					t.Fatalf("countdown(%s) in Zhex: got %q, err=%v; want depth-limit", tc.n, zout.String(), err)
+				}
+			} else if err != nil || zout.String() != tc.want {
+				t.Fatalf("countdown(%s) in Zhex: got %q, err=%v; want %q", tc.n, zout.String(), err, tc.want)
+			}
+		}
+	})
 	t.Run("changed implementation or precondition", func(t *testing.T) {
 		writeLawFixture(t, project, "math.zhex", strings.Replace(math, "else\n        n", "else\n        0", 1))
 		output, log, err := invoke(t, absArgs, "abs-law.zhex", "AbsProof.lean")

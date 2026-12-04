@@ -67,7 +67,6 @@ word expects(n: Int, result: Int) -> Bool
 `
 	for _, tc := range []struct{ name, dependency, want string }{
 		{"host call", "word target(n: Int) -> Int\n    console.args-count()\n", "call to console.args-count"},
-		{"recursive call", "word target(n: Int) -> Int\n    target(n)\n", "recursive call to target"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := CompileModules("law.zhex", entry, func(name string) (ModuleSource, bool) {
@@ -110,5 +109,54 @@ word expects(n: Int, result: Int) -> Bool
 	caller := strings.Index(model, "def «word:wrap»")
 	if callee < 0 || caller <= callee || !strings.Contains(model[caller:], "«word:identity» _activeDepth ") {
 		t.Fatalf("wrapper must pass its current depth to the exported callee:\n%s", model)
+	}
+}
+
+func TestExportLeanLawBoundedRecursionAndMutual(t *testing.T) {
+	const src = `word is-even(n: Int) -> Bool
+    if n == 0
+        true
+    else
+        is-odd(n - 1)
+
+word is-odd(n: Int) -> Bool
+    if n == 0
+        false
+    else
+        is-even(n - 1)
+
+word countdown(n: Int) -> Int
+    if n <= 0
+        0
+    else
+        countdown(n - 1)
+
+word req(n: Int) -> Bool
+    n >= 0 and n <= 10
+
+word exp(n: Int, r: Bool) -> Bool
+    r == (countdown(n) == 0 and (n % 2 == 0))
+`
+	p, err := Compile("rec-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := p.ExportLeanLaw(Law{Word: "is-even", Requires: "req", Expects: "exp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"mutual\n",
+		"def «word:is-even#fuel» : Nat → Int → Laws.Outcome Bool",
+		"def «word:is-odd#fuel» : Nat → Int → Laws.Outcome Bool",
+		"def «word:countdown#fuel» : Nat → Int → Laws.Outcome Int",
+		"«word:is-even#fuel» (256 - depth)",
+		"«word:countdown#fuel» (256 - depth)",
+		"«word:is-odd#fuel» _fuel",
+		"«word:countdown#fuel» _fuel",
+	} {
+		if !strings.Contains(model, want) {
+			t.Errorf("missing %q in export:\n%s", want, model)
+		}
 	}
 }

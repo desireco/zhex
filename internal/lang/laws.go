@@ -32,12 +32,12 @@ func (p *Program) ExportLeanLaw(law Law) (string, error) {
 		records[record.id()] = record
 	}
 	e := leanLawEmitter{
-		states:    make(map[*word]uint8),
 		records:   records,
 		typeState: make(map[*recordType]uint8),
 	}
-	for _, w := range roots {
-		if err := e.emitWord(w, w.pos); err != nil {
+	sccs, edgeSet := lawCallSCCs(roots)
+	for _, scc := range sccs {
+		if err := e.emitSCC(scc, edgeSet); err != nil {
 			return "", annotateSource(err, p.sources)
 		}
 	}
@@ -84,13 +84,13 @@ func lawPredicate(target, predicate *word, withResult bool) bool {
 }
 
 type leanLawEmitter struct {
-	decls     strings.Builder
-	defs      strings.Builder
-	goal      strings.Builder
-	states    map[*word]uint8
-	records   map[string]*recordType
-	typeState map[*recordType]uint8
-	next      int
+	decls      strings.Builder
+	defs       strings.Builder
+	goal       strings.Builder
+	records    map[string]*recordType
+	typeState  map[*recordType]uint8
+	currentSCC map[*word]bool
+	next       int
 }
 
 func leanWordName(w *word) string {
@@ -115,14 +115,7 @@ func lawUnsupported(pos position, format string, args ...any) error {
 	return errorAt(pos, CodeUnsupportedCode, "laws: "+format, args...)
 }
 
-func (e *leanLawEmitter) emitWord(w *word, site position) error {
-	switch e.states[w] {
-	case 1:
-		return lawUnsupported(site, "recursive call to %s", w.name)
-	case 2:
-		return nil
-	}
-	e.states[w] = 1
+func (e *leanLawEmitter) emitNonRecursiveWord(w *word) error {
 	result := e.leanType(w.result)
 	if result == "" {
 		return lawUnsupported(w.pos, "return type %s in %s", w.result, w.name)
@@ -143,7 +136,6 @@ func (e *leanLawEmitter) emitWord(w *word, site position) error {
 		return err
 	}
 	fmt.Fprintf(&e.defs, "def %s (depth : Nat)%s : Laws.Outcome %s :=\n  Laws.enter depth (fun _activeDepth =>\n    %s)\n\n", leanWordName(w), params.String(), result, body)
-	e.states[w] = 2
 	return nil
 }
 
@@ -343,9 +335,6 @@ func (e *leanLawEmitter) emitCall(x *expression, pipedFirst string, env map[*bin
 		}
 	}
 	if x.word != nil && x.word.host == nil && x.binding == nil && !x.partial && len(x.args) <= len(x.word.params) {
-		if err := e.emitWord(x.word, x.pos); err != nil {
-			return "", err
-		}
 		// Verify all omitted trailing parameters have defaults.
 		omitted := x.word.params[len(x.args):]
 		for _, p := range omitted {
@@ -382,8 +371,13 @@ func (e *leanLawEmitter) emitCall(x *expression, pipedFirst string, env map[*bin
 			terms = append(terms, t)
 			values = append(values, v)
 		}
-		name := leanWordName(x.word)
-		body := "(" + strings.Join(append([]string{name, "_activeDepth"}, values...), " ") + ")"
+		calleeName := leanWordName(x.word)
+		depthArg := "_activeDepth"
+		if e.currentSCC[x.word] {
+			calleeName = leanWordFuelName(x.word)
+			depthArg = "_fuel"
+		}
+		body := "(" + strings.Join(append([]string{calleeName, depthArg}, values...), " ") + ")"
 		// Wrap terms in reverse order around body.
 		valOffset := 0
 		if pipedFirst != "" {
