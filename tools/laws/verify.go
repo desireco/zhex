@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,55 +20,166 @@ import (
 //go:embed Verify.lean
 var verifyLean []byte
 
-func verifyLaw(library, proof, model, target string, output, diagnostics io.Writer) error {
+type verifyOptions struct {
+	keepArtifacts bool
+	report        string
+}
+
+type lawReport struct {
+	Name      string   `json:"name,omitempty"`
+	Target    string   `json:"target"`
+	Toolchain string   `json:"toolchain,omitempty"`
+	Status    string   `json:"status"`
+	Axioms    []string `json:"axioms,omitempty"`
+	Artifacts string   `json:"artifacts,omitempty"`
+	Error     string   `json:"error,omitempty"`
+}
+
+func verifyLaw(library, proof, model, target string, opts verifyOptions, output, diagnostics io.Writer) (lawReport, error) {
+	rep := lawReport{Target: target, Status: "failed"}
 	pin, err := os.ReadFile(filepath.Join(library, "lean-toolchain"))
 	if err != nil {
-		return err
+		rep.Error = err.Error()
+		return rep, err
 	}
 	toolchain := strings.TrimSpace(string(pin))
+	rep.Toolchain = toolchain
 	lean, err := pinnedLean(toolchain)
 	if err != nil {
-		return err
+		rep.Error = err.Error()
+		return rep, err
 	}
 	semantics, err := os.ReadFile(filepath.Join(library, "Laws.lean"))
 	if err != nil {
-		return err
+		rep.Error = err.Error()
+		return rep, err
 	}
 	proofSource, err := os.ReadFile(proof)
 	if err != nil {
-		return err
+		rep.Error = err.Error()
+		return rep, err
 	}
 	work, err := os.MkdirTemp("", "zhex-law-")
 	if err != nil {
-		return err
+		rep.Error = err.Error()
+		return rep, err
+	}
+	if !opts.keepArtifacts {
+		defer os.RemoveAll(work)
 	}
 	lean, err = workingLean(lean, work, toolchain)
 	if err != nil {
-		_ = os.Remove(work)
-		return err
+		_ = os.RemoveAll(work)
+		rep.Error = err.Error()
+		return rep, err
 	}
-	fmt.Fprintf(diagnostics, "Lean artifacts: %s\n", work)
+	if opts.keepArtifacts {
+		rep.Artifacts = work
+		fmt.Fprintf(diagnostics, "Lean artifacts: %s\n", work)
+	}
+
+	// Reuse a cached Laws.olean keyed by (toolchain, sha256(Laws.lean)) so
+	// multi-law projects do not recompile Laws.lean from scratch per law.
+	lawsOlean, err := cachedLawsOlean(lean, toolchain, semantics, diagnostics)
+	if err != nil {
+		rep.Error = err.Error()
+		return rep, err
+	}
+	if err := os.WriteFile(filepath.Join(work, "Laws.lean"), semantics, 0600); err != nil {
+		rep.Error = err.Error()
+		return rep, err
+	}
+	if err := os.WriteFile(filepath.Join(work, "Laws.olean"), lawsOlean, 0600); err != nil {
+		rep.Error = err.Error()
+		return rep, err
+	}
+
 	files := []struct {
 		name string
 		data []byte
 	}{
-		{"Laws", semantics},
 		{"LawModel", []byte(model)},
 		{"Proof", proofSource},
 		{"Verify", verifyLean},
 	}
 	for _, file := range files {
 		if err := os.WriteFile(filepath.Join(work, file.name+".lean"), file.data, 0600); err != nil {
-			return err
+			rep.Error = err.Error()
+			return rep, err
 		}
 	}
+	var verifyLog bytes.Buffer
 	for _, file := range files {
-		if err := runLean(lean, work, diagnostics, "-o", file.name+".olean", file.name+".lean"); err != nil {
-			return fmt.Errorf("laws: checking %s.lean: %w", file.name, err)
+		var sink io.Writer = diagnostics
+		if file.name == "Verify" {
+			sink = io.MultiWriter(diagnostics, &verifyLog)
 		}
+		if err := runLean(lean, work, sink, "-o", file.name+".olean", file.name+".lean"); err != nil {
+			err = fmt.Errorf("laws: checking %s.lean: %w", file.name, err)
+			rep.Error = err.Error()
+			return rep, err
+		}
+	}
+	rep.Status = "verified"
+	rep.Axioms = parseProofAxioms(verifyLog.String())
+	if opts.report == "json" {
+		data, _ := json.Marshal(rep)
+		_, err = fmt.Fprintln(output, string(data))
+		return rep, err
 	}
 	_, err = fmt.Fprintf(output, "Verified %s (%s, signed 128-bit interpreter, top-level call)\n", target, toolchain)
-	return err
+	return rep, err
+}
+
+func cachedLawsOlean(lean []string, toolchain string, semantics []byte, diagnostics io.Writer) ([]byte, error) {
+	sum := sha256.Sum256(append([]byte(toolchain+"\n"), semantics...))
+	cacheDir := filepath.Join(os.TempDir(), "zhex-laws-cache", hex.EncodeToString(sum[:16]))
+	cachedPath := filepath.Join(cacheDir, "Laws.olean")
+	if data, err := os.ReadFile(cachedPath); err == nil && len(data) > 0 {
+		return data, nil
+	}
+	buildDir, err := os.MkdirTemp("", "zhex-law-base-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(buildDir)
+	if err := os.WriteFile(filepath.Join(buildDir, "Laws.lean"), semantics, 0600); err != nil {
+		return nil, err
+	}
+	if err := runLean(lean, buildDir, diagnostics, "-o", "Laws.olean", "Laws.lean"); err != nil {
+		return nil, fmt.Errorf("laws: checking Laws.lean: %w", err)
+	}
+	data, err := os.ReadFile(filepath.Join(buildDir, "Laws.olean"))
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(cacheDir, 0755); err == nil {
+		tmp := cachedPath + ".tmp"
+		if os.WriteFile(tmp, data, 0600) == nil {
+			_ = os.Rename(tmp, cachedPath)
+		}
+	}
+	return data, nil
+}
+
+func parseProofAxioms(log string) []string {
+	for _, line := range strings.Split(log, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Proof axioms: ["); ok {
+			rest = strings.TrimSuffix(rest, "]")
+			if strings.TrimSpace(rest) == "" {
+				return nil
+			}
+			parts := strings.Split(rest, ",")
+			out := make([]string, 0, len(parts))
+			for _, p := range parts {
+				if trimmed := strings.TrimSpace(p); trimmed != "" {
+					out = append(out, trimmed)
+				}
+			}
+			return out
+		}
+	}
+	return nil
 }
 
 func runLean(lean []string, directory string, log io.Writer, args ...string) error {

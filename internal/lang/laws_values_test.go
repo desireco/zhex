@@ -114,22 +114,6 @@ word expects(result: Bool) -> Bool
     result
 `
 	cases := []struct{ name, source, want string }{
-		{"named constructor", `type Config = record
-    flag: Bool
-    remaining: Int
-
-word target() -> Bool
-    let config = Config(remaining: 1, flag: true)
-    config.flag
-`, "supply all record fields positionally"},
-		{"omitted default", `type Config = record
-    flag: Bool
-    remaining: Int = 1
-
-word target() -> Bool
-    let config = Config(true)
-    config.flag
-`, "supply all record fields positionally"},
 		{"mutable field", `type Config = record
     flag: Bool
     values: List<Int>
@@ -169,5 +153,51 @@ word target() -> Bool
 				t.Fatalf("export = %q, error = %v, want %q", model, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestExportLeanLawArithmeticConstStatementValueAndRecordDefaults(t *testing.T) {
+	const src = `const LIMIT: Int = 10
+
+type Config = record
+    flag: Bool
+    remaining: Int = 1
+
+word compute(a: Int, b: Int) -> Int
+    let cfg = Config(remaining: LIMIT, flag: true)
+    let defCfg = Config(true)
+    let step = if cfg.flag
+        a + b * defCfg.remaining
+    else
+        a / b
+    int.mod-floor(step % b, b)
+
+word req(a: Int, b: Int) -> Bool
+    b != 0
+
+word exp(a: Int, b: Int, r: Int) -> Bool
+    r == r
+`
+	p, err := Compile("arith-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := p.ExportLeanLaw(Law{Word: "compute", Requires: "req", Expects: "exp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"deriving DecidableEq, Repr",
+		"(10 : Int)",
+		"Laws.add",
+		"Laws.mul",
+		"Laws.div",
+		"Laws.rem",
+		"Laws.modFloor",
+		"«record:Config».mk",
+	} {
+		if !strings.Contains(model, want) {
+			t.Errorf("model missing %q:\n%s", want, model)
+		}
 	}
 }

@@ -66,7 +66,7 @@ word expects(n: Int, result: Int) -> Bool
     n == result
 `
 	for _, tc := range []struct{ name, dependency, want string }{
-		{"host call", "word target(n: Int) -> Int\n    int.mod-floor(n, 2)\n", "call to int.mod-floor"},
+		{"host call", "word target(n: Int) -> Int\n    int.and(n, 2)\n", "call to int.and"},
 		{"recursive call", "word target(n: Int) -> Int\n    target(n)\n", "recursive call to target"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

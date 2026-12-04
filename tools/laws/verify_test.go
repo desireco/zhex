@@ -42,13 +42,14 @@ func TestLeanLaws(t *testing.T) {
 		return output.String(), log.String(), err
 	}
 	var absArtifacts string
-	t.Run("absolute value", func(t *testing.T) {
-		output, log, err := invoke(t, absArgs, "abs-law.zhex", "AbsProof.lean")
+	t.Run("absolute value", func(sub *testing.T) {
+		output, log, err := invoke(sub, append([]string{"-keep-artifacts"}, absArgs...), "abs-law.zhex", "AbsProof.lean")
 		if err != nil || !strings.Contains(output, "Verified math.abs") || !strings.Contains(log, "Proof axioms:") {
-			t.Fatalf("%v\n%s\n%s", err, log, output)
+			sub.Fatalf("%v\n%s\n%s", err, log, output)
 		}
 		line, _, _ := strings.Cut(log, "\n")
 		absArtifacts, _ = strings.CutPrefix(line, "Lean artifacts: ")
+		t.Cleanup(func() { _ = os.RemoveAll(absArtifacts) })
 	})
 	t.Run("separate project", func(t *testing.T) {
 		output, log, err := invoke(t, countArgs, "count-law.zhex", "CountProof.lean")
@@ -137,6 +138,7 @@ open ZhexLaw
 def showOutcome [ToString α] : Laws.Outcome α → String
   | .ok value => toString value
   | .error .integerOverflow => "integer-overflow"
+  | .error .divisionByZero => "division-zero"
   | .error .depthLimit => "depth-limit"
 
 `)

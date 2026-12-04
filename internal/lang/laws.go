@@ -36,15 +36,19 @@ func (p *Program) ExportLeanLaw(law Law) (string, error) {
 		records: records,
 		emitted: make(map[*recordType]bool),
 	}
-	e.out.WriteString("import Laws\n\nnamespace ZhexLaw\n\n")
 	for _, w := range roots {
 		if err := e.emitWord(w, w.pos); err != nil {
 			return "", annotateSource(err, p.sources)
 		}
 	}
 	e.emitGoal(target, requires, expects)
-	e.out.WriteString("\nend ZhexLaw\n")
-	return e.out.String(), nil
+	var out strings.Builder
+	out.WriteString("import Laws\n\nnamespace ZhexLaw\n\n")
+	out.WriteString(e.decls.String())
+	out.WriteString(e.defs.String())
+	out.WriteString(e.goal.String())
+	out.WriteString("\nend ZhexLaw\n")
+	return out.String(), nil
 }
 
 func (p *Program) lawWord(name string) *word {
@@ -80,7 +84,9 @@ func lawPredicate(target, predicate *word, withResult bool) bool {
 }
 
 type leanLawEmitter struct {
-	out     strings.Builder
+	decls   strings.Builder
+	defs    strings.Builder
+	goal    strings.Builder
 	states  map[*word]uint8
 	records map[string]*recordType
 	emitted map[*recordType]bool
@@ -136,7 +142,7 @@ func (e *leanLawEmitter) emitWord(w *word, site position) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(&e.out, "def %s (depth : Nat)%s : Laws.Outcome %s :=\n  Laws.enter depth (fun _activeDepth =>\n    %s)\n\n", leanWordName(w), params.String(), result, body)
+	fmt.Fprintf(&e.defs, "def %s (depth : Nat)%s : Laws.Outcome %s :=\n  Laws.enter depth (fun _activeDepth =>\n    %s)\n\n", leanWordName(w), params.String(), result, body)
 	e.states[w] = 2
 	return nil
 }
@@ -205,9 +211,21 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		if x.record == builtinOption && x.variant == 0 {
 			return leanOK("(Option.none : " + e.leanType(x.typ) + ")"), nil
 		}
+		if x.constDecl != nil {
+			lit, err := e.constLiteral(x.constDecl.val, x.constDecl.typ, x.pos)
+			if err != nil {
+				return "", err
+			}
+			projected, err := e.recordFields(lit, x.constDecl.typ, x.fields, x.pos)
+			return leanOK(projected), err
+		}
 		if name := env[x.binding]; name != "" {
 			projected, err := e.recordFields(name, x.binding.typ, x.fields, x.pos)
 			return leanOK(projected), err
+		}
+	case "statement-value":
+		if x.statement != nil {
+			return e.block([]*statement{x.statement}, env, x.pos)
 		}
 	case "field":
 		base, err := e.expression(x.left, env)
@@ -220,6 +238,11 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 	case "call":
 		if x.record != nil {
 			return e.constructor(x, env)
+		}
+		if x.word == nil && x.text == "int.mod-floor" && len(x.args) == 2 {
+			return e.operands(x.args, env, func(values []string) string {
+				return "(Laws.modFloor " + values[0] + " " + values[1] + ")"
+			})
 		}
 		if x.word != nil && x.word.host == nil && x.binding == nil && !x.partial && len(x.args) == len(x.word.params) {
 			if err := e.emitWord(x.word, x.pos); err != nil {
@@ -254,12 +277,20 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 				return leanBind(left, name, "if "+name+" then "+right+" else "+leanOK("false")), err
 			}
 			return leanBind(left, name, "if "+name+" then "+leanOK("true")+" else "+right), err
-		case "<", "<=", ">", ">=", "==", "!=", "-":
+		case "<", "<=", ">", ">=", "==", "!=", "+", "-", "*", "/", "%":
 			return e.operands([]*expression{x.left, x.right}, env, func(values []string) string {
 				a, b := values[0], values[1]
 				switch x.text {
+				case "+":
+					return "(Laws.add " + a + " " + b + ")"
 				case "-":
 					return "(Laws.sub " + a + " " + b + ")"
+				case "*":
+					return "(Laws.mul " + a + " " + b + ")"
+				case "/":
+					return "(Laws.div " + a + " " + b + ")"
+				case "%":
+					return "(Laws.rem " + a + " " + b + ")"
 				case "==":
 					return leanOK("(decide (" + a + " = " + b + "))")
 				case "!=":
@@ -292,18 +323,18 @@ func (e *leanLawEmitter) operands(args []*expression, env map[*binding]string, a
 }
 
 func (e *leanLawEmitter) emitGoal(target, requires, expects *word) {
-	e.out.WriteString("def Goal : Prop :=\n")
+	e.goal.WriteString("def Goal : Prop :=\n")
 	arguments := []string{"0"}
 	var ranges []string
 	for i, param := range target.params {
 		name := fmt.Sprintf("input%d", i)
-		fmt.Fprintf(&e.out, "  ∀ (%s : %s),\n", name, e.leanType(param.typ))
+		fmt.Fprintf(&e.goal, "  ∀ (%s : %s),\n", name, e.leanType(param.typ))
 		arguments = append(arguments, name)
 		ranges = append(ranges, e.inputRanges(param.typ, name)...)
 	}
 	if len(ranges) > 0 {
-		fmt.Fprintf(&e.out, "  (%s) →\n", strings.Join(ranges, " ∧ "))
+		fmt.Fprintf(&e.goal, "  (%s) →\n", strings.Join(ranges, " ∧ "))
 	}
 	args := strings.Join(arguments, " ")
-	fmt.Fprintf(&e.out, "  ∃ eligible : Bool,\n    %s %s = .ok eligible ∧\n    (eligible = true → ∃ result : %s,\n      %s %s = .ok result ∧ %s %s result = .ok true)\n", leanWordName(requires), args, e.leanType(target.result), leanWordName(target), args, leanWordName(expects), args)
+	fmt.Fprintf(&e.goal, "  ∃ eligible : Bool,\n    %s %s = .ok eligible ∧\n    (eligible = true → ∃ result : %s,\n      %s %s = .ok result ∧ %s %s result = .ok true)\n", leanWordName(requires), args, e.leanType(target.result), leanWordName(target), args, leanWordName(expects), args)
 }

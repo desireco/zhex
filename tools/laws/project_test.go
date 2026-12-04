@@ -125,3 +125,18 @@ func setupProjectFixture(t *testing.T, project string) string {
 	writeLawFixture(t, filepath.Join(project, "proofs"), "CountProof.lean", "")
 	return filepath.Join(project, "laws.json")
 }
+
+func TestProjectRejectsParentTraversal(t *testing.T) {
+	parent := t.TempDir()
+	writeLawFixture(t, parent, "outside.zhex", "")
+	sub := filepath.Join(parent, "sub")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeLawFixture(t, sub, "Proof.lean", "")
+	manifest := filepath.Join(sub, "laws.json")
+	writeLawFixture(t, sub, "laws.json", `{"laws":[{"name":"escape","source":"../outside.zhex","word":"w","requires":"r","expects":"e","proof":"Proof.lean"}]}`)
+	if _, err := readProject(manifest); err == nil || !strings.Contains(err.Error(), "escapes the project directory") {
+		t.Fatalf("expected parent traversal error, got %v", err)
+	}
+}

@@ -21,22 +21,48 @@ type projectLaw struct {
 	selected            lang.Law
 }
 
-func runProject(path, library string, output, diagnostics io.Writer) error {
+type projectReport struct {
+	Laws     []lawReport `json:"laws"`
+	Verified int         `json:"verified"`
+	Failed   int         `json:"failed"`
+}
+
+func runProject(path, library string, opts verifyOptions, output, diagnostics io.Writer) error {
 	laws, err := readProject(path)
 	if err != nil {
 		return fmt.Errorf("laws: project %q: %w", path, err)
 	}
 	var failures []error
+	summary := projectReport{Laws: make([]lawReport, 0, len(laws))}
+	innerOpts := opts
+	innerOpts.report = "text"
 	for _, law := range laws {
 		fmt.Fprintf(diagnostics, "Checking law %q\n", law.name)
 		var result bytes.Buffer
-		if err := runLaw(law.source, law.selected, library, law.proof, &result, diagnostics); err != nil {
+		rep, err := runLaw(law.source, law.selected, library, law.proof, innerOpts, &result, diagnostics)
+		rep.Name = law.name
+		summary.Laws = append(summary.Laws, rep)
+		if err != nil {
+			summary.Failed++
 			failures = append(failures, fmt.Errorf("law %q: %w", law.name, err))
 			continue
 		}
-		if _, err := fmt.Fprintf(output, "Law %q: %s", law.name, result.String()); err != nil {
+		summary.Verified++
+		if opts.report != "json" {
+			if _, err := fmt.Fprintf(output, "Law %q: %s", law.name, result.String()); err != nil {
+				return err
+			}
+		}
+	}
+	if opts.report == "json" {
+		data, _ := json.Marshal(summary)
+		if _, err := fmt.Fprintln(output, string(data)); err != nil {
 			return err
 		}
+		if len(failures) > 0 {
+			return errors.Join(failures...)
+		}
+		return nil
 	}
 	if len(failures) > 0 {
 		return errors.Join(failures...)
@@ -127,6 +153,10 @@ func projectFile(directory, name, extension string) (string, error) {
 		return "", fmt.Errorf("expected a relative %s file, got %q", extension, name)
 	}
 	path := filepath.Join(directory, name)
+	rel, err := filepath.Rel(directory, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q escapes the project directory", name)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", err
