@@ -108,4 +108,15 @@ def countTrailingZeros (a : Int) : Outcome Int :=
 def enter (depth : Nat) (body : Nat → Outcome α) : Outcome α :=
   if depth < 256 then body (depth + 1) else .error .depthLimit
 
+def forRangeAux : Nat → Int → α → (Int → α → Outcome α) → Outcome α
+  | 0, _, acc, _ => .ok acc
+  | count + 1, current, acc, step =>
+    bind (step current acc) (fun next => forRangeAux count (current + 1) next step)
+
+def forRange (start end_ : Int) (init : α) (step : Int → α → Outcome α) : Outcome α :=
+  if start < end_ then
+    forRangeAux (end_ - start).toNat start init step
+  else
+    .ok init
+
 end Laws

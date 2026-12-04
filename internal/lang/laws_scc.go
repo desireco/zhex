@@ -71,6 +71,7 @@ func lawCallSCCs(roots []*word) ([][]*word, map[*word]map[*word]bool) {
 					continue
 				}
 				walkExpr(s.expr)
+				walkExpr(s.end)
 				walkBlock(s.body)
 				walkBlock(s.otherwise)
 				for _, step := range s.steps {

@@ -155,16 +155,49 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 		return "", lawUnsupported(site, "a value-producing block needs a result")
 	}
 	s := block[0]
-	if s.kind == "let" && len(block) > 1 {
-		value, err := e.expression(s.expr, env)
-		if err != nil {
-			return "", err
+	if len(block) > 1 {
+		switch s.kind {
+		case "let", "var", "assign":
+			value, err := e.expression(s.expr, env)
+			if err != nil {
+				return "", err
+			}
+			name := e.temporary()
+			prev, hadPrev := env[s.binding]
+			env[s.binding] = name
+			body, err := e.block(block[1:], env, site)
+			if hadPrev {
+				env[s.binding] = prev
+			} else {
+				delete(env, s.binding)
+			}
+			return leanBind(value, name, body), err
+		case "if":
+			mutated := outerAssignedBindings([]*statement{s}, env)
+			comp, err := e.emitStateIf(s, mutated, env)
+			if err != nil {
+				return "", err
+			}
+			return e.bindStateTuple(comp, mutated, env, func() (string, error) {
+				return e.block(block[1:], env, site)
+			})
+		case "for":
+			mutated := outerAssignedBindings(s.body, env)
+			comp, err := e.emitForRange(s, mutated, env)
+			if err != nil {
+				return "", err
+			}
+			return e.bindStateTuple(comp, mutated, env, func() (string, error) {
+				return e.block(block[1:], env, site)
+			})
+		case "expression":
+			value, err := e.expression(s.expr, env)
+			if err != nil {
+				return "", err
+			}
+			body, err := e.block(block[1:], env, site)
+			return leanBind(value, "_", body), err
 		}
-		name := e.temporary()
-		env[s.binding] = name
-		body, err := e.block(block[1:], env, site)
-		delete(env, s.binding)
-		return leanBind(value, name, body), err
 	}
 	if len(block) == 1 {
 		switch s.kind {

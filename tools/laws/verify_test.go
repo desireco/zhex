@@ -293,6 +293,143 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 			}
 		}
 	})
+	t.Run("wave d loops and var bindings", func(t *testing.T) {
+		waveDSrc := `word sum-to(n: Int) -> Int
+    var total = 0
+    for i in range(0, n)
+        total = total + i
+    total
+
+word sum-requires(n: Int) -> Bool
+    n >= 0 and n <= 100
+
+word sum-expects(n: Int, answer: Int) -> Bool
+    answer >= 0 and 2 * answer == n * (n - 1)
+`
+		waveDProof := `import LawModel
+
+namespace ZhexLawProof
+
+private theorem inRange_small (x : Int) (hlo : -100000 ≤ x) (hhi : x ≤ 100000) : Laws.inRange x := by
+  unfold Laws.inRange Laws.minInt Laws.maxInt
+  omega
+
+private theorem add_small (a b : Int) (hlo : -100000 ≤ a + b) (hhi : a + b ≤ 100000) :
+    Laws.add a b = Except.ok (a + b) := by
+  have hr : Laws.inRange (a + b) := inRange_small (a + b) hlo hhi
+  unfold Laws.add
+  dsimp only
+  rw [if_pos hr]
+
+private theorem sum_aux :
+    ∀ (k : Nat) (cur acc : Int),
+      0 ≤ cur → 0 ≤ acc → cur + (k : Int) ≤ 100 → acc + (k : Int) * 100 ≤ 10000 →
+      ∃ out : Int,
+        Laws.forRangeAux k cur acc (fun i total => Laws.bind (Except.ok total) (fun v1 => Laws.bind (Except.ok i) (fun v2 => Laws.bind (Laws.add v1 v2) (fun v3 => Except.ok v3)))) = Except.ok out ∧
+        2 * out = 2 * acc + (k : Int) * (2 * cur + (k : Int) - 1) ∧
+        0 ≤ out ∧ out ≤ 10000 := by
+  intro k
+  induction k with
+  | zero =>
+    intro cur acc _ hacc _ haccHi
+    refine ⟨acc, ?_, ?_, ?_, ?_⟩
+    · simp [Laws.forRangeAux]
+    · omega
+    · omega
+    · omega
+  | succ k ih =>
+    intro cur acc hcur hacc hbound haccHi
+    have hadd : Laws.add acc cur = Except.ok (acc + cur) := add_small acc cur (by omega) (by omega)
+    have hstep := ih (cur + 1) (acc + cur) (by omega) (by omega) (by omega) (by omega)
+    rcases hstep with ⟨out, hout, heq, hpos, hhi⟩
+    refine ⟨out, ?_, ?_, hpos, hhi⟩
+    · unfold Laws.forRangeAux
+      dsimp only
+      simp only [Laws.bind, hadd]
+      exact hout
+    · grind
+
+theorem proof : ZhexLaw.Goal := by
+  intro n hRange
+  by_cases hOk : (0 ≤ n ∧ n ≤ 100)
+  · rcases hOk with ⟨hlo, hhi⟩
+    refine ⟨true, ?_, ?_⟩
+    · simp [ZhexLaw.«word:sum-requires», Laws.enter, Laws.bind, hlo, hhi]
+    · intro _
+      by_cases hpos : 0 < n
+      · have hToNat : ((n.toNat : Nat) : Int) = n := by omega
+        have hres := sum_aux n.toNat 0 0 (by omega) (by omega) (by omega) (by omega)
+        rcases hres with ⟨out, hout, heq, hge, houtHi⟩
+        have hEq2 : 2 * out = n * (n - 1) := by grind
+        have hr2out : Laws.inRange (2 * out) := inRange_small (2 * out) (by omega) (by omega)
+        have hrNm1 : Laws.inRange (n - 1) := inRange_small (n - 1) (by omega) (by omega)
+        have hrProd : Laws.inRange (n * (n - 1)) := inRange_small (n * (n - 1)) (by omega) (by omega)
+        refine ⟨out, ?_, ?_⟩
+        · simp only [ZhexLaw.«word:sum-to», Laws.enter, Laws.forRange, show (0 : Nat) < 256 by omega, ↓reduceIte, Laws.bind, show (0 : Int) < n by omega, show (n - 0).toNat = n.toNat by omega]
+          simp only [Laws.bind] at hout
+          rw [hout]
+        · simp only [ZhexLaw.«word:sum-expects», Laws.enter, Laws.bind, Laws.mul, Laws.sub]
+          simp [hge, hrNm1, hrProd, hEq2]
+      · have hn0 : n = 0 := by omega
+        subst hn0
+        refine ⟨0, ?_, ?_⟩
+        · simp [ZhexLaw.«word:sum-to», Laws.enter, Laws.bind, Laws.forRange]
+        · simp [ZhexLaw.«word:sum-expects», Laws.enter, Laws.bind, Laws.mul, Laws.sub, Laws.inRange, Laws.minInt, Laws.maxInt]
+  · refine ⟨false, ?_, by intro h; cases h⟩
+    by_cases h1 : 0 ≤ n
+    · have h2 : ¬(n ≤ 100) := by omega
+      simp [ZhexLaw.«word:sum-requires», Laws.enter, Laws.bind, h1, h2]
+    · simp [ZhexLaw.«word:sum-requires», Laws.enter, Laws.bind, h1]
+
+end ZhexLawProof
+`
+		writeLawFixture(t, project, "waved-law.zhex", waveDSrc)
+		writeLawFixture(t, project, "WaveDProof.lean", waveDProof)
+		args := []string{"-library", library, "-word", "sum-to", "-requires", "sum-requires", "-expects", "sum-expects", "-keep-artifacts"}
+		output, log, err := invoke(t, args, "waved-law.zhex", "WaveDProof.lean")
+		if err != nil || !strings.Contains(output, "Verified sum-to") || !strings.Contains(log, "Proof axioms:") {
+			t.Fatalf("%v\n%s\n%s", err, log, output)
+		}
+		// Differential check against the Go interpreter for negative, zero, and positive ranges.
+		line, _, _ := strings.Cut(log, "\n")
+		loopWork, _ := strings.CutPrefix(line, "Lean artifacts: ")
+		t.Cleanup(func() { _ = os.RemoveAll(loopWork) })
+		pin := strings.TrimSpace(readLawFixture(t, filepath.Join(library, "lean-toolchain")))
+		leanCmd, err := pinnedLean(pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leanCmd, err = workingLean(leanCmd, loopWork, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe := `import LawModel
+open ZhexLaw
+
+def showOutcome [ToString α] : Laws.Outcome α → String
+  | .ok value => toString value
+  | .error .integerOverflow => "integer-overflow"
+  | .error .divisionByZero => "division-zero"
+  | .error .invalidShiftCount => "int-shift-count"
+  | .error .depthLimit => "depth-limit"
+
+#eval IO.println (showOutcome («word:sum-to» 0 (-5)))
+#eval IO.println (showOutcome («word:sum-to» 0 0))
+#eval IO.println (showOutcome («word:sum-to» 0 10))
+`
+		writeLawFixture(t, loopWork, "ProbeLoop.lean", probe)
+		var leanOut bytes.Buffer
+		if err := runLean(leanCmd, loopWork, &leanOut, "ProbeLoop.lean"); err != nil {
+			t.Fatalf("ProbeLoop.lean failed: %v\n%s", err, leanOut.String())
+		}
+		var zout bytes.Buffer
+		if err := lang.Run("loop-check.zhex", waveDSrc+"\nprint(sum-to(-5))\nprint(sum-to(0))\nprint(sum-to(10))\n", strings.NewReader(""), &zout); err != nil {
+			t.Fatalf("Zhex loop check failed: %v", err)
+		}
+		if leanOut.String() != zout.String() || zout.String() != "0\n0\n45\n" {
+			t.Fatalf("loop mismatch: Lean=%q Zhex=%q", leanOut.String(), zout.String())
+		}
+	})
 	t.Run("changed implementation or precondition", func(t *testing.T) {
 		writeLawFixture(t, project, "math.zhex", strings.Replace(math, "else\n        n", "else\n        0", 1))
 		output, log, err := invoke(t, absArgs, "abs-law.zhex", "AbsProof.lean")

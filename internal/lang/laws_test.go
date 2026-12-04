@@ -160,3 +160,59 @@ word exp(n: Int, r: Bool) -> Bool
 		}
 	}
 }
+
+func TestExportLeanLawLoopsAndVarBindings(t *testing.T) {
+	const src = `word sum-evens(n: Int) -> Int
+    var total = 0
+    var count = 0
+    for i in range(0, n)
+        if i % 2 == 0
+            total = total + i
+            count = count + 1
+    total + count
+
+word req(n: Int) -> Bool
+    n >= 0 and n <= 100
+
+word exp(n: Int, r: Int) -> Bool
+    r >= 0
+`
+	p, err := Compile("loop-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := p.ExportLeanLaw(Law{Word: "sum-evens", Requires: "req", Expects: "exp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Laws.forRange",
+		"Laws.rem",
+		"Laws.add",
+	} {
+		if !strings.Contains(model, want) {
+			t.Errorf("missing %q in export:\n%s", want, model)
+		}
+	}
+
+	// Unbounded while loops remain explicitly rejected.
+	const whileSrc = `word spin(n: Int) -> Int
+    var x = n
+    while x > 0
+        x = x - 1
+    x
+
+word req(n: Int) -> Bool
+    true
+
+word exp(n: Int, r: Int) -> Bool
+    r == 0
+`
+	wp, err := Compile("while-law.zhex", whileSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wp.ExportLeanLaw(Law{Word: "spin", Requires: "req", Expects: "exp"}); err == nil || !strings.Contains(err.Error(), `statement "while"`) {
+		t.Fatalf("expected while rejection, got: %v", err)
+	}
+}
