@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Development tools: experimental Zhex Laws checks proofs in Lean for the signed 128-bit interpreter model (#255), including scalar words, records with `Int` and `Bool` fields, and scalar Options. `just laws` uses Lean 4.36.0 to check example proofs, project manifests, and proof rejections. `just laws-targets` compares sampled interpreter, native, and Browser Wasm execution. The website guide documents setup, proof authoring, and external project use.
 - Development tools: canonical source formatting and LSP support ship — `zhex fmt [-w|--write] [--check] [path...]` formats Zhex source canonically (stdin to stdout, in-place `-w`/`--write`, or `--check` verification), and `zhex lsp` serves the Language Server Protocol over stdio with live checker diagnostics (catalog codes and learn URLs), hover signatures and `##` doc comments, go-to-definition across sibling modules, document symbols, completions, and formatting; Vim/Neovim sets `formatprg=zhex fmt`, and Neovim, Zed, and VS Code setup snippets are documented in `docs/editors.md` (#9, items 1 & 2).
 - Language: one-line `|>` flows work inside expression-bounded positions — `|>` stays a separator with no operator precedence, now allowed after `return` (`return x |> f |> ok`), inside grouping parentheses `(x |> f)` (composing with operators, conditions, literals, indexes, and nested flows), and as direct parenthesized call arguments (`f(a |> g, b |> h)` and named record fields `Rec(x: a |> g)`); unparenthesized pipes in operators, conditions, literals, indexes, or headers stay `flow-location` with a parenthesizing hint, multi-line block `flow` forms stay statement-level only, nested flow cursors are preserved in both the native Go and WebAssembly compilers, and the tree-sitter grammar and docs match (#241).
 - Collections: list slicing ships — `xs[start:end]` (with optional omitted bounds `xs[:end]`, `xs[start:]`, `xs[:]`) and `list.slice(list, start[, end])` return a fresh shallow `List<T>` copy of the half-open `[start, end)` range with negative bounds counting from the end (`-k` -> `length - k`) and silent total clamping to `[0, length]` (empty `List<T>` when `start >= end`, no `try`/`catch`, safe during active iteration, `List<T>` only, slice assignment rejected at check time, `text.slice` unchanged), carried across the interpreter, native Go compiler, and WebAssembly compiler (#247).
@@ -129,6 +130,7 @@ Grow the language's reach: funding. This is the proposed order; each step needs 
 
 These are directions to explore. Their order and implementation remain open, and there are no delivery dates yet.
 
+- Language design: compare a block-local operand stack with named bindings using the Markdown table-of-contents example (#265).
 - Rich values: generic records and words, and user-defined error types with readable operations and formatting.
 - Application libraries: grow through small CLI, HTML-processing, web-server, game, and database experiments.
 - Development tools: published editor packages as the syntax settles (#9).

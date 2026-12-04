@@ -187,6 +187,8 @@ See the [test catalog](docs/tests.md) to find the executable specification for e
 
 ## Development commands
 
+Zhex Laws proof checking requires Lean 4.36.0, pinned in [`laws/lean-toolchain`](laws/lean-toolchain). With [Elan](https://github.com/leanprover/elan) installed, run `elan toolchain install leanprover/lean4:v4.36.0`, then `just laws` to check the examples. Run `go run ./tools/laws -project laws/examples/laws.json` to try the project manifest workflow used in CI. With Node and `wasm-tools`, `just laws-targets` also checks sampled native and Browser WebAssembly behavior. Regular Zhex development works without Lean. See the [Laws guide](site/src/content/docs/laws.md) for setup and usage.
+
 With [just](https://just.systems/man/en/) installed, run `just` to list the project's commands:
 
 ```sh
