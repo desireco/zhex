@@ -237,7 +237,9 @@ go run ./tools/laws -word nonnegative -requires option-requires -expects option-
 
 ## Supported Zhex code
 
-Start with small words over `Int` and `Bool` using comparisons, conditions, checked subtraction, immutable locals, and nonrecursive calls. Records may have `Int` and `Bool` fields, with field access and constructors that supply every field positionally. Options may contain `Int` or `Bool`. The generated theorem restricts input integers to Zhex's range, including record fields and the payload of `Some`.
+Start with small words over `Int` and `Bool` using comparisons, boolean operators (`and`, `or`, `not`), checked arithmetic (`+`, `-`, `*`, `/`, `%`, and `int.mod-floor`, modeling overflow and division by zero), immutable locals (`let`, including `let x = if ...`), top-level `const` values, `if`/`else`, and nonrecursive calls. Records may have `Int` and `Bool` fields, with field access, positional or named constructors, and omitted trailing defaults; emitted Lean structures derive `DecidableEq` and `Repr`. Options may contain `Int` or `Bool` with tail `match` expressions. The generated theorem restricts input integers to Zhex's range, including record fields and the payload of `Some`.
+
+The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash, and keeps project manifest paths scoped inside the manifest directory.
 
 Collections, nested record fields, general choice types, `Result` and `try`/`catch`, file and console I/O, general loops, and recursion fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
 
