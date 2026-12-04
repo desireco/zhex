@@ -1,4 +1,4 @@
-package main
+package laws
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	embeddedlaws "zhex/laws"
 )
 
 // The runner owns this statement and checks its proof after importing the
@@ -20,12 +22,14 @@ import (
 //go:embed Verify.lean
 var verifyLean []byte
 
-type verifyOptions struct {
-	keepArtifacts bool
-	report        string
+// VerifyOptions controls artifact retention and report formatting.
+type VerifyOptions struct {
+	KeepArtifacts bool
+	Report        string
 }
 
-type lawReport struct {
+// LawReport records the outcome of checking or exporting a single law.
+type LawReport struct {
 	Name      string   `json:"name,omitempty"`
 	Target    string   `json:"target"`
 	Toolchain string   `json:"toolchain,omitempty"`
@@ -35,21 +39,31 @@ type lawReport struct {
 	Error     string   `json:"error,omitempty"`
 }
 
-func verifyLaw(library, proof, model, target string, opts verifyOptions, output, diagnostics io.Writer) (lawReport, error) {
-	rep := lawReport{Target: target, Status: "failed"}
+func loadLibrary(library string) (toolchain string, semantics []byte, err error) {
+	if library == "" {
+		return strings.TrimSpace(embeddedlaws.Toolchain), embeddedlaws.Model, nil
+	}
 	pin, err := os.ReadFile(filepath.Join(library, "lean-toolchain"))
 	if err != nil {
-		rep.Error = err.Error()
-		return rep, err
+		return "", nil, err
 	}
-	toolchain := strings.TrimSpace(string(pin))
-	rep.Toolchain = toolchain
-	lean, err := pinnedLean(toolchain)
+	semantics, err = os.ReadFile(filepath.Join(library, "Laws.lean"))
+	if err != nil {
+		return "", nil, err
+	}
+	return strings.TrimSpace(string(pin)), semantics, nil
+}
+
+// VerifyLaw checks a Lean proof file against an exported LawModel.
+func VerifyLaw(library, proof, model, target string, opts VerifyOptions, output, diagnostics io.Writer) (LawReport, error) {
+	rep := LawReport{Target: target, Status: "failed"}
+	toolchain, semantics, err := loadLibrary(library)
 	if err != nil {
 		rep.Error = err.Error()
 		return rep, err
 	}
-	semantics, err := os.ReadFile(filepath.Join(library, "Laws.lean"))
+	rep.Toolchain = toolchain
+	lean, err := PinnedLean(toolchain)
 	if err != nil {
 		rep.Error = err.Error()
 		return rep, err
@@ -64,16 +78,16 @@ func verifyLaw(library, proof, model, target string, opts verifyOptions, output,
 		rep.Error = err.Error()
 		return rep, err
 	}
-	if !opts.keepArtifacts {
+	if !opts.KeepArtifacts {
 		defer os.RemoveAll(work)
 	}
-	lean, err = workingLean(lean, work, toolchain)
+	lean, err = WorkingLean(lean, work, toolchain)
 	if err != nil {
 		_ = os.RemoveAll(work)
 		rep.Error = err.Error()
 		return rep, err
 	}
-	if opts.keepArtifacts {
+	if opts.KeepArtifacts {
 		rep.Artifacts = work
 		fmt.Fprintf(diagnostics, "Lean artifacts: %s\n", work)
 	}
@@ -114,7 +128,7 @@ func verifyLaw(library, proof, model, target string, opts verifyOptions, output,
 		if file.name == "Verify" {
 			sink = io.MultiWriter(diagnostics, &verifyLog)
 		}
-		if err := runLean(lean, work, sink, "-o", file.name+".olean", file.name+".lean"); err != nil {
+		if err := RunLean(lean, work, sink, "-o", file.name+".olean", file.name+".lean"); err != nil {
 			err = fmt.Errorf("laws: checking %s.lean: %w", file.name, err)
 			rep.Error = err.Error()
 			return rep, err
@@ -122,7 +136,7 @@ func verifyLaw(library, proof, model, target string, opts verifyOptions, output,
 	}
 	rep.Status = "verified"
 	rep.Axioms = parseProofAxioms(verifyLog.String())
-	if opts.report == "json" {
+	if opts.Report == "json" {
 		data, _ := json.Marshal(rep)
 		_, err = fmt.Fprintln(output, string(data))
 		return rep, err
@@ -146,7 +160,7 @@ func cachedLawsOlean(lean []string, toolchain string, semantics []byte, diagnost
 	if err := os.WriteFile(filepath.Join(buildDir, "Laws.lean"), semantics, 0600); err != nil {
 		return nil, err
 	}
-	if err := runLean(lean, buildDir, diagnostics, "-o", "Laws.olean", "Laws.lean"); err != nil {
+	if err := RunLean(lean, buildDir, diagnostics, "-o", "Laws.olean", "Laws.lean"); err != nil {
 		return nil, fmt.Errorf("laws: checking Laws.lean: %w", err)
 	}
 	data, err := os.ReadFile(filepath.Join(buildDir, "Laws.olean"))
@@ -182,7 +196,8 @@ func parseProofAxioms(log string) []string {
 	return nil
 }
 
-func runLean(lean []string, directory string, log io.Writer, args ...string) error {
+// RunLean invokes Lean with LEAN_PATH set to directory.
+func RunLean(lean []string, directory string, log io.Writer, args ...string) error {
 	commandArgs := append(append([]string(nil), lean[1:]...), args...)
 	cmd := exec.Command(lean[0], commandArgs...)
 	cmd.Dir = directory
@@ -191,7 +206,8 @@ func runLean(lean []string, directory string, log io.Writer, args ...string) err
 	return cmd.Run()
 }
 
-func pinnedLean(toolchain string) ([]string, error) {
+// PinnedLean resolves the command to run the pinned Lean toolchain.
+func PinnedLean(toolchain string) ([]string, error) {
 	version, ok := strings.CutPrefix(toolchain, "leanprover/lean4:v")
 	if !ok || version == "" || strings.ContainsAny(version, " \r\n\t") {
 		return nil, fmt.Errorf("laws: invalid Lean toolchain %q", toolchain)
@@ -205,9 +221,10 @@ func pinnedLean(toolchain string) ([]string, error) {
 	return nil, fmt.Errorf("laws: Lean %s is required for proof checking; install %s with Elan", version, toolchain)
 }
 
-func checkLeanVersion(lean []string, work, toolchain string) error {
+// CheckLeanVersion verifies that lean reports the pinned toolchain version.
+func CheckLeanVersion(lean []string, work, toolchain string) error {
 	var output bytes.Buffer
-	if err := runLean(lean, work, &output, "--version"); err != nil {
+	if err := RunLean(lean, work, &output, "--version"); err != nil {
 		return fmt.Errorf("laws: cannot start pinned Lean %s: %w\n%s", toolchain, err, output.String())
 	}
 	version := strings.TrimPrefix(toolchain, "leanprover/lean4:v")
@@ -217,8 +234,9 @@ func checkLeanVersion(lean []string, work, toolchain string) error {
 	return nil
 }
 
-func workingLean(preferred []string, work, toolchain string) ([]string, error) {
-	err := checkLeanVersion(preferred, work, toolchain)
+// WorkingLean confirms the preferred Lean command matches toolchain, falling back to a direct lean binary.
+func WorkingLean(preferred []string, work, toolchain string) ([]string, error) {
+	err := CheckLeanVersion(preferred, work, toolchain)
 	if err == nil {
 		return preferred, nil
 	}
@@ -226,7 +244,7 @@ func workingLean(preferred []string, work, toolchain string) ([]string, error) {
 	// Check that executable under the same conditions before rejecting the pin.
 	if len(preferred) > 1 {
 		if direct, lookupErr := exec.LookPath("lean"); lookupErr == nil {
-			if checkLeanVersion([]string{direct}, work, toolchain) == nil {
+			if CheckLeanVersion([]string{direct}, work, toolchain) == nil {
 				return []string{direct}, nil
 			}
 		}

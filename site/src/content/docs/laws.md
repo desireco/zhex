@@ -64,16 +64,16 @@ The program prints `true`. The precondition runs before `math.abs`, so you can c
 
 ## Check the absolute value proof
 
-Build and run the experimental tool from the root of a Zhex checkout. Set `law_project` to the directory where you put `math.zhex` and `abs-law.zhex` above. The example proof lives in [AbsProof.lean](https://github.com/desireco/zhex/blob/main/laws/examples/AbsProof.lean).
+Run `zhex laws` directly from any directory — the `Laws` Lean model and toolchain pin are embedded in the `zhex` binary. Set `law_project` to the directory where you put `math.zhex` and `abs-law.zhex` above. The example proof lives in [AbsProof.lean](https://github.com/desireco/zhex/blob/main/laws/examples/AbsProof.lean).
 
 ```sh
 law_project=/path/to/your/program
-go run ./tools/laws -word math.abs \
+zhex laws -word math.abs \
   -requires abs-requires -expects abs-expects \
   -proof laws/examples/AbsProof.lean "$law_project/abs-law.zhex"
 ```
 
-The tool prints `Verified math.abs` with the Lean toolchain and interpreter profile. It also reports the proof's axioms and the temporary directory containing `LawModel.lean`, `Proof.lean`, and `Verify.lean`. You can omit `-proof` to print the generated model and theorem without checking a proof.
+The command prints `Verified math.abs` with the Lean toolchain and interpreter profile, and reports the proof's axioms. Temporary Lean build directories are cleaned up automatically unless you pass `-keep-artifacts` to inspect `LawModel.lean`, `Proof.lean`, and `Verify.lean`. Omit `-proof` to print the generated model and theorem without invoking Lean.
 
 ## How proof checking works
 
@@ -111,12 +111,12 @@ word clamp-expects(count: Int, answer: Int) -> Bool
 3. Pass your Lean file with `-proof` to check the theorem. Read the report for the target and proof assumptions, then run it again after changing the implementation, its imports, or the law.
 
 ```sh
-go run ./tools/laws -word counts.clamp-count \
+zhex laws -word counts.clamp-count \
   -requires clamp-requires -expects clamp-expects \
   -proof laws/examples/CountProof.lean "$law_project/count-law.zhex"
 ```
 
-This reports `Verified counts.clamp-count`. The runner finds sibling Zhex modules relative to `count-law.zhex`, so the program can live outside the Zhex checkout. The examples use proof files from the checkout, but `-proof` also accepts a path to your own Lean file.
+This reports `Verified counts.clamp-count`. `zhex laws` finds sibling Zhex modules relative to `count-law.zhex`, so your program can live anywhere on disk without a Zhex checkout. The examples use proof files from the repo, and `-proof` accepts a path to your own Lean file.
 
 If an operation falls outside the supported subset, the exporter reports the offending source location. If Lean cannot establish a law, check the generated theorem, the input assumptions, and the proof. A failed proof alone does not establish that the law is false. For an arithmetic disagreement, run the same input in Zhex and compare its value or diagnostic with the modeled outcome. An axiom rejection means the proof depends on a premise outside the allowed set, even if that dependency is indirect.
 
@@ -139,17 +139,16 @@ Put a `laws.json` file in your program with one entry per law. Give each law a u
 }
 ```
 
-Keep a checkout of Zhex and install the Lean version pinned by that checkout. Build the runner from the Zhex checkout, then invoke it from your program or CI job. `-library` points to the matching `laws/` directory and lets you run the binary from any directory.
+Install `zhex` and the pinned Lean toolchain, then run `zhex laws` from your project directory (it reads `./laws.json` automatically when present, or pass `-project <path>`):
 
 ```sh
-zhex_checkout=/path/to/zhex
-law_project=/path/to/your/program
-(cd "$zhex_checkout" && go build -o "$law_project/zhex-laws" ./tools/laws)
-cd "$law_project"
-./zhex-laws -library "$zhex_checkout/laws" -project laws.json
+cd /path/to/your/program
+zhex laws
+# or explicitly:
+zhex laws -project laws.json -report=json
 ```
 
-To try this in the Zhex checkout, run `go run ./tools/laws -project laws/examples/laws.json`. The output includes `Law "clamp-count": Verified counts.clamp-count` and ends with `Verified 1 project law`. The runner validates the whole manifest before starting, checks proofs in manifest order, reports each failed law, and exits nonzero if any fail. Use this command in CI on trusted proof sources, since Lean proof files can execute Lean commands.
+To try the repo example, run `zhex laws -project laws/examples/laws.json` (or `go run ./tools/laws -project laws/examples/laws.json`). The output includes `Law "clamp-count": Verified counts.clamp-count` and ends with `Verified 1 project law`. The runner validates the whole manifest before starting, checks proofs in manifest order, reports each failed law, and exits nonzero if any fail. Use this command in CI on trusted proof sources, since Lean proof files can execute Lean commands.
 
 ## Prove laws about records and options
 
@@ -185,7 +184,7 @@ word normalize-expects(limit: record-limits.Limit, answer: record-limits.Limit) 
 Run the checked example from the Zhex checkout. [RecordProof.lean](https://github.com/desireco/zhex/blob/main/laws/examples/RecordProof.lean) proves each branch separately.
 
 ```sh
-go run ./tools/laws -word record-limits.normalize \
+zhex laws -word record-limits.normalize \
   -requires normalize-requires -expects normalize-expects \
   -proof laws/examples/RecordProof.lean laws/examples/record-law.zhex
 ```
@@ -231,7 +230,7 @@ word option-expects(value: Option<Int>, answer: Option<Int>) -> Bool
 [RecordOptionProof.lean](https://github.com/desireco/zhex/blob/main/laws/examples/RecordOptionProof.lean) uses Lean's `cases` tactic to examine both Option cases. It then splits the `Some` case by the sign of the input.
 
 ```sh
-go run ./tools/laws -word nonnegative -requires option-requires -expects option-expects \
+zhex laws -word nonnegative -requires option-requires -expects option-expects \
   -proof laws/examples/RecordOptionProof.lean laws/examples/record-option-law.zhex
 ```
 

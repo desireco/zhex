@@ -1,4 +1,4 @@
-package main
+package laws
 
 import (
 	"bytes"
@@ -16,45 +16,48 @@ import (
 	"zhex/internal/lang"
 )
 
-type projectLaw struct {
-	name, source, proof string
-	selected            lang.Law
+// ProjectLaw describes one entry in a laws.json manifest.
+type ProjectLaw struct {
+	Name, Source, Proof string
+	Selected            lang.Law
 }
 
-type projectReport struct {
-	Laws     []lawReport `json:"laws"`
+// ProjectReport summarizes verification across a laws.json manifest.
+type ProjectReport struct {
+	Laws     []LawReport `json:"laws"`
 	Verified int         `json:"verified"`
 	Failed   int         `json:"failed"`
 }
 
-func runProject(path, library string, opts verifyOptions, output, diagnostics io.Writer) error {
-	laws, err := readProject(path)
+// RunProject checks every law listed in a laws.json manifest.
+func RunProject(path, library string, opts VerifyOptions, output, diagnostics io.Writer) error {
+	laws, err := ReadProject(path)
 	if err != nil {
 		return fmt.Errorf("laws: project %q: %w", path, err)
 	}
 	var failures []error
-	summary := projectReport{Laws: make([]lawReport, 0, len(laws))}
+	summary := ProjectReport{Laws: make([]LawReport, 0, len(laws))}
 	innerOpts := opts
-	innerOpts.report = "text"
+	innerOpts.Report = "text"
 	for _, law := range laws {
-		fmt.Fprintf(diagnostics, "Checking law %q\n", law.name)
+		fmt.Fprintf(diagnostics, "Checking law %q\n", law.Name)
 		var result bytes.Buffer
-		rep, err := runLaw(law.source, law.selected, library, law.proof, innerOpts, &result, diagnostics)
-		rep.Name = law.name
+		rep, err := RunLaw(law.Source, law.Selected, library, law.Proof, innerOpts, &result, diagnostics)
+		rep.Name = law.Name
 		summary.Laws = append(summary.Laws, rep)
 		if err != nil {
 			summary.Failed++
-			failures = append(failures, fmt.Errorf("law %q: %w", law.name, err))
+			failures = append(failures, fmt.Errorf("law %q: %w", law.Name, err))
 			continue
 		}
 		summary.Verified++
-		if opts.report != "json" {
-			if _, err := fmt.Fprintf(output, "Law %q: %s", law.name, result.String()); err != nil {
+		if opts.Report != "json" {
+			if _, err := fmt.Fprintf(output, "Law %q: %s", law.Name, result.String()); err != nil {
 				return err
 			}
 		}
 	}
-	if opts.report == "json" {
+	if opts.Report == "json" {
 		data, _ := json.Marshal(summary)
 		if _, err := fmt.Fprintln(output, string(data)); err != nil {
 			return err
@@ -75,7 +78,8 @@ func runProject(path, library string, opts verifyOptions, output, diagnostics io
 	return err
 }
 
-func readProject(path string) ([]projectLaw, error) {
+// ReadProject parses and validates a laws.json manifest.
+func ReadProject(path string) ([]ProjectLaw, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -95,7 +99,7 @@ func readProject(path string) ([]projectLaw, error) {
 	if err := json.Unmarshal(manifest["laws"], &entries); err != nil || len(entries) == 0 {
 		return nil, fmt.Errorf("manifest field %q must be a non-empty array", "laws")
 	}
-	laws := make([]projectLaw, 0, len(entries))
+	laws := make([]ProjectLaw, 0, len(entries))
 	names := make(map[string]struct{}, len(entries))
 	directory := filepath.Dir(path)
 	for i, entry := range entries {
@@ -103,17 +107,17 @@ func readProject(path string) ([]projectLaw, error) {
 		if err != nil {
 			return nil, fmt.Errorf("law %d: %w", i+1, err)
 		}
-		if _, exists := names[law.name]; exists {
-			return nil, fmt.Errorf("law %d: duplicate law name %q", i+1, law.name)
+		if _, exists := names[law.Name]; exists {
+			return nil, fmt.Errorf("law %d: duplicate law name %q", i+1, law.Name)
 		}
-		names[law.name] = struct{}{}
+		names[law.Name] = struct{}{}
 		laws = append(laws, law)
 	}
 	return laws, nil
 }
 
-func readProjectLaw(data []byte, directory string) (projectLaw, error) {
-	var law projectLaw
+func readProjectLaw(data []byte, directory string) (ProjectLaw, error) {
+	var law ProjectLaw
 	object, err := manifestObject(data, "law", "name", "source", "word", "requires", "expects", "proof")
 	if err != nil {
 		return law, err
@@ -122,28 +126,28 @@ func readProjectLaw(data []byte, directory string) (projectLaw, error) {
 		name  string
 		value *string
 	}{
-		{"name", &law.name},
-		{"source", &law.source},
-		{"word", &law.selected.Word},
-		{"requires", &law.selected.Requires},
-		{"expects", &law.selected.Expects},
-		{"proof", &law.proof},
+		{"name", &law.Name},
+		{"source", &law.Source},
+		{"word", &law.Selected.Word},
+		{"requires", &law.Selected.Requires},
+		{"expects", &law.Selected.Expects},
+		{"proof", &law.Proof},
 	}
 	for _, field := range fields {
 		if err := json.Unmarshal(object[field.name], field.value); err != nil || strings.TrimSpace(*field.value) == "" {
 			return law, fmt.Errorf("field %q must be a non-empty string", field.name)
 		}
 	}
-	if strings.TrimSpace(law.name) != law.name || strings.ContainsFunc(law.name, unicode.IsControl) {
-		return law, fmt.Errorf("law name %q must have no surrounding space or control characters", law.name)
+	if strings.TrimSpace(law.Name) != law.Name || strings.ContainsFunc(law.Name, unicode.IsControl) {
+		return law, fmt.Errorf("law name %q must have no surrounding space or control characters", law.Name)
 	}
-	law.source, err = projectFile(directory, law.source, ".zhex")
+	law.Source, err = projectFile(directory, law.Source, ".zhex")
 	if err != nil {
-		return law, fmt.Errorf("source for %q: %w", law.name, err)
+		return law, fmt.Errorf("source for %q: %w", law.Name, err)
 	}
-	law.proof, err = projectFile(directory, law.proof, ".lean")
+	law.Proof, err = projectFile(directory, law.Proof, ".lean")
 	if err != nil {
-		return law, fmt.Errorf("proof for %q: %w", law.name, err)
+		return law, fmt.Errorf("proof for %q: %w", law.Name, err)
 	}
 	return law, nil
 }
