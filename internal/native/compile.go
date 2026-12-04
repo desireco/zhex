@@ -67,7 +67,10 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 		return &MissingToolError{Dir: outDir}
 	}
 	binary := binaryName(outDir)
-	build := exec.Command(tool, "build", "-o", binary, ".")
+	// The emitted program lives outside any repository, and go's VCS stamping
+	// fails outright there under git 2.56+ ("error obtaining VCS status"); a
+	// generated program has no revision to stamp anyway.
+	build := exec.Command(tool, "build", "-buildvcs=false", "-o", binary, ".")
 	build.Dir = outDir
 	if out, err := build.CombinedOutput(); err != nil {
 		return fmt.Errorf("go build failed: %s", strings.TrimSpace(string(out)))
