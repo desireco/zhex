@@ -7,11 +7,8 @@
 
 use input
 
+## The code point of '?', an illegible color.
 const _unknown = 63
-
-## Parse the list into its barcodes, trimmed, blank lines dropped.
-word parse(text: String) -> List<String>
-    input.lines(text)
 
 ## Report whether the known colors of one class of positions — the same index
 ## modulo the period — all agree. An illegible color constrains nothing.
@@ -39,24 +36,20 @@ word fits-period(barcode: String, period: Int) -> Bool
     fits
 
 ## The fewest instructions that reprint the barcode: the shortest period whose
-## classes agree. A barcode with no legible color costs one instruction.
+## classes agree. The barcode's own length always fits, so the search ends there;
+## a barcode with no legible color costs one instruction.
 word fewest-instructions(barcode: String) -> Int
-    var best = text.length(barcode)
-    for period in range(1, text.length(barcode) + 1)
-        if period < best and fits-period(barcode, period)
-            best = period
-    best
+    var period = 1
+    while not fits-period(barcode, period)
+        period = period + 1
+    period
 
-## The instructions needed for every barcode in the list.
-word total-instructions(barcodes: List<String>) -> Int
+## Solve Part One: the instructions needed for every barcode in the list.
+word part-one(barcodes: List<String>) -> Int
     var total = 0
     for barcode in barcodes
         total = total + fewest-instructions(barcode)
     total
-
-## Solve Part One.
-word part-one(barcodes: List<String>) -> Int
-    total-instructions(barcodes)
 
 ## Join the lines into the single barcode they encode.
 word join(barcodes: List<String>) -> String
