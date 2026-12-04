@@ -267,7 +267,7 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 	}
 	root := "."
 	if path != "" {
-		root = path
+		root = resolveTestPath(path)
 	}
 	info, err := os.Stat(root)
 	if err != nil {
@@ -454,6 +454,29 @@ func diffSnapshots(prev, curr map[string]fileStamp) []string {
 	}
 	sort.Strings(changed)
 	return changed
+}
+
+// resolveTestPath infers .test.zhex (or .zhex for doctest files / *.test
+// stems) when the user omits the extension and no exact file or folder exists.
+func resolveTestPath(path string) string {
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	if strings.HasSuffix(path, ".zhex") {
+		return path
+	}
+	if strings.HasSuffix(path, ".test") {
+		if info, err := os.Stat(path + ".zhex"); err == nil && !info.IsDir() {
+			return path + ".zhex"
+		}
+		return path
+	}
+	for _, suffix := range []string{".test.zhex", ".zhex"} {
+		if info, err := os.Stat(path + suffix); err == nil && !info.IsDir() {
+			return path + suffix
+		}
+	}
+	return path
 }
 
 // discoverTestFiles collects the *.test.zhex files under root and the plain

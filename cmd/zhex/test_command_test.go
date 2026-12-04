@@ -530,3 +530,28 @@ func TestTestCommandWatchCurrentDirVsRecursive(t *testing.T) {
 		t.Fatalf("recursive watch exit code = %d, want 0", code)
 	}
 }
+
+func TestTestCommandInfersTestZhexExtension(t *testing.T) {
+	dir := t.TempDir()
+	writeZhex(t, dir, "day03.zhex", "word double(n: Int) -> Int\n    n * 2\n")
+	testFile := writeZhex(t, dir, "day03.test.zhex", "use day03\n\nword test-double()\n    check.equal(day03.double(3), 6)\n")
+
+	// Bare stem prefers .test.zhex even when .zhex also exists.
+	code, out, diag := runZhexTest(t, []string{"test", filepath.Join(dir, "day03")})
+	if code != 0 || diag != "" || !strings.Contains(out, "PASS "+testFile+" :: test-double") {
+		t.Fatalf("bare stem: code=%d out=%q diag=%q", code, out, diag)
+	}
+
+	// .test stem also resolves .test.zhex.
+	code, out, diag = runZhexTest(t, []string{"test", filepath.Join(dir, "day03.test")})
+	if code != 0 || diag != "" || !strings.Contains(out, "PASS "+testFile+" :: test-double") {
+		t.Fatalf(".test stem: code=%d out=%q diag=%q", code, out, diag)
+	}
+
+	// Bare stem with only a .zhex file falls back to doctests on .zhex.
+	docFile := writeZhex(t, dir, "onlydoc.zhex", "## > inc(2)\n## 3\nword inc(n: Int) -> Int\n    n + 1\n")
+	code, out, diag = runZhexTest(t, []string{"test", filepath.Join(dir, "onlydoc")})
+	if code != 0 || diag != "" || !strings.Contains(out, "PASS "+docFile) {
+		t.Fatalf("doctest fallback: code=%d out=%q diag=%q", code, out, diag)
+	}
+}

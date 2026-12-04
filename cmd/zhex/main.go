@@ -135,6 +135,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
+	file = resolveRunFile(file)
 	if strings.HasSuffix(file, ".test.zhex") && os.Getenv("ZHEX_INTERNAL_LEGACY_TEST") != "1" {
 		fmt.Fprintf(diagnostics, "%s is a test file; run it with:\n  zhex test %s\n", file, file)
 		return 2
@@ -184,6 +185,20 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func resolveRunFile(path string) string {
+	if strings.HasSuffix(path, ".zhex") {
+		return path
+	}
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	candidate := path + ".zhex"
+	if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+		return candidate
+	}
+	return path
 }
 
 func parseHeartbeatDuration(raw string) (time.Duration, bool) {

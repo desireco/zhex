@@ -1056,6 +1056,30 @@ func TestRunCommandTraceModesAndProfile(t *testing.T) {
 	}
 }
 
+func TestRunInfersZhexExtension(t *testing.T) {
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "hello.zhex")
+	if err := os.WriteFile(prog, []byte("print(\"hi\")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stem := filepath.Join(dir, "hello")
+	var out, diag bytes.Buffer
+	if code := run([]string{"run", stem}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "hi\n" || diag.Len() != 0 {
+		t.Fatalf("run %s: code=%d out=%q err=%q", stem, code, out.String(), diag.String())
+	}
+
+	// Missing .zhex on a .test stem still hits the test-file guard.
+	testFile := filepath.Join(dir, "hello.test.zhex")
+	if err := os.WriteFile(testFile, []byte("word test-ok()\n    check.true(true)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", filepath.Join(dir, "hello.test")}, strings.NewReader(""), &out, &diag); code != 2 || !strings.Contains(diag.String(), "zhex test "+testFile) {
+		t.Fatalf("run hello.test: code=%d out=%q err=%q", code, out.String(), diag.String())
+	}
+}
+
 func TestRunRejectsTestFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "sample.test.zhex")
 	if err := os.WriteFile(file, []byte("word test-one()\n    check.true(true)\n"), 0o644); err != nil {
