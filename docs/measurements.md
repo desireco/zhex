@@ -134,3 +134,17 @@ Five-run median wall time on `aoc/2026/day03.zhex` against `aoc/2026/data/day03.
 - `--trace=words` cuts full-trace wall time roughly in half by dropping `binding` events; `--trace=count` stays within 16% of plain execution while counting every word, built-in, and binding.
 - Default runs (`--trace` and `--profile` off) keep the `nil`-pointer fast path with zero overhead.
 - `--heartbeat=1s` (Wave 2, #256): 2765.7 ms median vs 2740.7 ms plain (**+0.9%**, lock-free atomics, zero allocations per call).
+
+## Day 3, profile-guided (2026-12-03)
+
+The first program optimized with the tools above. `zhex bench aoc/2026/day03.zhex --stdin aoc/2026/data/day03.txt -n 7`, seven-run medians, before and after benched back to back in one session (the machine's run-to-run drift is larger than the profiler's overhead, so single runs are not comparable):
+
+| version | median | min | what changed |
+|---|---:|---:|---|
+| committed before | 2272.5 ms | 2194.8 ms | — |
+| first pass | ~2560 ms* | ~2310 ms* | `text.code-at` in `is-tree` (0 allocs, was 48k), index loops instead of `list.slice` in both pair loops, the second corner computed only when the first is a tree |
+| key-space corners | 1283.3 ms | 1129.8 ms | a tree carries `k = y·stride + x` and its turned twin `r = x·stride − y`, so the other corners of the square on diagonal a–b are `(ka + kb + rb − ra)/2` and `(ka + kb − rb + ra)/2` |
+
+\* benched in a different session than the other two rows; the first pass's `--profile` self time for `count-diagonals` fell 32%, the key-space form another 34%.
+
+What the tools said, in order: `--profile` put 95% of the run in `count-diagonals`' own body (3.31 s of 3.49 s self) with `set.contains` at only 0.18 s for 768k calls — the arithmetic, not the lookups, was the cost; `--cost` flagged the two `list.slice`-in-loop allocations and the `text.slice`-per-read; the call count stayed at 935,689 throughout, so the whole gain is per-pair interpreter steps (~45 → ~22). Part one is now ~0.27 s of the 1.3 s run. Off-map corners keep the stride-twice-the-map argument from the first version: the key-space formulas produce exactly `cy·stride + cx`, so a corner outside the map can never share a tree's key.
