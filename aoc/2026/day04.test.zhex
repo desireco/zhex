@@ -1,0 +1,45 @@
+use day04
+use input
+
+word test-parse-drops-blank-lines-and-trims()
+    check.equal(day04.parse(" rgbrgbrgbr \n\n ?rv\n"), ["rgbrgbrgbr", "?rv"])
+
+## A fully readable barcode costs its shortest period.
+word test-readable-barcode()
+    check.equal(day04.fewest-instructions("rgbrgbrgbr"), 3)
+    check.equal(day04.fewest-instructions("rgb"), 3)
+    check.equal(day04.fewest-instructions("rr"), 1)
+    check.equal(day04.fewest-instructions("rv"), 2)
+    check.equal(day04.fewest-instructions("r"), 1)
+
+## An illegible color never constrains the period — but the known colors
+## on either side of it still do.
+word test-illegible-positions()
+    check.equal(day04.fewest-instructions("?rv"), 2)
+    check.equal(day04.fewest-instructions("r?v"), 3)
+    check.equal(day04.fewest-instructions("rv?"), 2)
+    check.equal(day04.fewest-instructions("r?r"), 1)
+    check.equal(day04.fewest-instructions("?"), 1)
+    check.equal(day04.fewest-instructions("?????"), 1)
+
+## The puzzle's examples.
+word test-example-barcodes()
+    check.equal(day04.fewest-instructions("o??v???y"), 5)
+    check.equal(day04.fewest-instructions("??bg?v??"), 4)
+    check.equal(day04.fewest-instructions("??b?????"), 1)
+    check.equal(day04.fewest-instructions("???"), 1)
+
+## Known colors an exact multiple of the period apart must agree.
+word test-conflicts-across-classes()
+    check.equal(day04.fewest-instructions("r?br"), 3)
+    check.equal(day04.fewest-instructions("ro?o"), 2)
+    check.equal(day04.fewest-instructions("rb?b"), 2)
+
+## The answer is the sum over the list.
+word test-example-total()
+    let barcodes = day04.parse("rgbrgbrgbr\n?rv\no??v???y\n??bg?v??\n??b?????\n???\n")
+    check.equal(day04.total-instructions(barcodes), 16)
+    check.equal(day04.part-one(barcodes), 16)
+
+word test-empty-list()
+    check.equal(day04.total-instructions([]), 0)

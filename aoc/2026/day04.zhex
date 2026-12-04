@@ -1,0 +1,67 @@
+# Advent of Code 2026, day 4 — Perilous Pier.
+# https://adventofcode.com/2026/day/4
+# Each line is a barcode over r, o, y, g, b, v with ? where a color is illegible.
+# Part 1: the printer repeats its instructions, so a barcode of length n costs the
+# shortest period L for which the known colors L apart all agree.
+
+use input
+
+const _unknown = 63
+
+## Parse the list into its barcodes, trimmed, blank lines dropped.
+word parse(text: String) -> List<String>
+    input.lines(text)
+
+## Report whether the known colors of one class of positions — the same index
+## modulo the period — all agree. An illegible color constrains nothing.
+word _class-agrees(barcode: String, start: Int, period: Int) -> Bool
+    var first = _unknown
+    var i = start
+    var agrees = true
+    while agrees and i < text.length(barcode)
+        let color = text.code-at(barcode, i)
+        if color != _unknown
+            if first == _unknown
+                first = color
+            elif first != color
+                agrees = false
+        i = i + period
+    agrees
+
+## Report whether repeating instructions of the given length reproduces every
+## known color of the barcode.
+word fits-period(barcode: String, period: Int) -> Bool
+    var fits = true
+    for start in range(0, period)
+        if fits and not _class-agrees(barcode, start, period)
+            fits = false
+    fits
+
+## The fewest instructions that reprint the barcode: the shortest period whose
+## classes agree. A barcode with no legible color costs one instruction.
+word fewest-instructions(barcode: String) -> Int
+    var best = text.length(barcode)
+    for period in range(1, text.length(barcode) + 1)
+        if period < best and fits-period(barcode, period)
+            best = period
+    best
+
+## The instructions needed for every barcode in the list.
+word total-instructions(barcodes: List<String>) -> Int
+    var total = 0
+    for barcode in barcodes
+        total = total + fewest-instructions(barcode)
+    total
+
+## Solve Part One.
+word part-one(barcodes: List<String>) -> Int
+    total-instructions(barcodes)
+
+## Solve Part Two.
+word part-two(barcodes: List<String>) -> Int
+    0
+
+word main()
+    let barcodes = input.lines(input.load())
+    print("Part one: " + part-one(barcodes))
+    print("Part two: " + part-two(barcodes))
