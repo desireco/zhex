@@ -44,12 +44,12 @@ word fewest-instructions(barcode: String) -> Int
         period = period + 1
     period
 
+word add-barcode-cost(total: Int, barcode: String) -> Int
+    total + fewest-instructions(barcode)
+
 ## Solve Part One: the instructions needed for every barcode in the list.
 word part-one(barcodes: List<String>) -> Int
-    var total = 0
-    for barcode in barcodes
-        total = total + fewest-instructions(barcode)
-    total
+    list.fold(barcodes, 0, add-barcode-cost(_, _))
 
 ## Join the lines into the single barcode they encode.
 word join(barcodes: List<String>) -> String
