@@ -1,0 +1,12 @@
+{
+  "laws": [
+    {
+      "name": "clamp-count",
+      "source": "count-law.zhex",
+      "word": "counts.clamp-count",
+      "requires": "clamp-requires",
+      "expects": "clamp-expects",
+      "proof": "CountProof.lean"
+    }
+  ]
+}

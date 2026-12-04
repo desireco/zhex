@@ -1,0 +1,5 @@
+word clamp-count(count: Int) -> Int
+    if count < 0
+        0
+    else
+        count

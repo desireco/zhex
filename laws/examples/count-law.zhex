@@ -1,0 +1,7 @@
+use counts
+
+word clamp-requires(count: Int) -> Bool
+    true
+
+word clamp-expects(count: Int, answer: Int) -> Bool
+    (count < 0 and answer == 0) or (count >= 0 and answer == count)

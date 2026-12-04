@@ -1,0 +1,33 @@
+word nonnegative(value: Option<Int>) -> Option<Int>
+    match value
+        case Option.None
+            Option.None
+        case Option.Some(item)
+            if item < 0
+                Option.None
+            else
+                Option.Some(item)
+
+word is-none(value: Option<Int>) -> Bool
+    match value
+        case Option.None
+            true
+        case _
+            false
+
+word option-requires(value: Option<Int>) -> Bool
+    true
+
+word option-expects(value: Option<Int>, answer: Option<Int>) -> Bool
+    match value
+        case Option.None
+            is-none(answer)
+        case Option.Some(original)
+            if original < 0
+                is-none(answer)
+            else
+                match answer
+                    case Option.Some(item)
+                        item == original
+                    case Option.None
+                        false

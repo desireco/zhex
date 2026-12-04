@@ -1,0 +1,9 @@
+type Limit = record
+    active: Bool
+    remaining: Int
+
+word normalize(limit: Limit) -> Limit
+    if limit.remaining < 0
+        Limit(limit.active, 0)
+    else
+        limit

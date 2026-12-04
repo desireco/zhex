@@ -1,0 +1,10 @@
+use math
+
+word abs-requires(n: Int) -> Bool
+    n != -170141183460469231731687303715884105728
+
+word abs-expects(n: Int, answer: Int) -> Bool
+    if n < 0
+        answer >= 0 and answer == 0 - n
+    else
+        answer == n

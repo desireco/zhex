@@ -1,0 +1,10 @@
+use record-limits
+
+word normalize-requires(limit: record-limits.Limit) -> Bool
+    true
+
+word normalize-expects(limit: record-limits.Limit, answer: record-limits.Limit) -> Bool
+    if limit.remaining < 0
+        answer.active == limit.active and answer.remaining == 0
+    else
+        answer.active == limit.active and answer.remaining == limit.remaining
