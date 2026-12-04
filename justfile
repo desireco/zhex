@@ -7,6 +7,14 @@ test: doctests aoc
     go test ./...
     just build-site
 
+# Check the experimental Zhex Laws proofs and project workflow with pinned Lean.
+laws:
+    ZHEX_TEST_LAWS=1 go test ./tools/laws -run '^TestLean(Laws|Project)$' -count=1 -v
+
+# Compare sampled Laws behavior with native and Browser Wasm execution.
+laws-targets:
+    ZHEX_TEST_LAWS_TARGETS=1 go test ./tools/laws -run '^TestLawBackendConformance$' -count=1 -v
+
 # Verify the bar on the committed tree, then push main — a push publishes the website (GitHub Pages deploys on every push to main).
 publish:
     git diff --quiet || (echo "publish: unstaged changes; commit first" && exit 1)

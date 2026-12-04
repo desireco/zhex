@@ -1,0 +1,49 @@
+name: Zhex Laws
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/laws.yml
+      - examples/modules/math.zhex
+      - go.mod
+      - go.sum
+      - internal/lang/**
+      - internal/native/**
+      - internal/wasm/**
+      - internal/zhexrt/**
+      - justfile
+      - laws/**
+      - site/src/content/docs/laws.md
+      - tools/laws/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  laws:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64 # v1.7.0
+        with:
+          lake-package-directory: laws
+          auto-config: 'false'
+          build: 'false'
+          test: 'false'
+          use-github-cache: 'false'
+      - name: Check reviewed Laws proofs
+        run: ZHEX_TEST_LAWS=1 go test ./tools/laws -run '^TestLean(Laws|Project)$' -count=1 -v
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: wasm-tools
+      - name: Compare native and Browser Wasm behavior
+        run: ZHEX_TEST_LAWS_TARGETS=1 go test ./tools/laws -run '^TestLawBackendConformance$' -count=1 -v
