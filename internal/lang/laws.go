@@ -251,6 +251,17 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		return leanOK(x.text), nil
 	case "string":
 		return leanOK(leanStringLiteral(x.text)), nil
+	case "list":
+		return e.operands(x.args, env, func(values []string) string {
+			return leanOK("([" + strings.Join(values, ", ") + "] : " + e.leanType(x.typ) + ")")
+		})
+	case "index":
+		if _, _, ok := collectionInner(x.left.typ); ok && len(x.args) == 1 && !x.checkedCollection {
+			return e.operands([]*expression{x.left, x.args[0]}, env, func(values []string) string {
+				return "(Laws.listGet " + values[0] + " " + values[1] + ")"
+			})
+		}
+		return "", lawUnsupported(x.pos, "index on %s", x.left.typ)
 	case "try":
 		left, err := e.expression(x.left, env)
 		if err != nil {
@@ -347,6 +358,15 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 				a, b := values[0], values[1]
 				switch x.text {
 				case "+":
+					if x.left.typ == stringType && x.right.typ == stringType {
+						return "(Laws.textConcat " + a + " " + b + ")"
+					}
+					if x.left.typ == stringType && x.right.typ == intType {
+						return "(Laws.textConcat " + a + " (toString " + b + "))"
+					}
+					if x.left.typ == intType && x.right.typ == stringType {
+						return "(Laws.textConcat (toString " + a + ") " + b + ")"
+					}
 					return "(Laws.add " + a + " " + b + ")"
 				case "-":
 					return "(Laws.sub " + a + " " + b + ")"
@@ -512,6 +532,40 @@ func (e *leanLawEmitter) emitBuiltinCall(x *expression, pipedFirst string, env m
 		fn, arity, wrapOK = "Laws.ZError.code", 1, true
 	case "error.message":
 		fn, arity, wrapOK = "Laws.ZError.message", 1, true
+	case "list.length", "array.length":
+		fn, arity = "Laws.listLength", 1
+	case "list.first":
+		if x.checkedCollection {
+			return "", false, nil
+		}
+		fn, arity = "Laws.listFirst", 1
+	case "list.last":
+		if x.checkedCollection {
+			return "", false, nil
+		}
+		fn, arity = "Laws.listLast", 1
+	case "list.slice":
+		if len(x.args) == 2 {
+			fn, arity = "Laws.listSliceFrom", 2
+		} else {
+			fn, arity = "Laws.listSlice", 3
+		}
+	case "list.contains":
+		fn, arity = "Laws.listContains", 2
+	case "text.length":
+		fn, arity = "Laws.textLength", 1
+	case "text.reverse":
+		fn, arity = "Laws.textReverse", 1
+	case "text.contains":
+		fn, arity = "Laws.textContains", 2
+	case "text.starts-with":
+		fn, arity = "Laws.textStartsWith", 2
+	case "text.ends-with":
+		fn, arity = "Laws.textEndsWith", 2
+	case "text.join":
+		fn, arity = "Laws.textJoin", 2
+	case "int.to-string":
+		fn, arity = "Laws.intToString", 1
 	default:
 		return "", false, nil
 	}

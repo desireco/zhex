@@ -62,6 +62,13 @@ func (e *leanLawEmitter) leanType(typ valueType) string {
 		}
 		return "(Laws.Result " + innerLean + ")"
 	}
+	if _, inner, ok := collectionInner(typ); ok {
+		innerLean := e.leanType(inner)
+		if innerLean == "" {
+			return ""
+		}
+		return "(List " + innerLean + ")"
+	}
 	if item := optionItemType(typ); item != "" {
 		inner := e.leanType(item)
 		if inner == "" {
@@ -196,6 +203,14 @@ func (e *leanLawEmitter) inputRanges(typ valueType, name string) []string {
 			return nil
 		}
 		return []string{"(match " + name + " with | .none => True | .some " + binder + " => " + strings.Join(inner, " ∧ ") + ")"}
+	}
+	if _, inner, ok := collectionInner(typ); ok {
+		binder := e.temporary()
+		conds := e.inputRanges(inner, binder)
+		if len(conds) == 0 {
+			return nil
+		}
+		return []string{"(∀ " + binder + " ∈ " + name + ", " + strings.Join(conds, " ∧ ") + ")"}
 	}
 	record := e.records[string(typ)]
 	if record == nil {

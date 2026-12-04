@@ -19,6 +19,7 @@ inductive Fault where
   | divisionByZero
   | invalidShiftCount
   | depthLimit
+  | indexRange
   | propagated (error : ZError)
   deriving DecidableEq, Repr
 
@@ -155,5 +156,74 @@ def finishInferredResult (out : Outcome α) : Outcome (Result α) :=
   | .ok v => .ok (.ok v)
   | .error (.propagated e) => .ok (.err e)
   | .error f => .error f
+
+def resolveIndex (i : Int) (n : Nat) : Option Nat :=
+  let len : Int := (n : Int)
+  let idx := if i < 0 then i + len else i
+  if 0 ≤ idx ∧ idx < len then .some idx.toNat else .none
+
+def resolveSliceBound (bound : Int) (n : Nat) : Nat :=
+  let len : Int := (n : Int)
+  let b := if bound < 0 then bound + len else bound
+  if b < 0 then 0
+  else if b > len then n
+  else b.toNat
+
+def listLength (xs : List α) : Outcome Int :=
+  .ok (xs.length : Int)
+
+def listGet (xs : List α) (i : Int) : Outcome α :=
+  match resolveIndex i xs.length with
+  | .some idx =>
+    match xs[idx]? with
+    | .some v => .ok v
+    | .none => .error .indexRange
+  | .none => .error .indexRange
+
+def listFirst (xs : List α) : Outcome α :=
+  match xs with
+  | v :: _ => .ok v
+  | [] => .error .indexRange
+
+def listLast (xs : List α) : Outcome α :=
+  match xs.getLast? with
+  | .some v => .ok v
+  | .none => .error .indexRange
+
+def listSlice (xs : List α) (start end_ : Int) : Outcome (List α) :=
+  let s := resolveSliceBound start xs.length
+  let e := resolveSliceBound end_ xs.length
+  if s < e then .ok ((xs.drop s).take (e - s)) else .ok []
+
+def listSliceFrom (xs : List α) (start : Int) : Outcome (List α) :=
+  let s := resolveSliceBound start xs.length
+  .ok (xs.drop s)
+
+def listContains [DecidableEq α] (xs : List α) (item : α) : Outcome Bool :=
+  .ok (xs.contains item)
+
+def textLength (s : String) : Outcome Int :=
+  .ok (s.length : Int)
+
+def textReverse (s : String) : Outcome String :=
+  .ok (String.ofList s.toList.reverse)
+
+def textContains (s sub : String) : Outcome Bool :=
+  .ok (decide (sub.toList <:+: s.toList))
+
+def textStartsWith (s pre : String) : Outcome Bool :=
+  .ok (s.startsWith pre)
+
+def textEndsWith (s suf : String) : Outcome Bool :=
+  .ok (s.endsWith suf)
+
+def textJoin (xs : List String) (sep : String) : Outcome String :=
+  .ok (String.intercalate sep xs)
+
+def textConcat (a b : String) : Outcome String :=
+  .ok (a ++ b)
+
+def intToString (n : Int) : Outcome String :=
+  .ok (toString n)
 
 end Laws

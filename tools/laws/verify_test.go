@@ -265,6 +265,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error .indexRange => "list-range"
   | .error (.propagated e) => e.code
 
 #eval IO.println (showOutcome («word:countdown» 0 255))
@@ -413,6 +414,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error .indexRange => "list-range"
   | .error (.propagated e) => e.code
 
 #eval IO.println (showOutcome («word:sum-to» 0 (-5)))
@@ -493,6 +495,103 @@ end ZhexLawProof
 			t.Fatalf("%v\n%s\n%s", err, log, output)
 		}
 	})
+	t.Run("wave f string and list", func(t *testing.T) {
+		waveFSrc := `word double-reverse(s: String) -> String
+    text.reverse(text.reverse(s))
+
+word rev-requires(s: String) -> Bool
+    true
+
+word rev-expects(s: String, out: String) -> Bool
+    out == s and text.length(out) == text.length(s)
+`
+		waveFProof := `import LawModel
+
+namespace ZhexLawProof
+
+theorem proof : ZhexLaw.Goal := by
+  intro s
+  refine ⟨true, ?_, ?_⟩
+  · simp [ZhexLaw.«word:rev-requires», Laws.enter]
+  · intro _
+    refine ⟨s, ?_, ?_⟩
+    · simp [ZhexLaw.«word:double-reverse», Laws.enter, Laws.bind, Laws.textReverse]
+    · simp [ZhexLaw.«word:rev-expects», Laws.enter, Laws.bind, Laws.textLength]
+
+end ZhexLawProof
+`
+		writeLawFixture(t, project, "wavef-law.zhex", waveFSrc)
+		writeLawFixture(t, project, "WaveFProof.lean", waveFProof)
+		args := []string{"-library", library, "-word", "double-reverse", "-requires", "rev-requires", "-expects", "rev-expects", "-keep-artifacts"}
+		output, log, err := invoke(t, args, "wavef-law.zhex", "WaveFProof.lean")
+		if err != nil || !strings.Contains(output, "Verified double-reverse") || !strings.Contains(log, "Proof axioms:") {
+			t.Fatalf("%v\n%s\n%s", err, log, output)
+		}
+		// Differential check of String and List operations against the Go interpreter.
+		line, _, _ := strings.Cut(log, "\n")
+		collWork, _ := strings.CutPrefix(line, "Lean artifacts: ")
+		t.Cleanup(func() { _ = os.RemoveAll(collWork) })
+		pin := strings.TrimSpace(readLawFixture(t, filepath.Join(library, "lean-toolchain")))
+		leanCmd, err := pinnedLean(pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leanCmd, err = workingLean(leanCmd, collWork, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probe := `import LawModel
+open ZhexLaw
+
+def showOutcome [ToString α] : Laws.Outcome α → String
+  | .ok value => toString value
+  | .error .integerOverflow => "integer-overflow"
+  | .error .divisionByZero => "division-zero"
+  | .error .invalidShiftCount => "int-shift-count"
+  | .error .depthLimit => "depth-limit"
+  | .error .indexRange => "list-range"
+  | .error (.propagated e) => e.code
+
+#eval IO.println (showOutcome (Laws.listGet ([10, 20, 30] : List Int) (-1)))
+#eval IO.println (showOutcome (Laws.listGet ([10, 20, 30] : List Int) 5))
+#eval IO.println (showOutcome (Laws.listFirst ([10, 20] : List Int)))
+#eval IO.println (showOutcome (Laws.listLast ([10, 20] : List Int)))
+#eval IO.println (showOutcome (Laws.listFirst ([] : List Int)))
+#eval IO.println (showOutcome (Laws.listSlice ([1, 2, 3, 4] : List Int) 1 (-1)))
+#eval IO.println (showOutcome (Laws.listContains ([1, 2, 3] : List Int) 2))
+#eval IO.println (showOutcome (Laws.textReverse "zhex"))
+#eval IO.println (showOutcome (Laws.textLength "zhex"))
+#eval IO.println (showOutcome (Laws.textContains "zhex-laws" "laws"))
+#eval IO.println (showOutcome (Laws.textStartsWith "zhex-laws" "zhex"))
+#eval IO.println (showOutcome (Laws.textEndsWith "zhex-laws" "laws"))
+#eval IO.println (showOutcome (Laws.textJoin ["a", "b", "c"] "-"))
+#eval IO.println (showOutcome (Laws.intToString (-42)))
+`
+		writeLawFixture(t, collWork, "ProbeColl.lean", probe)
+		var leanOut bytes.Buffer
+		if err := runLean(leanCmd, collWork, &leanOut, "ProbeColl.lean"); err != nil {
+			t.Fatalf("ProbeColl.lean failed: %v\n%s", err, leanOut.String())
+		}
+		want := strings.Join([]string{
+			"30",
+			"list-range",
+			"10",
+			"20",
+			"list-range",
+			"[2, 3]",
+			"true",
+			"xehz",
+			"4",
+			"true",
+			"true",
+			"true",
+			"a-b-c",
+			"-42",
+		}, "\n") + "\n"
+		if leanOut.String() != want {
+			t.Fatalf("collection probe mismatch:\nLean:\n%s\nWant:\n%s", leanOut.String(), want)
+		}
+	})
 	t.Run("changed implementation or precondition", func(t *testing.T) {
 		writeLawFixture(t, project, "math.zhex", strings.Replace(math, "else\n        n", "else\n        0", 1))
 		output, log, err := invoke(t, absArgs, "abs-law.zhex", "AbsProof.lean")
@@ -565,6 +664,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error .indexRange => "list-range"
   | .error (.propagated e) => e.code
 
 `)

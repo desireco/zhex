@@ -99,6 +99,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error .indexRange => "list-range"
   | .error (.propagated e) => e.code
 
 `)

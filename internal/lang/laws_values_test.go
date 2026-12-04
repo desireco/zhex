@@ -114,12 +114,12 @@ word expects(result: Bool) -> Bool
     result
 `
 	cases := []struct{ name, source, want string }{
-		{"mutable field", `type Config = record
+		{"map field", `type Config = record
     flag: Bool
-    values: List<Int>
+    values: Map<String, Int>
 
 word target() -> Bool
-    let config = Config(true, [1])
+    let config = Config(true, {"a": 1})
     config.flag
 `, "expression type Config"},
 		{"choice with map field", `type Tag = choice
@@ -324,6 +324,58 @@ word exp-ok(a: Int, b: Int, q: Int) -> Bool
 	} {
 		if !strings.Contains(modelInferred, want) {
 			t.Errorf("inferred-result model missing %q:\n%s", want, modelInferred)
+		}
+	}
+}
+
+func TestExportLeanLawStringAndCollections(t *testing.T) {
+	const src = `word summarize(xs: List<Int>, sep: String) -> String
+    let head = list.first(xs)
+    let tail = list.last(xs)
+    let mid = xs[-1]
+    let sub = list.slice(xs, 0, 2)
+    let has = list.contains(sub, mid)
+    let parts = [int.to-string(head), int.to-string(tail)]
+    let joined = text.join(parts, sep)
+    if has and text.contains(joined, sep) and text.starts-with(joined, "") and text.ends-with(joined, "")
+        text.reverse(joined) + ":" + text.length(joined) + list.length(xs)
+    else
+        joined
+
+word req(xs: List<Int>, sep: String) -> Bool
+    list.length(xs) > 0
+
+word exp(xs: List<Int>, sep: String, r: String) -> Bool
+    text.length(r) >= 0
+`
+	p, err := Compile("coll-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := p.ExportLeanLaw(Law{Word: "summarize", Requires: "req", Expects: "exp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"∀ (input0 : (List Int))",
+		"∈ input0, Laws.inRange",
+		"Laws.listFirst",
+		"Laws.listLast",
+		"Laws.listGet",
+		"Laws.listSlice",
+		"Laws.listContains",
+		"Laws.intToString",
+		"Laws.textJoin",
+		"Laws.textContains",
+		"Laws.textStartsWith",
+		"Laws.textEndsWith",
+		"Laws.textReverse",
+		"Laws.textConcat",
+		"Laws.textLength",
+		"Laws.listLength",
+	} {
+		if !strings.Contains(model, want) {
+			t.Errorf("missing %q in export:\n%s", want, model)
 		}
 	}
 }
