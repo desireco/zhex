@@ -21,6 +21,7 @@ func outerAssignedBindings(stmts []*statement, env map[*binding]string) []*bindi
 		for _, arm := range x.arms {
 			walkBlock(arm.body)
 		}
+		walkBlock(x.handler)
 		if x.statement != nil {
 			walkBlock([]*statement{x.statement})
 		}

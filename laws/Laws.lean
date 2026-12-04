@@ -1,10 +1,25 @@
 namespace Laws
 
+structure ZError where
+  code : String
+  message : String
+  deriving DecidableEq, Repr
+
+inductive Result (α : Type) where
+  | ok (value : α)
+  | err (error : ZError)
+  deriving DecidableEq, Repr
+
+def Result.toOption : Result α → Option α
+  | .ok v => .some v
+  | .err _ => .none
+
 inductive Fault where
   | integerOverflow
   | divisionByZero
   | invalidShiftCount
   | depthLimit
+  | propagated (error : ZError)
   deriving DecidableEq, Repr
 
 abbrev Outcome (α : Type) := Except Fault α
@@ -118,5 +133,27 @@ def forRange (start end_ : Int) (init : α) (step : Int → α → Outcome α) :
     forRangeAux (end_ - start).toNat start init step
   else
     .ok init
+
+def tryResult (r : Result α) : Outcome α :=
+  match r with
+  | .ok v => .ok v
+  | .err e => .error (.propagated e)
+
+def catchResult (r : Result α) (handler : ZError → Outcome α) : Outcome α :=
+  match r with
+  | .ok v => .ok v
+  | .err e => handler e
+
+def finishExplicitResult (out : Outcome (Result α)) : Outcome (Result α) :=
+  match out with
+  | .ok r => .ok r
+  | .error (.propagated e) => .ok (.err e)
+  | .error f => .error f
+
+def finishInferredResult (out : Outcome α) : Outcome (Result α) :=
+  match out with
+  | .ok v => .ok (.ok v)
+  | .error (.propagated e) => .ok (.err e)
+  | .error f => .error f
 
 end Laws

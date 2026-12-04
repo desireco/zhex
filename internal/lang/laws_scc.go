@@ -61,6 +61,7 @@ func lawCallSCCs(roots []*word) ([][]*word, map[*word]map[*word]bool) {
 			for _, arm := range x.arms {
 				walkBlock(arm.body)
 			}
+			walkBlock(x.handler)
 			if x.statement != nil {
 				walkBlock([]*statement{x.statement})
 			}
@@ -179,6 +180,7 @@ func (e *leanLawEmitter) emitSCC(scc []*word, edgeSet map[*word]map[*word]bool) 
 		if err != nil {
 			return err
 		}
+		body = wrapWordResult(w, body)
 		fmt.Fprintf(&fuelDefs, "def %s : Nat%s → Laws.Outcome %s\n  | 0%s => .error .depthLimit\n  | _fuel + 1%s =>\n    let _activeDepth := 256 - _fuel\n    %s\n\n",
 			leanWordFuelName(w), sigTypes.String(), result, zeroPats.String(), succPats.String(), body)
 		fmt.Fprintf(&wrappers, "def %s (depth : Nat)%s : Laws.Outcome %s :=\n  %s (256 - depth)%s\n\n",

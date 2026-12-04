@@ -265,6 +265,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error (.propagated e) => e.code
 
 #eval IO.println (showOutcome («word:countdown» 0 255))
 #eval IO.println (showOutcome («word:countdown» 0 256))
@@ -412,6 +413,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error (.propagated e) => e.code
 
 #eval IO.println (showOutcome («word:sum-to» 0 (-5)))
 #eval IO.println (showOutcome («word:sum-to» 0 0))
@@ -428,6 +430,67 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 		}
 		if leanOut.String() != zout.String() || zout.String() != "0\n0\n45\n" {
 			t.Fatalf("loop mismatch: Lean=%q Zhex=%q", leanOut.String(), zout.String())
+		}
+	})
+	t.Run("wave e result try catch", func(t *testing.T) {
+		waveESrc := `word positive-only(n: Int) -> Result<Int, Error>
+    if n <= 0
+        err(error.new("non-positive", "expected > 0"))
+    else
+        ok(n)
+
+word bump-positive(n: Int) -> Int
+    let x = positive-only(n) try
+    x + 1
+
+word bump-requires(n: Int) -> Bool
+    n <= 1000
+
+word bump-expects(n: Int, outcome: Option<Int>) -> Bool
+    if n <= 0
+        match outcome
+            case Option.None
+                true
+            case Option.Some(_)
+                false
+    else
+        match outcome
+            case Option.None
+                false
+            case Option.Some(v)
+                v == n + 1
+`
+		waveEProof := `import LawModel
+
+namespace ZhexLawProof
+
+theorem proof : ZhexLaw.Goal := by
+  intro n hRange
+  by_cases hhi : n ≤ 1000
+  · refine ⟨true, ?_, ?_⟩
+    · simp [ZhexLaw.«word:bump-requires», Laws.enter, Laws.bind, hhi]
+    · intro _
+      by_cases hle : n ≤ 0
+      · refine ⟨Laws.Result.err (Laws.ZError.mk "non-positive" "expected > 0"), ?_, ?_⟩
+        · simp [ZhexLaw.«word:bump-positive», ZhexLaw.«word:positive-only», Laws.enter, Laws.bind, Laws.tryResult, Laws.finishExplicitResult, Laws.finishInferredResult, hle]
+        · simp [ZhexLaw.«word:bump-expects», Laws.enter, Laws.bind, Laws.Result.toOption, hle]
+      · have hr : Laws.inRange (n + 1) := by
+          unfold Laws.inRange Laws.minInt Laws.maxInt
+          omega
+        refine ⟨Laws.Result.ok (n + 1), ?_, ?_⟩
+        · simp [ZhexLaw.«word:bump-positive», ZhexLaw.«word:positive-only», Laws.enter, Laws.bind, Laws.tryResult, Laws.finishExplicitResult, Laws.finishInferredResult, Laws.add, hle, hr]
+        · simp [ZhexLaw.«word:bump-expects», Laws.enter, Laws.bind, Laws.Result.toOption, Laws.add, hle, hr]
+  · refine ⟨false, ?_, by intro h; cases h⟩
+    simp [ZhexLaw.«word:bump-requires», Laws.enter, Laws.bind, hhi]
+
+end ZhexLawProof
+`
+		writeLawFixture(t, project, "wavee-law.zhex", waveESrc)
+		writeLawFixture(t, project, "WaveEProof.lean", waveEProof)
+		args := []string{"-library", library, "-word", "bump-positive", "-requires", "bump-requires", "-expects", "bump-expects"}
+		output, log, err := invoke(t, args, "wavee-law.zhex", "WaveEProof.lean")
+		if err != nil || !strings.Contains(output, "Verified bump-positive") || !strings.Contains(log, "Proof axioms:") {
+			t.Fatalf("%v\n%s\n%s", err, log, output)
 		}
 	})
 	t.Run("changed implementation or precondition", func(t *testing.T) {
@@ -502,6 +565,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .error .divisionByZero => "division-zero"
   | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
+  | .error (.propagated e) => e.code
 
 `)
 	const minimum = "-170141183460469231731687303715884105728"

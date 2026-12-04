@@ -18,9 +18,49 @@ func optionItemType(typ valueType) valueType {
 	return ""
 }
 
+func leanStringLiteral(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 || r == 0x7f {
+				fmt.Fprintf(&b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
 func (e *leanLawEmitter) leanType(typ valueType) string {
 	if scalar := leanScalarType(typ); scalar != "" {
 		return scalar
+	}
+	if typ == stringType {
+		return "String"
+	}
+	if typ == errorType {
+		return "Laws.ZError"
+	}
+	if inner, ok := resultInner(typ); ok {
+		innerLean := e.leanType(inner)
+		if innerLean == "" {
+			return ""
+		}
+		return "(Laws.Result " + innerLean + ")"
 	}
 	if item := optionItemType(typ); item != "" {
 		inner := e.leanType(item)
@@ -96,6 +136,9 @@ func (e *leanLawEmitter) constLiteral(v value, typ valueType, site position) (st
 			return "true", nil
 		}
 		return "false", nil
+	}
+	if typ == stringType {
+		return leanStringLiteral(v.text), nil
 	}
 	if item := optionItemType(typ); item != "" && v.choice != nil && e.leanType(typ) != "" {
 		if v.choice.variant == 0 {

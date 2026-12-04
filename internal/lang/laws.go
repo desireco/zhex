@@ -80,7 +80,14 @@ func lawPredicate(target, predicate *word, withResult bool) bool {
 			return false
 		}
 	}
-	return !withResult || predicate.params[count-1].typ == target.result
+	if !withResult {
+		return true
+	}
+	last := predicate.params[count-1].typ
+	if inner, ok := resultInner(target.result); ok {
+		return last == inner || last == valueType("Option<"+string(inner)+">")
+	}
+	return last == target.result
 }
 
 type leanLawEmitter struct {
@@ -115,6 +122,16 @@ func lawUnsupported(pos position, format string, args ...any) error {
 	return errorAt(pos, CodeUnsupportedCode, "laws: "+format, args...)
 }
 
+func wrapWordResult(w *word, body string) string {
+	if w.inferred {
+		return "(Laws.finishInferredResult " + body + ")"
+	}
+	if isResult(w.result) {
+		return "(Laws.finishExplicitResult " + body + ")"
+	}
+	return body
+}
+
 func (e *leanLawEmitter) emitNonRecursiveWord(w *word) error {
 	result := e.leanType(w.result)
 	if result == "" {
@@ -135,6 +152,7 @@ func (e *leanLawEmitter) emitNonRecursiveWord(w *word) error {
 	if err != nil {
 		return err
 	}
+	body = wrapWordResult(w, body)
 	fmt.Fprintf(&e.defs, "def %s (depth : Nat)%s : Laws.Outcome %s :=\n  Laws.enter depth (fun _activeDepth =>\n    %s)\n\n", leanWordName(w), params.String(), result, body)
 	return nil
 }
@@ -231,6 +249,41 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		return leanOK("(" + x.number.String() + " : Int)"), nil
 	case "bool":
 		return leanOK(x.text), nil
+	case "string":
+		return leanOK(leanStringLiteral(x.text)), nil
+	case "try":
+		left, err := e.expression(x.left, env)
+		if err != nil {
+			return "", err
+		}
+		name := e.temporary()
+		return leanBind(left, name, "(Laws.tryResult "+name+")"), nil
+	case "catch":
+		left, err := e.expression(x.left, env)
+		if err != nil {
+			return "", err
+		}
+		resVar := e.temporary()
+		errVar := "_"
+		var prev string
+		var hadPrev bool
+		if x.binding != nil {
+			errVar = e.temporary()
+			prev, hadPrev = env[x.binding]
+			env[x.binding] = errVar
+		}
+		handlerBody, err := e.block(x.handler, env, x.pos)
+		if x.binding != nil {
+			if hadPrev {
+				env[x.binding] = prev
+			} else {
+				delete(env, x.binding)
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+		return leanBind(left, resVar, "(Laws.catchResult "+resVar+" (fun "+errVar+" => "+handlerBody+"))"), nil
 	case "name":
 		if x.record == builtinOption && x.variant == 0 {
 			return leanOK("(Option.none : " + e.leanType(x.typ) + ")"), nil
@@ -336,7 +389,7 @@ func (e *leanLawEmitter) emitFlow(s *statement, env map[*binding]string) (string
 
 func (e *leanLawEmitter) emitFlowSteps(steps []*expression, seedVar, curVar string, isWith bool, env map[*binding]string) (string, error) {
 	step := steps[0]
-	if step.propagate || step.partial || step.binding != nil {
+	if step.partial || step.binding != nil {
 		return "", lawUnsupported(step.pos, "flow step %s", step.text)
 	}
 	firstArg := curVar
@@ -346,6 +399,10 @@ func (e *leanLawEmitter) emitFlowSteps(steps []*expression, seedVar, curVar stri
 	term, err := e.emitCall(step, firstArg, env)
 	if err != nil {
 		return "", err
+	}
+	if step.propagate {
+		resVar := e.temporary()
+		term = leanBind(term, resVar, "(Laws.tryResult "+resVar+")")
 	}
 	if len(steps) == 1 {
 		return term, nil
@@ -427,6 +484,7 @@ func (e *leanLawEmitter) emitCall(x *expression, pipedFirst string, env map[*bin
 func (e *leanLawEmitter) emitBuiltinCall(x *expression, pipedFirst string, env map[*binding]string) (string, bool, error) {
 	var fn string
 	var arity int
+	wrapOK := false
 	switch x.text {
 	case "int.mod-floor":
 		fn, arity = "Laws.modFloor", 2
@@ -444,22 +502,37 @@ func (e *leanLawEmitter) emitBuiltinCall(x *expression, pipedFirst string, env m
 		fn, arity = "Laws.popcount", 1
 	case "int.count-trailing-zeros":
 		fn, arity = "Laws.countTrailingZeros", 1
+	case "ok":
+		fn, arity, wrapOK = "Laws.Result.ok", 1, true
+	case "err":
+		fn, arity, wrapOK = "Laws.Result.err", 1, true
+	case "error.new":
+		fn, arity, wrapOK = "Laws.ZError.mk", 2, true
+	case "error.code":
+		fn, arity, wrapOK = "Laws.ZError.code", 1, true
+	case "error.message":
+		fn, arity, wrapOK = "Laws.ZError.message", 1, true
 	default:
 		return "", false, nil
 	}
 	if len(x.args) != arity {
 		return "", false, nil
 	}
+	format := func(all []string) string {
+		call := "(" + strings.Join(all, " ") + ")"
+		if wrapOK {
+			return leanOK(call)
+		}
+		return call
+	}
 	if pipedFirst != "" {
 		res, err := e.operands(x.args[1:], env, func(rest []string) string {
-			all := append([]string{fn, pipedFirst}, rest...)
-			return "(" + strings.Join(all, " ") + ")"
+			return format(append([]string{fn, pipedFirst}, rest...))
 		})
 		return res, true, err
 	}
 	res, err := e.operands(x.args, env, func(values []string) string {
-		all := append([]string{fn}, values...)
-		return "(" + strings.Join(all, " ") + ")"
+		return format(append([]string{fn}, values...))
 	})
 	return res, true, err
 }
@@ -494,5 +567,14 @@ func (e *leanLawEmitter) emitGoal(target, requires, expects *word) {
 		fmt.Fprintf(&e.goal, "  (%s) →\n", strings.Join(ranges, " ∧ "))
 	}
 	args := strings.Join(arguments, " ")
+	if inner, ok := resultInner(target.result); ok {
+		last := expects.params[len(expects.params)-1].typ
+		if last == inner {
+			fmt.Fprintf(&e.goal, "  ∃ eligible : Bool,\n    %s %s = .ok eligible ∧\n    (eligible = true → ∃ result : %s,\n      %s %s = .ok (.ok result) ∧ %s %s result = .ok true)\n", leanWordName(requires), args, e.leanType(inner), leanWordName(target), args, leanWordName(expects), args)
+			return
+		}
+		fmt.Fprintf(&e.goal, "  ∃ eligible : Bool,\n    %s %s = .ok eligible ∧\n    (eligible = true → ∃ result : %s,\n      %s %s = .ok result ∧ %s %s result.toOption = .ok true)\n", leanWordName(requires), args, e.leanType(target.result), leanWordName(target), args, leanWordName(expects), args)
+		return
+	}
 	fmt.Fprintf(&e.goal, "  ∃ eligible : Bool,\n    %s %s = .ok eligible ∧\n    (eligible = true → ∃ result : %s,\n      %s %s = .ok result ∧ %s %s result = .ok true)\n", leanWordName(requires), args, e.leanType(target.result), leanWordName(target), args, leanWordName(expects), args)
 }

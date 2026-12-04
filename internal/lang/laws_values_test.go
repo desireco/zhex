@@ -122,16 +122,16 @@ word target() -> Bool
     let config = Config(true, [1])
     config.flag
 `, "expression type Config"},
-		{"choice with string field", `type Tag = choice
+		{"choice with map field", `type Tag = choice
     Empty
-    Label(text: String)
+    Entries(m: Map<String, Int>)
 
 word target() -> Bool
-    let t = Tag.Label("ok")
+    let t = Tag.Entries({"a": 1})
     match t
         case Tag.Empty
             false
-        case Tag.Label(_)
+        case Tag.Entries(_)
             true
 `, "expression type Tag"},
 	}
@@ -256,6 +256,74 @@ word exp(job: Job, r: Int) -> Bool
 	} {
 		if !strings.Contains(model, want) {
 			t.Errorf("model missing %q:\n%s", want, model)
+		}
+	}
+}
+
+func TestExportLeanLawResultTryCatch(t *testing.T) {
+	const src = `word safe-div(a: Int, b: Int) -> Result<Int, Error>
+    if b == 0
+        err(error.new("div-zero", "zero"))
+    else
+        ok(a / b)
+
+word div-plus-one(a: Int, b: Int) -> Int
+    let q = safe-div(a, b) try
+    q + 1
+
+word div-or-zero(a: Int, b: Int) -> Int
+    safe-div(a, b) catch e
+        if error.code(e) == "div-zero"
+            0
+        else
+            -1
+
+word req(a: Int, b: Int) -> Bool
+    true
+
+word exp-opt(a: Int, b: Int, outcome: Option<Int>) -> Bool
+    match outcome
+        case Option.None
+            b == 0
+        case Option.Some(q)
+            b != 0 and q == a / b
+
+word exp-ok(a: Int, b: Int, q: Int) -> Bool
+    q == div-or-zero(a, b) + 1
+`
+	p, err := Compile("result-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelOpt, err := p.ExportLeanLaw(Law{Word: "safe-div", Requires: "req", Expects: "exp-opt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"(Laws.Result Int)",
+		"Laws.finishExplicitResult",
+		"Laws.Result.err",
+		"Laws.Result.ok",
+		"Laws.ZError.mk",
+		"result.toOption = .ok true",
+	} {
+		if !strings.Contains(modelOpt, want) {
+			t.Errorf("option-expects model missing %q:\n%s", want, modelOpt)
+		}
+	}
+	modelInferred, err := p.ExportLeanLaw(Law{Word: "div-plus-one", Requires: "req", Expects: "exp-ok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Laws.finishInferredResult",
+		"Laws.tryResult",
+		"Laws.catchResult",
+		"Laws.ZError.code",
+		"= .ok (.ok result)",
+	} {
+		if !strings.Contains(modelInferred, want) {
+			t.Errorf("inferred-result model missing %q:\n%s", want, modelInferred)
 		}
 	}
 }
