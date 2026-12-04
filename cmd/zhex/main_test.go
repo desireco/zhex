@@ -190,7 +190,7 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [--heartbeat=<duration>] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
+		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -1032,6 +1032,27 @@ func TestRunCommandTraceModesAndProfile(t *testing.T) {
 	diag.Reset()
 	if code := run([]string{"run", path, "--heartbeat=5s"}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "true\n" {
 		t.Fatalf("--heartbeat=5s: code=%d out=%q err=%q", code, out.String(), diag.String())
+	}
+
+	// --cost emits static cost note for text.slice(s, i, i + 1) without failing.
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--cost"}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "true\n" {
+		t.Fatalf("--cost: code=%d out=%q err=%q", code, out.String(), diag.String())
+	}
+	if !strings.Contains(diag.String(), "text.code-at") {
+		t.Fatalf("--cost missing text.code-at note:\n%s", diag.String())
+	}
+
+	// --profile=pprof=<path> writes gzipped pprof directly to file.
+	pprofPath := filepath.Join(t.TempDir(), "out.pb.gz")
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"run", path, "--profile=pprof=" + pprofPath}, strings.NewReader(""), &out, &diag); code != 0 || out.String() != "true\n" || diag.Len() != 0 {
+		t.Fatalf("--profile=pprof=file: code=%d out=%q err=%q", code, out.String(), diag.String())
+	}
+	if info, err := os.Stat(pprofPath); err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty pprof file: err=%v info=%v", err, info)
 	}
 }
 

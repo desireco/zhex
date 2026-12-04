@@ -12,9 +12,10 @@ import (
 type ProfileMode string
 
 const (
-	ProfileNone ProfileMode = ""     // profiling off (zero cost)
-	ProfileText ProfileMode = "text" // human-readable per-word table
-	ProfileJSON ProfileMode = "json" // JSON array of per-word rows
+	ProfileNone  ProfileMode = ""      // profiling off (zero cost)
+	ProfileText  ProfileMode = "text"  // human-readable per-word table
+	ProfileJSON  ProfileMode = "json"  // JSON array of per-word rows
+	ProfilePprof ProfileMode = "pprof" // gzipped pprof protobuf for go tool pprof
 )
 
 type profileKey struct {
@@ -35,30 +36,38 @@ type profileRow struct {
 }
 
 type profileFrame struct {
-	key     profileKey
-	start   time.Time
-	childNs int64
-	allocs  int64
+	key        profileKey
+	start      time.Time
+	childNs    int64
+	allocs     int64
+	selfAllocs int64
 }
 
 type profiler struct {
 	out    io.Writer
 	mode   ProfileMode
+	start  time.Time
 	stack  []profileFrame
 	rows   map[profileKey]*profileRow
 	active map[profileKey]int
+	stacks map[string]*pprofSample // populated only for ProfilePprof
 }
 
 func newProfiler(out io.Writer, mode ProfileMode) *profiler {
 	if out == nil || mode == ProfileNone {
 		return nil
 	}
-	return &profiler{
+	p := &profiler{
 		out:    out,
 		mode:   mode,
+		start:  time.Now(),
 		rows:   make(map[profileKey]*profileRow),
 		active: make(map[profileKey]int),
 	}
+	if mode == ProfilePprof {
+		p.stacks = make(map[string]*pprofSample)
+	}
+	return p
 }
 
 func (p *profiler) push(word, file string, line int) {
@@ -73,6 +82,7 @@ func (p *profiler) push(word, file string, line int) {
 func (p *profiler) alloc(n int64) {
 	if len(p.stack) > 0 {
 		p.stack[len(p.stack)-1].allocs += n
+		p.stack[len(p.stack)-1].selfAllocs += n
 	}
 }
 
@@ -104,6 +114,23 @@ func (p *profiler) pop() {
 	}
 	row.Calls++
 	row.SelfNs += self
+
+	if p.stacks != nil {
+		skey := stackSampleKey(frame.key, p.stack)
+		sample := p.stacks[skey]
+		if sample == nil {
+			frames := make([]profileKey, 0, len(p.stack)+1)
+			frames = append(frames, frame.key)
+			for i := len(p.stack) - 1; i >= 0; i-- {
+				frames = append(frames, p.stack[i].key)
+			}
+			sample = &pprofSample{frames: frames}
+			p.stacks[skey] = sample
+		}
+		sample.calls++
+		sample.selfNs += self
+		sample.selfAllocs += frame.selfAllocs
+	}
 
 	p.active[frame.key]--
 	if p.active[frame.key] == 0 {
@@ -143,6 +170,10 @@ func (p *profiler) finish() {
 	// A profiling sink is observational: write errors or panics never fail a run.
 	func() {
 		defer func() { _ = recover() }()
+		if p.mode == ProfilePprof {
+			_ = writePprof(p.out, p.start, p.stacks)
+			return
+		}
 		if p.mode == ProfileJSON {
 			data, err := json.Marshal(rows)
 			if err != nil {

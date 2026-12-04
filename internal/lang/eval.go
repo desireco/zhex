@@ -193,6 +193,9 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	if diagnostics == nil {
 		diagnostics = io.Discard
 	}
+	if options.Cost != nil {
+		FormatCostNotes(options.Cost, p.CostNotes(), options.CostJSON)
+	}
 	hb := newHeartbeat(options.Heartbeat, options.HeartbeatInterval)
 	if hb != nil {
 		defer hb.stop()

@@ -64,6 +64,8 @@ word test-abs()
 - Existing script-style `*.test.zhex` files (top-level statements and no `word test-*()` words) keep running as standalone scripts.
 - Each test runs with isolated runtime state and captured `print` output (suppressed on pass, shown on failure).
 - Use `-k <pattern>` to filter tests by name (exiting nonzero if nothing matches) and `--trace` to stream JSONL trace events for a test (`zhex test file.test.zhex -k test-gcd --trace`).
+- Watch mode: `zhex test -w` (or `zhex test . -w`, `--watch`) watches and re-runs tests in the current folder only; add `-r` / `--recursive` (`zhex test . -w -r`) to include subfolders. Watching a single `*.test.zhex` file also watches sibling `.zhex` modules in its directory.
+- Running a `*.test.zhex` file with `zhex run` exits nonzero and reminds you to run it with `zhex test <file>`.
 - Interactive terminals show live per-file/per-test progress with durations, color, symbols (`✓`/`✗`), and a bottom failure recap; piped runs and `NO_COLOR` emit plain ASCII `PASS`/`FAIL` lines, and `--report=json` keeps stdout empty with JSON diagnostic envelopes on stderr.
 
 ## Diagnostics and builds

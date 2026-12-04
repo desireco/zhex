@@ -25,6 +25,8 @@ type RunOptions struct {
 	ProfileMode       ProfileMode
 	Heartbeat         io.Writer     // nil disables periodic progress heartbeats (zero cost)
 	HeartbeatInterval time.Duration // interval between heartbeats; <= 0 disables
+	Cost              io.Writer     // nil disables static cost notes
+	CostJSON          bool          // emit cost notes as JSON when true
 	Diagnostics       io.Writer     // console.fail output; nil discards it
 	Args             []string
 	Reporter         func(ErrorReport) error

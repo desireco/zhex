@@ -30,7 +30,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json]] [--heartbeat=<duration>] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -68,9 +68,10 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return 2
 	}
 	file, report := "", "text"
-	var trace, profile, heartbeat io.Writer
+	var trace, profile, heartbeat, cost io.Writer
 	var traceMode lang.TraceMode
 	var profileMode lang.ProfileMode
+	var pprofOutPath string
 	var heartbeatInterval time.Duration
 	var programArgs []string
 	for _, arg := range args[1:] {
@@ -98,6 +99,16 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		case arg == "--profile=json":
 			profile = diagnostics
 			profileMode = lang.ProfileJSON
+		case arg == "--profile=pprof":
+			profile = diagnostics
+			profileMode = lang.ProfilePprof
+		case strings.HasPrefix(arg, "--profile=pprof="):
+			pprofOutPath = strings.TrimPrefix(arg, "--profile=pprof=")
+			if pprofOutPath == "" {
+				fmt.Fprintln(diagnostics, usage)
+				return 2
+			}
+			profileMode = lang.ProfilePprof
 		case strings.HasPrefix(arg, "--profile="):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
@@ -109,6 +120,8 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 			}
 			heartbeat = diagnostics
 			heartbeatInterval = d
+		case arg == "--cost":
+			cost = diagnostics
 		case strings.HasPrefix(arg, "--"):
 			fmt.Fprintln(diagnostics, usage)
 			return 2
@@ -126,6 +139,17 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		fmt.Fprintf(diagnostics, "%s is a test file; run it with:\n  zhex test %s\n", file, file)
 		return 2
 	}
+	var pprofFile *os.File
+	if pprofOutPath != "" {
+		var perr error
+		pprofFile, perr = os.Create(pprofOutPath)
+		if perr != nil {
+			fmt.Fprintln(diagnostics, perr)
+			return 1
+		}
+		defer pprofFile.Close()
+		profile = pprofFile
+	}
 	source, err := os.ReadFile(file)
 	if err == nil {
 		dir := filepath.Dir(file)
@@ -137,6 +161,8 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 			ProfileMode:       profileMode,
 			Heartbeat:         heartbeat,
 			HeartbeatInterval: heartbeatInterval,
+			Cost:              cost,
+			CostJSON:          report == "json",
 			Args:              programArgs,
 			Diagnostics:       diagnostics,
 		}, func(name string) (lang.ModuleSource, bool) {

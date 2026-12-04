@@ -46,6 +46,8 @@ Values use the checked type for rendering: integers as digits, booleans as `true
 
 Tracing can be combined with `--report=json`: step events go to standard error before the final report. A trace write failure does not fail a run. Without `--trace`, normal program output is unchanged.
 
+For larger runs, use `--trace=words` (drops `binding` events) or `--trace=count` (prints one aggregated `event, n, word` summary at exit, or JSON under `--report=json`). For per-word timing, allocations, `pprof`, heartbeats, benchmarking, and static cost notes, see [profiling and benchmarking](performance.html).
+
 ## Inspect a returned error
 
 An error bound by `catch` is an `Error` value for inspection. The built-in accessors are:
