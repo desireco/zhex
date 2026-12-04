@@ -43,3 +43,22 @@ word test-example-total()
 
 word test-empty-list()
     check.equal(day04.total-instructions([]), 0)
+
+## Part Two: the document is one barcode — the lines joined with no separators.
+word test-join-removes-newlines()
+    check.equal(day04.join(["rro??", "?g", "yy?v?o"]), "rro???gyy?v?o")
+    check.equal(day04.join(["abc"]), "abc")
+    check.equal(day04.join([]), "")
+
+word test-part-two-example-document()
+    let document = day04.parse("rro??\n?g\n?g???\n??r?????\n??g?\n??\nyy?v?o\n???v\nb?g??\n?y??v?or\n????r?o\n??\n?????\n?r??v?r\n")
+    check.equal(day04.join(document), "rro???g?g?????r???????g???yy?v?o???vb?g???y??v?or????r?o????????r??v?r")
+    check.equal(day04.fewest-instructions(day04.join(document)), 16)
+    check.equal(day04.part-two(document), 16)
+
+## A period may span a line boundary, so the joined barcode can cost less
+## than the sum of its lines.
+word test-part-two-spans-lines()
+    check.equal(day04.part-two(["rr", "rr"]), 1)
+    check.equal(day04.part-one(["rr", "rr"]), 2)
+    check.equal(day04.part-two(["r?", "?b"]), 2)

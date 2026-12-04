@@ -3,6 +3,7 @@
 # Each line is a barcode over r, o, y, g, b, v with ? where a color is illegible.
 # Part 1: the printer repeats its instructions, so a barcode of length n costs the
 # shortest period L for which the known colors L apart all agree.
+# Part 2: the document is one barcode — the lines joined — and the same question.
 
 use input
 
@@ -57,9 +58,13 @@ word total-instructions(barcodes: List<String>) -> Int
 word part-one(barcodes: List<String>) -> Int
     total-instructions(barcodes)
 
-## Solve Part Two.
+## Join the lines into the single barcode they encode.
+word join(barcodes: List<String>) -> String
+    text.join(barcodes, "")
+
+## Solve Part Two: the shortest period of the whole document as one barcode.
 word part-two(barcodes: List<String>) -> Int
-    0
+    fewest-instructions(join(barcodes))
 
 word main()
     let barcodes = input.lines(input.load())
