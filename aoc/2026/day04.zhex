@@ -29,11 +29,10 @@ word _class-agrees(barcode: String, start: Int, period: Int) -> Bool
 ## Report whether repeating instructions of the given length reproduces every
 ## known color of the barcode.
 word fits-period(barcode: String, period: Int) -> Bool
-    var fits = true
-    for start in range(0, period)
-        if fits and not _class-agrees(barcode, start, period)
-            fits = false
-    fits
+    var start = 0
+    while start < period and _class-agrees(barcode, start, period)
+        start = start + 1
+    start >= period
 
 ## The fewest instructions that reprint the barcode: the shortest period whose
 ## classes agree. The barcode's own length always fits, so the search ends there;
