@@ -32,9 +32,9 @@ func (p *Program) ExportLeanLaw(law Law) (string, error) {
 		records[record.id()] = record
 	}
 	e := leanLawEmitter{
-		states:  make(map[*word]uint8),
-		records: records,
-		emitted: make(map[*recordType]bool),
+		states:    make(map[*word]uint8),
+		records:   records,
+		typeState: make(map[*recordType]uint8),
 	}
 	for _, w := range roots {
 		if err := e.emitWord(w, w.pos); err != nil {
@@ -84,13 +84,13 @@ func lawPredicate(target, predicate *word, withResult bool) bool {
 }
 
 type leanLawEmitter struct {
-	decls   strings.Builder
-	defs    strings.Builder
-	goal    strings.Builder
-	states  map[*word]uint8
-	records map[string]*recordType
-	emitted map[*recordType]bool
-	next    int
+	decls     strings.Builder
+	defs      strings.Builder
+	goal      strings.Builder
+	states    map[*word]uint8
+	records   map[string]*recordType
+	typeState map[*recordType]uint8
+	next      int
 }
 
 func leanWordName(w *word) string {
@@ -177,9 +177,6 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 	if len(block) == 1 {
 		switch s.kind {
 		case "expression", "return":
-			if s.expr.kind == "match" {
-				return e.optionMatch(s.expr, env)
-			}
 			return e.expression(s.expr, env)
 		case "if":
 			condition, err := e.expression(s.expr, env)
@@ -193,6 +190,8 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 			no, err := e.block(s.otherwise, env, s.pos)
 			name := e.temporary()
 			return leanBind(condition, name, "if "+name+" then "+yes+" else "+no), err
+		case "flow":
+			return e.emitFlow(s, env)
 		}
 	}
 	return "", lawUnsupported(s.pos, "statement %q here", s.kind)
@@ -211,6 +210,9 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		if x.record == builtinOption && x.variant == 0 {
 			return leanOK("(Option.none : " + e.leanType(x.typ) + ")"), nil
 		}
+		if x.record != nil && x.record.choice && !x.record.builtin && x.variant >= 0 && x.variant < len(x.record.variants) {
+			return leanOK(leanChoiceName(x.record) + "." + leanVariantName(x.record.variants[x.variant])), nil
+		}
 		if x.constDecl != nil {
 			lit, err := e.constLiteral(x.constDecl.val, x.constDecl.typ, x.pos)
 			if err != nil {
@@ -223,6 +225,8 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 			projected, err := e.recordFields(name, x.binding.typ, x.fields, x.pos)
 			return leanOK(projected), err
 		}
+	case "match":
+		return e.choiceMatch(x, env)
 	case "statement-value":
 		if x.statement != nil {
 			return e.block([]*statement{x.statement}, env, x.pos)
@@ -236,24 +240,7 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		projected, err := e.recordFields(name, x.left.typ, x.fields, x.pos)
 		return leanBind(base, name, leanOK(projected)), err
 	case "call":
-		if x.record != nil {
-			return e.constructor(x, env)
-		}
-		if x.word == nil && x.text == "int.mod-floor" && len(x.args) == 2 {
-			return e.operands(x.args, env, func(values []string) string {
-				return "(Laws.modFloor " + values[0] + " " + values[1] + ")"
-			})
-		}
-		if x.word != nil && x.word.host == nil && x.binding == nil && !x.partial && len(x.args) == len(x.word.params) {
-			if err := e.emitWord(x.word, x.pos); err != nil {
-				return "", err
-			}
-			name := leanWordName(x.word)
-			return e.operands(x.args, env, func(values []string) string {
-				return "(" + strings.Join(append([]string{name, "_activeDepth"}, values...), " ") + ")"
-			})
-		}
-		return "", lawUnsupported(x.pos, "call to %s", x.text)
+		return e.emitCall(x, "", env)
 	case "unary":
 		if x.text != "not" && x.text != "-" {
 			return "", lawUnsupported(x.pos, "operator %q", x.text)
@@ -304,6 +291,150 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		}
 	}
 	return "", lawUnsupported(x.pos, "expression %q", x.kind)
+}
+
+func (e *leanLawEmitter) emitFlow(s *statement, env map[*binding]string) (string, error) {
+	seed, err := e.expression(s.expr, env)
+	if err != nil {
+		return "", err
+	}
+	if len(s.steps) == 0 {
+		return seed, nil
+	}
+	seedVar := e.temporary()
+	body, err := e.emitFlowSteps(s.steps, seedVar, seedVar, s.with != "", env)
+	if err != nil {
+		return "", err
+	}
+	return leanBind(seed, seedVar, body), nil
+}
+
+func (e *leanLawEmitter) emitFlowSteps(steps []*expression, seedVar, curVar string, isWith bool, env map[*binding]string) (string, error) {
+	step := steps[0]
+	if step.propagate || step.partial || step.binding != nil {
+		return "", lawUnsupported(step.pos, "flow step %s", step.text)
+	}
+	firstArg := curVar
+	if isWith {
+		firstArg = seedVar
+	}
+	term, err := e.emitCall(step, firstArg, env)
+	if err != nil {
+		return "", err
+	}
+	if len(steps) == 1 {
+		return term, nil
+	}
+	nextVar := e.temporary()
+	rest, err := e.emitFlowSteps(steps[1:], seedVar, nextVar, isWith, env)
+	if err != nil {
+		return "", err
+	}
+	return leanBind(term, nextVar, rest), nil
+}
+
+func (e *leanLawEmitter) emitCall(x *expression, pipedFirst string, env map[*binding]string) (string, error) {
+	if x.record != nil {
+		return e.constructor(x, pipedFirst, env)
+	}
+	if x.word == nil && x.binding == nil && !x.partial {
+		if res, ok, err := e.emitBuiltinCall(x, pipedFirst, env); ok || err != nil {
+			return res, err
+		}
+	}
+	if x.word != nil && x.word.host == nil && x.binding == nil && !x.partial && len(x.args) <= len(x.word.params) {
+		if err := e.emitWord(x.word, x.pos); err != nil {
+			return "", err
+		}
+		// Verify all omitted trailing parameters have defaults.
+		omitted := x.word.params[len(x.args):]
+		for _, p := range omitted {
+			if p.defaultExpr == nil {
+				return "", lawUnsupported(x.pos, "call to %s", x.text)
+			}
+		}
+		explicitArgs := x.args
+		if pipedFirst != "" {
+			explicitArgs = x.args[1:]
+		}
+		var terms []string
+		var values []string
+		if pipedFirst != "" {
+			values = append(values, pipedFirst)
+		}
+		for _, arg := range explicitArgs {
+			t, err := e.expression(arg, env)
+			if err != nil {
+				return "", err
+			}
+			v := e.temporary()
+			terms = append(terms, t)
+			values = append(values, v)
+		}
+		// Omitted trailing defaults evaluate in declaring-module scope (no caller locals).
+		emptyEnv := map[*binding]string{}
+		for _, p := range omitted {
+			t, err := e.expression(p.defaultExpr, emptyEnv)
+			if err != nil {
+				return "", err
+			}
+			v := e.temporary()
+			terms = append(terms, t)
+			values = append(values, v)
+		}
+		name := leanWordName(x.word)
+		body := "(" + strings.Join(append([]string{name, "_activeDepth"}, values...), " ") + ")"
+		// Wrap terms in reverse order around body.
+		valOffset := 0
+		if pipedFirst != "" {
+			valOffset = 1
+		}
+		for i := len(terms) - 1; i >= 0; i-- {
+			body = leanBind(terms[i], values[i+valOffset], body)
+		}
+		return body, nil
+	}
+	return "", lawUnsupported(x.pos, "call to %s", x.text)
+}
+
+func (e *leanLawEmitter) emitBuiltinCall(x *expression, pipedFirst string, env map[*binding]string) (string, bool, error) {
+	var fn string
+	var arity int
+	switch x.text {
+	case "int.mod-floor":
+		fn, arity = "Laws.modFloor", 2
+	case "int.and":
+		fn, arity = "Laws.bitAnd", 2
+	case "int.or":
+		fn, arity = "Laws.bitOr", 2
+	case "int.xor":
+		fn, arity = "Laws.bitXor", 2
+	case "int.shift-left":
+		fn, arity = "Laws.shiftLeft", 2
+	case "int.shift-right":
+		fn, arity = "Laws.shiftRight", 2
+	case "int.popcount":
+		fn, arity = "Laws.popcount", 1
+	case "int.count-trailing-zeros":
+		fn, arity = "Laws.countTrailingZeros", 1
+	default:
+		return "", false, nil
+	}
+	if len(x.args) != arity {
+		return "", false, nil
+	}
+	if pipedFirst != "" {
+		res, err := e.operands(x.args[1:], env, func(rest []string) string {
+			all := append([]string{fn, pipedFirst}, rest...)
+			return "(" + strings.Join(all, " ") + ")"
+		})
+		return res, true, err
+	}
+	res, err := e.operands(x.args, env, func(values []string) string {
+		all := append([]string{fn}, values...)
+		return "(" + strings.Join(all, " ") + ")"
+	})
+	return res, true, err
 }
 
 func (e *leanLawEmitter) operands(args []*expression, env map[*binding]string, apply func([]string) string) (string, error) {

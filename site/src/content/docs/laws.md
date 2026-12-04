@@ -5,7 +5,7 @@ section: Tools
 order: 135
 ---
 
-**Status: experimental.** Laws checks proofs about a pure, non-recursive subset of Zhex (`Int`, `Bool`, flat scalar records, and `Option<Int|Bool>`). It takes a Zhex implementation and predicates that describe the law, then asks Lean to check a proof of the generated theorem.
+**Status: experimental.** Laws checks proofs about a pure, non-recursive subset of Zhex (`Int`, `Bool`, nested records, `Option`, and user `choice` types). It takes a Zhex implementation and predicates that describe the law, then asks Lean to check a proof of the generated theorem.
 
 ## Install Lean for proof checking
 
@@ -236,11 +236,11 @@ zhex laws -word nonnegative -requires option-requires -expects option-expects \
 
 ## Supported Zhex code
 
-Start with small words over `Int` and `Bool` using comparisons, boolean operators (`and`, `or`, `not`), checked arithmetic (`+`, `-`, `*`, `/`, `%`, and `int.mod-floor`, modeling overflow and division by zero), immutable locals (`let`, including `let x = if ...`), top-level `const` values, `if`/`else`, and nonrecursive calls. Records may have `Int` and `Bool` fields, with field access, positional or named constructors, and omitted trailing defaults; emitted Lean structures derive `DecidableEq` and `Repr`. Options may contain `Int` or `Bool` with tail `match` expressions. The generated theorem restricts input integers to Zhex's range, including record fields and the payload of `Some`.
+Start with pure words over `Int` and `Bool` using comparisons, boolean operators (`and`, `or`, `not`), checked arithmetic (`+`, `-`, `*`, `/`, `%`, and `int.mod-floor`, modeling overflow and division by zero), 128-bit two's-complement bitwise words (`int.and`, `int.or`, `int.xor`, `int.shift-left`, `int.shift-right`, `int.popcount`, and `int.count-trailing-zeros`), immutable locals (`let`, including `let x = if ...`, `let x = match ...`, and `let x = a |> f`), top-level `const` values, `if`/`else`, `flow` / `with` / `|>` pipelines, and nonrecursive calls (including omitted trailing word defaults). Records and user `choice` types may nest arbitrarily over supported types, with field access, positional or named constructors, omitted trailing defaults, and `match` (including non-tail `match` and `case _`); emitted Lean structures and inductives derive `DecidableEq` and `Repr`. `Option<T>` works for any supported payload type `T`. The generated theorem restricts every input integer to Zhex's signed 128-bit range, including nested record fields, choice payloads, and `Option.Some`.
 
 The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash, and keeps project manifest paths scoped inside the manifest directory.
 
-Collections, nested record fields, general choice types, `Result` and `try`/`catch`, file and console I/O, general loops, and recursion fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
+Strings, collections (`List`, `Array`, `Map`, `Set`, `Stack`), `Result` and `try`/`catch`, file and console I/O, loops, mutable locals (`var`), and recursion fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
 
 ## What a verified proof covers
 

@@ -96,6 +96,8 @@ open ZhexLaw
 def showOutcome [ToString α] : Laws.Outcome α → String
   | .ok value => toString value
   | .error .integerOverflow => "integer-overflow"
+  | .error .divisionByZero => "division-zero"
+  | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
 
 `)

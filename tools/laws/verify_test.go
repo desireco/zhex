@@ -69,6 +69,107 @@ func TestLeanLaws(t *testing.T) {
 			}
 		})
 	}
+	t.Run("wave b pure zhex", func(t *testing.T) {
+		waveBSrc := `type Pair = record
+    x: Int
+    flag: Bool
+
+type Op = choice
+    Zero
+    Bump(delta: Int)
+
+type Task = record
+    pair: Pair
+    op: Op
+
+word add-step(n: Int, step: Int = 1) -> Int
+    n + step
+
+word eval-task(task: Task) -> Int
+    let base = match task.op
+        case Op.Zero
+            0
+        case Op.Bump(d)
+            if task.pair.flag
+                task.pair.x + d
+            else
+                task.pair.x
+    base |> add-step
+
+word task-requires(task: Task) -> Bool
+    match task.op
+        case Op.Zero
+            true
+        case Op.Bump(d)
+            task.pair.x >= -1000 and task.pair.x <= 1000 and d >= -1000 and d <= 1000
+
+word task-expects(task: Task, answer: Int) -> Bool
+    match task.op
+        case Op.Zero
+            answer == 1
+        case Op.Bump(d)
+            if task.pair.flag
+                answer == task.pair.x + d + 1
+            else
+                answer == task.pair.x + 1
+`
+		waveBProof := `import LawModel
+
+namespace ZhexLawProof
+
+private theorem inRange_small (x : Int) (hlo : -2001 ≤ x) (hhi : x ≤ 2001) : Laws.inRange x := by
+  unfold Laws.inRange Laws.minInt Laws.maxInt
+  omega
+
+theorem proof : ZhexLaw.Goal := by
+  intro task hRange
+  rcases task with ⟨⟨x, flag⟩, op⟩
+  cases op with
+  | «variant:Zero» =>
+    refine ⟨true, ?_, ?_⟩
+    · simp [ZhexLaw.«word:task-requires», Laws.enter, Laws.bind]
+    · intro _
+      refine ⟨1, ?_, ?_⟩
+      · simp [ZhexLaw.«word:eval-task», ZhexLaw.«word:add-step», Laws.enter, Laws.bind, Laws.add, Laws.inRange, Laws.minInt, Laws.maxInt]
+      · simp [ZhexLaw.«word:task-expects», Laws.enter, Laws.bind]
+  | «variant:Bump» d =>
+    by_cases hOk : (-1000 ≤ x ∧ x ≤ 1000 ∧ -1000 ≤ d ∧ d ≤ 1000)
+    · rcases hOk with ⟨hx1, hx2, hd1, hd2⟩
+      refine ⟨true, ?_, ?_⟩
+      · simp [ZhexLaw.«word:task-requires», Laws.enter, Laws.bind, hx1, hx2, hd1, hd2]
+      · intro _
+        cases flag with
+        | false =>
+          have hr1 : Laws.inRange (x + 1) := inRange_small (x + 1) (by omega) (by omega)
+          refine ⟨x + 1, ?_, ?_⟩
+          · simp [ZhexLaw.«word:eval-task», ZhexLaw.«word:add-step», Laws.enter, Laws.bind, Laws.add, hr1]
+          · simp [ZhexLaw.«word:task-expects», Laws.enter, Laws.bind, Laws.add, hr1]
+        | true =>
+          have hr1 : Laws.inRange (x + d) := inRange_small (x + d) (by omega) (by omega)
+          have hr2 : Laws.inRange (x + d + 1) := inRange_small (x + d + 1) (by omega) (by omega)
+          refine ⟨x + d + 1, ?_, ?_⟩
+          · simp [ZhexLaw.«word:eval-task», ZhexLaw.«word:add-step», Laws.enter, Laws.bind, Laws.add, hr1, hr2]
+          · simp [ZhexLaw.«word:task-expects», Laws.enter, Laws.bind, Laws.add, hr1, hr2]
+    · refine ⟨false, ?_, by intro h; cases h⟩
+      by_cases h1 : -1000 ≤ x
+      · by_cases h2 : x ≤ 1000
+        · by_cases h3 : -1000 ≤ d
+          · have h4 : ¬(d ≤ 1000) := by omega
+            simp [ZhexLaw.«word:task-requires», Laws.enter, Laws.bind, h1, h2, h3, h4]
+          · simp [ZhexLaw.«word:task-requires», Laws.enter, Laws.bind, h1, h2, h3]
+        · simp [ZhexLaw.«word:task-requires», Laws.enter, Laws.bind, h1, h2]
+      · simp [ZhexLaw.«word:task-requires», Laws.enter, Laws.bind, h1]
+
+end ZhexLawProof
+`
+		writeLawFixture(t, project, "waveb-law.zhex", waveBSrc)
+		writeLawFixture(t, project, "WaveBProof.lean", waveBProof)
+		args := []string{"-library", library, "-word", "eval-task", "-requires", "task-requires", "-expects", "task-expects"}
+		output, log, err := invoke(t, args, "waveb-law.zhex", "WaveBProof.lean")
+		if err != nil || !strings.Contains(output, "Verified eval-task") || !strings.Contains(log, "Proof axioms:") {
+			t.Fatalf("%v\n%s\n%s", err, log, output)
+		}
+	})
 	t.Run("changed implementation or precondition", func(t *testing.T) {
 		writeLawFixture(t, project, "math.zhex", strings.Replace(math, "else\n        n", "else\n        0", 1))
 		output, log, err := invoke(t, absArgs, "abs-law.zhex", "AbsProof.lean")
@@ -139,6 +240,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
   | .ok value => toString value
   | .error .integerOverflow => "integer-overflow"
   | .error .divisionByZero => "division-zero"
+  | .error .invalidShiftCount => "int-shift-count"
   | .error .depthLimit => "depth-limit"
 
 `)
@@ -159,6 +261,8 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 			expected.WriteString("integer-overflow\n")
 		} else if ok && strings.Contains(diagnostic, "depth-limit") {
 			expected.WriteString("depth-limit\n")
+		} else if ok && strings.Contains(diagnostic, "int-shift-count") {
+			expected.WriteString("int-shift-count\n")
 		} else {
 			t.Fatal(err)
 		}
@@ -166,6 +270,31 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 	for _, n := range []string{minimum, successor, "-7", "0", "7", maximum} {
 		fmt.Fprintf(&probe, "#eval IO.println (showOutcome («word:math.abs» 0 (%s)))\n", n)
 		evaluate("use math\nprint(math.abs(" + n + "))\n")
+	}
+	for _, tc := range []struct{ lean, zhex string }{
+		{"Laws.bitAnd (-7) 3", "print(int.and(-7, 3))\n"},
+		{"Laws.bitOr (-7) 2", "print(int.or(-7, 2))\n"},
+		{"Laws.bitXor (-1) 0", "print(int.xor(-1, 0))\n"},
+		{"Laws.bitXor (" + minimum + ") (-1)", "print(int.xor(" + minimum + ", -1))\n"},
+		{"Laws.shiftLeft 1 126", "print(int.shift-left(1, 126))\n"},
+		{"Laws.shiftLeft 1 127", "print(int.shift-left(1, 127))\n"},
+		{"Laws.shiftLeft 0 200", "print(int.shift-left(0, 200))\n"},
+		{"Laws.shiftLeft 1 (-1)", "print(int.shift-left(1, -1))\n"},
+		{"Laws.shiftRight (-7) 1", "print(int.shift-right(-7, 1))\n"},
+		{"Laws.shiftRight (-7) 200", "print(int.shift-right(-7, 200))\n"},
+		{"Laws.shiftRight 7 200", "print(int.shift-right(7, 200))\n"},
+		{"Laws.shiftRight 7 (-1)", "print(int.shift-right(7, -1))\n"},
+		{"Laws.popcount 0", "print(int.popcount(0))\n"},
+		{"Laws.popcount (-1)", "print(int.popcount(-1))\n"},
+		{"Laws.popcount (" + minimum + ")", "print(int.popcount(" + minimum + "))\n"},
+		{"Laws.popcount 42", "print(int.popcount(42))\n"},
+		{"Laws.countTrailingZeros 0", "print(int.count-trailing-zeros(0))\n"},
+		{"Laws.countTrailingZeros 1", "print(int.count-trailing-zeros(1))\n"},
+		{"Laws.countTrailingZeros 40", "print(int.count-trailing-zeros(40))\n"},
+		{"Laws.countTrailingZeros (" + minimum + ")", "print(int.count-trailing-zeros(" + minimum + "))\n"},
+	} {
+		fmt.Fprintf(&probe, "#eval IO.println (showOutcome (%s))\n", tc.lean)
+		evaluate(tc.zhex)
 	}
 	fmt.Fprintf(&probe, "#eval IO.println (showOutcome («word:abs-expects» 0 (%s) (-1)))\n", minimum)
 	evaluate("use abs-law\nif abs-law.abs-expects(" + minimum + ", -1)\n    print(\"true\")\nelse\n    print(\"false\")\n")

@@ -122,25 +122,18 @@ word target() -> Bool
     let config = Config(true, [1])
     config.flag
 `, "expression type Config"},
-		{"nested record", `type Record = record
-    flag: Bool
-
-type Nested = record
-    inner: Record
+		{"choice with string field", `type Tag = choice
+    Empty
+    Label(text: String)
 
 word target() -> Bool
-    let config = Nested(Record(true))
-    config.inner.flag
-`, "expression type Nested"},
-		{"non-tail match", `word target() -> Bool
-    let value: Option<Int> = Option.Some(0)
-    let selected = match value
-        case Option.Some(item)
-            item == 0
-        case _
+    let t = Tag.Label("ok")
+    match t
+        case Tag.Empty
             false
-    selected
-`, "expression \"match\""},
+        case Tag.Label(_)
+            true
+`, "expression type Tag"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,6 +188,71 @@ word exp(a: Int, b: Int, r: Int) -> Bool
 		"Laws.rem",
 		"Laws.modFloor",
 		"«record:Config».mk",
+	} {
+		if !strings.Contains(model, want) {
+			t.Errorf("model missing %q:\n%s", want, model)
+		}
+	}
+}
+
+func TestExportLeanLawWaveB(t *testing.T) {
+	const src = `type Bounds = record
+    lo: Int
+    hi: Int
+
+type Action = choice
+    Keep
+    Shift(amount: Int, mask: Int)
+
+type Job = record
+    bounds: Bounds
+    action: Action
+
+word bump(x: Int, delta: Int = 1) -> Int
+    x + delta
+
+word apply-job(job: Job) -> Int
+    let base = match job.action
+        case Action.Keep
+            job.bounds.lo
+        case Action.Shift(amount, mask)
+            let shifted = int.shift-right(int.shift-left(job.bounds.hi, amount), 1)
+            let combined = int.xor(int.or(int.and(shifted, mask), 1), 1)
+            int.popcount(combined) + int.count-trailing-zeros(combined)
+    base |> bump |> bump 2
+
+word req(job: Job) -> Bool
+    true
+
+word exp(job: Job, r: Int) -> Bool
+    r == r
+`
+	p, err := Compile("waveb-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := p.ExportLeanLaw(Law{Word: "apply-job", Requires: "req", Expects: "exp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"structure «record:Bounds» where",
+		"inductive «choice:Action» where",
+		"| «variant:Keep»",
+		"| «variant:Shift» (_f0 : Int) (_f1 : Int)",
+		"structure «record:Job» where",
+		"«field:bounds» : «record:Bounds»",
+		"«field:action» : «choice:Action»",
+		"Laws.shiftLeft",
+		"Laws.shiftRight",
+		"Laws.bitAnd",
+		"Laws.bitOr",
+		"Laws.bitXor",
+		"Laws.popcount",
+		"Laws.countTrailingZeros",
+		"«word:bump» _activeDepth",
+		"(1 : Int)",
+		"(2 : Int)",
 	} {
 		if !strings.Contains(model, want) {
 			t.Errorf("model missing %q:\n%s", want, model)
