@@ -36,10 +36,10 @@ It prints `49`. A word's final expression supplies its result. Here, `flow` pass
 
 Types can be inferred where the program supplies enough information. There are no implicit conversions: turning an integer into text is an explicit operation. Fallible input and parsing use Results; `try` propagates a failure and `catch` supplies local recovery. The checker rejects incompatible composition before execution, while runtime checks handle problems such as overflow and invalid indexes.
 
-The working language includes records, choices, lists, multidimensional arrays, maps, typed JSON, dates and time zones, text/file reading, and sibling-file modules. The [examples](../examples.html) include text statistics, Game of Life, and edit distance. An interactive session is available with `zhex repl`.
+The working language includes records, choices, lists, multidimensional arrays, maps, sets, stacks, JSON and XML, dates and time zones, text/file reading, and sibling-file modules. The [examples](../examples.html) include text statistics, Game of Life, edit distance, Markdown/HTML/EPUB/PDF modules, and line diffing. An interactive session is available with `zhex repl`, alongside `zhex test`, `zhex bench`, `zhex fmt`, `zhex lsp`, and `zhex laws`.
 
 ## Where it stands
 
-Zhex is still evolving; syntax and APIs may change. Today it runs through the Go interpreter, and `zhex compile` builds checked programs to WebAssembly or to native Go binaries. There is no package manager, floating-point type, or generic user-defined word support. Standard-library expansion is being planned through concrete programs.
+Zhex is still evolving; syntax and APIs may change. Today it runs through the Go interpreter, and `zhex compile` builds checked programs to WebAssembly or to native Go binaries. There is no package manager, floating-point type, or generic user-defined word support yet. The standard library covers text, collections, files, JSON, XML, environment, and temporal types, and continues to grow through concrete programs.
 
 Start with [Getting started](getting-started.html), explore the [examples](../examples.html), check out [Profiling and benchmarking](performance.html) and experimental [Zhex Laws](laws.html), or read the [roadmap](../roadmap.html) to see what is shipped and what remains proposed.
