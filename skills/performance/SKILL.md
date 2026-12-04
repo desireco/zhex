@@ -28,13 +28,14 @@ Performance surfaces in Zhex are observational reports: they never change exit c
    # or human-readable table:
    zhex run <file.zhex> --profile < input.txt
    ```
-   Read `{word, file, line, calls, allocs, self_ns, total_ns}` (includes both user words and built-ins).
-   - High `calls == allocs` on a helper usually points to a per-call allocating built-in (`text.slice`, `list.slice`, `int.to-string`, string `+`).
+   Read `{word, file, line, calls, allocs, alloc_bytes, self_ns, total_ns}` (includes both user words and built-ins).
+   - High `calls == allocs` on a helper usually points to a per-call allocating built-in (`text.slice`, `list.slice`, `int.to-string`, string `+`); `alloc_bytes` shows which word allocates the most memory.
    - Need caller/callee breakdown or flamegraphs? Emit standard pprof:
      ```sh
      zhex run <file.zhex> --profile=pprof=cpu.pb.gz < input.txt
      go tool pprof -top -sample_index=cpu cpu.pb.gz
      go tool pprof -top -sample_index=allocs cpu.pb.gz
+     go tool pprof -top -sample_index=alloc_space cpu.pb.gz
      ```
 
 4. **Count calls without timing or inspect execution flow:**
@@ -48,7 +49,7 @@ Performance surfaces in Zhex are observational reports: they never change exit c
    ```sh
    zhex bench <file.zhex> --stdin small.txt --stdin medium.txt --stdin large.txt -n 7 --report=json
    ```
-   Runs 1 warm-up + `N` timed runs + 1 profiled pass per `--stdin` file and reports `median_ns`, `min_ns`, `calls`, `top_word`, `top_calls`, and `top_allocs`.
+   Runs 1 warm-up + `N` timed runs + 1 unprofiled memory pass + 1 profiled pass per `--stdin` file and reports `median_ns`, `min_ns`, `peak_bytes`, `total_alloc_bytes`, `calls`, `top_word`, `top_calls`, and `top_allocs`.
 
 ## Fast-path standard library vocabulary
 

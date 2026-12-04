@@ -40,7 +40,7 @@ print(count-hashes(line))
 	if code != 0 || diag.Len() != 0 {
 		t.Fatalf("bench text: code=%d stdout=%q stderr=%q", code, out.String(), diag.String())
 	}
-	for _, want := range []string{"input", "median ms", "min ms", "calls", "top word", inSmall, inBig} {
+	for _, want := range []string{"input", "median ms", "min ms", "peak MB", "alloc MB", "calls", "top word", inSmall, inBig} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("bench text missing %q:\n%s", want, out.String())
 		}
@@ -65,6 +65,43 @@ print(count-hashes(line))
 	}
 	if results[0].Runs != 3 || results[1].Calls <= results[0].Calls {
 		t.Fatalf("expected scaling call counts: %+v", results)
+	}
+	if results[1].TotalAllocBytes == 0 {
+		t.Fatalf("expected non-zero total_alloc_bytes: %+v", results[1])
+	}
+
+	// Memory scaling test: building a large list reports > 1 MB allocs and scales above empty.
+	memProg := filepath.Join(dir, "mem.zhex")
+	memSrc := `let raw = read-line("") catch "0"
+let n = text.to-int(raw) catch 0
+var xs: List<Int> = []
+for i in range(0, n)
+    xs = list.append(xs, i)
+print(list.length(xs))
+`
+	if err := os.WriteFile(memProg, []byte(memSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inZero := filepath.Join(dir, "zero.txt")
+	inMany := filepath.Join(dir, "many.txt")
+	if err := os.WriteFile(inZero, []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inMany, []byte("20000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	diag.Reset()
+	code = run([]string{"bench", memProg, "--stdin=" + inZero, "--stdin=" + inMany, "-n=2", "--report=json"}, strings.NewReader(""), &out, &diag)
+	if code != 0 || diag.Len() != 0 {
+		t.Fatalf("mem bench: code=%d stdout=%q stderr=%q", code, out.String(), diag.String())
+	}
+	var memRes []benchResult
+	if err := json.Unmarshal(out.Bytes(), &memRes); err != nil {
+		t.Fatalf("invalid mem bench JSON %q: %v", out.String(), err)
+	}
+	if len(memRes) != 2 || memRes[1].TotalAllocBytes <= memRes[0].TotalAllocBytes || memRes[1].TotalAllocBytes < 1024*1024 {
+		t.Fatalf("expected memory growth for 20k list: %+v", memRes)
 	}
 
 	// Invalid invocations exit 2 with usage.

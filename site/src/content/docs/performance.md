@@ -16,18 +16,18 @@ zhex run day03.zhex --profile < data/day03.txt
 ```
 
 ```text
-   calls     allocs    self µs   total µs  word
-   31514      28090      47091      58654  is-tree
-     141      28090      12101      52165  tree-columns
-     141      29775      11237      83399  count-from-row
-   28090      28090       9536       9536  text.slice
-   31656          0       2035       2035  list.length
+   calls     allocs      bytes    self µs   total µs  word
+   31514      28090      28090      47091      58654  is-tree
+     141      28090      28090      12101      52165  tree-columns
+     141      29775      48000      11237      83399  count-from-row
+   28090      28090      28090       9536       9536  text.slice
+   31656          0          0       2035       2035  list.length
 ```
 
 - **`calls`**: exact invocation count for both user words and built-ins (`text.slice`, `list.length`, `list.slice`, etc.).
-- **`allocs`**: deterministic interpreter-level allocation count rolled up through callers (without double-counting recursion). A `calls == allocs` row on a helper points straight at a per-call allocation such as `text.slice`.
+- **`allocs` / `bytes`**: deterministic interpreter-level allocation count and byte size rolled up through callers (without double-counting recursion). A `calls == allocs` row on a helper points straight at a per-call allocation such as `text.slice`, while `bytes` shows which word allocates the most memory.
 - **`self µs` / `total µs`**: self time excludes callees; total time includes them.
-- **`--profile=json`**: emits a JSON array of `{word, file, line, calls, allocs, self_ns, total_ns}` rows on stderr for agents and scripts.
+- **`--profile=json`**: emits a JSON array of `{word, file, line, calls, allocs, alloc_bytes, self_ns, total_ns}` rows on stderr for agents and scripts.
 
 ## Caller/callee graphs with `go tool pprof`
 
@@ -37,10 +37,11 @@ Emit a standard gzipped pprof profile directly from the interpreter:
 zhex run day03.zhex --profile=pprof=cpu.pb.gz < data/day03.txt
 go tool pprof -top -sample_index=cpu cpu.pb.gz
 go tool pprof -top -sample_index=allocs cpu.pb.gz
+go tool pprof -top -sample_index=alloc_space cpu.pb.gz
 go tool pprof -http=:8080 cpu.pb.gz
 ```
 
-`--profile=pprof` (without `=<path>`) writes the gzipped protobuf to standard error. Each sample carries three value types — `calls`, `cpu` (nanoseconds), and `allocs` — with Zhex words and built-ins as functions.
+`--profile=pprof` (without `=<path>`) writes the gzipped protobuf to standard error. Each sample carries four value types — `calls`, `cpu` (nanoseconds), `allocs` (count), and `alloc_space` (bytes) — with Zhex words and built-ins as functions.
 
 ## Trace diet and call counts
 
@@ -83,7 +84,7 @@ zhex bench day03.zhex --stdin samples/day03.txt --stdin data/day03.txt -n 7
 zhex bench day03.zhex --stdin data/day03.txt -n 5 --report=json
 ```
 
-Passing several `--stdin` files prints one scaling table (`input`, `median ms`, `min ms`, `calls`, `top word`).
+Passing several `--stdin` files prints one scaling table (`input`, `median ms`, `min ms`, `peak MB`, `alloc MB`, `calls`, `top word`). `peak MB` (`peak_bytes` in JSON) tracks live heap high-water mark above baseline during an unprofiled pass, and `alloc MB` (`total_alloc_bytes` in JSON) reports cumulative bytes allocated by the runtime (GC pressure).
 
 ## Static cost notes (`--cost`)
 

@@ -135,6 +135,15 @@ Five-run median wall time on `aoc/2026/day03.zhex` against `aoc/2026/data/day03.
 - Default runs (`--trace` and `--profile` off) keep the `nil`-pointer fast path with zero overhead.
 - `--heartbeat=1s` (Wave 2, #256): 2765.7 ms median vs 2740.7 ms plain (**+0.9%**, lock-free atomics, zero allocations per call).
 
+### `zhex bench` reference row with memory metrics (#262, #263)
+
+`zhex bench aoc/2026/day03.zhex --stdin aoc/2026/samples/day03.txt --stdin aoc/2026/data/day03.txt -n 3` (after `day03.zhex` adopted `text.code-at`):
+
+| input | median ms | min ms | peak MB | alloc MB | calls | top word |
+|---|---:|---:|---:|---:|---:|---|
+| `samples/day03.txt` | 0.23 | 0.22 | 0.33 | 0.33 | 415 | `is-tree` (64 calls, 0 allocs) |
+| `data/day03.txt` | 1159.00 | 1092.34 | 4.68 | 712.63 | 935689 | `count-diagonals` (1685 calls, 0 allocs) |
+
 ## Day 3, profile-guided (2026-12-03)
 
 The first program optimized with the tools above. `zhex bench aoc/2026/day03.zhex --stdin aoc/2026/data/day03.txt -n 7`, seven-run medians, before and after benched back to back in one session (the machine's run-to-run drift is larger than the profiler's overhead, so single runs are not comparable):

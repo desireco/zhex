@@ -8,31 +8,37 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"runtime/metrics"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"zhex/internal/lang"
 )
 
 type benchProfileRow struct {
-	Word    string `json:"word"`
-	Calls   int64  `json:"calls"`
-	Allocs  int64  `json:"allocs"`
-	SelfNs  int64  `json:"self_ns"`
-	TotalNs int64  `json:"total_ns"`
+	Word       string `json:"word"`
+	Calls      int64  `json:"calls"`
+	Allocs     int64  `json:"allocs"`
+	AllocBytes int64  `json:"alloc_bytes"`
+	SelfNs     int64  `json:"self_ns"`
+	TotalNs    int64  `json:"total_ns"`
 }
 
 type benchResult struct {
-	Input     string `json:"input"`
-	Runs      int    `json:"runs"`
-	MedianNs  int64  `json:"median_ns"`
-	MinNs     int64  `json:"min_ns"`
-	Calls     int64  `json:"calls"`
-	TopWord   string `json:"top_word,omitempty"`
-	TopCalls  int64  `json:"top_calls,omitempty"`
-	TopAllocs int64  `json:"top_allocs,omitempty"`
+	Input           string `json:"input"`
+	Runs            int    `json:"runs"`
+	MedianNs        int64  `json:"median_ns"`
+	MinNs           int64  `json:"min_ns"`
+	PeakBytes       uint64 `json:"peak_bytes"`
+	TotalAllocBytes uint64 `json:"total_alloc_bytes"`
+	Calls           int64  `json:"calls"`
+	TopWord         string `json:"top_word,omitempty"`
+	TopCalls        int64  `json:"top_calls,omitempty"`
+	TopAllocs       int64  `json:"top_allocs,omitempty"`
 }
 
 // benchCmd implements `zhex bench <file.zhex> [--stdin <file>]... [-n 7] [--report=text|json]`.
@@ -148,6 +154,13 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 			medianNs = (samples[len(samples)/2-1] + samples[len(samples)/2]) / 2
 		}
 
+		// One unprofiled memory pass (after GC baseline) so neither timed runs
+		// nor profiler overhead skew peak/cumulative heap metrics.
+		peakBytes, totalAllocBytes, err := measureBenchMemory(program, in.data)
+		if err != nil {
+			return reportBenchError(err, report, diagnostics)
+		}
+
 		// One profiled pass for exact call/alloc counts and hottest word.
 		var profBuf bytes.Buffer
 		if err := runBenchPass(program, in.data, &profBuf); err != nil {
@@ -160,11 +173,13 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 			totalCalls += row.Calls
 		}
 		res := benchResult{
-			Input:    in.label,
-			Runs:     runs,
-			MedianNs: medianNs,
-			MinNs:    minNs,
-			Calls:    totalCalls,
+			Input:           in.label,
+			Runs:            runs,
+			MedianNs:        medianNs,
+			MinNs:           minNs,
+			PeakBytes:       peakBytes,
+			TotalAllocBytes: totalAllocBytes,
+			Calls:           totalCalls,
 		}
 		if len(rows) > 0 {
 			res.TopWord = rows[0].Word
@@ -186,16 +201,82 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 			labelWidth = len(r.Input)
 		}
 	}
-	fmt.Fprintf(output, "%-*s  %10s  %10s  %10s  %s\n", labelWidth, "input", "median ms", "min ms", "calls", "top word")
+	const mib = 1024.0 * 1024.0
+	fmt.Fprintf(output, "%-*s  %10s  %10s  %8s  %9s  %10s  %s\n",
+		labelWidth, "input", "median ms", "min ms", "peak MB", "alloc MB", "calls", "top word")
 	for _, r := range results {
 		top := "-"
 		if r.TopWord != "" {
 			top = fmt.Sprintf("%s (%d calls, %d allocs)", r.TopWord, r.TopCalls, r.TopAllocs)
 		}
-		fmt.Fprintf(output, "%-*s  %10.2f  %10.2f  %10d  %s\n",
-			labelWidth, r.Input, float64(r.MedianNs)/1e6, float64(r.MinNs)/1e6, r.Calls, top)
+		fmt.Fprintf(output, "%-*s  %10.2f  %10.2f  %8.2f  %9.2f  %10d  %s\n",
+			labelWidth, r.Input,
+			float64(r.MedianNs)/1e6, float64(r.MinNs)/1e6,
+			float64(r.PeakBytes)/mib, float64(r.TotalAllocBytes)/mib,
+			r.Calls, top)
 	}
 	return 0
+}
+
+func readLiveHeapBytes() uint64 {
+	samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(samples)
+	if samples[0].Value.Kind() == metrics.KindUint64 {
+		return samples[0].Value.Uint64()
+	}
+	return 0
+}
+
+func measureBenchMemory(program *lang.Program, stdin []byte) (peakBytes, totalAllocBytes uint64, err error) {
+	goruntime.GC()
+	var before goruntime.MemStats
+	goruntime.ReadMemStats(&before)
+	liveBefore := before.HeapAlloc
+
+	var peakLive atomic.Uint64
+	peakLive.Store(liveBefore)
+	stopCh := make(chan struct{})
+	doneCh := make(chan struct{})
+	go func() {
+		defer close(doneCh)
+		ticker := time.NewTicker(2 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				live := readLiveHeapBytes()
+				for {
+					cur := peakLive.Load()
+					if live <= cur || peakLive.CompareAndSwap(cur, live) {
+						break
+					}
+				}
+			}
+		}
+	}()
+
+	err = runBenchPass(program, stdin, nil)
+	close(stopCh)
+	<-doneCh
+	if err != nil {
+		return 0, 0, err
+	}
+
+	var after goruntime.MemStats
+	goruntime.ReadMemStats(&after)
+	if after.TotalAlloc > before.TotalAlloc {
+		totalAllocBytes = after.TotalAlloc - before.TotalAlloc
+	}
+	maxLive := peakLive.Load()
+	if after.HeapAlloc > maxLive {
+		maxLive = after.HeapAlloc
+	}
+	if maxLive > liveBefore {
+		peakBytes = maxLive - liveBefore
+	}
+	return peakBytes, totalAllocBytes, nil
 }
 
 func runBenchPass(program *lang.Program, stdin []byte, profOut io.Writer) error {

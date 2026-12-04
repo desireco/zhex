@@ -457,9 +457,6 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 	case "statement-value":
 		return r.statement(x.statement, env)
 	case "map":
-		if r.prof != nil {
-			r.prof.alloc(1)
-		}
 		keyType, _, _ := mapTypes(x.typ)
 		m := &mapValue{keyType: keyType, index: make(map[mapKey]int)}
 		for i := 0; i < len(x.args); i += 2 {
@@ -473,11 +470,11 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			}
 			m.put(k, v)
 		}
+		if r.prof != nil {
+			r.prof.alloc(1, int64(len(m.entries))*32)
+		}
 		return value{mapping: m}, nil
 	case "list":
-		if r.prof != nil {
-			r.prof.alloc(1)
-		}
 		items := make([]value, len(x.args))
 		for i, item := range x.args {
 			var err error
@@ -485,6 +482,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			if err != nil {
 				return value{}, err
 			}
+		}
+		if r.prof != nil {
+			r.prof.alloc(1, int64(len(items))*16)
 		}
 		return value{list: &listValue{items: items}}, nil
 	case "index", "index-write":
@@ -687,10 +687,10 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
-		if r.prof != nil && x.text == "+" && x.typ == stringType {
-			r.prof.alloc(1)
-		}
 		v, err := binary(x, left, right)
+		if err == nil && r.prof != nil && x.text == "+" && x.typ == stringType {
+			r.prof.alloc(1, int64(len(v.text)))
+		}
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {
 			d.operation = x.text
 		}
@@ -740,20 +740,23 @@ func (r *runtime) callFunction(fn *partialValue, pos position, args ...value) (v
 func (r *runtime) call(x *expression, args []value) (value, error) {
 	if x.partial {
 		if r.prof != nil {
-			r.prof.alloc(1)
+			r.prof.alloc(1, int64(len(args))*16)
 		}
 		target := *x
 		target.partial = false
 		return value{function: &partialValue{target: &target, values: append([]value(nil), args...), holes: append([]int(nil), x.holes...)}}, nil
 	}
 	if x.record != nil {
-		if r.prof != nil {
-			r.prof.alloc(1)
-		}
 		if x.record.choice {
+			if r.prof != nil {
+				r.prof.alloc(1, int64(len(args))*16)
+			}
 			return value{choice: &choiceValue{name: x.record.id() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: args}}, nil
 		}
 		fields := make([]value, len(x.record.fields))
+		if r.prof != nil {
+			r.prof.alloc(1, int64(len(fields))*16)
+		}
 		present := make([]bool, len(fields))
 		for i, arg := range args {
 			index := i
@@ -796,12 +799,12 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		}
 		if r.prof != nil {
 			r.prof.push(x.text, "", 0)
-			if allocatingBuiltins[x.text] {
-				r.prof.alloc(1)
-			}
 		}
 		result, err := r.builtin(x, args)
 		if r.prof != nil {
+			if err == nil && allocatingBuiltins[x.text] {
+				r.prof.alloc(1, allocValueBytes(result))
+			}
 			r.prof.pop()
 		}
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {

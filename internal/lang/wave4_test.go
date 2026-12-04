@@ -47,13 +47,36 @@ print(scan("#.#.#"))
 	if err != nil {
 		t.Fatalf("gzip read failed: %v", err)
 	}
-	for _, want := range []string{"is-hash", "scan", "text.slice", "calls", "cpu", "allocs"} {
+	for _, want := range []string{"is-hash", "scan", "text.slice", "calls", "cpu", "allocs", "alloc_space", "bytes"} {
 		if !bytes.Contains(raw, []byte(want)) {
 			t.Errorf("pprof protobuf missing %q", want)
 		}
 	}
 
-	// If `go` is available on PATH, validate end-to-end with `go tool pprof -top`.
+	// Exact byte-size accounting fixture: text.repeat("ab", 10) -> 1 alloc, 20 bytes.
+	var repOut, repJSON bytes.Buffer
+	if err := RunWithModulesOptions("rep.zhex", "word make-str() -> String\n    text.repeat(\"ab\", 10)\nprint(make-str())\n", strings.NewReader(""), &repOut, RunOptions{
+		Profile:     &repJSON,
+		ProfileMode: ProfileJSON,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var repRows []profileRow
+	if err := json.Unmarshal(repJSON.Bytes(), &repRows); err != nil {
+		t.Fatal(err)
+	}
+	repByWord := map[string]profileRow{}
+	for _, r := range repRows {
+		repByWord[r.Word] = r
+	}
+	if repByWord["text.repeat"].Allocs != 1 || repByWord["text.repeat"].AllocBytes != 20 {
+		t.Errorf("text.repeat got allocs=%d bytes=%d, want 1, 20", repByWord["text.repeat"].Allocs, repByWord["text.repeat"].AllocBytes)
+	}
+	if repByWord["make-str"].Allocs != 1 || repByWord["make-str"].AllocBytes != 20 {
+		t.Errorf("make-str got allocs=%d bytes=%d, want 1, 20", repByWord["make-str"].Allocs, repByWord["make-str"].AllocBytes)
+	}
+
+	// If `go` is available on PATH, validate end-to-end with `go tool pprof -top` on both calls and alloc_space.
 	if goBin, err := exec.LookPath("go"); err == nil {
 		pbPath := filepath.Join(t.TempDir(), "cpu.pb.gz")
 		// Re-run into file to avoid reusing consumed buffer.
@@ -67,14 +90,16 @@ print(scan("#.#.#"))
 		if err := os.WriteFile(pbPath, pb.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(goBin, "tool", "pprof", "-top", "-sample_index=calls", pbPath)
-		pprofOut, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("go tool pprof failed: %v\n%s", err, string(pprofOut))
-		}
-		for _, want := range []string{"is-hash", "text.slice", "scan"} {
-			if !strings.Contains(string(pprofOut), want) {
-				t.Errorf("go tool pprof -top missing %q:\n%s", want, string(pprofOut))
+		for _, sampleIdx := range []string{"calls", "alloc_space"} {
+			cmd := exec.Command(goBin, "tool", "pprof", "-top", "-sample_index="+sampleIdx, pbPath)
+			pprofOut, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("go tool pprof (%s) failed: %v\n%s", sampleIdx, err, string(pprofOut))
+			}
+			for _, want := range []string{"is-hash", "text.slice", "scan"} {
+				if !strings.Contains(string(pprofOut), want) {
+					t.Errorf("go tool pprof -top (%s) missing %q:\n%s", sampleIdx, want, string(pprofOut))
+				}
 			}
 		}
 	}

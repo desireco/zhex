@@ -26,21 +26,24 @@ type profileKey struct {
 
 // profileRow is one word's aggregated timing and allocation record in --profile / --profile=json.
 type profileRow struct {
-	Word    string `json:"word"`
-	File    string `json:"file"`
-	Line    int    `json:"line"`
-	Calls   int64  `json:"calls"`
-	Allocs  int64  `json:"allocs"`
-	SelfNs  int64  `json:"self_ns"`
-	TotalNs int64  `json:"total_ns"`
+	Word       string `json:"word"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Calls      int64  `json:"calls"`
+	Allocs     int64  `json:"allocs"`
+	AllocBytes int64  `json:"alloc_bytes"`
+	SelfNs     int64  `json:"self_ns"`
+	TotalNs    int64  `json:"total_ns"`
 }
 
 type profileFrame struct {
-	key        profileKey
-	start      time.Time
-	childNs    int64
-	allocs     int64
-	selfAllocs int64
+	key            profileKey
+	start          time.Time
+	childNs        int64
+	allocs         int64
+	selfAllocs     int64
+	allocBytes     int64
+	selfAllocBytes int64
 }
 
 type profiler struct {
@@ -79,10 +82,13 @@ func (p *profiler) push(word, file string, line int) {
 	})
 }
 
-func (p *profiler) alloc(n int64) {
+func (p *profiler) alloc(count, bytes int64) {
 	if len(p.stack) > 0 {
-		p.stack[len(p.stack)-1].allocs += n
-		p.stack[len(p.stack)-1].selfAllocs += n
+		top := &p.stack[len(p.stack)-1]
+		top.allocs += count
+		top.selfAllocs += count
+		top.allocBytes += bytes
+		top.selfAllocBytes += bytes
 	}
 }
 
@@ -130,16 +136,19 @@ func (p *profiler) pop() {
 		sample.calls++
 		sample.selfNs += self
 		sample.selfAllocs += frame.selfAllocs
+		sample.selfAllocBytes += frame.selfAllocBytes
 	}
 
 	p.active[frame.key]--
 	if p.active[frame.key] == 0 {
 		row.TotalNs += elapsed
 		row.Allocs += frame.allocs
+		row.AllocBytes += frame.allocBytes
 	}
 	if len(p.stack) > 0 {
 		p.stack[len(p.stack)-1].childNs += elapsed
 		p.stack[len(p.stack)-1].allocs += frame.allocs
+		p.stack[len(p.stack)-1].allocBytes += frame.allocBytes
 	}
 }
 
@@ -182,11 +191,55 @@ func (p *profiler) finish() {
 			_, _ = p.out.Write(append(data, '\n'))
 			return
 		}
-		fmt.Fprintf(p.out, "%8s %10s %10s %10s  %s\n", "calls", "allocs", "self µs", "total µs", "word")
+		fmt.Fprintf(p.out, "%8s %10s %10s %10s %10s  %s\n", "calls", "allocs", "bytes", "self µs", "total µs", "word")
 		for _, row := range rows {
-			fmt.Fprintf(p.out, "%8d %10d %10d %10d  %s\n", row.Calls, row.Allocs, row.SelfNs/1000, row.TotalNs/1000, row.Word)
+			fmt.Fprintf(p.out, "%8d %10d %10d %10d %10d  %s\n", row.Calls, row.Allocs, row.AllocBytes, row.SelfNs/1000, row.TotalNs/1000, row.Word)
 		}
 	}()
+}
+
+// allocValueBytes returns a deterministic byte-size estimate for a freshly
+// allocated Zhex value (strings use exact byte length; collections and records
+// use fixed per-slot sizes so counts stay identical across platforms).
+func allocValueBytes(v value) int64 {
+	const (
+		slotBytes = 16
+		mapEntry  = 32
+	)
+	if v.result != nil {
+		if v.result.err == nil {
+			return allocValueBytes(v.result.value)
+		}
+		return slotBytes
+	}
+	if v.list != nil {
+		return int64(len(v.list.items)) * slotBytes
+	}
+	if v.mapping != nil {
+		return int64(len(v.mapping.entries)) * mapEntry
+	}
+	if v.array != nil {
+		return int64(len(v.array.items)) * slotBytes
+	}
+	if v.set != nil {
+		return int64(len(v.set.entries)) * slotBytes
+	}
+	if v.stack != nil {
+		return int64(len(v.stack.items)) * slotBytes
+	}
+	if v.record != nil {
+		return int64(len(v.record.fields)) * slotBytes
+	}
+	if v.choice != nil {
+		return int64(len(v.choice.fields)) * slotBytes
+	}
+	if v.buffer != nil {
+		return slotBytes
+	}
+	if v.text != "" {
+		return int64(len(v.text))
+	}
+	return 0
 }
 
 // allocatingBuiltins lists host operations that construct a fresh heap-backed

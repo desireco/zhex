@@ -11,10 +11,11 @@ import (
 
 // pprofSample aggregates one distinct call stack (leaf first) for --profile=pprof.
 type pprofSample struct {
-	frames     []profileKey
-	calls      int64
-	selfNs     int64
-	selfAllocs int64
+	frames         []profileKey
+	calls          int64
+	selfNs         int64
+	selfAllocs     int64
+	selfAllocBytes int64
 }
 
 func stackSampleKey(leaf profileKey, callers []profileFrame) string {
@@ -76,11 +77,12 @@ func writePprof(out io.Writer, start time.Time, samples map[string]*pprofSample)
 
 	var proto []byte
 
-	// Field 1: sample_type (calls/count, cpu/nanoseconds, allocs/count).
+	// Field 1: sample_type (calls/count, cpu/nanoseconds, allocs/count, alloc_space/bytes).
 	for _, st := range [][2]string{
 		{"calls", "count"},
 		{"cpu", "nanoseconds"},
 		{"allocs", "count"},
+		{"alloc_space", "bytes"},
 	} {
 		var vt []byte
 		vt = appendInt64Field(vt, 1, intern(st[0]))
@@ -97,7 +99,7 @@ func writePprof(out io.Writer, start time.Time, samples map[string]*pprofSample)
 		}
 		var sb []byte
 		sb = appendPackedUint64Field(sb, 1, locIDs)
-		sb = appendPackedInt64Field(sb, 2, []int64{s.calls, s.selfNs, s.selfAllocs})
+		sb = appendPackedInt64Field(sb, 2, []int64{s.calls, s.selfNs, s.selfAllocs, s.selfAllocBytes})
 		proto = appendBytesField(proto, 2, sb)
 	}
 

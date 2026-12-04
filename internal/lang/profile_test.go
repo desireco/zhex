@@ -166,8 +166,12 @@ print(fact(4))
 		t.Errorf("allocs: text.slice=%d leaf=%d scan=%d, want 3 each",
 			byWord["text.slice"].Allocs, byWord["leaf"].Allocs, byWord["scan"].Allocs)
 	}
-	if byWord["fact"].Allocs != 0 {
-		t.Errorf("fact allocs = %d, want 0", byWord["fact"].Allocs)
+	if byWord["text.slice"].AllocBytes != 3 || byWord["leaf"].AllocBytes != 3 || byWord["scan"].AllocBytes != 3 {
+		t.Errorf("alloc_bytes: text.slice=%d leaf=%d scan=%d, want 3 each",
+			byWord["text.slice"].AllocBytes, byWord["leaf"].AllocBytes, byWord["scan"].AllocBytes)
+	}
+	if byWord["fact"].Allocs != 0 || byWord["fact"].AllocBytes != 0 {
+		t.Errorf("fact allocs=%d bytes=%d, want 0", byWord["fact"].Allocs, byWord["fact"].AllocBytes)
 	}
 
 	// Text table prints header and word names.
@@ -179,7 +183,7 @@ print(fact(4))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"calls", "allocs", "self µs", "total µs", "word", "leaf", "text.slice"} {
+	for _, want := range []string{"calls", "allocs", "bytes", "self µs", "total µs", "word", "leaf", "text.slice"} {
 		if !strings.Contains(profText.String(), want) {
 			t.Fatalf("profile text missing %q:\n%s", want, profText.String())
 		}
