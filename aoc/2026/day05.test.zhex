@@ -60,3 +60,33 @@ word test-reachable-fewer-presses()
 
 word test-part-one-example()
     check.equal(day05.part-one(input.lines("[9] [*9] [/2] [1->9] [oct] [bksp]\n")), 4268)
+
+## Part Two: the screen shows at most four digits; a press that would exceed
+## them does nothing.
+word test-press-capped()
+    check.equal(day05.press-capped(day05.Button.Mul(2), 4096), 8192)
+    check.equal(day05.press-capped(day05.Button.Mul(2), 8192), 8192)
+    check.equal(day05.press-capped(day05.Button.Digit(9), 999), 9999)
+    check.equal(day05.press-capped(day05.Button.Digit(9), 9999), 9999)
+    check.equal(day05.press-capped(day05.Button.Oct, 4096), 4096)
+    check.equal(day05.press-capped(day05.Button.Oct, 9999), 9999)
+    check.equal(day05.press-capped(day05.Button.Replace(1, 9), 9999), 9999)
+    check.equal(day05.press-capped(day05.Button.Bksp, 9999), 999)
+    check.equal(day05.press-capped(day05.Button.Mul(11), 0), 0)
+
+## Every number reachable in any number of presses, on the four-digit screen.
+word test-reachable-forever-small-button-sets()
+    check.equal(day05.reachable-forever([day05.Button.Digit(9)]), [0, 9, 99, 999, 9999])
+    check.equal(day05.reachable-forever([day05.Button.Mul(2)]), [0])
+    check.equal(day05.reachable-forever([day05.Button.Div(2)]), [0])
+    check.equal(day05.reachable-forever([day05.Button.Digit(5), day05.Button.Bksp]), [0, 5, 55, 555, 5555])
+
+word test-reachable-forever-example()
+    let buttons = day05.parse-buttons("[9] [*9] [/2] [1->9] [oct] [bksp]")
+    let all = day05.reachable-forever(buttons)
+    check.equal(list.length(all), 8040)
+    check.equal(all[8039], 9999)
+
+word test-part-two-example()
+    check.equal(day05.part-two(input.lines("[9] [*9] [/2] [1->9] [oct] [bksp]\n")), 35332647)
+    check.equal(day05.part-two([]), 0)

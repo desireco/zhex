@@ -2,10 +2,13 @@
 # https://adventofcode.com/2026/day/5
 # A fancy microwave: the screen starts at 0 and every button changes the number shown.
 # Part 1: sum every number reachable in at most three presses.
+# Part 2: the screen shows at most four digits (a press that would exceed them does
+# nothing), so every number reachable in any number of presses is a finite set.
 
 use input
 
 const _presses = 3
+const _display-max = 9999
 
 ## One button of the fancy microwave.
 type Button = choice
@@ -70,6 +73,15 @@ word press(button: Button, value: Int) -> Int
         case Button.Bksp
             value / 10
 
+## The value shown after a press on the four-digit screen: a button that would
+## exceed the display does nothing.
+word press-capped(button: Button, value: Int) -> Int
+    let shown = press(button, value)
+    if shown > _display-max
+        value
+    else
+        shown
+
 ## The octal representation of the value, read as decimal digits: 123 becomes 173.
 word _octal-digits(value: Int) -> Int
     var result = 0
@@ -100,6 +112,27 @@ word _step(buttons: List<Button>, current: List<Int>) -> List<Int>
             next = set.add(next, press(button, value))
     set.values(next)
 
+## Every number reachable in any number of presses on the four-digit screen,
+## sorted: the search runs level by level until a level finds nothing new.
+word reachable-forever(buttons: List<Button>) -> List<Int>
+    var seen: Set<Int> = set.new()
+    var current: List<Int> = [0]
+    while list.length(current) > 0
+        for value in current
+            seen = set.add(seen, value)
+        current = _fresh(buttons, current, seen)
+    list.sort(set.values(seen))
+
+## The values one capped press away from current that were never seen before.
+word _fresh(buttons: List<Button>, current: List<Int>, seen: Set<Int>) -> List<Int>
+    var next: Set<Int> = set.new()
+    for value in current
+        for button in buttons
+            let shown = press-capped(button, value)
+            if not set.contains(seen, shown)
+                next = set.add(next, shown)
+    set.values(next)
+
 ## Solve Part One: the sum of every number reachable in at most three presses.
 word part-one(lines: List<String>) -> Int
     let buttons = parse-buttons(text.join(lines, " "))
@@ -108,9 +141,13 @@ word part-one(lines: List<String>) -> Int
         total = total + value
     total
 
-## Solve Part Two.
+## Solve Part Two: the sum of every number reachable in any number of presses.
 word part-two(lines: List<String>) -> Int
-    0
+    let buttons = parse-buttons(text.join(lines, " "))
+    var total = 0
+    for value in reachable-forever(buttons)
+        total = total + value
+    total
 
 word main()
     let lines = input.lines(input.load())
