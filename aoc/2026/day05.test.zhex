@@ -1,0 +1,62 @@
+use day05
+use input
+
+## Parsing the button line.
+word test-parse-buttons()
+    let buttons = day05.parse-buttons("[9] [*9] [/2] [1->9] [oct] [bksp]")
+    check.equal(list.length(buttons), 6)
+    check.equal(buttons[0], day05.Button.Digit(9))
+    check.equal(buttons[1], day05.Button.Mul(9))
+    check.equal(buttons[2], day05.Button.Div(2))
+    check.equal(buttons[3], day05.Button.Replace(1, 9))
+    check.equal(buttons[4], day05.Button.Oct)
+    check.equal(buttons[5], day05.Button.Bksp)
+
+word test-parse-multi-digit-operands()
+    let buttons = day05.parse-buttons("[*11] [/7] [12]")
+    check.equal(buttons[0], day05.Button.Mul(11))
+    check.equal(buttons[1], day05.Button.Div(7))
+    check.equal(buttons[2], day05.Button.Digit(12))
+
+## Each button, as the manual describes it.
+word test-press-digit()
+    check.equal(day05.press(day05.Button.Digit(3), 0), 3)
+    check.equal(day05.press(day05.Button.Digit(3), 3), 33)
+    check.equal(day05.press(day05.Button.Digit(0), 0), 0)
+    check.equal(day05.press(day05.Button.Digit(0), 12), 120)
+    check.equal(day05.press(day05.Button.Digit(12), 3), 312)
+
+word test-press-mul-and-div()
+    check.equal(day05.press(day05.Button.Mul(11), 0), 0)
+    check.equal(day05.press(day05.Button.Mul(11), 123), 1353)
+    check.equal(day05.press(day05.Button.Div(7), 118), 16)
+    check.equal(day05.press(day05.Button.Div(7), 16), 2)
+    check.equal(day05.press(day05.Button.Div(7), 0), 0)
+
+word test-press-replace()
+    check.equal(day05.press(day05.Button.Replace(1, 8), 101), 808)
+    check.equal(day05.press(day05.Button.Replace(0, 8), 0), 8)
+    check.equal(day05.press(day05.Button.Replace(1, 9), 81), 89)
+    check.equal(day05.press(day05.Button.Replace(1, 0), 19), 9)
+
+word test-press-oct-and-bksp()
+    check.equal(day05.press(day05.Button.Oct, 123), 173)
+    check.equal(day05.press(day05.Button.Oct, 173), 255)
+    check.equal(day05.press(day05.Button.Oct, 0), 0)
+    check.equal(day05.press(day05.Button.Bksp, 26), 2)
+    check.equal(day05.press(day05.Button.Bksp, 2), 0)
+    check.equal(day05.press(day05.Button.Bksp, 0), 0)
+
+## Every number reachable in at most the given presses, sorted.
+word test-reachable-example()
+    let buttons = day05.parse-buttons("[9] [*9] [/2] [1->9] [oct] [bksp]")
+    check.equal(day05.reachable(buttons, 3), [0, 1, 2, 4, 5, 8, 9, 11, 13, 36, 40, 49, 81, 89, 99, 119, 121, 143, 729, 819, 891, 999])
+
+word test-reachable-fewer-presses()
+    check.equal(day05.reachable([day05.Button.Digit(7)], 0), [0])
+    check.equal(day05.reachable([day05.Button.Digit(7)], 1), [0, 7])
+    check.equal(day05.reachable([day05.Button.Digit(7)], 3), [0, 7, 77, 777])
+    check.equal(day05.reachable([day05.Button.Digit(2), day05.Button.Bksp], 2), [0, 2, 22])
+
+word test-part-one-example()
+    check.equal(day05.part-one(input.lines("[9] [*9] [/2] [1->9] [oct] [bksp]\n")), 4268)

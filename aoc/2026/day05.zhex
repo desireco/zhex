@@ -1,0 +1,118 @@
+# Advent of Code 2026, day 5 — Rhythmic Factory.
+# https://adventofcode.com/2026/day/5
+# A fancy microwave: the screen starts at 0 and every button changes the number shown.
+# Part 1: sum every number reachable in at most three presses.
+
+use input
+
+const _presses = 3
+
+## One button of the fancy microwave.
+type Button = choice
+    Digit(a: Int)
+    Mul(a: Int)
+    Div(a: Int)
+    Replace(a: Int, b: Int)
+    Oct
+    Bksp
+
+## Parse a button line such as "[9] [*9] [/2] [1->9] [oct] [bksp]".
+word parse-buttons(line: String) -> List<Button>
+    flow line
+        text.split " "
+        list.filter(_nonempty(_))
+        list.map(_parse-button(_))
+
+word _nonempty(token: String) -> Bool
+    token != ""
+
+## Parse one bracketed button.
+word _parse-button(token: String) -> Button
+    let body = text.slice(token, 1, text.length(token) - 1)
+    if body == "oct"
+        Button.Oct
+    elif body == "bksp"
+        Button.Bksp
+    elif text.starts-with(body, "*")
+        Button.Mul(_number(text.slice(body, 1, text.length(body)), token))
+    elif text.starts-with(body, "/")
+        Button.Div(_number(text.slice(body, 1, text.length(body)), token))
+    elif text.index-of(body, "->") >= 0
+        let arrow = text.index-of(body, "->")
+        Button.Replace(_number(text.slice(body, 0, arrow), token), _number(text.slice(body, arrow + 2, text.length(body)), token))
+    else
+        Button.Digit(_number(body, token))
+
+word _number(digits: String, token: String) -> Int
+    text.to-int(digits) catch console.fail("Invalid button: " + token)
+
+## A number's digits read back as a number; anything unparsable is the fallback.
+word _to-int(digits: String, fallback: Int) -> Int
+    text.to-int(digits) catch failure
+        fallback
+
+## The value shown after pressing a button.
+word press(button: Button, value: Int) -> Int
+    match button
+        case Button.Digit(a)
+            if value == 0
+                a
+            else
+                _to-int(int.to-string(value) + int.to-string(a), value)
+        case Button.Mul(a)
+            value * a
+        case Button.Div(a)
+            value / a
+        case Button.Replace(a, b)
+            _to-int(text.replace(int.to-string(value), int.to-string(a), int.to-string(b)), value)
+        case Button.Oct
+            _octal-digits(value)
+        case Button.Bksp
+            value / 10
+
+## The octal representation of the value, read as decimal digits: 123 becomes 173.
+word _octal-digits(value: Int) -> Int
+    var result = 0
+    var place = 1
+    var rest = value
+    while rest > 0
+        result = result + (rest % 8) * place
+        rest = rest / 8
+        place = place * 10
+    result
+
+## Every number reachable in at most the given number of presses, sorted.
+word reachable(buttons: List<Button>, presses: Int) -> List<Int>
+    var seen: Set<Int> = set.new()
+    var current: List<Int> = [0]
+    for depth in range(0, presses + 1)
+        for value in current
+            seen = set.add(seen, value)
+        if depth < presses
+            current = _step(buttons, current)
+    list.sort(set.values(seen))
+
+## The distinct values one more press away from any value in current.
+word _step(buttons: List<Button>, current: List<Int>) -> List<Int>
+    var next: Set<Int> = set.new()
+    for value in current
+        for button in buttons
+            next = set.add(next, press(button, value))
+    set.values(next)
+
+## Solve Part One: the sum of every number reachable in at most three presses.
+word part-one(lines: List<String>) -> Int
+    let buttons = parse-buttons(text.join(lines, " "))
+    var total = 0
+    for value in reachable(buttons, _presses)
+        total = total + value
+    total
+
+## Solve Part Two.
+word part-two(lines: List<String>) -> Int
+    0
+
+word main()
+    let lines = input.lines(input.load())
+    print("Part one: " + part-one(lines))
+    print("Part two: " + part-two(lines))
