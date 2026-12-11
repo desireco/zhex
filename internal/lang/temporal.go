@@ -2,6 +2,7 @@ package lang
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"time"
@@ -12,6 +13,13 @@ import (
 var dateText = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 var instantText = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$`)
 var timeText = regexp.MustCompile(`^[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?$`)
+
+// The widest spans a Duration can hold; Time.Sub saturates at these bounds,
+// so duration.between fences against them before reading the span.
+const (
+	maxSpanDuration = time.Duration(math.MaxInt64)
+	minSpanDuration = time.Duration(math.MinInt64)
+)
 
 func temporalBuiltin(x *expression, args []value) (value, error) {
 	switch x.text {
@@ -58,7 +66,14 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 		}
 		return value{number: ns}, nil
 	case "duration.between":
-		return value{number: zhexrt.I64(int64(args[1].moment.Sub(args[0].moment)))}, nil
+		start, end := args[0].moment, args[1].moment
+		// Time.Sub saturates at the Duration bounds, so the span is
+		// compared against the largest representable duration before Sub
+		// runs; the clamp cannot mask an out-of-range result.
+		if end.After(start.Add(maxSpanDuration)) || end.Before(start.Add(minSpanDuration)) {
+			return value{}, errorAt(x.pos, CodeTemporalRange, "duration is outside the supported range")
+		}
+		return value{number: zhexrt.I64(int64(end.Sub(start)))}, nil
 	case "duration.to-milliseconds":
 		return value{number: zhexrt.I64(time.Duration(args[0].number.AsInt64()).Milliseconds())}, nil
 	case "date.to-string":

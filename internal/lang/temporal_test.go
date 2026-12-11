@@ -2,8 +2,10 @@ package lang
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDateTimeDurationValues(t *testing.T) {
@@ -180,5 +182,45 @@ print(timezone.name(zone))
 	}
 	if _, err := Compile("test.zhex", "print(timezone.name(\"UTC\"))\n"); err == nil {
 		t.Fatal("accepted String in place of TimeZone")
+	}
+}
+
+// TestDurationBetweenRange pins the span fence: Time.Sub saturates at the
+// Duration bounds, so a span beyond the largest representable duration must
+// fail temporal-range instead of silently clamping, on both directions.
+func TestDurationBetweenRange(t *testing.T) {
+	span := func(start, end string) string {
+		return "let a = instant.parse(\"" + start + "\") try\nlet b = instant.parse(\"" + end + "\") try\nprint(duration.to-string(duration.between(a, b)))\n"
+	}
+	epoch := time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC)
+	maxEnd := epoch.Add(time.Duration(math.MaxInt64))
+	minEnd := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(math.MinInt64)).Add(-time.Nanosecond)
+	var out bytes.Buffer
+	if err := Run("test.zhex", span("1000-01-01T00:00:00Z", maxEnd.Format(time.RFC3339Nano)), strings.NewReader(""), &out); err != nil || out.String() != time.Duration(math.MaxInt64).String()+"\n" {
+		t.Fatalf("largest representable span: err %v output %q", err, out.String())
+	}
+	out.Reset()
+	if err := Run("test.zhex", span(maxEnd.Format(time.RFC3339Nano), "1000-01-01T00:00:00Z"), strings.NewReader(""), &out); err != nil || out.String() != time.Duration(-math.MaxInt64).String()+"\n" {
+		t.Fatalf("negated largest span: err %v output %q", err, out.String())
+	}
+	out.Reset()
+	if err := Run("test.zhex", span("2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z"), strings.NewReader(""), &out); err != nil || out.String() != "24h0m0s\n" {
+		t.Fatalf("ordinary span: err %v output %q", err, out.String())
+	}
+	for _, pair := range [][2]string{
+		{"1000-01-01T00:00:00Z", maxEnd.Add(time.Nanosecond).Format(time.RFC3339Nano)},
+		{"1000-01-01T00:00:00Z", "9999-01-01T00:00:00Z"},
+		{"9999-01-01T00:00:00Z", minEnd.Format(time.RFC3339Nano)},
+	} {
+		var sink bytes.Buffer
+		err := Run("test.zhex", span(pair[0], pair[1]), strings.NewReader(""), &sink)
+		if err == nil {
+			t.Errorf("accepted span %s..%s", pair[0], pair[1])
+			continue
+		}
+		report, ok := Report(err)
+		if !ok || !strings.Contains(report, `"code":"temporal-range"`) {
+			t.Fatalf("wanted code temporal-range for %s..%s, got %s", pair[0], pair[1], report)
+		}
 	}
 }

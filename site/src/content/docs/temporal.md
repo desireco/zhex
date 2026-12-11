@@ -29,6 +29,8 @@ The first result is noon the next day; the second is 1 p.m. because the daylight
 | `duration.new(nanoseconds)` | `Duration` | Construct from nanoseconds; the Duration range is the signed 64-bit nanosecond span, and wider Ints fail `temporal-range`. |
 | `duration.parse(text)` | `Result<Duration, Error>` | Parse elapsed units such as `ns`, `us`, `µs`, `ms`, `s`, `m`, and `h`. |
 | `duration.to-string(duration)` | `String` | Format elapsed duration. |
+| `duration.between(start, end)` | `Duration` | Span from `start` to `end` as `Instant` values; reversing the arguments negates it. |
+| `duration.to-milliseconds(duration)` | `Int` | Whole milliseconds, truncated toward zero; a negative duration stays negative. |
 | `instant.now()` | `Instant` | Read the current instant. |
 | `instant.parse(text)` | `Result<Instant, Error>` | Parse RFC 3339 with an explicit offset. |
 | `instant.to-string(instant)` | `String` | Format in UTC with nanosecond precision as needed. |
@@ -44,6 +46,6 @@ The first result is noon the next day; the second is 1 p.m. because the daylight
 
 When clocks repeat a local time, construction selects the earlier instant. When a local time falls in a gap, it shifts forward by the actual gap, including non-hour transitions. Adding zero calendar days preserves the original instant, including the later occurrence of a repeated time. Named-zone data is bundled as a fallback when system zone data is unavailable.
 
-Ordinary numeric construction and arithmetic validate their inputs and raise source-located runtime diagnostics for invalid components or out-of-range results. Parsing and zone lookup are recoverable Results: use `try` or `catch`. Time and instant parsing reject leap seconds and excess fractional precision. Instant inputs need an explicit offset; output uses UTC. The supported range is years 1 through 9999 for both local and UTC representations.
+Ordinary numeric construction and arithmetic validate their inputs and raise source-located runtime diagnostics for invalid components or out-of-range results. Parsing and zone lookup are recoverable Results: use `try` or `catch`. Time and instant parsing reject leap seconds and excess fractional precision. Instant inputs need an explicit offset; output uses UTC. The supported range is years 1 through 9999 for both local and UTC representations. `duration.between` and `duration.to-milliseconds` also measure elapsed time inside a program beside `instant.now()`; see the [performance guide](performance.html).
 
 Zoned display uses an RFC 3339-style local timestamp followed by `[zone name]`. Some historical zones used offsets containing seconds; their display includes `±HH:MM:SS` to preserve the actual offset. This extended zoned display is not an `instant.parse` input. Temporal values have no implicit conversion, direct print or equality, or JSON encoding; use explicit formatting.
