@@ -67,6 +67,8 @@ then prints the table to stdout and writes `performance/results.txt`
 (gitignored artifacts live in `performance/build/` and `inputs/*.txt`).
 Expect a few minutes: the interpreter's gridsim row dominates.
 
+Timing needs GNU `date`: the harness reads nanoseconds through its `%N` format, which BSD and macOS `date` lack. There, `brew install coreutils` and put its `gnubin` directory first on `PATH`; without it the harness stops before timing anything.
+
 ## Results
 
 Recorded 2026-11-23 from one `just perf` run on a calm machine (the raw

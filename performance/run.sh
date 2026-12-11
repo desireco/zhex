@@ -29,6 +29,15 @@ RUNS=5
 
 log() { printf '%s\n' "$*" >&2; }
 
+# Timing reads nanoseconds through GNU date's %N. BSD date prints a literal
+# N there, and the subtraction in timed_execute would fail on it mid-run.
+case "$(date +%s%N)" in
+    *[!0-9]*|'')
+        log "performance/run.sh: GNU date is required for timing: 'date +%s%N' printed '$(date +%s%N)'"
+        log "  on macOS: brew install coreutils, then put its gnubin directory first on PATH"
+        exit 2 ;;
+esac
+
 mkdir -p "$BUILD"
 
 # ---------------------------------------------------------------- discovery
