@@ -123,7 +123,8 @@ func (s *Set[T]) remove(item T) {
 	}
 	delete(s.index, item)
 	copy(s.Entries[i:], s.Entries[i+1:])
-	s.Entries[len(s.Entries)-1] = item
+	var zero T
+	s.Entries[len(s.Entries)-1] = zero
 	s.Entries = s.Entries[:len(s.Entries)-1]
 	for n := i; n < len(s.Entries); n++ {
 		s.index[s.Entries[n]] = n
@@ -753,6 +754,10 @@ func StackPop[T any](pos Pos, s *Stack[T]) Result[T] {
 		return stackRange[T](pos, "stack.pop", "-1", 0)
 	}
 	last := s.Items[len(s.Items)-1]
+	// The vacated slot is cleared as the interpreter clears it, so a popped
+	// collection is not kept alive by the backing array.
+	var zero T
+	s.Items[len(s.Items)-1] = zero
 	s.Items = s.Items[:len(s.Items)-1]
 	return Ok(last)
 }
@@ -795,6 +800,8 @@ func StackDrop[T any](pos Pos, s *Stack[T]) Result[*Stack[T]] {
 	if len(s.Items) == 0 {
 		return stackRange[*Stack[T]](pos, "stack.drop", "-1", 0)
 	}
+	var zero T
+	s.Items[len(s.Items)-1] = zero
 	s.Items = s.Items[:len(s.Items)-1]
 	return Ok(s)
 }
