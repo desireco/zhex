@@ -124,6 +124,46 @@ func TestCompileTestFileRejectsInvalidTestWords(t *testing.T) {
 	}
 }
 
+func TestRunTestReportsInternalPanicAsTestFailure(t *testing.T) {
+	source := `word test-boom()
+    check.equal(1, 1)
+
+word test-still-runs()
+    check.equal(2, 2)
+`
+	suite, err := CompileTestFile("panic.test.zhex", source, nil)
+	if err != nil {
+		t.Fatalf("CompileTestFile: %v", err)
+	}
+	prev := runTestHook
+	runTestHook = func(name string) {
+		if name == "test-boom" {
+			panic("injected interpreter panic")
+		}
+	}
+	t.Cleanup(func() { runTestHook = prev })
+
+	r := suite.RunTest("test-boom", strings.NewReader(""), nil)
+	if r.Err == nil {
+		t.Fatal("test-boom succeeded, want an internal panic failure")
+	}
+	d, ok := r.Err.(*diagnostic)
+	if !ok || d.code != CodeTestFailed {
+		t.Fatalf("test-boom err = %v, want a test-failed diagnostic", r.Err)
+	}
+	for _, want := range []string{"internal panic", "injected interpreter panic"} {
+		if !strings.Contains(r.Err.Error(), want) {
+			t.Errorf("panic failure %q misses %q", r.Err.Error(), want)
+		}
+	}
+
+	// The panic fails only this test; the suite keeps going.
+	r2 := suite.RunTest("test-still-runs", strings.NewReader(""), nil)
+	if r2.Err != nil {
+		t.Fatalf("test-still-runs failed after a previous panic: %v", r2.Err)
+	}
+}
+
 func TestRunTestCapturesConsoleFailMessage(t *testing.T) {
 	source := `word test-deliberate-fail() -> Unit
     console.fail("custom abort message")

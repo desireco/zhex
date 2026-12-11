@@ -62,9 +62,10 @@ word test-abs()
 - Non-`test-` words (including `_helper` words) in a `*.test.zhex` file act as local test helpers and fixtures.
 - A `word test-*` with parameters, a non-`Unit` return type, or top-level statements mixed alongside `word test-*()` is rejected with a clear hint.
 - Existing script-style `*.test.zhex` files (top-level statements and no `word test-*()` words) keep running as standalone scripts.
-- Each test runs with isolated runtime state and captured `print` output (suppressed on pass, shown on failure).
+- Each test runs with isolated runtime state and captured `print` output (suppressed on pass, shown on failure). An internal panic in one test fails that test, and the remaining tests still run.
 - Use `-k <pattern>` to filter tests by name (exiting nonzero if nothing matches) and `--trace` to stream JSONL trace events for a test (`zhex test file.test.zhex -k test-gcd --trace`).
-- Watch mode: `zhex test -w` (or `zhex test . -w`, `--watch`) watches and re-runs tests in the current folder only; add `-r` / `--recursive` (`zhex test . -w -r`) to include subfolders. Watching a single `*.test.zhex` file also watches sibling `.zhex` modules in its directory.
+- Watch mode: `zhex test -w` (or `zhex test . -w`, `--watch`) watches and re-runs tests in the current folder only; add `-r` / `--recursive` (`zhex test . -w -r`) to include subfolders. Watching a single `*.test.zhex` file also watches sibling `.zhex` modules in its directory. Ctrl-C stops a watch run between files; a test word that never ends (an in-process `while` loop) stops on the second Ctrl-C.
+- A script-style test that hangs is ended after ten minutes and reported as a failure of that file.
 - Running a `*.test.zhex` file with `zhex run` exits nonzero and reminds you to run it with `zhex test <file>`.
 - Interactive terminals show live per-file/per-test progress with durations, color, symbols (`✓`/`✗`), and a bottom failure recap; piped runs and `NO_COLOR` emit plain ASCII `PASS`/`FAIL` lines, and `--report=json` keeps stdout empty with JSON diagnostic envelopes on stderr.
 

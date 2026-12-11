@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -295,10 +296,12 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 		}
 		return testGaps(doctestFiles, testFiles, output, diagnostics)
 	}
-	return runTestsOnce(root, true, report, filter, trace, input, output, diagnostics)
+	// Non-watch keeps default signal handling: a plain `zhex test` dies on
+	// the first SIGINT, so a context that is never cancelled changes nothing.
+	return runTestsOnce(context.Background(), root, true, report, filter, trace, input, output, diagnostics)
 }
 
-func runTestsOnce(root string, recursive bool, report, filter string, trace bool, input io.Reader, output, diagnostics io.Writer) int {
+func runTestsOnce(ctx context.Context, root string, recursive bool, report, filter string, trace bool, input io.Reader, output, diagnostics io.Writer) int {
 	info, err := os.Stat(root)
 	if err != nil {
 		fmt.Fprintln(diagnostics, err)
@@ -319,6 +322,13 @@ func runTestsOnce(root string, recursive bool, report, filter string, trace bool
 		return 1
 	}
 
+	// One shared buffered reader hands each test and doctest what earlier
+	// ones left unread: wrapping stdin fresh per test would drop the bytes a
+	// previous test's buffer had already pulled.
+	reader, ok := input.(*bufio.Reader)
+	if !ok {
+		reader = bufio.NewReader(input)
+	}
 	lowerFilter := strings.ToLower(filter)
 	rep := newTestReporter(report, output, diagnostics)
 	startAll := time.Now()
@@ -329,14 +339,22 @@ func runTestsOnce(root string, recursive bool, report, filter string, trace bool
 		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
 			continue
 		}
-		if testDoctests(file, input, rep) {
+		if ctx.Err() != nil {
+			// A cancelled watch stops between files; its partial counts
+			// no longer matter to the caller, which ignores them.
+			return 1
+		}
+		if testDoctests(file, reader, rep) {
 			passedFiles++
 		} else {
 			failedFiles++
 		}
 	}
 	for _, file := range testFiles {
-		pf, ff, pt, ft := testFile(file, input, lowerFilter, trace, rep)
+		if ctx.Err() != nil {
+			return 1
+		}
+		pf, ff, pt, ft := testFile(ctx, file, reader, lowerFilter, trace, rep)
 		passedFiles += pf
 		failedFiles += ff
 		passedTests += pt
@@ -361,6 +379,15 @@ type fileStamp struct {
 func watchTests(root string, isDir, recursive bool, report, filter string, trace bool, input io.Reader, output, diagnostics io.Writer) int {
 	ctx, stop := watchSignalContext()
 	defer stop()
+	// The first signal cancels the context; calling stop() as soon as that
+	// happens restores default signal handling, so the very next SIGINT or
+	// SIGTERM terminates the process — the only way out while a hung test
+	// word (an in-process `while true` the runner cannot interrupt) keeps
+	// the loop busy inside a batch.
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 
 	pretty := report == "text" && testIsTTY(output)
 	printHeader := func(changed []string) {
@@ -390,7 +417,7 @@ func watchTests(root string, isDir, recursive bool, report, filter string, trace
 
 	prev := snapshotWatchedFiles(root, isDir, recursive)
 	printHeader(nil)
-	runTestsOnce(root, recursive, report, filter, trace, input, output, diagnostics)
+	runTestsOnce(ctx, root, recursive, report, filter, trace, input, output, diagnostics)
 
 	ticker := time.NewTicker(watchPollInterval)
 	defer ticker.Stop()
@@ -403,7 +430,7 @@ func watchTests(root string, isDir, recursive bool, report, filter string, trace
 			if changed := diffSnapshots(prev, curr); len(changed) > 0 {
 				prev = curr
 				printHeader(changed)
-				runTestsOnce(root, recursive, report, filter, trace, input, output, diagnostics)
+				runTestsOnce(ctx, root, recursive, report, filter, trace, input, output, diagnostics)
 			}
 		}
 	}
@@ -517,8 +544,10 @@ func testDoctests(file string, input io.Reader, rep *testReporter) bool {
 		return false
 	}
 	dir := filepath.Dir(file)
-	failures := lang.RunDoctests(file, string(source), input, io.Discard, func(name string) (lang.ModuleSource, bool) {
-		return readModule(dir, name)
+	failures := guardedDoctests(file, func() []error {
+		return lang.RunDoctests(file, string(source), input, io.Discard, func(name string) (lang.ModuleSource, bool) {
+			return readModule(dir, name)
+		})
 	})
 	if len(failures) == 0 {
 		rep.passFile(file, time.Since(start))
@@ -543,10 +572,22 @@ func testDoctests(file string, input io.Reader, rep *testReporter) bool {
 	return false
 }
 
+// guardedDoctests runs one file's in-process doctest pass with a recover: an
+// internal panic in the interpreter fails that file instead of aborting the
+// whole `zhex test` run.
+func guardedDoctests(file string, run func() []error) (failures []error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			failures = []error{lang.TestFailure(file, fmt.Sprintf("internal panic in doctests: %v", rec), "")}
+		}
+	}()
+	return run()
+}
+
 // testFile compiles one .test.zhex file: if it declares word test-*() words,
 // each matching test runs in isolation; otherwise it falls back to running the
 // script-style file as its own process.
-func testFile(file string, input io.Reader, lowerFilter string, trace bool, rep *testReporter) (passedFiles, failedFiles, passedTests, failedTests int) {
+func testFile(ctx context.Context, file string, input io.Reader, lowerFilter string, trace bool, rep *testReporter) (passedFiles, failedFiles, passedTests, failedTests int) {
 	start := time.Now()
 	source, err := os.ReadFile(file)
 	if err != nil {
@@ -578,7 +619,7 @@ func testFile(file string, input io.Reader, lowerFilter string, trace bool, rep 
 		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
 			return 0, 0, 0, 0
 		}
-		if runLegacyTestFile(file, trace, rep) {
+		if runLegacyTestFile(ctx, file, trace, rep) {
 			return 1, 0, 0, 0
 		}
 		return 0, 1, 0, 0
@@ -611,9 +652,15 @@ func testFile(file string, input io.Reader, lowerFilter string, trace bool, rep 
 	return 0, 0, passedTests, failedTests
 }
 
+// legacyTestTimeout bounds one legacy script-style test child process: real
+// suites finish in seconds, but a hung child (a plain program in `while true`)
+// would otherwise wedge `zhex test` forever, so a generous ten-minute ceiling
+// ends it as a failure of that file.
+const legacyTestTimeout = 10 * time.Minute
+
 // runLegacyTestFile runs one script-style .test.zhex file as its own process:
 // its exit code is the whole contract, and a crash cannot take the runner with it.
-func runLegacyTestFile(file string, trace bool, rep *testReporter) bool {
+func runLegacyTestFile(ctx context.Context, file string, trace bool, rep *testReporter) bool {
 	start := time.Now()
 	bin, err := testBinary()
 	if err != nil {
@@ -631,10 +678,16 @@ func runLegacyTestFile(file string, trace bool, rep *testReporter) bool {
 		args = append(args, "--trace")
 	}
 	var outBuf, errBuf bytes.Buffer
-	cmd := exec.Command(bin, args...)
+	ctx, cancel := context.WithTimeout(ctx, legacyTestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = append(os.Environ(), "ZHEX_INTERNAL_LEGACY_TEST=1")
 	cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
 	runErr := cmd.Run()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// The child was killed at the limit; name the limit, not the signal.
+		runErr = fmt.Errorf("test exceeded the %s limit", legacyTestTimeout)
+	}
 	var exit *exec.ExitError
 	if runErr != nil {
 		if !errors.As(runErr, &exit) {

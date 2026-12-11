@@ -531,6 +531,99 @@ func TestTestCommandWatchCurrentDirVsRecursive(t *testing.T) {
 	}
 }
 
+// TestTestCommandWatchSecondInterruptStopsHungTest drives a real
+// `zhex test --watch` process whose only test hangs in a `while true` loop.
+// The first SIGINT cancels the watch context but cannot interrupt the
+// in-process test; the second must terminate the process the ordinary way.
+// Cleanup SIGKILLs the process so a regression fails the test instead of
+// hanging the suite.
+func TestTestCommandWatchSecondInterruptStopsHungTest(t *testing.T) {
+	dir := t.TempDir()
+	writeZhex(t, dir, "hang.test.zhex", "word test-hang()\n    while true\n        check.equal(1, 1)\n")
+
+	cmd := exec.Command(zhexBinary(t), "test", dir, "--watch")
+	var out syncBuffer
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
+
+	// "Watching" proves the signal handler is installed before we signal.
+	waitForSubstring(t, &out, "Watching "+dir)
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	// Give the cancelled context a moment to restore default signal
+	// handling, then the hung batch must still be running: an in-process
+	// `while true` cannot be interrupted any other way.
+	time.Sleep(300 * time.Millisecond)
+	select {
+	case <-exited:
+		t.Fatal("watch exited on the first SIGINT; the hung test should still be running")
+	default:
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch still running 5s after the second SIGINT; only SIGKILL can stop it")
+	}
+}
+
+// TestTestCommandSharesBufferedStdinAcrossTests pins the per-test stdin
+// contract: tests run in source order and each read-line consumes the next
+// line of the one shared stream, so bytes one test's reader buffered beyond
+// what it consumed survive into the next test.
+func TestTestCommandSharesBufferedStdinAcrossTests(t *testing.T) {
+	dir := t.TempDir()
+	file := writeZhex(t, dir, "stdin.test.zhex", `word test-reads-first()
+    let line = read-line("") try
+    check.equal(line, "one")
+
+word test-reads-second()
+    let line = read-line("") try
+    check.equal(line, "two")
+`)
+
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"test", file}, strings.NewReader("one\ntwo\n"), &out, &diagnostics)
+	if code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), diagnostics.String())
+	}
+	want := "PASS " + file + " :: test-reads-first\n" +
+		"PASS " + file + " :: test-reads-second\n" +
+		"2 tests: 2 passed, 0 failed\n"
+	if out.String() != want {
+		t.Fatalf("stdout:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+// TestGuardedDoctestsReportsPanicAsFileFailure pins the doctest half of the
+// crash isolation: an internal panic in the in-process doctest pass becomes
+// one test-failed failure for that file, not the end of the whole run.
+func TestGuardedDoctestsReportsPanicAsFileFailure(t *testing.T) {
+	failures := guardedDoctests("demo.zhex", func() []error { panic("injected") })
+	if len(failures) != 1 {
+		t.Fatalf("failures = %v, want one internal-panic failure", failures)
+	}
+	for _, want := range []string{"internal panic", "injected"} {
+		if !strings.Contains(failures[0].Error(), want) {
+			t.Fatalf("panic failure %q misses %q", failures[0].Error(), want)
+		}
+	}
+}
+
 func TestTestCommandInfersTestZhexExtension(t *testing.T) {
 	dir := t.TempDir()
 	writeZhex(t, dir, "day03.zhex", "word double(n: Int) -> Int\n    n * 2\n")

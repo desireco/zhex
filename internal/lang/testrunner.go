@@ -116,6 +116,11 @@ func (s *TestSuite) Names() []string {
 	return out
 }
 
+// runTestHook, when non-nil, runs inside RunTest just before the test word;
+// package tests use it to inject an interpreter panic, which no real Zhex
+// program can produce on purpose. nil in production.
+var runTestHook func(name string)
+
 // RunTest executes one discovered test word in isolation with fresh runtime
 // state (no leaked reporter, captured stdout, optional trace writer).
 func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestCaseResult {
@@ -136,11 +141,24 @@ func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestC
 		records:     programRecords(s.Program),
 	}
 	start := time.Now()
-	v, err := r.call(&expression{kind: "call", text: w.name, word: w, pos: w.pos}, nil)
-	if err == nil && v.result != nil && v.result.err != nil {
-		err = &propagation{cause: v.result.err, boundary: w.pos}
-	}
-	err = unwrapPropagation(err)
+	err := func() (err error) {
+		// One test's internal panic must fail that test, not abort the
+		// whole `zhex test` run: recover it and report it like any other
+		// failure so the remaining tests still execute.
+		defer func() {
+			if rec := recover(); rec != nil {
+				err = TestFailure(w.pos.file, fmt.Sprintf("internal panic in test word %s: %v", w.name, rec), "")
+			}
+		}()
+		if runTestHook != nil {
+			runTestHook(name)
+		}
+		v, callErr := r.call(&expression{kind: "call", text: w.name, word: w, pos: w.pos}, nil)
+		if callErr == nil && v.result != nil && v.result.err != nil {
+			callErr = &propagation{cause: v.result.err, boundary: w.pos}
+		}
+		return unwrapPropagation(callErr)
+	}()
 	if err != nil {
 		var exit *ExitError
 		if errors.As(err, &exit) {
