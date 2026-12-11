@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { sections } from '../src/examples.mjs';
+import { hasStyleAttributes, inlineScripts, policyFor, policyOf } from './csp.mjs';
 const read = file => readFile(`../_site/${file}`, 'utf8');
 const data = JSON.parse(await readFile('data.json', 'utf8'));
 // #238: the hub (examples.html), one page per section (examples/<area>.html),
@@ -115,6 +116,44 @@ for (const file of (await readdir('../_site', { recursive: true })).filter(file 
   const nav = block(page, '<nav aria-label="Main navigation">', '</nav>', `${file} main navigation`);
   assert(!nav.includes('demos.html') && !nav.includes('playground.html'), `${file} main navigation has neither Demos nor Playground`);
   assert(block(page, '<nav class="footer-links" aria-label="Footer navigation">', '</nav>', `${file} footer navigation`).includes(`${BASE}/playground.html`), `${file} footer links to the playground`);
+}
+// Every page leaves with its Content Security Policy, and each page's is
+// exactly what its content requires (csp.mjs derives it at build time). The
+// literal directives are pinned here, so the policy cannot loosen
+// unnoticed: same-origin only, no wildcard, no script allowed wholesale,
+// WebAssembly compilation named, and nothing else besides content hashes.
+const isHash = value => /^'sha256-[A-Za-z0-9+/]{43}='$/.test(value);
+const pinned = {
+  'default-src': ["'self'"],
+  'img-src': ["'self'"],
+  'font-src': ["'self'"],
+  'connect-src': ["'self'"],
+  'worker-src': ["'self'", 'blob:'],
+  'object-src': ["'none'"],
+  'base-uri': ["'self'"],
+  'form-action': ["'self'"],
+  'frame-src': ["'none'"],
+};
+const expectedOrder = ['default-src', 'script-src', 'style-src', ...Object.keys(pinned).slice(1)];
+for (const file of (await readdir('../_site', { recursive: true })).filter(file => file.endsWith('.html'))) {
+  const page = await read(file);
+  const directives = policyOf(page);
+  assert(directives, `${file} carries a Content Security Policy`);
+  assert.equal((page.match(/http-equiv="Content-Security-Policy"/g) || []).length, 1, `${file} carries one policy`);
+  assert.equal(page.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)[1], policyFor(page), `${file} policy is the one its inline scripts and styles require`);
+  assert.deepEqual(Object.keys(directives), expectedOrder, `${file} has the expected directives`);
+  for (const [name, values] of Object.entries(pinned)) assert.deepEqual(directives[name], values, `${file} ${name} is exactly ${values.join(' ')}`);
+  const script = directives['script-src'];
+  assert.deepEqual(script.slice(0, 2), ["'self'", "'wasm-unsafe-eval'"], `${file} script-src is self plus WebAssembly`);
+  assert(script.slice(2).every(isHash), `${file} script-src adds content hashes only`);
+  assert.equal(script.length - 2, inlineScripts(page).length, `${file} allows every inline script by hash`);
+  const style = directives['style-src'];
+  assert.deepEqual(style.slice(0, 1), ["'self'"], `${file} style-src is self`);
+  if (style.includes("'unsafe-inline'")) assert(style.length === 2 && hasStyleAttributes(page), `${file} allows inline style only for its style attributes`);
+  else assert(style.slice(1).every(isHash), `${file} style-src adds content hashes only`);
+  // The policy must precede everything it governs.
+  const firstGoverned = page.search(/<(?:script|style|link)\b/i);
+  if (firstGoverned !== -1) assert(page.indexOf('http-equiv="Content-Security-Policy"') < firstGoverned, `${file} policy comes before its first script, style, or stylesheet`);
 }
 assert(home.includes('id="start"'), 'legacy home quickstart anchor');
 const gettingStarted = await read('docs/getting-started.html');

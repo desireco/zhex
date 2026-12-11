@@ -1,5 +1,6 @@
 import { cp, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { stamp } from './csp.mjs';
 const out = '../_site';
 for (const name of ['styles.css', 'favicon.svg', 'logo.svg', 'llms.txt', 'design']) await cp(name, path.join(out, name), { recursive: true });
 for (const [source, target] of [['../ROADMAP.md', 'ROADMAP.md'], ['../docs/manifesto.md', 'manifesto.md'], ['../examples', 'examples']]) await cp(source, path.join(out, target), { recursive: true });
@@ -21,5 +22,15 @@ for (const [name, html] of contents) {
     const linked = contents.get(target);
     if (linked === undefined) throw new Error(`Broken local link in ${name}: ${raw}`);
     if (url.hash && !linked.includes(`id="${decodeURIComponent(url.hash.slice(1))}"`) && !linked.includes(`id='${decodeURIComponent(url.hash.slice(1))}'`)) throw new Error(`Missing anchor in ${name}: ${raw}`);
+  }
+}
+// Every page leaves with its Content Security Policy, derived from the
+// page's own inline scripts and styles (csp.mjs).
+for (const [name, html] of contents) {
+  if (!name.endsWith('.html')) continue;
+  try {
+    await writeFile(path.join(out, name), stamp(html));
+  } catch (error) {
+    throw new Error(`${name}: ${error.message}`);
   }
 }
