@@ -630,3 +630,35 @@ func TestFileOpsCallDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+// The top of the filesystem is never a deletion target: a recursive removal
+// starting there would take everything it can on the way. Both words refuse
+// it as not permitted before the operating system is asked.
+func TestFileDeleteRefusesTheFilesystemRoot(t *testing.T) {
+	root := string(filepath.Separator)
+	reached := false
+	origRemove, origRemoveAll := osRemove, osRemoveAll
+	refuse := func(string) error {
+		reached = true
+		return syscall.EACCES
+	}
+	osRemove, osRemoveAll = refuse, refuse
+	defer func() { osRemove, osRemoveAll = origRemove, origRemoveAll }()
+	for _, tc := range []struct{ call, code string }{
+		{"file.delete(\"" + root + "\")", "file-delete"},
+		{"file.delete-folder(\"" + root + "\")", "file-delete-folder"},
+		{"file.delete-folder(\"" + root + root + ".\", true)", "file-delete-folder"},
+		{"file.delete-folder(\"" + root + "\", true)", "file-delete-folder"},
+	} {
+		out, err := runFile(t, "let gone = "+tc.call+" catch problem\n    print(error.code(problem) + \" \" + error.detail(problem, \"reason\"))\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != tc.code+" permission-denied\n" {
+			t.Errorf("%s: got %q, want %q", tc.call, out, tc.code+" permission-denied\\n")
+		}
+	}
+	if reached {
+		t.Error("the filesystem root reached the operating system")
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"zhex/internal/zhexrt"
@@ -177,10 +179,31 @@ func createFolder(pos position, path string, parents bool) value {
 	return value{result: &inputResult{}}
 }
 
+// filesystemRoot reports whether path names the top of the filesystem: the
+// root directory on Unix, a drive or share root on Windows. The top is never
+// a deletion target — a recursive removal starting there would take
+// everything it can on the way — so the deletion words refuse it as not
+// permitted before the operating system is asked.
+func filesystemRoot(path string) bool {
+	clean := filepath.Clean(path)
+	if clean == string(filepath.Separator) {
+		return true
+	}
+	volume := filepath.VolumeName(clean)
+	return volume != "" && strings.TrimSuffix(clean, string(filepath.Separator)) == volume
+}
+
 // deletePath removes a file or an empty folder, os.Remove semantics: a
 // nonempty folder fails and nothing is removed.
 func deletePath(pos position, path string) value {
-	if err := osRemove(path); err != nil {
+	var err error
+	switch {
+	case filesystemRoot(path):
+		err = syscall.EPERM
+	default:
+		err = osRemove(path)
+	}
+	if err != nil {
 		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
 	}
 	return value{result: &inputResult{}}
@@ -191,9 +214,12 @@ func deletePath(pos position, path string) value {
 // first failure, and earlier effects stand — no transaction promise.
 func deleteFolder(pos position, path string, recursive bool) value {
 	var err error
-	if recursive {
+	switch {
+	case filesystemRoot(path):
+		err = syscall.EPERM
+	case recursive:
 		err = osRemoveAll(path)
-	} else {
+	default:
 		err = osRemove(path)
 	}
 	if err != nil {

@@ -1,0 +1,23 @@
+# Deletion edges every backend agrees on: an empty path names nothing, the
+# top of the filesystem is never a deletion target, and a recursive removal
+# of a missing path is nothing to remove. Each refusal prints its own label.
+
+file.delete("") catch
+    print("delete empty: refused")
+file.delete("/") catch
+    print("delete root: refused")
+file.delete-folder("/") catch
+    print("remove root: refused")
+file.delete-folder("missing") catch
+    print("remove missing: refused")
+file.delete-folder("missing", true) try
+print("recursive missing: ok")
+file.delete-folder("") catch
+    print("remove empty: refused")
+file.delete-folder("", true) try
+print("recursive empty: ok")
+file.make-folder("sub") try
+file.write("x", "sub/a.txt") try
+file.delete-folder("sub", true) try
+print("tree removed")
+print(file.exists("sub"))

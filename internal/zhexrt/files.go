@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"unicode/utf8"
 )
 
@@ -265,8 +267,37 @@ func FileMakeFolder(pos Pos, path string, parents bool) Result[Unit] {
 	return Ok(Unit{})
 }
 
+// osRemove and osRemoveAll are the destructive-side seam: production uses the
+// real os functions; tests swap them to keep the filesystem out of a refusal
+// test.
+var (
+	osRemove    = os.Remove
+	osRemoveAll = os.RemoveAll
+)
+
+// filesystemRoot reports whether path names the top of the filesystem: the
+// root directory on Unix, a drive or share root on Windows. The top is never
+// a deletion target — a recursive removal starting there would take
+// everything it can on the way — so the deletion words refuse it as not
+// permitted before the operating system is asked.
+func filesystemRoot(path string) bool {
+	clean := filepath.Clean(path)
+	if clean == string(filepath.Separator) {
+		return true
+	}
+	volume := filepath.VolumeName(clean)
+	return volume != "" && strings.TrimSuffix(clean, string(filepath.Separator)) == volume
+}
+
 func FileDelete(pos Pos, path string) Result[Unit] {
-	if err := os.Remove(path); err != nil {
+	var err error
+	switch {
+	case filesystemRoot(path):
+		err = syscall.EPERM
+	default:
+		err = osRemove(path)
+	}
+	if err != nil {
 		return Result[Unit]{Err: inspectErr(pos, "file-delete", "cannot delete %q: %v", path, err)}
 	}
 	return Ok(Unit{})
@@ -274,10 +305,13 @@ func FileDelete(pos Pos, path string) Result[Unit] {
 
 func FileDeleteFolder(pos Pos, path string, recursive bool) Result[Unit] {
 	var err error
-	if recursive {
-		err = os.RemoveAll(path)
-	} else {
-		err = os.Remove(path)
+	switch {
+	case filesystemRoot(path):
+		err = syscall.EPERM
+	case recursive:
+		err = osRemoveAll(path)
+	default:
+		err = osRemove(path)
 	}
 	if err != nil {
 		return Result[Unit]{Err: inspectErr(pos, "file-delete-folder", "cannot remove folder %q: %v", path, err)}

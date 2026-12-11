@@ -166,6 +166,8 @@ const hostContractWat = `(module
   (data (i32.const 1156) "ZHEX_A")
   (data (i32.const 1166) "MISSING_KEY")
   (data (i32.const 1180) "no.txt")
+  (data (i32.const 1200) "/")
+  (data (i32.const 1204) "gone")
   (data (i32.const 2048) "one\ntwo\npartial")
   (data (i32.const 2080) "app")
   (data (i32.const 2096) "x\n")
@@ -250,6 +252,17 @@ const hostContractWat = `(module
     (call $report (i32.const 103) (call $fs_write_file (i32.const 1096) (i32.const 10) (i32.const 2080) (i32.const 3) (i32.const 0)))
     (call $report (i32.const 104) (call $fs_delete_folder (i32.const 1090) (i32.const 4) (i32.const 0)))
     (call $report (i32.const 105) (call $fs_delete_folder (i32.const 1090) (i32.const 4) (i32.const 1)))
+    ;; the top of the filesystem is never a deletion target, an empty path
+    ;; names nothing, and a recursive removal of a missing path is a no-op
+    (call $report (i32.const 65) (call $fs_delete (i32.const 1200) (i32.const 0)))
+    (call $report (i32.const 66) (call $fs_delete (i32.const 1200) (i32.const 1)))
+    (call $report (i32.const 67) (call $fs_delete_folder (i32.const 1200) (i32.const 1) (i32.const 0)))
+    (call $report (i32.const 33) (call $fs_delete_folder (i32.const 1200) (i32.const 1) (i32.const 1)))
+    (call $report (i32.const 106) (call $fs_read_file (i32.const 1058) (i32.const 8)))
+    (call $report (i32.const 107) (call $fs_delete_folder (i32.const 1204) (i32.const 4) (i32.const 1)))
+    (call $report (i32.const 108) (call $fs_delete_folder (i32.const 1204) (i32.const 4) (i32.const 0)))
+    (call $report (i32.const 109) (call $fs_delete_folder (i32.const 1200) (i32.const 0) (i32.const 1)))
+    (call $report (i32.const 35) (call $fs_delete_folder (i32.const 1200) (i32.const 0) (i32.const 0)))
     (call $report (i32.const 86) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 118) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 119) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 1)))
@@ -319,6 +332,15 @@ func TestRunnerM3HostContract(t *testing.T) {
 		"Y+55\n" + // delete a non-empty folder: ENOTEMPTY
 		"Z+44\n" + // delete a missing path: ENOENT
 		"f+00\n" + "g+00\n" + "h+55\n" + "i+00\n" + // delete-folder: refusal then recursive removal
+		"A+44\n" + // delete an empty path: it names nothing, ENOENT
+		"B+63\n" + // delete the root: never a deletion target, EPERM
+		"C+63\n" + // remove the root folder: EPERM
+		"!+63\n" + // remove the root tree: EPERM
+		"j+00\n" + // the tree is still there to read
+		"k+00\n" + // remove a missing tree: nothing to remove
+		"l+44\n" + // remove a missing folder without recursive: ENOENT
+		"m+00\n" + // remove an empty path recursively: a no-op
+		"#+44\n" + // remove an empty folder path without recursive: ENOENT
 		"V+00\n" + // move a file
 		"v+20\n" + // move onto an existing file without overwrite: EEXIST
 		"w+00\n" + // move with overwrite replaces
@@ -978,6 +1000,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "env", env: [][2]string{{"ZHEX_TEST_INJECTED", "from-runner"}}},
 		{name: "text-stats-wasm", seeds: map[string]string{"sample.txt": string(sample)}},
 		{name: "file-work-wasm"},
+		{name: "delete-edge"},
 	}
 }
 

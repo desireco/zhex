@@ -653,19 +653,54 @@ const watWasiCore = `
       (return (i32.const 0))))
   (local.get $e))
 
+;; wasi_delete_root classifies a path that names the top of the preopen or
+;; nothing at all: 0 for an ordinary path, otherwise the errno the
+;; interpreter's own refusal maps to (files.go filesystemRoot). An empty
+;; path names nothing (ENOENT), a path of slashes and dots holding a slash
+;; is the root directory, which is never a deletion target (EPERM), and "."
+;; alone is not a removable name (EINVAL). Checked before the operating
+;; system is asked, so a recursive removal can never start at the root.
+(func $wasi_delete_root (param $ptr i32) (param $len i32) (result i32)
+  (local $i i32) (local $c i32) (local $slash i32)
+  (if (i32.eqz (local.get $len)) (then (return (i32.const 44))))
+  (block $ordinary
+    (loop $scan
+      (if (i32.ge_u (local.get $i) (local.get $len))
+        (then
+          ;; only slashes and dots: the root when a slash is among them
+          (if (local.get $slash) (then (return (i32.const 63))))
+          (if (i32.eq (local.get $len) (i32.const 1)) (then (return (i32.const 28))))
+          (return (i32.const 0))))
+      (local.set $c (i32.load8_u (i32.add (local.get $ptr) (local.get $i))))
+      (if (i32.eq (local.get $c) (i32.const 47)) (then (local.set $slash (i32.const 1))))
+      (br_if $ordinary (i32.and (i32.ne (local.get $c) (i32.const 47)) (i32.ne (local.get $c) (i32.const 46))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $scan)))
+  (i32.const 0))
+
 (func $zhex_host_fs_delete (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
+  (local.set $e (call $wasi_delete_root (i32.const 4096) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 4096) (local.get $plen)))
   (if (i32.eq (local.get $e) (i32.const 31))
     (then (return (call $wasi.path_remove_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
   (local.get $e))
 
+;; The recursive form is os.RemoveAll, which counts an empty path and a
+;; missing one as nothing to remove; the plain form reports both.
 (func $zhex_host_fs_delete_folder (param $pptr i32) (param $plen i32) (param $recursive i32) (result i32)
+  (local $e i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
+  (if (i32.and (local.get $recursive) (i32.eqz (local.get $plen))) (then (return (i32.const 0))))
+  (local.set $e (call $wasi_delete_root (i32.const 4096) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (if (i32.eqz (local.get $recursive))
     (then (return (call $wasi.path_remove_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
-  (call $wasi_rmrf (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi_rmrf (i32.const 4096) (local.get $plen)))
+  (if (i32.eq (local.get $e) (i32.const 44)) (then (return (i32.const 0))))
+  (local.get $e))
 
 ;; shortcut: overwrite is unchecked at the rename layer (POSIX rename
 ;; replaces files); the prelude's stat pre-checks carry the contract, and

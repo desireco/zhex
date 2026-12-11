@@ -46,6 +46,7 @@ const ERRNO = {
   SUCCESS: 0,
   BADF: 8,
   EACCES: 2,
+  EPERM: 63,
   EEXIST: 20,
   EINVAL: 28,
   EISDIR: 31,
@@ -144,6 +145,15 @@ function parentOf(path) {
     if (node === null) return null;
   }
   return { dir: node, name };
+}
+
+// A path that names the top of the filesystem has no parent to delete from,
+// and the interpreter refuses it before asking the operating system: an
+// empty path names nothing, "." is not a removable name, and the root
+// directory is never removed.
+function rootErrno(path) {
+  if (path === "") return ERRNO.ENOENT;
+  return path === "." ? ERRNO.EINVAL : ERRNO.EPERM;
 }
 
 // Open handles read live node contents with a byte offset (DESIGN-M3 §2).
@@ -258,6 +268,7 @@ const host = {
   },
   fs_delete(pptr, plen) {
     const path = readText(pptr, plen);
+    if (segments(path).length === 0) return rootErrno(path);
     const node = lookup(path);
     if (node === null) return ERRNO.ENOENT;
     if (node.kind === "dir" && node.entries.size > 0) return ERRNO.ENOTEMPTY;
@@ -267,8 +278,14 @@ const host = {
   },
   fs_delete_folder(pptr, plen, recursive) {
     const path = readText(pptr, plen);
+    if (segments(path).length === 0) {
+      // RemoveAll of an empty path is a no-op; the root itself is never removed.
+      return path === "" && recursive ? ERRNO.SUCCESS : rootErrno(path);
+    }
     const node = lookup(path);
-    if (node === null) return ERRNO.ENOENT; // os.RemoveAll tolerance only applies once it exists
+    // The interpreter's recursive removal is os.RemoveAll, which counts a
+    // missing path as nothing to remove; the plain form reports it.
+    if (node === null) return recursive ? ERRNO.SUCCESS : ERRNO.ENOENT;
     if (!recursive && node.kind === "dir" && node.entries.size > 0) return ERRNO.ENOTEMPTY;
     const spot = parentOf(path);
     spot.dir.entries.delete(spot.name);

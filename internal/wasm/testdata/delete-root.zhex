@@ -1,0 +1,7 @@
+# A recursive removal of the top of the filesystem is refused before
+# anything is removed; run on the compiled skins only — the interpreter's
+# own refusal is pinned in internal/lang with the operating system swapped
+# out, so no test ever reaches a real filesystem root.
+file.delete-folder("/", true) catch
+    print("refused")
+print(file.exists("marker.txt"))
