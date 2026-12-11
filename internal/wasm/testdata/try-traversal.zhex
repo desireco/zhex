@@ -1,0 +1,20 @@
+# A propagating try inside a list or map traversal must drain the
+# traversal counter on the way out: the catch fallback returns to a word
+# that can still append to the list and put into the map.
+word probe-list(xs: List<Int>)
+    for x in xs
+        text.to-int("bad") try
+
+word probe-map(m: Map<String, Int>)
+    for k, v in m
+        text.to-int("bad") try
+
+word main()
+    let xs = [1, 2, 3]
+    probe-list(xs) catch print(-1)
+    list.append(xs, 4)
+    print(list.length(xs))
+    let m = {"a": 1, "b": 2}
+    probe-map(m) catch print(-2)
+    map.put(m, "c", 3)
+    print(map.length(m))

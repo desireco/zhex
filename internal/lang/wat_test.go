@@ -749,6 +749,112 @@ print(first-positive([-1, 5, 7]) try)
 	}
 }
 
+// TestWatTryPropagationInsideTraversalDrains is the try-side twin of the
+// return test above: a propagating try inside a traversal or a file.stream
+// loop exits through emitResultUnwrap's err arm, which must drain the
+// traversal counters and close open streams before br $zhex_ret the way
+// returnStatement always did — else the counter stays raised and a later
+// append fails collection-iterating, and the stream handle leaks.
+func TestWatTryPropagationInsideTraversalDrains(t *testing.T) {
+	wat := watOf(t, `
+word probe(xs: List<Int>)
+    for x in xs
+        text.to-int("bad") try
+
+let xs = [1, 2, 3]
+probe(xs) catch print(-1)
+list.append(xs, 4)
+print(list.length(xs))
+`)
+	retAt := strings.Index(wat, "br $zhex_ret")
+	stageAt := strings.Index(wat, "local.set $r")
+	dropAt := strings.LastIndex(wat[:retAt], "struct.set $zhex_list_i64 $active")
+	if retAt < 0 || stageAt < 0 || dropAt < 0 || stageAt > dropAt || dropAt > retAt {
+		t.Errorf("propagating try must stage $r, drop $active, then branch; got stage=%d drop=%d br=%d",
+			stageAt, dropAt, retAt)
+	}
+
+	wat = watOf(t, `
+word probe(path: String)
+    for line in file.stream(path)
+        text.to-int("bad") try
+
+probe("x.txt") catch print(-1)
+`)
+	retAt = strings.Index(wat, "br $zhex_ret")
+	stageAt = strings.Index(wat, "local.set $r")
+	closeAt := strings.LastIndex(wat[:retAt], "call "+watStreamClose)
+	if retAt < 0 || stageAt < 0 || closeAt < 0 || stageAt > closeAt || closeAt > retAt {
+		t.Errorf("propagating try must stage $r, close streams, then branch; got stage=%d close=%d br=%d",
+			stageAt, closeAt, retAt)
+	}
+}
+
+// TestWatWrapSuccessTempsAreIdentifierSafe pins the wrap temp fix: the
+// temp key derives from the emitted WAT type (identifier-safe), never the
+// raw Zhex type string — `Map<String, Int>` and `(Int) -> Int` contain
+// spaces and commas that are not WAT idchars, and wasm-tools rejects the
+// whole module for one such local.
+func TestWatWrapSuccessTempsAreIdentifierSafe(t *testing.T) {
+	for _, src := range []string{
+		// inferred Result word whose tail is a two-parameter generic
+		`word make()
+    let n = text.to-int("4") try
+    {"a": n, "b": 5}
+
+let m = make() try
+print(map.length(m))
+`,
+		// explicit annotation over ok(...)
+		`word make() -> Result<Map<String, Int>, Error>
+    ok({"a": 1})
+
+let m = make() catch {"a": 0}
+print(map.length(m))
+`,
+		// function-typed success (a partial as the tail)
+		`word double(n: Int) -> Int
+    n + n
+
+word make()
+    let x = text.to-int("2") try
+    double _
+
+let f = make() try
+print(f(3))
+`,
+		// Option-typed success: an erased eq-reference payload
+		`word make()
+    let n = text.to-int("5") try
+    Option.Some(n)
+
+match make() try
+    case Option.Some(n)
+        print(n)
+    case Option.None
+        print(-1)
+`,
+	} {
+		wat := watOf(t, src) // fatals when emission fails
+		sawWrap := false
+		for _, m := range regexp.MustCompile(`\(local (\$[^\s)]+)`).FindAllStringSubmatch(wat, -1) {
+			if !watIdentRe.MatchString(m[1]) {
+				t.Errorf("local %q is not a WAT identifier (source %q)", m[1], src)
+			}
+			if strings.HasPrefix(m[1], "$t_wrap_") {
+				sawWrap = true
+			}
+		}
+		if !sawWrap {
+			t.Errorf("no wrap temp emitted (source %q):\n%s", src, wat)
+		}
+	}
+}
+
+// watIdentRe is the identifier shape every emitter-minted name must have:
+// '$' then idchars the wasm-tools parser accepts.
+var watIdentRe = regexp.MustCompile(`^\$[A-Za-z0-9_]+$`)
+
 func TestWatNestedChoiceAndRecordFieldOfList(t *testing.T) {
 	wat := watOf(t, `
 type Shape = choice

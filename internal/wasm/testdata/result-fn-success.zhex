@@ -1,0 +1,14 @@
+# A function-typed success value in an inferred Result word: the wrap
+# temp's key comes from the closure type and must stay a WAT identifier.
+word double(n: Int) -> Int
+    n + n
+
+word pick()
+    let x = text.to-int("2") try
+    double _
+
+word main()
+    let f = pick() try
+    print(f(3))
+    let g = pick() try
+    print(g(10))

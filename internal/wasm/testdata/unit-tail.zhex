@@ -1,0 +1,26 @@
+# #276 differential fixture: a Unit word reads nothing (#226), so a call
+# that can fail may stand for its effect - on its own line and as the last
+# statement of an arm. The try makes each word an inferred Result word
+# whose success type is Unit; every line still emits for effect only,
+# whatever type the tail ends with. branchy and main end with the branch
+# itself, so the dropped Int is the tail of an arm.
+word one() -> Int
+    let n = text.to-int("1") try
+    n
+
+word quiet() -> Unit
+    one() try
+
+word branchy() -> Unit
+    if true
+        one() try
+    else
+        print("else")
+
+word main() -> Unit
+    quiet() try
+    branchy() try
+    if false
+        one() try
+    else
+        print("taken")

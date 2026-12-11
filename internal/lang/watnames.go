@@ -1,6 +1,9 @@
 package lang
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Names shared between the WAT emitter (wat.go) and the runtime prelude
 // (watprelude.go), pinned in internal/wasm/DESIGN.md §2 (types), §5
@@ -113,6 +116,26 @@ func watMangle(name string) string {
 			b.WriteString("_q")
 		default:
 			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// watTypeKey maps an emitted WAT type onto an identifier-safe suffix for
+// temp keys: idchars pass through with '_' doubled, every other rune
+// becomes its _x hex escape, so distinct WAT types cannot collide (raw
+// Zhex type strings carry spaces and commas — `Map<String, Int>`,
+// `(Int) -> Int` — which are not WAT idchars).
+func watTypeKey(typ string) string {
+	var b strings.Builder
+	for _, r := range typ {
+		switch {
+		case r == '_':
+			b.WriteString("__")
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			fmt.Fprintf(&b, "_x%x", r)
 		}
 	}
 	return b.String()

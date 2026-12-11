@@ -1,0 +1,54 @@
+# Inferred Result words whose success values are generics the wrap temp
+# keys on: a two-parameter Map, a nested List<Map>, a Set, a Stack, and an
+# Option (an erased eq-reference payload), beside an explicit ok(...) over
+# an annotated Result<Map<String, Int>>. The temp's key must stay a WAT
+# identifier (no spaces) for wasm-tools.
+word make-map()
+    let n = text.to-int("4") try
+    {"a": n, "b": 5}
+
+word annotated() -> Result<Map<String, Int>, Error>
+    ok({"a": 1})
+
+word make-nested()
+    let seed = text.to-int("1") try
+    [make-map() try, {"z": seed}]
+
+word make-set()
+    let seed = text.to-int("9") try
+    var s: Set<Int> = set.new
+    set.add(s, seed)
+
+word make-stack()
+    var st: Stack<String> = stack.new
+    stack.push(st, "s" + text.to-int("3") try)
+
+word make-opt()
+    let n = text.to-int("5") try
+    Option.Some(n)
+
+word main()
+    let m = make-map() try
+    print(map.length(m))
+    match m["a"]
+        case Option.Some(v)
+            print(v)
+        case Option.None
+            print(-1)
+    let a = annotated() catch {"a": 0}
+    print(map.length(a))
+    let nested = make-nested() try
+    print(list.length(nested))
+    match nested[1]["z"]
+        case Option.Some(v)
+            print(v)
+        case Option.None
+            print(-1)
+    print(set.length(make-set() try))
+    print(stack.length(make-stack() try))
+    print(stack.pop(make-stack() try))
+    match make-opt() try
+        case Option.Some(n)
+            print(n)
+        case Option.None
+            print(-1)

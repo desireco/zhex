@@ -381,6 +381,7 @@ const watWasiCore = `
 
 (func $zhex_host_fs_open_read (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32) (local $slot i32)
+  (local $old (ref null $wasi_file_slots)) (local $oldlen i32)
   (if (ref.is_null (global.get $wasi_files))
     (then (global.set $wasi_files (array.new_default $wasi_file_slots (i32.const 8)))))
   (block $found
@@ -388,8 +389,18 @@ const watWasiCore = `
       (br_if $found (ref.is_null (array.get $wasi_file_slots
         (ref.as_non_null (global.get $wasi_files)) (local.get $slot))))
       (local.set $slot (i32.add (local.get $slot) (i32.const 1)))
-      (if (i32.lt_u (local.get $slot) (i32.const 8)) (then (br $scan)))
-      (return (i32.const -33))))
+      (if (i32.lt_u (local.get $slot) (array.len (ref.as_non_null (global.get $wasi_files))))
+        (then (br $scan)))
+      ;; table full: double it (8 → 16 → …), the old length is the fresh
+      ;; slot — the interpreter and browser skin cap nothing here
+      (local.set $old (global.get $wasi_files))
+      (local.set $oldlen (array.len (ref.as_non_null (local.get $old))))
+      (global.set $wasi_files
+        (array.new_default $wasi_file_slots (i32.add (local.get $oldlen) (local.get $oldlen))))
+      (array.copy $wasi_file_slots $wasi_file_slots
+        (ref.as_non_null (global.get $wasi_files)) (i32.const 0)
+        (ref.as_non_null (local.get $old)) (i32.const 0) (local.get $oldlen))
+      (local.set $slot (local.get $oldlen))))
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
   (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
     (i32.const 0) (i64.const 0x40006) (i64.const 0x40006) (i32.const 0) (i32.const 8448)))
@@ -406,8 +417,9 @@ const watWasiCore = `
   (local $buf (ref null $zhex_arr_i32)) (local $fresh (ref null $zhex_arr_i32))
   (local $fd i32) (local $buflen i32) (local $bufpos i32)
   (local $k i32) (local $e i32) (local $n i32) (local $cap i32) (local $i i32)
-  (if (i32.ge_u (local.get $handle) (i32.const 8)) (then (return (i32.const -9))))
   (if (ref.is_null (global.get $wasi_files)) (then (return (i32.const -9))))
+  (if (i32.ge_u (local.get $handle) (array.len (ref.as_non_null (global.get $wasi_files))))
+    (then (return (i32.const -9))))
   (local.set $slot (array.get $wasi_file_slots (ref.as_non_null (global.get $wasi_files)) (local.get $handle)))
   (if (ref.is_null (local.get $slot)) (then (return (i32.const -9))))
   (local.set $fd (struct.get $wasi_file_slot $fd (ref.as_non_null (local.get $slot))))
@@ -480,8 +492,9 @@ const watWasiCore = `
 
 (func $zhex_host_fs_close (param $handle i32) (result i32)
   (local $slot (ref null $wasi_file_slot))
-  (if (i32.ge_u (local.get $handle) (i32.const 8)) (then (return (i32.const 0))))
   (if (ref.is_null (global.get $wasi_files)) (then (return (i32.const 0))))
+  (if (i32.ge_u (local.get $handle) (array.len (ref.as_non_null (global.get $wasi_files))))
+    (then (return (i32.const 0))))
   (local.set $slot (array.get $wasi_file_slots (ref.as_non_null (global.get $wasi_files)) (local.get $handle)))
   (if (ref.is_null (local.get $slot)) (then (return (i32.const 0))))
   (array.set $wasi_file_slots (ref.as_non_null (global.get $wasi_files)) (local.get $handle) (ref.null $wasi_file_slot))
@@ -833,41 +846,54 @@ const watWasiCore = `
 
 `
 
+// watWasiFailTextsMap is the WASI skin's fixed fail-code text table (M1
+// §6a + M2 §2c + the #236a1 stack-range), held in lockstep with the browser
+// runner's failMessages table in internal/wasm/testdata/run.mjs by
+// TestWasiFailTextsMatchRunner; codes 12, 15, 16, 17, and 18 stage dynamic
+// messages via $zhex_fail_msg and stay out of both tables.
+var watWasiFailTextsMap = map[int]string{
+	1:  "integer overflow",
+	2:  "word call depth limit of 256 exceeded",
+	3:  "list index is out of range",
+	4:  "array coordinate is out of range",
+	5:  "array rank must be between 1 and 32",
+	6:  "array extents cannot be negative",
+	7:  "array index has the wrong rank",
+	8:  "list exceeds element limit",
+	9:  "array exceeds element limit",
+	10: "collection is being iterated",
+	11: "unhandled failure",
+	13: "text.replace old text is empty",
+	14: "text.split exceeds element limit",
+	19: "division or remainder by zero",
+	20: "shift count is negative",
+	21: "shift count of 64 or more exceeds this build's 64-bit Int width",
+	22: "stack index is out of range",
+}
+
 // watWasiFailTexts renders the runner's fixed fail strings (M1 §6a + M2 §2c)
 // as prelude string funcs plus the "runtime error: " prefix and the code
 // dispatcher. Committed literals, not stdlib calls at test time.
 func watWasiFailTexts() string {
-	messages := map[int]string{
-		1:  "integer overflow",
-		2:  "word call depth limit of 256 exceeded",
-		3:  "list index is out of range",
-		4:  "array coordinate is out of range",
-		5:  "array rank must be between 1 and 32",
-		6:  "array extents cannot be negative",
-		7:  "array index has the wrong rank",
-		8:  "list exceeds element limit",
-		9:  "array exceeds element limit",
-		10: "collection is being iterated",
-		11: "unhandled failure",
-		13: "text.replace old text is empty",
-		14: "text.split exceeds element limit",
-		19: "division or remainder by zero",
-		20: "shift count is negative",
-		21: "shift count of 64 or more exceeds this build's 64-bit Int width",
+	maxCode := 0
+	for code := range watWasiFailTextsMap {
+		if code > maxCode {
+			maxCode = code
+		}
 	}
 	var b strings.Builder
 	b.WriteString("\n;; fixed fail messages (M1 6a + M2 2c), committed literals\n")
 	b.WriteString(watStrFn("$wasi_fail_prefix", "runtime error: "))
-	for code := 1; code <= 21; code++ {
-		msg, ok := messages[code]
+	for code := 1; code <= maxCode; code++ {
+		msg, ok := watWasiFailTextsMap[code]
 		if !ok {
 			continue // 12 and 15 stage dynamic messages via $zhex_fail_msg
 		}
 		b.WriteString(watStrFn("$wasi_msg_"+itoa(code), msg))
 	}
 	b.WriteString("(func $wasi_fail_text (param $code i32) (result (ref $zhex_string))\n")
-	for code := 1; code <= 21; code++ {
-		if _, ok := messages[code]; !ok {
+	for code := 1; code <= maxCode; code++ {
+		if _, ok := watWasiFailTextsMap[code]; !ok {
 			continue
 		}
 		fmt.Fprintf(&b, "  (if (i32.eq (local.get $code) (i32.const %d)) (then (return (call $wasi_msg_%d))))\n", code, code)

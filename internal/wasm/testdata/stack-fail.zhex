@@ -1,0 +1,5 @@
+# stack.pop on an empty stack fails stack-range with the fixed fail code
+# 22; both skins must render the interpreter's message text.
+print("before")
+var s: Stack<Int> = stack.new
+stack.pop(s)

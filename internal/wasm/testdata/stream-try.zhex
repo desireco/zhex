@@ -1,0 +1,13 @@
+# A propagating try inside a file.stream loop must close the stream on
+# the way out of the word (the interpreter's defers run on the failure
+# return path); the file stays readable afterwards.
+word probe(path: String)
+    for line in file.stream(path)
+        text.to-int("bad") try
+
+word main()
+    probe("lines.txt") catch print(-1)
+    var seen = 0
+    for line in file.stream("lines.txt")
+        seen = seen + 1
+    print(seen)

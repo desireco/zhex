@@ -355,10 +355,15 @@ func (e *watEmitter) wordFunction(w *word) string {
 // `result.result == nil` wrap, made static: a tail whose type is already a
 // Result — ok/err constructor or propagating try — passes through unwrapped).
 // A Unit word reads nothing, so every line of its body is ordinary (#226):
-// the tail emits for effect, whatever type it ends with.
+// the tail emits for effect, whatever type it ends with. An inferred Unit
+// word returns its Result still, so it wraps a Unit success (#276).
 func (e *watEmitter) emitTail(body []*statement, w *word) {
-	if w.result == unitType {
+	if wordReturnsUnit(w) {
 		e.blockNeutral(body)
+		if e.resultLocal != "" {
+			e.wrapSuccess(unitType)
+			e.line("local.set $r")
+		}
 		return
 	}
 	tail := e.blockValueType(body)
@@ -594,7 +599,16 @@ func (e *watEmitter) wrapSuccess(t valueType) {
 		e.line("struct.new " + watTypeResult)
 		return
 	}
-	tmp := e.temp("wrap_"+string(t), e.watLocalType(t))
+	typ := e.watLocalType(t)
+	if typ == "" {
+		// Option and choice success values are erased eq references — the
+		// payload local stages them uncast (unboxPayload's default arm).
+		typ = "(ref null eq)"
+	}
+	// The temp key carries the WAT type, not the Zhex type: `Map<String, Int>`
+	// and `(Int) -> Int` hold spaces that are not WAT idchars, while the WAT
+	// type is identifier-safe and decides the local's declared type anyway.
+	tmp := e.temp("wrap_"+watTypeKey(typ), typ)
 	e.line("local.set " + tmp)
 	e.line("i32.const 0")
 	e.line("local.get " + tmp)
@@ -749,11 +763,12 @@ func (e *watEmitter) statementValue(s *statement) {
 	}
 }
 
-// returnStatement stores the value (wrapping it for an inferred word, as
-// eval.call does for returnValue) and exits through the single epilogue,
-// first decrementing every active traversal's counter — eval's defers run
-// on the return path too.
-func (e *watEmitter) returnStatement(s *statement) {
+// emitExitDrain emits the cleanup every word exit shares: open file.stream
+// handles close first (the inner statement defer runs before the outer
+// traversal's, LIFO), then each active traversal's counter drops — eval's
+// defers run on the return path too, including the failure exit a
+// propagating try takes out of the word (emitResultUnwrap's err arm).
+func (e *watEmitter) emitExitDrain() {
 	// Open file.stream handles close before the traversal counters release —
 	// eval's inner statement defer runs before the outer traversal's (LIFO).
 	for i := len(e.streams) - 1; i >= 0; i-- {
@@ -763,6 +778,13 @@ func (e *watEmitter) returnStatement(s *statement) {
 	for _, c := range e.cleanups {
 		e.bumpActive(c.local, c.structType, -1)
 	}
+}
+
+// returnStatement stores the value (wrapping it for an inferred word, as
+// eval.call does for returnValue) and exits through the single epilogue,
+// first draining the exit path's cleanups (emitExitDrain).
+func (e *watEmitter) returnStatement(s *statement) {
+	e.emitExitDrain()
 	typ := s.expr.typ
 	e.expr(s.expr)
 	if e.resultLocal != "" {
@@ -2894,7 +2916,10 @@ func (e *watEmitter) catchExpr(x *expression) {
 }
 
 // emitResultUnwrap leaves the unwrapped success value on the stack, or exits
-// on a failure payload; shared by try and fallible flow steps.
+// on a failure payload; shared by try and fallible flow steps. The word exit
+// stages the failing Result in $r, drains streams and traversal counters
+// (emitExitDrain — eval's defers run on this path too), then branches to
+// the epilogue; the top-level exit traps instead.
 func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 	e.line("local.get " + res)
 	e.line("struct.get " + watTypeResult + " $tag")
@@ -2919,6 +2944,7 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 	if e.resultLocal != "" {
 		e.line("local.get " + res)
 		e.line("local.set $r")
+		e.emitExitDrain() // streams and counters release on this exit too
 		e.line("br $zhex_ret")
 	} else {
 		// Top level: a real err value stages its message for the runner

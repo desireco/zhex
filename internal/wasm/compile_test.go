@@ -634,10 +634,12 @@ func TestDifferential(t *testing.T) {
 		"fold-ref",
 		"flow-try-discard", "flow-try-feed", "flow-try-tail", "flow-try-word",
 		"paths-empty", "sort-by-shapes",
-		"branch-statement",
+		"branch-statement", "unit-tail", "return-result",
 		"list-ends",
 		"int-shifts",
 		"stack",
+		"result-wrap-generics", "result-fn-success",
+		"try-traversal",
 	} {
 		t.Run(name, func(t *testing.T) {
 			wasmPath := compileFixture(t, name, lang.WatSkinBrowser)
@@ -985,6 +987,10 @@ func m3DifferentialCases() []m3Case {
 	if err != nil {
 		panic(err)
 	}
+	openSeeds := map[string]string{}
+	for i := 0; i < 10; i++ {
+		openSeeds[fmt.Sprintf("f%d.txt", i)] = fmt.Sprintf("line-%d\n", i)
+	}
 	return []m3Case{
 		{name: "paths"},
 		{name: "files"},
@@ -1000,6 +1006,8 @@ func m3DifferentialCases() []m3Case {
 		{name: "env", env: [][2]string{{"ZHEX_TEST_INJECTED", "from-runner"}}},
 		{name: "text-stats-wasm", seeds: map[string]string{"sample.txt": string(sample)}},
 		{name: "file-work-wasm"},
+		{name: "stream-try", seeds: map[string]string{"lines.txt": "a\nb\nc\n"}},
+		{name: "files-many-open", seeds: openSeeds},
 		{name: "delete-edge"},
 	}
 }
@@ -1040,6 +1048,7 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "json-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
+		{name: "stack-fail"},
 	}
 }
 
@@ -1069,6 +1078,8 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: line 3 of \"bad.env\" is not a KEY=VALUE assignment: \"BAD LINE\"\n"
 	case "env-fail-missing":
 		return "runtime error: cannot read \".env\": open .env: no such file or directory\n"
+	case "stack-fail":
+		return "runtime error: stack index is out of range\n"
 	}
 	panic("unknown diagnostics fixture " + name)
 }

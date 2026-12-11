@@ -1,0 +1,34 @@
+# Ten file handles open at once (beyond the WASI skin's old fixed slot
+# table): each opened before any is read or closed, so all ten are live
+# simultaneously, then read in order and closed.
+word main()
+    let a = file.open("f0.txt") try
+    let b = file.open("f1.txt") try
+    let c = file.open("f2.txt") try
+    let d = file.open("f3.txt") try
+    let e = file.open("f4.txt") try
+    let f = file.open("f5.txt") try
+    let g = file.open("f6.txt") try
+    let h = file.open("f7.txt") try
+    let i = file.open("f8.txt") try
+    let j = file.open("f9.txt") try
+    print(file.read-line(a) try)
+    print(file.read-line(b) try)
+    print(file.read-line(c) try)
+    print(file.read-line(d) try)
+    print(file.read-line(e) try)
+    print(file.read-line(f) try)
+    print(file.read-line(g) try)
+    print(file.read-line(h) try)
+    print(file.read-line(i) try)
+    print(file.read-line(j) try)
+    file.close(a)
+    file.close(b)
+    file.close(c)
+    file.close(d)
+    file.close(e)
+    file.close(f)
+    file.close(g)
+    file.close(h)
+    file.close(i)
+    file.close(j)

@@ -1,0 +1,11 @@
+# #277 differential fixture: an early return in an inferred Result word is
+# written return ok(value), and the word's Result carries that value.
+word positive(n: Int) -> Int
+    if n > 0
+        let m = text.to-int("7") try
+        return ok(m)
+    n
+
+word main()
+    print(positive(1) try)
+    print(positive(-1) try)
