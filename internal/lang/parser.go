@@ -161,13 +161,26 @@ func (p *parser) require(kind string) token {
 		if p.current().kind == "|>" {
 			panic(p.pipeLocation())
 		}
-		d := errorAt(p.current().pos, CodeExpectedToken, "expected %s, found %q", kind, p.current().text)
+		d := errorAt(p.current().pos, CodeExpectedToken, "expected %s, found %q", kind, foundText(p.current()))
 		if p.pendingTypeHint != "" {
 			d = withHint(d, p.pendingTypeHint)
 		}
 		panic(d)
 	}
 	return p.take()
+}
+
+// foundText names the token the parser found: newline, indent, and dedent
+// tokens end a line and the eof token ends the input, and all four carry
+// empty text, so they render plainly instead of as "".
+func foundText(t token) string {
+	switch t.kind {
+	case "newline", "indent", "dedent":
+		return "end of line"
+	case "eof":
+		return "end of file"
+	}
+	return t.text
 }
 
 // pipeLocation is the flow-location diagnostic: a |> where no one-line
@@ -556,13 +569,18 @@ func (p *parser) parseStatement() *statement {
 			s.secondName = p.name().text
 		}
 		p.require("in")
-		if s.secondName == "" && p.accept("range") {
+		// range and file.stream are loop-only keyword forms, but a binding
+		// spelled that way is a legal name, so the keyword form is taken
+		// only when the name is followed by `(` — one token of lookahead.
+		if s.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
+			p.take()
 			p.require("(")
 			s.expr = p.expression(0)
 			p.require(",")
 			s.end = p.expression(0)
 			p.require(")")
-		} else if s.secondName == "" && p.accept("file.stream") {
+		} else if s.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
+			p.take()
 			s.kind = "for-lines"
 			p.require("(")
 			s.expr = p.expression(0)
@@ -1203,7 +1221,7 @@ func (p *parser) primary() *expression {
 	}
 	// Field tokens carry their name without the leading dot; the message
 	// quotes source text, so put the dot back.
-	found := t.text
+	found := foundText(t)
 	if t.kind == "field" {
 		found = "." + found
 	}

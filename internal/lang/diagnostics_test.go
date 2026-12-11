@@ -65,6 +65,46 @@ func TestDiagnosticsSuggestCloseNamesAndWords(t *testing.T) {
 	}
 }
 
+// Newline, indent, dedent, and end-of-file tokens carry empty text, so the
+// found side of an expected-message names them plainly instead of printing
+// found "".
+func TestDiagnosticsNameEndOfLineAndEndOfFile(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, want string
+	}{
+		{"newline after binding", "let x =\n", `bad.zhex:1:8: expected an expression, found "end of line"`},
+		{"newline instead of a name", "let\nx = 1\n", `expected name, found "end of line"`},
+		{"newline instead of =", "let x\n1\n", `expected =, found "end of line"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runError(t, tc.source)
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("wanted %q, got %q", tc.want, got)
+			}
+			if strings.Contains(got, `found ""`) {
+				t.Fatalf("empty found text leaked: %q", got)
+			}
+		})
+	}
+	// The lexer ends every line with a newline token, so the eof, indent,
+	// and dedent renderings are pinned at the mapping itself.
+	for _, tc := range []struct {
+		kind, want string
+	}{
+		{"newline", "end of line"},
+		{"indent", "end of line"},
+		{"dedent", "end of line"},
+		{"eof", "end of file"},
+	} {
+		if got := foundText(token{kind: tc.kind}); got != tc.want {
+			t.Fatalf("foundText(%q) = %q, want %q", tc.kind, got, tc.want)
+		}
+	}
+	if got := foundText(token{kind: "name", text: "range"}); got != "range" {
+		t.Fatalf("named tokens keep their text: %q", got)
+	}
+}
+
 func TestDiagnosticsSuggestTryForResultOperands(t *testing.T) {
 	got := runError(t, "let n = text.to-int(\"1\") try\nprint(n + text.to-int(\"2\"))\n")
 	if !strings.Contains(got, "incompatible operand types Int and Result<Int, ParseError>") {

@@ -3,6 +3,8 @@ package lang
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,6 +30,7 @@ func TestLanguageFeatures(t *testing.T) {
 		{"flow seed from read", "flow read-line(\"\") try\n    print\n", "hi\n", "hi\n"},
 		{"result binding", "let pending = read-line(\"\")\nlet line = pending try\nprint(line)\n", "hello\n", "hello\n"},
 		{"comments and blank lines", "# hello\n\nif true\n\n    # inside\n    print(1) # trailing\n", "", "1\n"},
+		{"collection named range", "let range = [1, 2, 3]\nvar total = 0\nfor x in range\n    total = total + x\nprint(total)\n", "", "6\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,5 +116,59 @@ func TestBindingNamedEofParses(t *testing.T) {
 	}
 	if out.String() != "line\n" {
 		t.Fatalf("output %q", out.String())
+	}
+}
+
+// `range` and `file.stream` are loop-only keyword forms, but a binding
+// spelled `range` is a legal name: the parser takes the keyword form only
+// when the name is followed by `(`, so a collection named `range` iterates
+// as a collection while the parenthesized forms keep their loop meaning.
+func TestForInKeywordFormsVersusNames(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lines.txt")
+	if err := os.WriteFile(path, []byte("a\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, source, want string
+	}{
+		{
+			"keyword range keeps its loop meaning",
+			"var total = 0\nfor n in range(0, 3)\n    total = total + n\nprint(total)\n",
+			"3\n",
+		},
+		{
+			"keyword file.stream keeps its loop meaning",
+			fmt.Sprintf("for line in file.stream(%q)\n    print(line)\n", path),
+			"a\nb\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := Run("for-forms.zhex", tc.source, strings.NewReader(""), &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != tc.want {
+				t.Fatalf("output %q, want %q", out.String(), tc.want)
+			}
+		})
+	}
+
+	// Without parentheses the names are ordinary expressions, so a bare
+	// `range` or `file.stream` with no such binding gets a name diagnostic,
+	// not `expected (, found ""`.
+	for _, tc := range []struct {
+		name, source, want string
+	}{
+		{"bare range", "for x in range\n    print(x)\n", `unknown name "range"`},
+		{"bare file.stream", "for line in file.stream\n    print(line)\n", `unknown name "file.stream"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runError(t, tc.source)
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("wanted %q diagnostic, got %q", tc.want, got)
+			}
+		})
 	}
 }
