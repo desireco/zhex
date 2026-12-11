@@ -526,8 +526,15 @@ func (e *nativeEmitter) emitHeader() {
 	e.line("")
 	e.line("func init() {")
 	e.depth++
-	for path, source := range e.p.sources {
-		e.linef("zhexrt.Sources[%q] = %s", path, strconv.Quote(source))
+	// Sorted by path: one program must always generate the same Go source,
+	// whatever order the source map iterates in.
+	paths := make([]string, 0, len(e.p.sources))
+	for path := range e.p.sources {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		e.linef("zhexrt.Sources[%q] = %s", path, strconv.Quote(e.p.sources[path]))
 	}
 	e.depth--
 	e.line("}")
@@ -674,9 +681,10 @@ func (e *nativeEmitter) emitWord(w *word) {
 	e.linef("zhexrt.EnterWord(__site, %q)", wordGoName(w))
 	e.line("defer zhexrt.LeaveWord()")
 	e.linef("var __result %s", resultType)
-	if w.result == unitType {
+	if wordReturnsUnit(w) {
 		// A Unit word reads nothing: every line of its body is an
-		// ordinary line (#226), so the tail assigns nothing.
+		// ordinary line (#226), so the tail assigns nothing. An inferred
+		// Unit word keeps its success type in success, not result (#276).
 		e.statements(w.body, "")
 	} else {
 		e.statements(w.body, "__result")
@@ -743,8 +751,14 @@ func (e *nativeEmitter) emitEntry() {
 		if main := entryMainWord(e.p); main != nil {
 			name := e.packageName(wordKey(main), wordGoName(main))
 			if main.inferred {
+				// an if-guard, so the success path falls through to the
+				// plain return below instead of past an unreachable one
 				e.linef("_, err := %s(%s)", name, e.posVar(main.pos))
+				e.line("if err != nil {")
+				e.depth++
 				e.line("return err")
+				e.depth--
+				e.line("}")
 			} else if _, ok := resultInner(main.result); ok {
 				e.linef("return %s(%s).Err", name, e.posVar(main.pos))
 			} else {
@@ -797,6 +811,15 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		e.fn.pre = &strings.Builder{}
 		v := e.expr(s.expr)
 		e.flushPre()
+		if e.fn.word != nil && e.fn.fallible && isResult(s.expr.typ) {
+			// An inferred Result word's Go function returns (value, error):
+			// `return ok(v)` hands over v, `return err(e)` hands over e (#277).
+			temp := e.temp()
+			e.linef("%s := %s", temp, v)
+			e.emitCleanups()
+			e.linef("return %s.Value, %s.Err", temp, temp)
+			return
+		}
 		e.emitCleanups()
 		if e.fn.word != nil && e.fn.fallible {
 			e.linef("return %s, nil", v)
@@ -1401,6 +1424,12 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		}
 		return base
 	}
+	if x.binding == nil {
+		// A bare word name in expression position carries no binding to
+		// emit. Only a checker-typed word argument reaches here (the
+		// reporter of error.set-reporter), and that call fences first.
+		nativeFence(x.pos, "the word "+x.text+" as a value")
+	}
 	base := e.localName(x.binding.name)
 	if len(x.fields) == 0 {
 		return base
@@ -1746,6 +1775,12 @@ func (e *nativeEmitter) call(x *expression) string {
 			return e.choiceConstructor(x.record, x.variant, e.callArgs(x), x)
 		}
 		return e.recordConstructor(x)
+	}
+	if x.text == "error.set-reporter" {
+		// The checker types the reporter argument by hand, so it is a bare
+		// word name with nothing to emit. Fence on the call before the
+		// arguments, the way every other unsupported builtin does.
+		nativeFence(x.pos, x.text)
 	}
 	if x.word != nil {
 		v, errv := e.callValue(x)

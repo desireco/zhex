@@ -106,3 +106,36 @@ func TestNativeRecursiveDefaultsFence(t *testing.T) {
 		}
 	}
 }
+
+// One program must always generate the same Go source. The embedded sources
+// are keyed by path in a map, whose iteration order changes from run to run.
+func TestNativeEmissionIsDeterministic(t *testing.T) {
+	entry := "use a\nuse b\nuse c\n\nprint(a.one() + b.two() + c.three())\n"
+	resolve := mapResolver(map[string]string{
+		"a.zhex": "word one() -> Int\n    1\n",
+		"b.zhex": "word two() -> Int\n    2\n",
+		"c.zhex": "word three() -> Int\n    3\n",
+	})
+	first, err := CompileNativeSource("entry.zhex", entry, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		again, err := CompileNativeSource("entry.zhex", entry, resolve)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again != first {
+			t.Fatalf("emission is not deterministic:\n%s\n---\n%s", first, again)
+		}
+	}
+	// The sources follow their paths, the entry last.
+	last := -1
+	for _, path := range []string{"a.zhex", "b.zhex", "c.zhex", "entry.zhex"} {
+		at := strings.Index(first, "zhexrt.Sources[\""+path+"\"]")
+		if at <= last {
+			t.Fatalf("sources are not listed by path:\n%s", first)
+		}
+		last = at
+	}
+}

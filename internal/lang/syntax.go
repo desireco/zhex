@@ -306,6 +306,16 @@ type constDecl struct {
 	doc        string // ## doc lines directly above the const
 }
 
+// wordReturnsUnit reports whether a word succeeds with Unit: its declared
+// result, or for an inferred Result word the success type that Result
+// wraps. Such a word reads nothing, so every line of its body is ordinary
+// whatever type it ends with (#226, #276).
+func wordReturnsUnit(w *word) bool {
+	if w.inferred {
+		return w.success == unitType
+	}
+	return w.result == unitType
+}
 
 // Program is a checked source file. Syntax, type checking, and execution are separate stages.
 type Program struct {
