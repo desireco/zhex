@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -324,7 +325,9 @@ func highlight(source string) template.HTML {
 			j := i + 1
 			for j < len(runes) && runes[j] != '"' && runes[j] != '\n' {
 				j++
-				if runes[j-1] == '\\' {
+				// An escape skips its next rune, which the source may lack:
+				// a string ending in a backslash must not index past the end.
+				if j < len(runes) && runes[j-1] == '\\' {
 					j++
 				}
 			}
@@ -677,22 +680,32 @@ func loadExamples(root string) (pageData, error) {
 			if suite.Discovered {
 				command = "zhex test examples/" + filename
 				passed := 0
-				for _, name := range suite.Names() {
-					res := suite.RunTest(name, strings.NewReader(spec.input), nil)
-					if res.Err != nil {
-						return pageData{}, fmt.Errorf("run website test %s :: %s: %w", filename, name, res.Err)
+				err := runBounded(command, func() error {
+					for _, name := range suite.Names() {
+						res := suite.RunTest(name, strings.NewReader(spec.input), nil)
+						if res.Err != nil {
+							return fmt.Errorf("run website test %s :: %s: %w", filename, name, res.Err)
+						}
+						fmt.Fprintf(&output, "PASS examples/%s :: %s\n", filename, name)
+						passed++
 					}
-					fmt.Fprintf(&output, "PASS examples/%s :: %s\n", filename, name)
-					passed++
+					return nil
+				})
+				if err != nil {
+					return pageData{}, err
 				}
 				fmt.Fprintf(&output, "%d tests: %d passed, 0 failed\n", passed, passed)
-			} else if err := lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve); err != nil {
+			} else if err := runBounded(command, func() error {
+				return lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve)
+			}); err != nil {
 				var exit *lang.ExitError
 				if !errors.As(err, &exit) || exit.Status != 0 {
 					return pageData{}, fmt.Errorf("run website example %s: %w", filename, err)
 				}
 			}
-		} else if err := lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve); err != nil {
+		} else if err := runBounded(command, func() error {
+			return lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve)
+		}); err != nil {
 			var exit *lang.ExitError
 			if !errors.As(err, &exit) || exit.Status != 0 {
 				return pageData{}, fmt.Errorf("run website example %s: %w", filename, err)
@@ -739,7 +752,9 @@ func loadDemos(root string) ([]Demo, error) {
 			return nil, fmt.Errorf("read demo %s: %w", spec.file, err)
 		}
 		var output bytes.Buffer
-		if err := lang.RunWithModules(path, string(source), strings.NewReader(""), &output, nil, nil, resolveSibling(path)); err != nil {
+		if err := runBounded("zhex run "+spec.file, func() error {
+			return lang.RunWithModules(path, string(source), strings.NewReader(""), &output, nil, nil, resolveSibling(path))
+		}); err != nil {
 			return nil, fmt.Errorf("run demo %s: %w", spec.file, err)
 		}
 		demos = append(demos, Demo{ID: spec.id, Group: spec.group, Title: spec.title, Blurb: spec.blurb, Stdin: "", Output: output.String()})
@@ -791,7 +806,9 @@ func loadAoc(root string) ([]AocDay, error) {
 				return nil, fmt.Errorf("read aoc %d day %d solution: %w", spec.year, spec.day, err)
 			}
 			var output bytes.Buffer
-			if err := lang.RunWithModules(runPath, string(source), strings.NewReader(day.Stdin), &output, nil, nil, resolveSibling(runPath)); err != nil {
+			if err := runBounded("zhex run "+filepath.ToSlash(runPath), func() error {
+				return lang.RunWithModules(runPath, string(source), strings.NewReader(day.Stdin), &output, nil, nil, resolveSibling(runPath))
+			}); err != nil {
 				return nil, fmt.Errorf("run aoc %d day %d solution: %w", spec.year, spec.day, err)
 			}
 			day.Output = output.String()
@@ -833,16 +850,24 @@ func loadAoc(root string) ([]AocDay, error) {
 				var testOut bytes.Buffer
 				if suite.Discovered {
 					passed := 0
-					for _, name := range suite.Names() {
-						res := suite.RunTest(name, strings.NewReader(""), nil)
-						if res.Err != nil {
-							return nil, fmt.Errorf("run aoc %d day %d test %s :: %s: %w", spec.year, spec.day, testRelPath, name, res.Err)
+					err := runBounded("zhex test "+testRelPath, func() error {
+						for _, name := range suite.Names() {
+							res := suite.RunTest(name, strings.NewReader(""), nil)
+							if res.Err != nil {
+								return fmt.Errorf("run aoc %d day %d test %s :: %s: %w", spec.year, spec.day, testRelPath, name, res.Err)
+							}
+							fmt.Fprintf(&testOut, "PASS %s :: %s\n", testRelPath, name)
+							passed++
 						}
-						fmt.Fprintf(&testOut, "PASS %s :: %s\n", testRelPath, name)
-						passed++
+						return nil
+					})
+					if err != nil {
+						return nil, err
 					}
 					fmt.Fprintf(&testOut, "%d tests: %d passed, 0 failed\n", passed, passed)
-				} else if err := lang.RunWithModules(testRelPath, string(testSrc), strings.NewReader(""), &testOut, nil, nil, resolve); err != nil {
+				} else if err := runBounded("zhex run "+testRelPath, func() error {
+					return lang.RunWithModules(testRelPath, string(testSrc), strings.NewReader(""), &testOut, nil, nil, resolve)
+				}); err != nil {
 					var exit *lang.ExitError
 					if !errors.As(err, &exit) || exit.Status != 0 {
 						return nil, fmt.Errorf("run aoc %d day %d test: %w", spec.year, spec.day, err)
@@ -860,6 +885,58 @@ func loadAoc(root string) ([]AocDay, error) {
 
 // resolveSibling builds the module resolver the interpreter applies: `use
 // name` reads the sibling name.zhex next to the entry file.
+// exampleTimeout bounds one in-process program run. The interpreter cannot
+// be interrupted from outside, so a program that never ends stops the build
+// with a message naming it instead of hanging the whole website build.
+var exampleTimeout = time.Minute
+
+// stopBuild ends the build once a program ran past the limit; a test
+// replaces it.
+var stopBuild = os.Exit
+
+// runBounded runs one website program inside the build process. env.load in
+// a program writes this process's own environment, so the environment is
+// put back afterwards: one program's settings must not reach the programs
+// that run after it.
+func runBounded(label string, run func() error) error {
+	before := environ()
+	timer := time.AfterFunc(exampleTimeout, func() {
+		fmt.Fprintf(os.Stderr, "site-data: %s ran past the %s limit; the website build stops here\n", label, exampleTimeout)
+		stopBuild(1)
+	})
+	defer func() {
+		timer.Stop()
+		restoreEnv(before)
+	}()
+	return run()
+}
+
+func environ() map[string]string {
+	m := make(map[string]string)
+	for _, entry := range os.Environ() {
+		if key, value, ok := strings.Cut(entry, "="); ok {
+			m[key] = value
+		}
+	}
+	return m
+}
+
+// restoreEnv undoes a program's changes: names it added are removed and
+// names it changed get their earlier values back.
+func restoreEnv(before map[string]string) {
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, ok := before[key]; !ok {
+			_ = os.Unsetenv(key)
+		}
+	}
+	for key, value := range before {
+		if os.Getenv(key) != value {
+			_ = os.Setenv(key, value)
+		}
+	}
+}
+
 func resolveSibling(entryPath string) func(string) (lang.ModuleSource, bool) {
 	dir := filepath.Dir(entryPath)
 	return func(name string) (lang.ModuleSource, bool) {

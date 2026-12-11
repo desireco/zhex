@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHighlightMarksUpZhexSourceWithTokenClasses(t *testing.T) {
@@ -976,5 +978,63 @@ func TestLoadAocRunsAndHighlightsCompanionTestFile(t *testing.T) {
 	write("day01.test.zhex", "use day01\n\nword test-double()\n    check.equal(day01.double(5), 99)\n")
 	if _, err := loadAoc(root); err == nil || !strings.Contains(err.Error(), "2026") || !strings.Contains(err.Error(), "day 1") || !strings.Contains(err.Error(), "test-double") {
 		t.Fatalf("failing companion test error = %v", err)
+	}
+}
+
+// One program's environment changes stay with that program, and a program
+// past the limit stops the build instead of hanging it.
+func TestRunBoundedRestoresTheEnvironmentAndBoundsTheRun(t *testing.T) {
+	t.Setenv("ZHEX_SITE_PROBE", "before")
+	if err := runBounded("zhex run examples/probe.zhex", func() error {
+		_ = os.Setenv("ZHEX_SITE_PROBE", "changed")
+		return os.Setenv("ZHEX_SITE_ADDED", "1")
+	}); err != nil || os.Getenv("ZHEX_SITE_PROBE") != "before" || os.Getenv("ZHEX_SITE_ADDED") != "" {
+		t.Fatalf("environment after the run: probe %q, added %q, err %v", os.Getenv("ZHEX_SITE_PROBE"), os.Getenv("ZHEX_SITE_ADDED"), err)
+	}
+	// A failing run still puts the environment back and keeps its error.
+	err := runBounded("zhex run examples/probe.zhex", func() error {
+		_ = os.Setenv("ZHEX_SITE_PROBE", "changed")
+		return errors.New("boom")
+	})
+	if err == nil || err.Error() != "boom" || os.Getenv("ZHEX_SITE_PROBE") != "before" {
+		t.Fatalf("failing run: err %v, probe %q; want boom and the earlier value", err, os.Getenv("ZHEX_SITE_PROBE"))
+	}
+
+	savedTimeout, savedStop := exampleTimeout, stopBuild
+	t.Cleanup(func() { exampleTimeout, stopBuild = savedTimeout, savedStop })
+	exampleTimeout = 20 * time.Millisecond
+	stopped := make(chan int, 1)
+	release := make(chan struct{})
+	stopBuild = func(code int) {
+		stopped <- code
+		close(release)
+	}
+	if err := runBounded("zhex run examples/spin.zhex", func() error {
+		<-release
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-stopped:
+		if code != 1 {
+			t.Fatalf("a program past the limit stopped the build with %d, want 1", code)
+		}
+	default:
+		t.Fatal("a program past the limit must stop the build")
+	}
+}
+
+// A string may end at the end of the source, even right after an escape:
+// highlighting reads it as one token and never indexes past the source.
+func TestHighlightKeepsEscapedStringsWhole(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{`"a\"b"`, `<span class="tok-string">&#34;a\&#34;b&#34;</span>`},
+		{`"a\\`, `<span class="tok-string">&#34;a\\</span>`},
+		{`"plain`, `<span class="tok-string">&#34;plain</span>`},
+	} {
+		if got := string(highlight(tc.source)); got != tc.want {
+			t.Errorf("highlight(%q) = %s; want %s", tc.source, got, tc.want)
+		}
 	}
 }
