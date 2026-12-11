@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -167,8 +168,15 @@ func TestUseCycleBackToEntry(t *testing.T) {
 	}
 }
 
+// Every host namespace is reserved as a module name. The list is pinned in
+// full: `set` once slipped it, and a sibling set.zhex then took over set.add
+// and every other set word at each call site.
 func TestUseReservedModuleNames(t *testing.T) {
-	for _, name := range []string{"text", "int", "buffer", "file", "console"} {
+	want := []string{"text", "int", "buffer", "file", "console", "error", "list", "stack", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
+	if !slices.Equal(reservedModulePrefixes, want) {
+		t.Fatalf("reserved module names = %q, want %q", reservedModulePrefixes, want)
+	}
+	for _, name := range reservedModulePrefixes {
 		got := compileModulesError(t, "use "+name+"\n", mapResolver(map[string]string{
 			name + ".zhex": mathModule,
 		}))

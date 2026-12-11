@@ -184,7 +184,7 @@ type module struct {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "file", "console", "error", "list", "stack", "array", "map", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "file", "console", "error", "list", "stack", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
