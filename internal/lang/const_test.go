@@ -318,6 +318,16 @@ func TestConstImmutableAndNoShadowing(t *testing.T) {
 	}
 }
 
+func TestConstConflictsWithUsedModule(t *testing.T) {
+	mod := "const rate = 5\n\nword apply(n: Int) -> Int\n    n * rate\n"
+	// A const taking a used module's name would capture qualified lookups
+	// like m.rate and misreport them as field reads on the constant.
+	expectConstCode(t, "use m\nconst m = 7\nprint(m.rate)\n", CodeDuplicateName, map[string]string{"m.zhex": mod})
+	// The same collision inside a module against its own use.
+	inner := "use m\n\nconst m = 7\n"
+	expectConstCode(t, "use outer\nprint(1)\n", CodeDuplicateName, map[string]string{"m.zhex": mod, "outer.zhex": inner})
+}
+
 func TestConstCompileTimeArithmeticErrors(t *testing.T) {
 	expectConstCode(t, "const x = 1 / 0\nprint(x)\n", CodeDivisionZero, nil)
 	expectConstCode(t, "const x = 1 % 0\nprint(x)\n", CodeDivisionZero, nil)

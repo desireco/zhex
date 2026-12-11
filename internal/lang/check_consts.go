@@ -21,6 +21,9 @@ func (c *checker) registerConsts(consts []*constDecl) error {
 		if c.words[cd.name] != nil || c.types.visible[cd.name] != nil || variant != nil || HostWord(cd.name) || c.validType(valueType(cd.name)) || isReservedTypeName(cd.name) {
 			return errorAt(cd.pos, CodeDuplicateName, "constant %q conflicts with an existing name", cd.name)
 		}
+		if c.used(cd.name) {
+			return errorAt(cd.pos, CodeDuplicateName, "constant %q conflicts with the used module %q", cd.name, cd.name)
+		}
 		c.consts[cd.name] = cd
 	}
 	return nil
