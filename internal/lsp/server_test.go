@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +21,12 @@ type testClient struct {
 
 func newTestClient(t *testing.T, w io.Writer, r io.Reader) *testClient {
 	return &testClient{t: t, w: w, r: bufio.NewReader(r)}
+}
+
+// serveResult captures both Serve returns from the server goroutine.
+type serveResult struct {
+	exitWithoutShutdown bool
+	err                 error
 }
 
 func (c *testClient) send(v any) {
@@ -105,9 +112,10 @@ func TestLSPServerEndToEnd(t *testing.T) {
 	outR, outW := io.Pipe()
 
 	srv := NewServer(inR, outW)
-	done := make(chan error, 1)
+	done := make(chan serveResult, 1)
 	go func() {
-		done <- srv.Serve()
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
 		_ = outW.Close()
 	}()
 
@@ -342,7 +350,150 @@ func TestLSPServerEndToEnd(t *testing.T) {
 	client.notify("exit", nil)
 	_ = inW.Close()
 
-	if err := <-done; err != nil {
-		t.Fatalf("Serve returned error: %v", err)
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("Serve returned error: %v", res.err)
+	}
+	if res.exitWithoutShutdown {
+		t.Fatalf("shutdown before exit should exit cleanly")
+	}
+}
+
+func TestLSPServerUTF16Positions(t *testing.T) {
+	// LSP positions count UTF-16 code units while the language counts runes,
+	// so each astral character before a name shifts the LSP character by one
+	// extra unit, in published ranges and in requests alike.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+
+	dir := t.TempDir()
+	mainURI := pathToURI(filepath.Join(dir, "astral.zhex"))
+
+	// Line 5 rune columns: echo spans 14..18, q sits at 26; the two emoji
+	// before them add two UTF-16 units, so echo starts at character 15 and
+	// the q diagnostic at 27.
+	src := "word echo(s: String) -> String\n    s\n\nlet msg = \"hi\"\nprint(\"🎉🎉\" + echo(msg) + q)\n"
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: mainURI, LanguageID: "zhex", Version: 1, Text: src},
+	})
+	notif := client.read()
+	var diagParams publishDiagnosticsParams
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if diagParams.URI != mainURI || len(diagParams.Diagnostics) != 1 {
+		t.Fatalf("expected 1 diagnostic, got %+v", diagParams)
+	}
+	d := diagParams.Diagnostics[0]
+	if d.Range.Start.Line != 4 || d.Range.Start.Character != 27 || d.Range.End.Character != 28 {
+		t.Fatalf("unexpected diagnostic range: %+v", d.Range)
+	}
+
+	// Hover over `echo` at UTF-16 character 17 (rune column 16).
+	client.request("textDocument/hover", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 4, Character: 17},
+	})
+	resp := client.read()
+	var hover lspHover
+	if err := json.Unmarshal(resp.Result, &hover); err != nil {
+		t.Fatalf("unmarshal hover: %v", err)
+	}
+	if !strings.Contains(hover.Contents.Value, "word echo(s: String) -> String") {
+		t.Fatalf("unexpected hover: %+v", hover)
+	}
+	if hover.Range == nil || hover.Range.Start.Line != 4 || hover.Range.Start.Character != 15 || hover.Range.End.Character != 19 {
+		t.Fatalf("unexpected hover range: %+v", hover.Range)
+	}
+
+	// Definition of `echo` from the same position; the word sits at line 1
+	// column 6 (character 5, no astral runes on that line).
+	client.request("textDocument/definition", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 4, Character: 17},
+	})
+	resp = client.read()
+	var loc lspLocation
+	if err := json.Unmarshal(resp.Result, &loc); err != nil {
+		t.Fatalf("unmarshal definition: %v", err)
+	}
+	if loc.URI != mainURI || loc.Range.Start.Line != 0 || loc.Range.Start.Character != 5 || loc.Range.End.Character != 9 {
+		t.Fatalf("unexpected definition: %+v", loc)
+	}
+
+	client.request("shutdown", nil)
+	_ = client.read()
+	client.notify("exit", nil)
+	_ = inW.Close()
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("Serve returned error: %v", res.err)
+	}
+	if res.exitWithoutShutdown {
+		t.Fatalf("shutdown before exit should exit cleanly")
+	}
+}
+
+func TestLSPServerParseErrorRepliesAndSurvives(t *testing.T) {
+	// A body that is not a JSON-RPC message earns one -32700 parse-error
+	// response and the message loop keeps serving.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+
+	client.send("not json")
+	resp := client.read()
+	if resp.Error == nil || resp.Error.Code != -32700 || string(resp.ID) != "null" {
+		t.Fatalf("expected -32700 parse error, got %+v", resp)
+	}
+
+	client.request("shutdown", nil)
+	resp = client.read()
+	if resp.Error != nil || string(resp.Result) != "null" {
+		t.Fatalf("server did not survive the parse error: %+v", resp)
+	}
+	client.notify("exit", nil)
+	_ = inW.Close()
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("Serve returned error: %v", res.err)
+	}
+	if res.exitWithoutShutdown {
+		t.Fatalf("shutdown before exit should exit cleanly")
+	}
+}
+
+func TestLSPServerInvalidContentLengthIsFatal(t *testing.T) {
+	// Broken framing cannot be resynced: Serve fails instead of replying.
+	var out bytes.Buffer
+	srv := NewServer(strings.NewReader("Content-Length: banana\r\n\r\n"), &out)
+	exitWithoutShutdown, err := srv.Serve()
+	if err == nil || !strings.Contains(err.Error(), "invalid Content-Length") {
+		t.Fatalf("expected fatal framing error, got %v", err)
+	}
+	if exitWithoutShutdown {
+		t.Fatalf("framing error is not an exit")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("expected no reply, got %q", out.String())
 	}
 }

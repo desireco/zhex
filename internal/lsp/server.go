@@ -37,29 +37,30 @@ func NewServer(in io.Reader, out io.Writer) *Server {
 }
 
 // Serve runs the JSON-RPC message loop until the client sends exit or the
-// input stream reaches EOF.
-func (s *Server) Serve() error {
+// input stream reaches EOF. It reports whether the client sent exit without
+// a prior shutdown, which the LSP specification turns into exit status 1.
+func (s *Server) Serve() (exitWithoutShutdown bool, err error) {
 	for {
 		payload, err := s.readMessage()
 		if err != nil {
 			if err == io.EOF {
-				return nil
+				return false, nil
 			}
-			return err
+			return false, err
 		}
 		var msg rpcMessage
 		if err := json.Unmarshal(payload, &msg); err != nil {
 			if err := s.sendError(nil, -32700, "parse error: "+err.Error()); err != nil {
-				return err
+				return false, err
 			}
 			continue
 		}
 		stop, err := s.dispatch(&msg)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if stop {
-			return nil
+			return !s.shutdown, nil
 		}
 	}
 }
@@ -288,6 +289,21 @@ func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, 
 	}
 }
 
+// textForPath returns the current text for path, preferring open in-memory
+// documents over disk ("" when neither reads).
+func (s *Server) textForPath(path string) string {
+	clean := filepath.Clean(path)
+	for uri, text := range s.docs {
+		if filepath.Clean(uriToPath(uri)) == clean {
+			return text
+		}
+	}
+	if data, err := os.ReadFile(path); err == nil {
+		return string(data)
+	}
+	return ""
+}
+
 func (s *Server) ensureInfo(uri string) (*lang.FileInfo, string, bool) {
 	text, ok := s.docs[uri]
 	if !ok {
@@ -349,7 +365,8 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 		endChar := 0
 		lines := strings.Split(entrySource, "\n")
 		if line >= 0 && line < len(lines) {
-			endChar = utf8.RuneCountInString(strings.TrimSuffix(lines[line], "\r"))
+			useLine := strings.TrimSuffix(lines[line], "\r")
+			endChar = charForCol(useLine, utf8.RuneCountInString(useLine)+1)
 		}
 		return lspDiagnostic{
 			Range: lspRange{
@@ -368,14 +385,12 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 	if line < 0 {
 		line = 0
 	}
-	startChar := info.Column - 1
-	if startChar < 0 {
-		startChar = 0
-	}
-	endChar := startChar + 1
+	lineText := sourceLine(entrySource, info.Line)
+	startChar := charForCol(lineText, info.Column)
+	endChar := charForCol(lineText, info.Column+1)
 	if info.SpanStartColumn > 0 && info.SpanEndColumn > info.SpanStartColumn {
-		startChar = info.SpanStartColumn - 1
-		endChar = info.SpanEndColumn - 1
+		startChar = charForCol(lineText, info.SpanStartColumn)
+		endChar = charForCol(lineText, info.SpanEndColumn)
 	}
 	return lspDiagnostic{
 		Range: lspRange{
@@ -401,11 +416,11 @@ func findUseLine(source, modName string) int {
 }
 
 func (s *Server) handleHover(id json.RawMessage, p textDocumentPositionParams) error {
-	info, _, ok := s.ensureInfo(p.TextDocument.URI)
+	info, text, ok := s.ensureInfo(p.TextDocument.URI)
 	if !ok {
 		return s.sendResult(id, nil)
 	}
-	h, found := info.HoverAt(p.Position.Line+1, p.Position.Character+1)
+	h, found := info.HoverAt(p.Position.Line+1, runeColFor(sourceLine(text, p.Position.Line+1), p.Position.Character))
 	if !found {
 		return s.sendResult(id, nil)
 	}
@@ -417,26 +432,31 @@ func (s *Server) handleHover(id json.RawMessage, p textDocumentPositionParams) e
 	}
 	if h.StartLine > 0 && h.EndLine > 0 {
 		res.Range = &lspRange{
-			Start: lspPosition{Line: h.StartLine - 1, Character: max0(h.StartColumn - 1)},
-			End:   lspPosition{Line: h.EndLine - 1, Character: max0(h.EndColumn - 1)},
+			Start: lspPosition{Line: h.StartLine - 1, Character: charForCol(sourceLine(text, h.StartLine), h.StartColumn)},
+			End:   lspPosition{Line: h.EndLine - 1, Character: charForCol(sourceLine(text, h.EndLine), h.EndColumn)},
 		}
 	}
 	return s.sendResult(id, res)
 }
 
 func (s *Server) handleDefinition(id json.RawMessage, p textDocumentPositionParams) error {
-	info, _, ok := s.ensureInfo(p.TextDocument.URI)
+	info, text, ok := s.ensureInfo(p.TextDocument.URI)
 	if !ok {
 		return s.sendResult(id, nil)
 	}
-	loc, found := info.DefinitionAt(p.Position.Line+1, p.Position.Character+1)
+	loc, found := info.DefinitionAt(p.Position.Line+1, runeColFor(sourceLine(text, p.Position.Line+1), p.Position.Character))
 	if !found || loc.File == "" {
 		return s.sendResult(id, nil)
 	}
-	startChar := max0(loc.Column - 1)
+	targetText := text
+	if filepath.Clean(loc.File) != filepath.Clean(uriToPath(p.TextDocument.URI)) {
+		targetText = s.textForPath(loc.File)
+	}
+	lineText := sourceLine(targetText, loc.Line)
+	startChar := charForCol(lineText, loc.Column)
 	endChar := startChar
 	if loc.EndCol > loc.Column {
-		endChar = loc.EndCol - 1
+		endChar = charForCol(lineText, loc.EndCol)
 	}
 	line := max0(loc.Line - 1)
 	return s.sendResult(id, lspLocation{
@@ -449,19 +469,19 @@ func (s *Server) handleDefinition(id json.RawMessage, p textDocumentPositionPara
 }
 
 func (s *Server) handleDocumentSymbol(id json.RawMessage, p documentSymbolParams) error {
-	info, _, ok := s.ensureInfo(p.TextDocument.URI)
+	info, text, ok := s.ensureInfo(p.TextDocument.URI)
 	if !ok {
 		return s.sendResult(id, []lspDocumentSymbol{})
 	}
 	syms := info.Symbols()
 	out := make([]lspDocumentSymbol, 0, len(syms))
 	for _, sym := range syms {
-		out = append(out, toLSPDocumentSymbol(sym))
+		out = append(out, toLSPDocumentSymbol(sym, text))
 	}
 	return s.sendResult(id, out)
 }
 
-func toLSPDocumentSymbol(sym lang.SymbolInfo) lspDocumentSymbol {
+func toLSPDocumentSymbol(sym lang.SymbolInfo, source string) lspDocumentSymbol {
 	selLine := sym.SelectionLine
 	if selLine <= 0 {
 		selLine = sym.StartLine
@@ -479,18 +499,18 @@ func toLSPDocumentSymbol(sym lang.SymbolInfo) lspDocumentSymbol {
 		Detail: sym.Detail,
 		Kind:   lspSymbolKind(sym.Kind),
 		Range: lspRange{
-			Start: lspPosition{Line: max0(sym.StartLine - 1), Character: max0(sym.StartColumn - 1)},
-			End:   lspPosition{Line: max0(sym.EndLine - 1), Character: max0(sym.EndColumn - 1)},
+			Start: lspPosition{Line: max0(sym.StartLine - 1), Character: charForCol(sourceLine(source, sym.StartLine), sym.StartColumn)},
+			End:   lspPosition{Line: max0(sym.EndLine - 1), Character: charForCol(sourceLine(source, sym.EndLine), sym.EndColumn)},
 		},
 		SelectionRange: lspRange{
-			Start: lspPosition{Line: max0(selLine - 1), Character: max0(selStart - 1)},
-			End:   lspPosition{Line: max0(selLine - 1), Character: max0(selEnd - 1)},
+			Start: lspPosition{Line: max0(selLine - 1), Character: charForCol(sourceLine(source, selLine), selStart)},
+			End:   lspPosition{Line: max0(selLine - 1), Character: charForCol(sourceLine(source, selLine), selEnd)},
 		},
 	}
 	if len(sym.Children) > 0 {
 		ds.Children = make([]lspDocumentSymbol, 0, len(sym.Children))
 		for _, ch := range sym.Children {
-			ds.Children = append(ds.Children, toLSPDocumentSymbol(ch))
+			ds.Children = append(ds.Children, toLSPDocumentSymbol(ch, source))
 		}
 	}
 	return ds
@@ -502,7 +522,7 @@ func (s *Server) handleCompletion(id json.RawMessage, p completionParams) error 
 		return s.sendResult(id, []lspCompletionItem{})
 	}
 	prefix := completionPrefix(text, p.Position.Line, p.Position.Character)
-	items := info.CompletionsAt(p.Position.Line+1, p.Position.Character+1, prefix)
+	items := info.CompletionsAt(p.Position.Line+1, runeColFor(sourceLine(text, p.Position.Line+1), p.Position.Character), prefix)
 	out := make([]lspCompletionItem, 0, len(items))
 	for _, item := range items {
 		ci := lspCompletionItem{
@@ -530,7 +550,8 @@ func (s *Server) handleFormatting(id json.RawMessage, p documentFormattingParams
 	}
 	lines := strings.Split(text, "\n")
 	endLine := len(lines) - 1
-	endChar := utf8.RuneCountInString(strings.TrimSuffix(lines[endLine], "\r"))
+	lastLine := strings.TrimSuffix(lines[endLine], "\r")
+	endChar := charForCol(lastLine, utf8.RuneCountInString(lastLine)+1)
 	return s.sendResult(id, []lspTextEdit{
 		{
 			Range: lspRange{
@@ -547,14 +568,13 @@ func completionPrefix(source string, line, character int) string {
 	if line < 0 || line >= len(lines) {
 		return ""
 	}
-	runes := []rune(strings.TrimSuffix(lines[line], "\r"))
-	if character > len(runes) {
-		character = len(runes)
-	}
-	if character <= 0 {
+	text := strings.TrimSuffix(lines[line], "\r")
+	end := runeColFor(text, character) - 1
+	if end <= 0 {
 		return ""
 	}
-	start := character
+	runes := []rune(text)
+	start := end
 	for start > 0 {
 		r := runes[start-1]
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
@@ -563,7 +583,81 @@ func completionPrefix(source string, line, character int) string {
 		}
 		break
 	}
-	return string(runes[start:character])
+	return string(runes[start:end])
+}
+
+// sourceLine returns lineNo (1-based) of source, or "" when out of range. It
+// scans to the line instead of splitting the document: every converted
+// position calls it, and a symbol list four times per symbol.
+func sourceLine(source string, lineNo int) string {
+	if lineNo < 1 {
+		return ""
+	}
+	start := 0
+	for ; lineNo > 1; lineNo-- {
+		next := strings.IndexByte(source[start:], '\n')
+		if next < 0 {
+			return ""
+		}
+		start += next + 1
+	}
+	line := source[start:]
+	if next := strings.IndexByte(line, '\n'); next >= 0 {
+		line = line[:next]
+	}
+	return strings.TrimSuffix(line, "\r")
+}
+
+// runeColFor converts a 0-based UTF-16 character offset in line to the
+// language's 1-based rune column: LSP positions count UTF-16 code units while
+// the language counts runes, so an astral character occupies two units. An
+// offset inside a surrogate pair resolves to the astral rune containing it,
+// and offsets past the line's end clamp to one past its last rune.
+func runeColFor(line string, character int) int {
+	if character <= 0 {
+		return 1
+	}
+	units := 0
+	col := 1
+	for _, r := range line {
+		w := 1
+		if r > 0xFFFF {
+			w = 2
+		}
+		if units+w > character {
+			break
+		}
+		units += w
+		col++
+	}
+	return col
+}
+
+// charForCol converts a 1-based rune column on line to a 0-based UTF-16
+// character offset, the mirror of runeColFor. An unavailable line keeps the
+// plain rune arithmetic (an empty line can only host column 1), and columns
+// past the line's end clamp to its UTF-16 length.
+func charForCol(line string, col int) int {
+	if col <= 1 {
+		return 0
+	}
+	if line == "" {
+		return max0(col - 1)
+	}
+	units := 0
+	seen := 0
+	for _, r := range line {
+		if seen == col-1 {
+			break
+		}
+		seen++
+		if r > 0xFFFF {
+			units += 2
+		} else {
+			units++
+		}
+	}
+	return units
 }
 
 func uriToPath(uri string) string {

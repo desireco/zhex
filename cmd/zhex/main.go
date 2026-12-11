@@ -746,8 +746,12 @@ func lspCmd(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
-	if err := lsp.NewServer(input, output).Serve(); err != nil {
+	exitWithoutShutdown, err := lsp.NewServer(input, output).Serve()
+	if err != nil {
 		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
+	if exitWithoutShutdown {
 		return 1
 	}
 	return 0

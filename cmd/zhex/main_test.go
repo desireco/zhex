@@ -190,7 +190,9 @@ func TestRunCommandRejectsMalformedTraceFlag(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 {
 			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
 		}
-		if diagnostics.String() != "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp\n" {
+		// The usage const is the one source of the text (#279: a copied
+		// literal here broke the bar for days after a subcommand was added).
+		if diagnostics.String() != usage+"\n" {
 			t.Fatalf("usage %q", diagnostics.String())
 		}
 	}
@@ -959,6 +961,19 @@ func TestLspCommandShutdownAndUsage(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"id":1`) || !strings.Contains(out.String(), `"result":null`) {
 		t.Fatalf("unexpected lsp response: %q", out.String())
+	}
+
+	// exit without a prior shutdown exits 1 (LSP specification).
+	var outNoShutdown, diagnosticsNoShutdown bytes.Buffer
+	exitWire := "Content-Length: " + strconvItoa(len(exitNotif)) + "\r\n\r\n" + exitNotif
+	if code := run([]string{"lsp"}, strings.NewReader(exitWire), &outNoShutdown, &diagnosticsNoShutdown); code != 1 || outNoShutdown.Len() != 0 || diagnosticsNoShutdown.Len() != 0 {
+		t.Fatalf("lsp exit without shutdown: code %d, stdout %q, stderr %q", code, outNoShutdown.String(), diagnosticsNoShutdown.String())
+	}
+
+	// EOF without exit keeps exiting 0.
+	var outEOF, diagnosticsEOF bytes.Buffer
+	if code := run([]string{"lsp"}, strings.NewReader(""), &outEOF, &diagnosticsEOF); code != 0 || outEOF.Len() != 0 || diagnosticsEOF.Len() != 0 {
+		t.Fatalf("lsp eof without exit: code %d, stdout %q, stderr %q", code, outEOF.String(), diagnosticsEOF.String())
 	}
 }
 
