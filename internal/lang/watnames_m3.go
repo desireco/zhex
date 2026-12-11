@@ -79,7 +79,10 @@ const watM1EnvPrintImport = `(import "env" "print" (func $env.print (param i32 i
 //	env_environ    () -> errno                        scratch [u32 count]{[u32 klen][key][u32 vlen][value]}
 //
 // Scratch protocol: host->module data always lands at memory offset 0 as
-// [u32 byte length][bytes]; the host grows memory first (§1a).
+// [u32 byte length][bytes] (the payload starts at offset 4); the host grows
+// memory first (§1a). The prelude's own helpers over that layout — payload
+// length, lenient and strict byte-to-string reads, and errno rendering —
+// are defined and documented in watprelude_m3.go, never emitted from Go.
 const (
 	watHostPrint          = "$zhex_host_print"
 	watHostStdinRead      = "$zhex_host_stdin_read"
@@ -98,56 +101,18 @@ const (
 	watHostEnvEnviron     = "$zhex_host_env_environ"
 )
 
-// The WASI skin's import names (DESIGN-M3 §1c): wasi_snapshot_preview1
-// functions the adapter layer builds the same $zhex_host_* names over.
-// Guest paths resolve against the first preopen (fd 3), leading "/" stripped.
-const (
-	wasiFnFdWrite         = "fd_write"
-	wasiFnFdRead          = "fd_read"
-	wasiFnPathOpen        = "path_open"
-	wasiFnFdClose         = "fd_close"
-	wasiFnFdFilestatGet   = "fd_filestat_get"
-	wasiFnFdReaddir       = "fd_readdir"
-	wasiFnPathCreateDir   = "path_create_directory"
-	wasiFnPathUnlinkFile  = "path_unlink_file"
-	wasiFnPathRemoveDir   = "path_remove_directory"
-	wasiFnPathRename      = "path_rename"
-	wasiFnEnvironSizesGet = "environ_sizes_get"
-	wasiFnEnvironGet      = "environ_get"
-	wasiFnProcExit        = "proc_exit"
-)
-
-// Fail codes 16-18 (DESIGN-M3 §8) and the $zhex_err families 2-5. Codes
-// 16-18 stage their message via $zhex_fail_msg; 16 retires M2's code-12
-// reuse for top-level unhandled Results. Never renumber.
+// Fail codes 16-18 (DESIGN-M3 §8). Each stages its message via
+// $zhex_fail_msg; 16 retires M2's code-12 reuse for top-level unhandled
+// Results. Never renumber.
+//
+// The Result payload $zhex_err (DESIGN-M3 §8) carries a family number the
+// prelude writes as a literal: 2 InputError (read-line), 3 FileError
+// (file.*), 4 BufferError (buffer.line/set-line bounds), 5 the common
+// Error (json.*, env.load, duration.parse); 1 is M2's (watnames_m2.go).
 const (
 	watFailUnhandledResult = 16 // unhandled-result, message staged (§8)
 	watFailStreamFile      = 17 // file-open/file-read/file-utf8 in file.stream
 	watFailFileExists      = 18 // file-exists stat failure other than not-found
-)
-
-const (
-	watErrFamilyInput  = 2 // InputError  — read-line
-	watErrFamilyFile   = 3 // FileError   — file.*
-	watErrFamilyBuffer = 4 // BufferError — buffer.line/set-line bounds
-	watErrFamilyCommon = 5 // Error       — json.*, env.load, duration.parse
-)
-
-// WASI preview 1 errno numbers (DESIGN-M3 §1b). Pinned from the
-// wasi-sysroot headers and verified under wasmtime 50 on Linux: EACCES=2,
-// EEXIST=20, EINVAL=28, EISDIR=31, ENOENT=44, ENOSYS=52, ENOTDIR=54,
-// ENOTEMPTY=55, EXDEV=75. The prelude renders Go's syscall.Errno strings
-// for these numbers; unknown errno renders "errno N".
-const (
-	watErrnoAcces    = 2
-	watErrnoExist    = 20
-	watErrnoInval    = 28
-	watErrnoIsdir    = 31
-	watErrnoNoent    = 44
-	watErrnoNosys    = 52
-	watErrnoNotdir   = 54
-	watErrnoNotempty = 55
-	watErrnoXdev     = 75
 )
 
 // M3 value types (DESIGN-M3 §3/§4/§6). The File and Buffer structs are the
@@ -159,20 +124,6 @@ const (
 	watTypeFile   = "$zhex_file"   // {path: (ref $zhex_string), handle: i32, closed: (mut i32)}
 	watTypeBuffer = "$zhex_buffer" // {lines: (mut (ref null $zhex_arr_str))}
 )
-
-// Json variant ordinals and struct names ($zt_Json_<Variant>).
-const (
-	watJsonNull   = 0
-	watJsonBool   = 1
-	watJsonText   = 2
-	watJsonNumber = 3
-	watJsonList   = 4
-	watJsonObject = 5
-)
-
-func watJsonType(variant int) string {
-	return "$zt_Json_" + [...]string{"Null", "Bool", "Text", "Number", "List", "Object"}[variant]
-}
 
 // Internal json types (DESIGN-M3 §6), declared in one rec group by the
 // prelude. Parse nodes use kinds 0 null … 5 object; decode schemas use
@@ -208,24 +159,6 @@ const (
 func watJsonSchemaBuilder(n int) string { return "$zjson_schema" + itoa(n) }
 func watJsonMakeThunk(n int) string     { return "$zjson_make" + itoa(n) }
 func watJsonGetThunk(n int) string      { return "$zjson_get" + itoa(n) }
-
-// Errno rendering (§1b): $zhex_errno_text(e) is the Go/Linux errno text for
-// a WASI errno number (unknown -> "errno N"); $zhex_os_err renders the
-// interpreter's inner PathError/LinkError text "<verb> <path>: <errno text>"
-// (fs_move callers pass the two-path verb themselves).
-const (
-	watErrnoText = "$zhex_errno_text"
-	watOsErr     = "$zhex_os_err"
-)
-
-// Byte/scratch helpers (§1a scratch protocol; §4 UTF-8 validation). Scratch
-// payloads live at offset 4 after the [u32 length] header at offset 0.
-const (
-	watBytesToString = "$zhex_bytes_to_string" // (ptr, len) -> string, lenient decode
-	watBytesUtf8Ok   = "$zhex_bytes_utf8_ok"   // (ptr, len) -> i32, strict UTF-8 check
-	watStageUtf8At   = "$zhex_stage_utf8_at"   // (s, off) -> i32 byte length staged
-	watScratchLen    = "$zhex_scratch_len"     // () -> i32, the u32 at offset 0
-)
 
 // Print amendment (§1 Surprises 2): the module owns the newline.
 // $zhex_print_line(s) stages s + "\n" at offset 0 and calls

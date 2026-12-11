@@ -139,17 +139,6 @@ func (s *returnInference) recordEffect(family *typeConstraint, pos position) {
 	s.equal(s.families[s.current], family, pos)
 }
 
-func (s *returnInference) join(a, b *typeConstraint, pos position) *typeConstraint {
-	if a.root().name == string(neverType) {
-		return b
-	}
-	if b.root().name == string(neverType) {
-		return a
-	}
-	s.equal(a, b, pos)
-	return a
-}
-
 // block infers one block under the shared ordinary-line law (#226): a
 // statement's value is read only when it is the last statement of a block
 // whose own value a reader consumes — the same readsValue the checking

@@ -60,6 +60,9 @@ func LastStatementIndent(source string) (int, bool) {
 
 // Session is a REPL: an interactive run whose word definitions, top-level
 // names, values, and adopted modules survive from one entry to the next.
+// One Session is driven from one goroutine at a time: its state is shared
+// without locking, so a driver that works across goroutines serializes the
+// calls itself.
 type Session struct {
 	input       *bufio.Reader
 	output      io.Writer

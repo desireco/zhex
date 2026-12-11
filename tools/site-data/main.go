@@ -118,7 +118,6 @@ type pageData struct {
 	Aoc        []AocDay
 	Roadmap    Roadmap
 	Catalog    []CatalogEntry
-	Nav        template.HTML
 }
 
 // CatalogEntry is one stable diagnostic code with its catalog prose; the
@@ -288,24 +287,6 @@ func anchorSlug(name string) string {
 // highlight marks up Zhex source with the design system's token classes.
 // Every token's text and everything between tokens is HTML-escaped; only
 // the spans themselves are added, so the result is safe trusted HTML.
-// codeChips renders backticked spans as <code> chips. Every segment is
-// HTML-escaped and only the code tags are added, so the result is safe
-// trusted HTML.
-func codeChips(text string) template.HTML {
-	parts := strings.Split(text, "`")
-	var out strings.Builder
-	for i, part := range parts {
-		if i%2 == 1 {
-			out.WriteString("<code>")
-		}
-		out.WriteString(html.EscapeString(part))
-		if i%2 == 1 {
-			out.WriteString("</code>")
-		}
-	}
-	return template.HTML(out.String())
-}
-
 func highlight(source string) template.HTML {
 	runes := []rune(source)
 	words := map[string]bool{}

@@ -13,9 +13,12 @@ import (
 // resolve against the first preopen (fd 3) with any leading "/" stripped;
 // shortcut: the single-preopen assumption is fixed (upgrade: a preopen
 // table) per DESIGN-M3 §1c. Errno values cross unchanged in WASI preview 1
-// numbering; every rights/oflags combination below was verified against
-// wasmtime 50 on Linux (read/dir opens with 0x40006/0x40800, write opens
-// with 0x40084, EINVAL only for malformed paths/flags).
+// numbering, compared as literals below: EACCES=2, EEXIST=20, EINVAL=28,
+// EISDIR=31, ENOENT=44, ENOTDIR=54, EPERM=63 (the root-refusal code) —
+// pinned from the wasi-sysroot headers; every rights/oflags combination
+// below was verified against wasmtime 50 on Linux (read/dir opens with
+// 0x40006/0x40800, write opens with 0x40084, EINVAL only for malformed
+// paths/flags).
 //
 // Linear-memory layout the adapters own (the module's staging slot at
 // offset 0 is reserved for the §1a scratch protocol):

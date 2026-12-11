@@ -306,12 +306,6 @@ type constDecl struct {
 	doc        string // ## doc lines directly above the const
 }
 
-func (c *constDecl) id() string {
-	if c.module == "" {
-		return c.name
-	}
-	return c.module + "." + c.name
-}
 
 // Program is a checked source file. Syntax, type checking, and execution are separate stages.
 type Program struct {

@@ -8,21 +8,11 @@ import "strings"
 // in WAT; the emitter references them by these exact spellings.
 
 const (
-	watImportPrint = "$env.print" // (import "env" "print" (func $env.print (param i32 i32)))
-
 	watTypeString = "$zhex_string" // (array (mut i32)) of Unicode code points
 
 	watTypeArrI64 = "$zhex_arr_i64"
 	watTypeArrI32 = "$zhex_arr_i32"
 	watTypeArrRef = "$zhex_arr_ref"
-
-	watTypeListI64 = "$zhex_list_i64"
-	watTypeListI32 = "$zhex_list_i32"
-	watTypeListRef = "$zhex_list_ref"
-
-	watTypeArrayI64 = "$zhex_array_i64"
-	watTypeArrayI32 = "$zhex_array_i32"
-	watTypeArrayRef = "$zhex_array_ref"
 
 	watTypeSomeI64 = "$zhex_some_i64"
 	watTypeSomeI32 = "$zhex_some_i32"
@@ -30,9 +20,6 @@ const (
 	watTypeNone    = "$zhex_none"
 
 	watTypeResult = "$zhex_result"
-
-	watGlobalDepth = "$zhex_depth"
-	watGlobalErr   = "$zhex_err"
 
 	watFail        = "$zhex_fail"
 	watEnter       = "$zhex_enter"
