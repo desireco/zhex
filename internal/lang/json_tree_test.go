@@ -2,6 +2,8 @@ package lang
 
 import (
 	"bytes"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -146,6 +148,29 @@ func TestJSONTreeListElementCap(t *testing.T) {
 	big := "[" + strings.Repeat("1,", 1000000) + "1]"
 	source := "let result = json.parse(\"" + big + "\") catch problem\n    print(error.code(problem))\n    Json.Null\n"
 	if got := runTree(t, source); got != "json-range\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestJSONTreeObjectElementCap(t *testing.T) {
+	object := func(n int) string {
+		var raw strings.Builder
+		raw.WriteString("{")
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				raw.WriteByte(',')
+			}
+			fmt.Fprintf(&raw, `"%d":1`, i)
+		}
+		raw.WriteString("}")
+		return raw.String()
+	}
+	source := "let result = json.parse(" + strconv.Quote(object(1000001)) + ") catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"reason\"))\n    Json.Null\n"
+	if got := runTree(t, source); got != "json-range\nmap-limit\n" {
+		t.Fatalf("got %q", got)
+	}
+	source = "let doc = json.parse(" + strconv.Quote(object(1000000)) + ") try\nmatch doc\n    case Json.Object(fields)\n        print(map.length(fields))\n    case _\n        print(\"other\")\n"
+	if got := runTree(t, source); got != "1000000\n" {
 		t.Fatalf("got %q", got)
 	}
 }

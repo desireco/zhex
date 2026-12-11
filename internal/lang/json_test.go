@@ -2,6 +2,7 @@ package lang
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 	"zhex/internal/zhexrt"
@@ -77,6 +78,31 @@ func TestJSONReportsEscapedPointerAndReason(t *testing.T) {
 	}
 	if out.String() != "/other\nunknown\n" {
 		t.Fatal(out.String())
+	}
+}
+
+func TestJSONDecodeMapElementCap(t *testing.T) {
+	object := func(n int) string {
+		var raw strings.Builder
+		raw.WriteString("{")
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				raw.WriteByte(',')
+			}
+			fmt.Fprintf(&raw, `"%d":1`, i)
+		}
+		raw.WriteString("}")
+		return raw.String()
+	}
+	source := fmt.Sprintf("let defaults: Map<String, Int> = {}\nlet result = json.decode(%q, defaults) catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"reason\"))\n    defaults\nprint(map.length(result))\n", object(1000001))
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil || out.String() != "json-range\nmap-limit\n0\n" {
+		t.Fatalf("err %v output %q", err, out.String())
+	}
+	source = fmt.Sprintf("let defaults: Map<String, Int> = {}\nlet m = json.decode(%q, defaults) try\nprint(map.length(m))\n", object(1000000))
+	out.Reset()
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil || out.String() != "1000000\n" {
+		t.Fatalf("err %v output %q", err, out.String())
 	}
 }
 

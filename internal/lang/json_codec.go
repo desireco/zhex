@@ -358,6 +358,9 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 		if n.kind != "object" {
 			return fail("expected object")
 		}
+		if len(n.object) > maxCollectionElements {
+			return value{}, &jsonFailure{path: path, message: "map exceeds element limit", code: CodeJSONRange, reason: "map-limit"}
+		}
 		m := &mapValue{keyType: stringType, index: map[mapKey]int{}}
 		for _, item := range n.object {
 			v, err := decodeJSONValue(item.val, s.element, nil, memo, jsonPath(path, item.key))
@@ -509,7 +512,7 @@ func decodeJSON(pos position, raw string, defaults value, s *jsonSchema) value {
 }
 
 // jsonTreeValue converts one parsed node into a Json choice value; the list
-// element cap applies to tree mode exactly as it does to typed decode.
+// and map element caps apply to tree mode exactly as they do to typed decode.
 func jsonTreeValue(n *jsonNode, path string) (value, error) {
 	switch n.kind {
 	case "null":
@@ -534,6 +537,9 @@ func jsonTreeValue(n *jsonNode, path string) (value, error) {
 		}
 		return value{choice: &choiceValue{name: "Json.List", variant: 4, fields: []value{{list: &listValue{items: items}}}}}, nil
 	default:
+		if len(n.object) > maxCollectionElements {
+			return value{}, &jsonFailure{path: path, message: "map exceeds element limit", code: CodeJSONRange, reason: "map-limit"}
+		}
 		m := &mapValue{keyType: stringType, index: map[mapKey]int{}}
 		for _, item := range n.object {
 			v, err := jsonTreeValue(item.val, jsonPath(path, item.key))
