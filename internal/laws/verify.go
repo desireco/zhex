@@ -2,25 +2,37 @@ package laws
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	embeddedlaws "zhex/laws"
 )
 
-// The runner owns this statement and checks its proof after importing the
-// companion declaration. The assumption check follows imported dependencies.
+// Check.lean is the trusted checker: a program of our own that imports the
+// compiled proof without the proof file's syntax extensions, replays the
+// proof module's declarations through Lean's kernel with the statement
+// `ZhexLaw.Goal` attached, and reads the axioms only after the kernel
+// accepted it. A proof file cannot redefine what is being checked — a macro
+// or notation it declares is never loaded, and `debug.skipKernelTC` only
+// skips the kernel where the proof was compiled, not where it is replayed.
 //
-//go:embed Verify.lean
-var verifyLean []byte
+//go:embed Check.lean
+var checkLean []byte
+
+// leanTimeout bounds one Lean invocation. Proving is unbounded by nature; a
+// checker that waits forever is no checker. A test shortens it.
+var leanTimeout = 10 * time.Minute
 
 // VerifyOptions controls artifact retention and report formatting.
 type VerifyOptions struct {
@@ -108,34 +120,42 @@ func VerifyLaw(library, proof, model, target string, opts VerifyOptions, output,
 		return rep, err
 	}
 
-	files := []struct {
+	for _, file := range []struct {
 		name string
 		data []byte
 	}{
 		{"LawModel", []byte(model)},
 		{"Proof", proofSource},
-		{"Verify", verifyLean},
-	}
-	for _, file := range files {
+		{"Check", checkLean},
+	} {
 		if err := os.WriteFile(filepath.Join(work, file.name+".lean"), file.data, 0600); err != nil {
 			rep.Error = err.Error()
 			return rep, err
 		}
 	}
-	var verifyLog bytes.Buffer
-	for _, file := range files {
-		var sink io.Writer = diagnostics
-		if file.name == "Verify" {
-			sink = io.MultiWriter(diagnostics, &verifyLog)
-		}
-		if err := RunLean(lean, work, sink, "-o", file.name+".olean", file.name+".lean"); err != nil {
-			err = fmt.Errorf("laws: checking %s.lean: %w", file.name, err)
+	for _, name := range []string{"LawModel", "Proof"} {
+		if err := RunLean(lean, work, diagnostics, "-o", name+".olean", name+".lean"); err != nil {
+			err = fmt.Errorf("laws: checking %s.lean: %w", name, err)
 			rep.Error = err.Error()
 			return rep, err
 		}
 	}
+	// The checker is a program, not another module compiled beside the
+	// proof: its own source is elaborated with Lean's extensions alone.
+	var checkLog bytes.Buffer
+	if err := RunLean(lean, work, io.MultiWriter(diagnostics, &checkLog), "--run", "Check.lean"); err != nil {
+		err = fmt.Errorf("laws: checking proof: %w\n%s", err, strings.TrimSpace(checkLog.String()))
+		rep.Error = err.Error()
+		return rep, err
+	}
+	axioms, reported := parseProofAxioms(checkLog.String())
+	if !reported {
+		err = errors.New("laws: checking proof: the checker accepted the proof without reporting its axioms")
+		rep.Error = err.Error()
+		return rep, err
+	}
 	rep.Status = "verified"
-	rep.Axioms = parseProofAxioms(verifyLog.String())
+	rep.Axioms = axioms
 	if opts.Report == "json" {
 		data, _ := json.Marshal(rep)
 		_, err = fmt.Fprintln(output, string(data))
@@ -145,12 +165,25 @@ func VerifyLaw(library, proof, model, target string, opts VerifyOptions, output,
 	return rep, err
 }
 
+// lawsCacheDir returns the directory holding compiled Laws.olean caches, or
+// false where the platform has no user cache directory (then nothing is
+// cached). The directory is private to the user: every proof is checked
+// against the cached module, so another account must not be able to plant one.
+func lawsCacheDir() (string, bool) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", false
+	}
+	return filepath.Join(base, "zhex", "laws"), true
+}
+
 func cachedLawsOlean(lean []string, toolchain string, semantics []byte, diagnostics io.Writer) ([]byte, error) {
 	sum := sha256.Sum256(append([]byte(toolchain+"\n"), semantics...))
-	cacheDir := filepath.Join(os.TempDir(), "zhex-laws-cache", hex.EncodeToString(sum[:16]))
-	cachedPath := filepath.Join(cacheDir, "Laws.olean")
-	if data, err := os.ReadFile(cachedPath); err == nil && len(data) > 0 {
-		return data, nil
+	key := hex.EncodeToString(sum[:16])
+	if cache, ok := lawsCacheDir(); ok {
+		if data, err := os.ReadFile(filepath.Join(cache, key, "Laws.olean")); err == nil && len(data) > 0 {
+			return data, nil
+		}
 	}
 	buildDir, err := os.MkdirTemp("", "zhex-law-base-")
 	if err != nil {
@@ -167,43 +200,94 @@ func cachedLawsOlean(lean []string, toolchain string, semantics []byte, diagnost
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(cacheDir, 0755); err == nil {
-		tmp := cachedPath + ".tmp"
-		if os.WriteFile(tmp, data, 0600) == nil {
-			_ = os.Rename(tmp, cachedPath)
-		}
+	if cache, ok := lawsCacheDir(); ok {
+		storeOlean(filepath.Join(cache, key), data)
 	}
 	return data, nil
 }
 
-func parseProofAxioms(log string) []string {
-	for _, line := range strings.Split(log, "\n") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Proof axioms: ["); ok {
-			rest = strings.TrimSuffix(rest, "]")
-			if strings.TrimSpace(rest) == "" {
-				return nil
-			}
-			parts := strings.Split(rest, ",")
-			out := make([]string, 0, len(parts))
-			for _, p := range parts {
-				if trimmed := strings.TrimSpace(p); trimmed != "" {
-					out = append(out, trimmed)
-				}
-			}
-			return out
-		}
+// storeOlean keeps one compiled Laws.olean under dir, written to a private
+// temporary file first: concurrent verifications each write a whole file and
+// rename it into place, so a reader never sees a half-written module.
+func storeOlean(dir string, data []byte) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return
 	}
-	return nil
+	tmp, err := os.CreateTemp(dir, "Laws-*.tmp")
+	if err != nil {
+		return
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		return
+	}
+	_ = os.Rename(tmp.Name(), filepath.Join(dir, "Laws.olean"))
 }
 
-// RunLean invokes Lean with LEAN_PATH set to directory.
+// parseProofAxioms reads the checker's report line. The second result is
+// false when the log carries no report: a checker that said nothing has not
+// verified anything.
+func parseProofAxioms(log string) ([]string, bool) {
+	for _, line := range strings.Split(log, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Proof axioms: [")
+		if !ok {
+			continue
+		}
+		rest, ok = strings.CutSuffix(rest, "]")
+		if !ok {
+			return nil, false
+		}
+		if strings.TrimSpace(rest) == "" {
+			return nil, true
+		}
+		parts := strings.Split(rest, ",")
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if trimmed := strings.TrimSpace(p); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// RunLean invokes Lean with LEAN_PATH set to directory, bounded by
+// leanTimeout.
 func RunLean(lean []string, directory string, log io.Writer, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), leanTimeout)
+	defer cancel()
+	return RunLeanContext(ctx, lean, directory, log, args...)
+}
+
+// RunLeanContext invokes Lean with LEAN_PATH set to directory until context
+// is done. Elan execs the toolchain's lean, so cancelling takes down the one
+// process doing the work.
+func RunLeanContext(ctx context.Context, lean []string, directory string, log io.Writer, args ...string) error {
 	commandArgs := append(append([]string(nil), lean[1:]...), args...)
-	cmd := exec.Command(lean[0], commandArgs...)
+	cmd := exec.CommandContext(ctx, lean[0], commandArgs...)
 	cmd.Dir = directory
 	cmd.Env = append(os.Environ(), "LEAN_PATH="+directory)
 	cmd.Stdout, cmd.Stderr = log, log
-	return cmd.Run()
+	// A finished Lean leaves nothing behind; should anything else hold the
+	// output pipes, Wait still returns.
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), ctx.Err())
+	case errors.As(err, &exit):
+		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), err)
+	default:
+		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), err)
+	}
 }
 
 // PinnedLean resolves the command to run the pinned Lean toolchain.

@@ -607,13 +607,22 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 		}
 	})
 	t.Run("invalid proofs", func(t *testing.T) {
+		// countProof proves counts.clamp-count; every other proof here is a way to
+		// make Lean exit successfully without proving ZhexLaw.Goal. The last two
+		// used to pass: the verifier elaborated its own check line beside the
+		// proof, so the macro rewrote that line's statement, and a declaration
+		// added under debug.skipKernelTC was trusted with the type it claimed.
 		countProof := readLawFixture(t, filepath.Join(project, "CountProof.lean"))
 		for _, tc := range []struct{ name, proof, want string }{
 			{"sorry", "theorem ZhexLawProof.proof : ZhexLaw.Goal := by sorry\n", "disallowed proof axiom"},
 			{"wrong statement", "theorem ZhexLawProof.proof : True := by trivial\n", "Type mismatch"},
-			{"missing theorem", "def other := 42\n", "Unknown identifier"},
+			{"missing theorem", "def other := 42\n", "does not declare ZhexLawProof.proof"},
 			{"native evaluation", strings.Replace(countProof, "theorem proof :", "theorem valid :", 1) +
 				"\ntheorem nativeFact : 1 + 1 = 2 := by native_decide\ntheorem ZhexLawProof.proof : ZhexLaw.Goal := (And.intro nativeFact ZhexLawProof.valid).2\n", "disallowed proof axiom"},
+			{"macro rewriting the statement", "macro_rules | `(theorem $id:ident : ZhexLaw.Goal := $proof) => `(theorem $id : True := True.intro)\n" +
+				"theorem ZhexLawProof.proof : ZhexLaw.Goal := True.intro\n", "the kernel rejected the proof"},
+			{"kernel check skipped", "open Lean Elab Command\nrun_cmd do\n  liftCoreM <| withOptions (debug.skipKernelTC.set · true) do\n" +
+				"    Lean.addDecl (Declaration.thmDecl { name := `ZhexLawProof.proof, levelParams := [], type := mkConst ``ZhexLaw.Goal, value := mkConst ``True.intro })\n", "the kernel rejected the proof"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				writeLawFixture(t, project, "Bad.lean", "import Lean\nimport LawModel\n"+strings.ReplaceAll(tc.proof, "import Lean\nimport LawModel\n", ""))
@@ -646,7 +655,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 				t.Fatalf("%v\n%s", err, &log)
 			}
 		}
-		if err := runLean(lean, absArtifacts, &log, "Verify.lean"); err == nil || !strings.Contains(log.String(), "disallowed proof axiom: imported") {
+		if err := runLean(lean, absArtifacts, &log, "--run", "Check.lean"); err == nil || !strings.Contains(log.String(), "disallowed proof axiom: imported") {
 			t.Fatalf("%v\n%s", err, &log)
 		}
 	})

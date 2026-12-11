@@ -73,14 +73,14 @@ zhex laws -word math.abs \
   -proof laws/examples/AbsProof.lean "$law_project/abs-law.zhex"
 ```
 
-The command prints `Verified math.abs` with the Lean toolchain and interpreter profile, and reports the proof's axioms. Temporary Lean build directories are cleaned up automatically unless you pass `-keep-artifacts` to inspect `LawModel.lean`, `Proof.lean`, and `Verify.lean`. Omit `-proof` to print the generated model and theorem without invoking Lean.
+The command prints `Verified math.abs` with the Lean toolchain and interpreter profile, and reports the proof's axioms. Temporary Lean build directories are cleaned up automatically unless you pass `-keep-artifacts` to inspect `LawModel.lean`, `Proof.lean`, and `Check.lean`. Omit `-proof` to print the generated model and theorem without invoking Lean.
 
 ## How proof checking works
 
 1. Zhex checks the program and resolves its imports as usual. The exporter follows the selected word and predicates through the calls they actually reference and translates their checked bodies into Lean definitions.
 2. The **Laws** Lean package supplies the model for Zhex values and operations. For instance, Lean can calculate `0 - n` using an unbounded integer. Laws checks that the result fits signed 128-bit range and represents overflow as a runtime diagnostic.
 3. The exporter generates the theorem. For every representable input where `abs-requires` is true, the modeled `math.abs` must return a value and `abs-expects` must be true for that input and result. A runtime fault within the stated input range fails this requirement.
-4. A companion Lean file supplies the proof. Lean checks it, and the proof runner checks that it proves the generated statement. The permitted axioms are `propext`, `Classical.choice`, and `Quot.sound`, including indirect dependencies. The runner regenerates the statement and definitions from the program and its dependencies after edits. [How Lean validates proofs](https://lean-lang.org/doc/reference/latest/ValidatingProofs/)
+4. A companion Lean file supplies the proof. Lean elaborates it, then a checker that ships inside the `zhex` binary confirms it. The checker loads the compiled proof without the macros, notations, and instances the proof file declared, sends every declaration the proof module authored through Lean's kernel again with the generated statement attached, and reads the axioms only after the kernel accepted it. A proof file cannot restate the theorem, turn off Lean's kernel check (`debug.skipKernelTC`), or leave a `sorry` behind and still pass. The permitted axioms are `propext`, `Classical.choice`, and `Quot.sound`, including indirect dependencies. The runner regenerates the statement and definitions from the program and its dependencies after edits. [How Lean validates proofs](https://lean-lang.org/doc/reference/latest/ValidatingProofs/)
 
 ## Use the workflow on your own program
 
@@ -148,7 +148,7 @@ zhex laws
 zhex laws -project laws.json -report=json
 ```
 
-To try the repo example, run `zhex laws -project laws/examples/laws.json` (or `go run ./tools/laws -project laws/examples/laws.json`). The output includes `Law "clamp-count": Verified counts.clamp-count` and ends with `Verified 1 project law`. The runner validates the whole manifest before starting, checks proofs in manifest order, reports each failed law, and exits nonzero if any fail. Use this command in CI on trusted proof sources, since Lean proof files can execute Lean commands.
+To try the repo example, run `zhex laws -project laws/examples/laws.json` (or `go run ./tools/laws -project laws/examples/laws.json`). The output includes `Law "clamp-count": Verified counts.clamp-count` and ends with `Verified 1 project law`. The runner validates the whole manifest before starting, checks proofs in manifest order, reports each failed law, and exits nonzero if any fail. Use this command in CI on trusted proof sources: a Lean proof file is Lean source, and elaborating one can execute Lean commands. The checker rules out a proof that does not prove the law. It does not make running Lean on a file safe.
 
 ## Prove laws about records and options
 
@@ -238,13 +238,13 @@ zhex laws -word nonnegative -requires option-requires -expects option-expects \
 
 Start with pure words over `Int`, `Bool`, `String`, `List<T>`, and `Array<T>` using comparisons, boolean operators (`and`, `or`, `not`), checked arithmetic (`+`, `-`, `*`, `/`, `%`, and `int.mod-floor`, modeling overflow and division by zero), 128-bit two's-complement bitwise words (`int.and`, `int.or`, `int.xor`, `int.shift-left`, `int.shift-right`, `int.popcount`, and `int.count-trailing-zeros`), string concatenation (`+`, including `String` + `Int`), pure `text.*` words (`text.length`, `text.reverse`, `text.contains`, `text.starts-with`, `text.ends-with`, `text.join`, and `int.to-string`), pure list/array operations (literals, indexing with negative-index bounds, `list.length`, `array.length`, `list.first`, `list.last`, `list.slice`, and `list.contains`), local bindings (`let` and mutable `var` with reassignments, including `let x = if ...`, `let x = match ...`, and `let x = a |> f`), top-level `const` values, `if`/`else` (both value-returning and state-updating), `for n in range(start, end)` loops (lowered to a bounded fold threading mutated locals), `flow` / `with` / `|>` pipelines (including `try` on flow steps), `Result<T, E>` (`ok`, `err`, `try`, `catch`, `error.new`, `error.code`, `error.message`, plus inferred `Result` words), and direct or mutually recursive calls (including omitted trailing word defaults). For a target word returning `Result<T, E>`, `expects` may take `T` (proving the target succeeds with `ok` on every eligible input) or `Option<T>` (proving both `ok` as `Some` and `err` as `None` in one law). Recursive and mutually recursive strongly connected components are emitted with structural call-depth fuel (`256 - depth`), matching the interpreter's exact 256-frame limit without requiring custom termination proofs. Records and user `choice` types may nest arbitrarily over supported types, with field access, positional or named constructors, omitted trailing defaults, and `match` (including non-tail `match` and `case _`); emitted Lean structures and inductives derive `DecidableEq` and `Repr`. `Option<T>` works for any supported payload type `T`. The generated theorem restricts every input integer to Zhex's signed 128-bit range, including list elements, nested record fields, choice payloads, and `Option.Some`.
 
-The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash, and keeps project manifest paths scoped inside the manifest directory.
+The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash under the user cache directory Go reports for your platform (`~/.cache/zhex/laws` on Linux), bounds each Lean run at ten minutes, and keeps project manifest paths scoped inside the manifest directory.
 
 Mutable collection operations, `Map`, `Set`, `Stack`, file and console I/O, and unbounded `while` loops fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
 
 ## What a verified proof covers
 
-The theorem describes a top-level call in the signed 128-bit interpreter model. It relies on the checked-tree exporter and the model matching interpreter behavior. Keep ordinary tests for integration and for code outside the law. Run the tool with local Lean proof sources you trust.
+The theorem describes a top-level call in the signed 128-bit interpreter model. It relies on the checked-tree exporter and the model matching interpreter behavior. Keep ordinary tests for integration and for code outside the law. Run the tool with local Lean proof sources you trust; the checker's guarantee is about the proof, not about what checking a file can do to the machine.
 
 | Execution mode | What Laws checks |
 | --- | --- |
