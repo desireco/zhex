@@ -2,6 +2,7 @@ package lang
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -58,15 +59,25 @@ func nameHint(name string, candidates []string) string {
 
 // closestName returns the closest candidate within a length-aware edit
 // distance, using the thresholds Ruby's did_you_mean popularized: one edit
-// for short names, two otherwise.
+// for short names, two otherwise. Candidates arrive in Go map iteration
+// order, so they are sorted first — an exact tie goes to the
+// lexicographically first candidate, keeping the hint stable across runs.
 func closestName(name string, candidates []string) (string, bool) {
 	limit := 2
 	if len(name) <= 3 {
 		limit = 1
 	}
+	ordered := append([]string(nil), candidates...)
+	slices.Sort(ordered)
 	best, bestDistance := "", limit+1
-	for _, candidate := range candidates {
+	for _, candidate := range ordered {
 		if candidate == name {
+			continue
+		}
+		// An edit distance is at least the difference of the two lengths,
+		// so a candidate beyond the limit by length cannot win and the
+		// dynamic program is skipped for it.
+		if lengthGap := len(candidate) - len(name); lengthGap > limit || lengthGap < -limit {
 			continue
 		}
 		if d := editDistance(name, candidate); d < bestDistance {
