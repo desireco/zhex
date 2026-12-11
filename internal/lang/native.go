@@ -95,10 +95,17 @@ type nativeEmitter struct {
 	recordFields map[string][]string // record id -> Go field names
 }
 
-func (e *nativeEmitter) line(format string, args ...any) {
+// line writes one Go line at the current depth. text is written verbatim:
+// it is never a format, so the "%" of a remainder needs no escaping.
+func (e *nativeEmitter) line(text string) {
 	e.b.WriteString(strings.Repeat("\t", e.depth))
-	fmt.Fprintf(&e.b, format, args...)
+	e.b.WriteString(text)
 	e.b.WriteByte('\n')
+}
+
+// linef is line with a fmt format.
+func (e *nativeEmitter) linef(format string, args ...any) {
+	e.line(fmt.Sprintf(format, args...))
 }
 
 // pre appends a hoisted statement for the expression being emitted; the
@@ -224,7 +231,7 @@ func (e *nativeEmitter) writePosVars() {
 		lineSep := strings.LastIndexByte(key[:columnSep], ':')
 		line, _ := strconv.Atoi(key[lineSep+1 : columnSep])
 		column, _ := strconv.Atoi(key[columnSep+1:])
-		e.line("var %s = zhexrt.At(%q, %d, %d)", e.posVars[key], key[:lineSep], line, column)
+		e.linef("var %s = zhexrt.At(%q, %d, %d)", e.posVars[key], key[:lineSep], line, column)
 	}
 }
 
@@ -520,7 +527,7 @@ func (e *nativeEmitter) emitHeader() {
 	e.line("func init() {")
 	e.depth++
 	for path, source := range e.p.sources {
-		e.line("zhexrt.Sources[%q] = %s", path, strconv.Quote(source))
+		e.linef("zhexrt.Sources[%q] = %s", path, strconv.Quote(source))
 	}
 	e.depth--
 	e.line("}")
@@ -576,13 +583,13 @@ func (e *nativeEmitter) emitRecords() {
 	for _, r := range e.records {
 		name := e.packageName("t:"+r.id(), r.id())
 		if r.choice {
-			e.line("// %s: tag values %s", r.id(), e.variantIndexComment(r))
-			e.line("type %s struct {", name)
+			e.linef("// %s: tag values %s", r.id(), e.variantIndexComment(r))
+			e.linef("type %s struct {", name)
 			e.depth++
 			e.line("tag int")
 			for i, variant := range r.variants {
 				for j, field := range variant.fields {
-					e.line("%s %s", e.recordFieldNames(r)[e.variantFieldBase(r, i)+j], e.goType(field.pos, field.typ))
+					e.linef("%s %s", e.recordFieldNames(r)[e.variantFieldBase(r, i)+j], e.goType(field.pos, field.typ))
 				}
 			}
 			e.depth--
@@ -590,11 +597,11 @@ func (e *nativeEmitter) emitRecords() {
 			e.line("")
 			continue
 		}
-		e.line("type %s struct {", name)
+		e.linef("type %s struct {", name)
 		e.depth++
 		names := e.recordFieldNames(r)
 		for i, field := range r.fields {
-			e.line("%s %s", names[i], e.goType(field.pos, field.typ))
+			e.linef("%s %s", names[i], e.goType(field.pos, field.typ))
 		}
 		e.depth--
 		e.line("}")
@@ -659,14 +666,14 @@ func (e *nativeEmitter) emitWord(w *word) {
 	params = append(params, "__site zhexrt.Pos")
 	name := e.packageName(wordKey(w), wordGoName(w))
 	if w.inferred {
-		e.line("func %s(%s) (%s, *zhexrt.Error) {", name, strings.Join(params, ", "), resultType)
+		e.linef("func %s(%s) (%s, *zhexrt.Error) {", name, strings.Join(params, ", "), resultType)
 	} else {
-		e.line("func %s(%s) %s {", name, strings.Join(params, ", "), resultType)
+		e.linef("func %s(%s) %s {", name, strings.Join(params, ", "), resultType)
 	}
 	e.depth++
-	e.line("zhexrt.EnterWord(__site, %q)", wordGoName(w))
+	e.linef("zhexrt.EnterWord(__site, %q)", wordGoName(w))
 	e.line("defer zhexrt.LeaveWord()")
-	e.line("var __result %s", resultType)
+	e.linef("var __result %s", resultType)
 	if w.result == unitType {
 		// A Unit word reads nothing: every line of its body is an
 		// ordinary line (#226), so the tail assigns nothing.
@@ -694,14 +701,14 @@ func (e *nativeEmitter) pushCleanup(statement string) {
 // normal path.
 func (e *nativeEmitter) popCleanup() {
 	last := len(e.fn.cleanups) - 1
-	e.line("%s", e.fn.cleanups[last])
+	e.linef("%s", e.fn.cleanups[last])
 	e.fn.cleanups = e.fn.cleanups[:last]
 }
 
 // emitCleanups writes every pending cleanup, for an early return.
 func (e *nativeEmitter) emitCleanups() {
 	for i := len(e.fn.cleanups) - 1; i >= 0; i-- {
-		e.line("%s", e.fn.cleanups[i])
+		e.linef("%s", e.fn.cleanups[i])
 	}
 }
 
@@ -736,12 +743,12 @@ func (e *nativeEmitter) emitEntry() {
 		if main := entryMainWord(e.p); main != nil {
 			name := e.packageName(wordKey(main), wordGoName(main))
 			if main.inferred {
-				e.line("_, err := %s(%s)", name, e.posVar(main.pos))
+				e.linef("_, err := %s(%s)", name, e.posVar(main.pos))
 				e.line("return err")
 			} else if _, ok := resultInner(main.result); ok {
-				e.line("return %s(%s).Err", name, e.posVar(main.pos))
+				e.linef("return %s(%s).Err", name, e.posVar(main.pos))
 			} else {
-				e.line("%s(%s)", name, e.posVar(main.pos))
+				e.linef("%s(%s)", name, e.posVar(main.pos))
 			}
 		}
 	} else {
@@ -792,9 +799,9 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		e.flushPre()
 		e.emitCleanups()
 		if e.fn.word != nil && e.fn.fallible {
-			e.line("return %s, nil", v)
+			e.linef("return %s, nil", v)
 		} else {
-			e.line("return %s", v)
+			e.linef("return %s", v)
 		}
 	case "let", "var", "assign":
 		e.emitBinding(s)
@@ -839,15 +846,15 @@ func (e *nativeEmitter) emitExprStatement(x *expression, target string) {
 	hoisted := e.fn.pre.Len() != 0
 	e.flushPre()
 	if target != "" && neverReturns(x) {
-		e.line("%s", v)
+		e.linef("%s", v)
 		return
 	}
 	if target != "" && x.typ != unitType {
-		e.line("%s = %s", target, v)
+		e.linef("%s = %s", target, v)
 	} else if isCallShaped(x) && !hoisted {
-		e.line("%s", v)
+		e.linef("%s", v)
 	} else {
-		e.line("_ = %s", v)
+		e.linef("_ = %s", v)
 	}
 }
 
@@ -861,7 +868,7 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	name := e.localName(s.name)
 	if s.expr != nil && s.expr.kind == "statement-value" {
 		if s.kind != "assign" {
-			e.line("var %s %s", name, e.goType(s.pos, s.binding.typ))
+			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
 		}
 		e.statement(s.expr.statement, name)
 		return
@@ -870,7 +877,7 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	// grammar, unwrapped (statementExpression)
 	if s.expr != nil && s.expr.kind == "match" {
 		if s.kind != "assign" {
-			e.line("var %s %s", name, e.goType(s.pos, s.binding.typ))
+			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
 		}
 		e.emitMatch(s.expr, name)
 		return
@@ -879,9 +886,9 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	v := e.expr(s.expr)
 	e.flushPre()
 	if s.kind == "assign" {
-		e.line("%s = %s", name, v)
+		e.linef("%s = %s", name, v)
 	} else {
-		e.line("%s := %s", name, v)
+		e.linef("%s := %s", name, v)
 	}
 }
 
@@ -889,7 +896,7 @@ func (e *nativeEmitter) emitIf(s *statement, target string) {
 	e.fn.pre = &strings.Builder{}
 	cond := e.expr(s.expr)
 	e.flushPre()
-	e.line("if %s {", cond)
+	e.linef("if %s {", cond)
 	e.depth++
 	e.statements(s.body, target)
 	e.depth--
@@ -909,15 +916,15 @@ func (e *nativeEmitter) emitMatch(x *expression, target string) {
 	subject := e.expr(x.left)
 	e.flushPre()
 	temp := e.temp()
-	e.line("%s := %s", temp, subject)
+	e.linef("%s := %s", temp, subject)
 	subjectType := x.left.typ
 	switch {
 	case subjectType == jsonType:
-		e.line("switch %s.Kind {", temp)
+		e.linef("switch %s.Kind {", temp)
 	case e.optionInner(subjectType) != "":
 		e.line("switch {")
 	case e.byID[string(subjectType)] != nil && e.byID[string(subjectType)].choice:
-		e.line("switch %s.tag {", temp)
+		e.linef("switch %s.tag {", temp)
 	default:
 		nativeFence(x.pos, "match on "+string(subjectType))
 	}
@@ -930,15 +937,15 @@ func (e *nativeEmitter) emitMatch(x *expression, target string) {
 			e.depth--
 			switch {
 			case subjectType == jsonType:
-				e.line("case %d:", arm.variant)
+				e.linef("case %d:", arm.variant)
 			case e.optionInner(subjectType) != "":
 				if arm.variant == 0 {
-					e.line("case !%s.Some:", temp)
+					e.linef("case !%s.Some:", temp)
 				} else {
-					e.line("case %s.Some:", temp)
+					e.linef("case %s.Some:", temp)
 				}
 			default:
-				e.line("case %d:", arm.variant)
+				e.linef("case %d:", arm.variant)
 			}
 			e.depth++
 		}
@@ -959,14 +966,14 @@ func (e *nativeEmitter) emitMatchBindings(x *expression, arm matchArm, temp stri
 				continue
 			}
 			field := map[int]string{1: "Bool", 2: "Text", 3: "Text", 4: "List", 5: "Object"}[arm.variant]
-			e.line("%s := %s.%s", e.localName(b.name), temp, field)
+			e.linef("%s := %s.%s", e.localName(b.name), temp, field)
 		}
 		return
 	}
 	if e.optionInner(subjectType) != "" {
 		for _, b := range arm.bindings {
 			if b != nil && e.fn.refs[b] {
-				e.line("%s := %s.Value", e.localName(b.name), temp)
+				e.linef("%s := %s.Value", e.localName(b.name), temp)
 			}
 		}
 		return
@@ -976,7 +983,7 @@ func (e *nativeEmitter) emitMatchBindings(x *expression, arm matchArm, temp stri
 	base := e.variantFieldBase(record, arm.variant)
 	for i, b := range arm.bindings {
 		if b != nil && e.fn.refs[b] {
-			e.line("%s := %s.%s", e.localName(b.name), temp, names[base+i])
+			e.linef("%s := %s.%s", e.localName(b.name), temp, names[base+i])
 		}
 	}
 }
@@ -995,7 +1002,7 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 	pre := e.fn.pre.String()
 	e.fn.pre.Reset()
 	if pre == "" {
-		e.line("for %s {", cond)
+		e.linef("for %s {", cond)
 		e.depth++
 		e.statements(s.body, "")
 		e.depth--
@@ -1005,8 +1012,8 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 	// the condition's preamble must re-run each pass
 	e.line("for {")
 	e.depth++
-	e.line("%s", pre)
-	e.line("if !%s {", cond)
+	e.linef("%s", pre)
+	e.linef("if !%s {", cond)
 	e.depth++
 	e.line("break")
 	e.depth--
@@ -1022,14 +1029,14 @@ func (e *nativeEmitter) emitForRange(s *statement) {
 	start := e.expr(s.expr)
 	e.flushPre()
 	startTemp := e.temp()
-	e.line("%s := %s", startTemp, start)
+	e.linef("%s := %s", startTemp, start)
 	end := e.expr(s.end)
 	e.flushPre()
 	endTemp := e.temp()
-	e.line("%s := %s", endTemp, end)
+	e.linef("%s := %s", endTemp, end)
 	start, end = startTemp, endTemp
 	name := e.localName(s.name)
-	e.line("for %s := %s; zhexrt.Cmp(%s, %s) < 0; %s, _ = zhexrt.AddOvf(%s, zhexrt.I64(1)) {", name, start, name, end, name, name)
+	e.linef("for %s := %s; zhexrt.Cmp(%s, %s) < 0; %s, _ = zhexrt.AddOvf(%s, zhexrt.I64(1)) {", name, start, name, end, name, name)
 	e.depth++
 	e.statements(s.body, "")
 	e.depth--
@@ -1043,14 +1050,14 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 	receiver := e.expr(s.expr)
 	e.flushPre()
 	temp := e.temp()
-	e.line("%s := %s", temp, receiver)
+	e.linef("%s := %s", temp, receiver)
 	name := e.localName(s.name)
 	second := ""
 	if s.secondName != "" {
 		second = e.localName(s.secondName)
 	}
 	if kind, _, ok := collectionInner(s.expr.typ); ok && kind == "List" {
-		e.line("%s.Active++", temp)
+		e.linef("%s.Active++", temp)
 		e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 		index, item := "_", "_"
 		if second != "" {
@@ -1064,13 +1071,13 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 			item = name
 		}
 		if index == "_" && item == "_" {
-			e.line("for range %s.Items {", temp)
+			e.linef("for range %s.Items {", temp)
 		} else {
-			e.line("for %s, %s := range %s.Items {", index, item, temp)
+			e.linef("for %s, %s := range %s.Items {", index, item, temp)
 		}
 		e.depth++
 		if index != "_" {
-			e.line("%s := zhexrt.I64(int64(%s))", name, index)
+			e.linef("%s := zhexrt.I64(int64(%s))", name, index)
 		}
 		e.statements(s.body, "")
 		e.depth--
@@ -1079,7 +1086,7 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 		return
 	}
 	if kind, _, ok := collectionInner(s.expr.typ); ok && kind == "Array" {
-		e.line("%s.Active++", temp)
+		e.linef("%s.Active++", temp)
 		e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 		index, item := "_", "_"
 		if second != "" {
@@ -1093,22 +1100,22 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 			item = name
 		}
 		if index == "_" && item == "_" {
-			e.line("for range %s.Items {", temp)
+			e.linef("for range %s.Items {", temp)
 		} else {
-			e.line("for %s, %s := range %s.Items {", index, item, temp)
+			e.linef("for %s, %s := range %s.Items {", index, item, temp)
 		}
 		e.depth++
 		if index != "_" {
 			// Coordinates are a fresh list, matching the interpreter.
-			e.line("__coords := make([]zhexrt.Int, len(%s.Shape))", temp)
-			e.line("__n := int64(%s)", index)
-			e.line("for __axis := len(%s.Shape) - 1; __axis >= 0; __axis-- {", temp)
+			e.linef("__coords := make([]zhexrt.Int, len(%s.Shape))", temp)
+			e.linef("__n := int64(%s)", index)
+			e.linef("for __axis := len(%s.Shape) - 1; __axis >= 0; __axis-- {", temp)
 			e.depth++
-			e.line("__coords[__axis] = zhexrt.I64(__n %% %s.Shape[__axis])", temp)
-			e.line("__n /= %s.Shape[__axis]", temp)
+			e.linef("__coords[__axis] = zhexrt.I64(__n %% %s.Shape[__axis])", temp)
+			e.linef("__n /= %s.Shape[__axis]", temp)
 			e.depth--
 			e.line("}")
-			e.line("%s := &zhexrt.List[zhexrt.Int]{Items: __coords}", name)
+			e.linef("%s := &zhexrt.List[zhexrt.Int]{Items: __coords}", name)
 		}
 		e.statements(s.body, "")
 		e.depth--
@@ -1117,25 +1124,25 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 		return
 	}
 	// map: single binding iterates values, dual binding key then value
-	e.line("%s.Active++", temp)
+	e.linef("%s.Active++", temp)
 	e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 	if !e.fn.refs[s.binding] && (second == "" || !e.fn.refs[s.secondBinding]) {
-		e.line("for range %s.Entries {", temp)
+		e.linef("for range %s.Entries {", temp)
 		e.depth++
 	} else if second != "" {
-		e.line("for _, __entry := range %s.Entries {", temp)
+		e.linef("for _, __entry := range %s.Entries {", temp)
 		e.depth++
 		if e.fn.refs[s.binding] {
-			e.line("%s := __entry.Key", name)
+			e.linef("%s := __entry.Key", name)
 		}
 		if e.fn.refs[s.secondBinding] {
-			e.line("%s := __entry.Value", second)
+			e.linef("%s := __entry.Value", second)
 		}
 	} else {
-		e.line("for _, __entry := range %s.Entries {", temp)
+		e.linef("for _, __entry := range %s.Entries {", temp)
 		e.depth++
 		if e.fn.refs[s.binding] {
-			e.line("%s := __entry.Value", name)
+			e.linef("%s := __entry.Value", name)
 		}
 	}
 	e.statements(s.body, "")
@@ -1151,7 +1158,7 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	path := e.expr(s.expr)
 	e.flushPre()
 	file := e.temp()
-	e.line("%s := zhexrt.StreamOpen(%s, %s)", file, e.posVar(s.pos), path)
+	e.linef("%s := zhexrt.StreamOpen(%s, %s)", file, e.posVar(s.pos), path)
 	e.pushCleanup(fmt.Sprintf("zhexrt.FileClose(%s)", file))
 	name := e.localName(s.name)
 	linePos := e.posVar(s.pos)
@@ -1161,14 +1168,14 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	if e.fn.refs[s.binding] {
 		next = e.temp()
 	}
-	e.line("%s, __ok := zhexrt.StreamLine(%s, %s)", next, linePos, file)
+	e.linef("%s, __ok := zhexrt.StreamLine(%s, %s)", next, linePos, file)
 	e.line("if !__ok {")
 	e.depth++
 	e.line("break")
 	e.depth--
 	e.line("}")
 	if next != "_" {
-		e.line("%s := %s", name, next)
+		e.linef("%s := %s", name, next)
 	}
 	e.statements(s.body, "")
 	e.depth--
@@ -1186,7 +1193,7 @@ func (e *nativeEmitter) emitFlow(s *statement, target string) {
 	// materialize the seed once: a with block hands the same value to
 	// every step, and a threaded flow starts from it
 	seedTemp := e.temp()
-	e.line("%s := %s", seedTemp, seed)
+	e.linef("%s := %s", seedTemp, seed)
 	cursor := seedTemp
 	withBlock := s.with != ""
 	for index, step := range s.steps {
@@ -1205,18 +1212,18 @@ func (e *nativeEmitter) emitFlow(s *statement, target string) {
 		}
 		e.flushPre()
 		if last && target != "" && step.typ != unitType {
-			e.line("%s = %s", target, value)
+			e.linef("%s = %s", target, value)
 			continue
 		}
 		// with-block steps discard their values (the seed is fixed); a
 		// Unit step or the discarded tail runs for its effect
 		if last || step.typ == unitType || withBlock {
-			e.line("_ = %s", value)
+			e.linef("_ = %s", value)
 			cursor = "zhexrt.Unit{}"
 			continue
 		}
 		next := e.temp()
-		e.line("%s := %s", next, value)
+		e.linef("%s := %s", next, value)
 		cursor = next
 	}
 }

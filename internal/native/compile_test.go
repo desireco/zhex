@@ -151,6 +151,37 @@ func TestNativeMissingGoWritesSources(t *testing.T) {
 	}
 }
 
+// TestEmittedGoModFollowsTheRepositoryFloor pins emittedGo to go.mod: the
+// runtime sources are copied from a module that builds under that Go, so a
+// generated program must not promise a toolchain no gate runs.
+func TestEmittedGoModFollowsTheRepositoryFloor(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	floor := ""
+	for _, line := range strings.Split(string(mod), "\n") {
+		if rest, ok := strings.CutPrefix(line, "go "); ok {
+			floor = strings.TrimSpace(rest)
+		}
+	}
+	if floor != emittedGo {
+		t.Fatalf("generated programs declare go %s, but go.mod's floor is go %s: set emittedGo in compile.go to match", emittedGo, floor)
+	}
+	t.Setenv("PATH", "/nonexistent")
+	outDir := filepath.Join(t.TempDir(), "program")
+	if err := Compile("program.zhex", "print(\"hi\")\n", outDir, nil); err == nil {
+		t.Fatal("compile without go: want MissingToolError")
+	}
+	written, err := os.ReadFile(filepath.Join(outDir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("module %s\n\ngo %s\n", generatedModule, floor); string(written) != want {
+		t.Fatalf("written go.mod is %q, want %q", written, want)
+	}
+}
+
 // TestNativeRebuildReplacesStaleRuntime: compiling again into the same
 // directory is the normal rebuild — the runtime directory is rewritten from
 // scratch, so files from an earlier run never join the build.

@@ -22,6 +22,14 @@ import (
 // compile once.
 const generatedModule = "zhexprog"
 
+// emittedGo is the go directive of every generated program's go.mod — the
+// repository's own floor. The zhexrt sources are copied from a module that
+// builds under that Go and no gate runs them on an older one, so a lower
+// directive would promise a toolchain nothing tests.
+// TestEmittedGoModFollowsTheRepositoryFloor pins it to go.mod: raise both
+// together.
+const emittedGo = "1.26.0"
+
 // MissingToolError reports that the Go toolchain is absent: the program
 // sources and go.mod are written, and the message names the build.
 type MissingToolError struct{ Dir string }
@@ -53,7 +61,7 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	if err := os.WriteFile(filepath.Join(outDir, "main.go"), []byte(mainGo), 0o644); err != nil {
 		return err
 	}
-	goMod := fmt.Sprintf("module %s\n\ngo 1.23\n", generatedModule)
+	goMod := fmt.Sprintf("module %s\n\ngo %s\n", generatedModule, emittedGo)
 	if err := os.WriteFile(filepath.Join(outDir, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
 	}

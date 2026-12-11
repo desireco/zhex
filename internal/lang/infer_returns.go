@@ -443,7 +443,7 @@ func (s *returnInference) infer(words []*word) error {
 }
 func (s *returnInference) fail(pos position, format string, args ...any) {
 	if s.err == nil {
-		s.err = errorAt(pos, CodeWordResult, fmt.Sprintf(format, args...))
+		s.err = errorAt(pos, CodeWordResult, format, args...)
 	}
 }
 

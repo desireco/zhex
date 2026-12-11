@@ -41,7 +41,7 @@ No commit message format required. This repo uses `feat:`/`fix:`/`docs:` prefixe
 
 ## Setup
 
-Install Go 1.23 or newer and [just](https://github.com/casey/just) (`just --list` shows all commands). Then:
+Install Go 1.26 or newer and [just](https://github.com/casey/just) (`just --list` shows all commands). Then:
 
 ```sh
 git clone https://github.com/desireco/zhex.git

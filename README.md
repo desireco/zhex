@@ -29,7 +29,7 @@ Enter `7` and it prints `49`. A word is a function. A `flow` passes each result 
 
 ## Try it
 
-Install Git and Go 1.23 or newer — [getting started](docs/getting-started.md) lists the per-OS install commands — then clone the repository and build the interpreter once.
+Install Git and Go 1.26 or newer — [getting started](docs/getting-started.md) lists the per-OS install commands — then clone the repository and build the interpreter once.
 
 Linux and macOS:
 

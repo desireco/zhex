@@ -5,7 +5,7 @@ section: Start
 order: 1
 ---
 
-Build the interpreter, create `hello.zhex`, and run it from your terminal. You need Git and Go 1.23 or newer — both come from your system's package manager.
+Build the interpreter, create `hello.zhex`, and run it from your terminal. You need Git and Go 1.26 or newer — both come from your system's package manager.
 
 ## Install the tools
 
@@ -17,7 +17,7 @@ sudo dnf install git golang       # Fedora
 sudo pacman -S git go             # Arch
 ```
 
-Check `go version`. If your distribution's Go is older than 1.23, install the current release from [go.dev/dl](https://go.dev/dl/) instead.
+Check `go version`. If your distribution's Go is older than 1.26, install the current release from [go.dev/dl](https://go.dev/dl/) instead.
 
 **macOS** — use [Homebrew](https://brew.sh/):
 
@@ -167,8 +167,8 @@ Words and values stay available in later entries. Ctrl-D exits with status 0; yo
 ## Common problems
 
 - `zhex: command not found` — this terminal's `PATH` does not include the binary. Run the `export PATH` (or `$env:Path`) line from [Build and run](#build-and-run) again, or run `just install` once for a permanent install.
-- `go` is not found or older than 1.23 — check with `go version`, then follow the per-OS install steps in [Install the tools](#install-the-tools).
-- `go build` fails — the two usual causes are an old Go (`go version` must report 1.23 or newer) and no network on the first build, which downloads the project's small Go modules once. Update Go, or build once from a connected terminal.
+- `go` is not found or older than 1.26 — check with `go version`, then follow the per-OS install steps in [Install the tools](#install-the-tools).
+- `go build` fails — the two usual causes are an old Go (`go version` must report 1.26 or newer) and no network on the first build, which downloads the project's small Go modules once. Update Go, or build once from a connected terminal.
 - `just test` or `just site` reports `missing-tool` — the website build needs the free wasm-tools assembler; install it with the one-line command the diagnostic prints (`cargo install wasm-tools`, `pacman -S wasm-tools`, or `brew install wasm-tools`); a release binary from the [wasm-tools releases page](https://github.com/bytecodealliance/wasm-tools/releases) also works.
 
 When a run prints a coded diagnostic, its meaning is cataloged on the [Errors page](../errors.html).

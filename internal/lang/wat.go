@@ -76,10 +76,17 @@ type watEmitter struct {
 	thunkNames []string // the thunks' function names, for the elem declare
 }
 
-func (e *watEmitter) line(format string, args ...any) {
+// line writes one WAT line at the current depth. text is written verbatim:
+// it is never a format, so a "%" in emitted code needs no escaping.
+func (e *watEmitter) line(text string) {
 	e.b.WriteString(strings.Repeat("  ", e.depth))
-	fmt.Fprintf(&e.b, format, args...)
+	e.b.WriteString(text)
 	e.b.WriteByte('\n')
+}
+
+// linef is line with a fmt format.
+func (e *watEmitter) linef(format string, args ...any) {
+	e.line(fmt.Sprintf(format, args...))
 }
 
 // ---------------------------------------------------------------- collection
@@ -776,7 +783,7 @@ func (e *watEmitter) ifStatement(s *statement) {
 	}
 	e.expr(s.expr) // Bool condition
 	if typ != unitType {
-		e.line("if (result %s)", e.watValueType(typ))
+		e.linef("if (result %s)", e.watValueType(typ))
 	} else {
 		e.line("if")
 	}
@@ -1180,7 +1187,7 @@ func (e *watEmitter) expr(x *expression) {
 			// width fences here rather than truncating the literal.
 			watFence(x.pos, "integers beyond the signed 64-bit range")
 		}
-		e.line("i64.const %d", x.number.AsInt64())
+		e.linef("i64.const %d", x.number.AsInt64())
 	case "bool":
 		if x.text == "true" {
 			e.line("i32.const 1")
@@ -1230,9 +1237,9 @@ func (e *watEmitter) expr(x *expression) {
 func (e *watEmitter) stringConst(text string) {
 	runes := []rune(text)
 	for _, r := range runes {
-		e.line("i32.const %d", r)
+		e.linef("i32.const %d", r)
 	}
-	e.line("array.new_fixed %s %d", watTypeString, len(runes))
+	e.linef("array.new_fixed %s %d", watTypeString, len(runes))
 }
 
 // nameExpr reads a binding (with its field path) or builds a payload-less
@@ -1263,11 +1270,11 @@ func (e *watEmitter) nameExpr(x *expression) {
 				if fieldType == unitType {
 					return // a Unit field carries no value
 				}
-				e.line("struct.get %s $f%d", watRecordName(r), idx)
+				e.linef("struct.get %s $f%d", watRecordName(r), idx)
 				e.assertNonNull(fieldType)
 				return
 			}
-			e.line("struct.get %s $f%d", watRecordName(r), idx)
+			e.linef("struct.get %s $f%d", watRecordName(r), idx)
 			t = fieldType
 		}
 		return
@@ -1289,11 +1296,11 @@ func (e *watEmitter) nameExpr(x *expression) {
 			if fieldType == unitType {
 				return // a Unit field carries no value
 			}
-			e.line("struct.get %s $f%d", watRecordName(r), idx)
+			e.linef("struct.get %s $f%d", watRecordName(r), idx)
 			e.assertNonNull(fieldType)
 			return
 		}
-		e.line("struct.get %s $f%d", watRecordName(r), idx)
+		e.linef("struct.get %s $f%d", watRecordName(r), idx)
 		t = fieldType
 	}
 }
@@ -1305,7 +1312,7 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 		if !v.number.Fits64() {
 			watFence(pos, "integers beyond the signed 64-bit range")
 		}
-		e.line("i64.const %d", v.number.AsInt64())
+		e.linef("i64.const %d", v.number.AsInt64())
 		return
 	case boolType:
 		if v.boolean {
@@ -1351,7 +1358,7 @@ func (e *watEmitter) variantPadding(i int) {
 	for d := 0; d < i; d++ {
 		e.line("i64.const 0")
 	}
-	e.line("i32.const %d", i)
+	e.linef("i32.const %d", i)
 }
 
 func (e *watEmitter) listLiteral(x *expression) {
@@ -1363,8 +1370,8 @@ func (e *watEmitter) listLiteral(x *expression) {
 			e.line("ref.null eq")
 		}
 	}
-	e.line("array.new_fixed %s %d", watArrType(watSpecOf(inner)), len(x.args))
-	e.line("i32.const %d", len(x.args))
+	e.linef("array.new_fixed %s %d", watArrType(watSpecOf(inner)), len(x.args))
+	e.linef("i32.const %d", len(x.args))
 	e.line("i32.const 0")
 	e.line("struct.new " + watListType(watSpecOf(inner)))
 }
@@ -1585,7 +1592,7 @@ func (e *watEmitter) envGet(i int, t valueType) {
 	e.line("local.get $clo")
 	e.line("struct.get " + watTypeClosure + " $env")
 	e.line("ref.as_non_null")
-	e.line("i32.const %d", i)
+	e.linef("i32.const %d", i)
 	e.line("array.get " + watTypeArrRef)
 	e.unboxPayload(t)
 }
@@ -1640,9 +1647,9 @@ func (e *watEmitter) partialCreation(x *expression) {
 	if x.binding != nil {
 		e.line("local.get " + tgt)
 		e.line("ref.as_non_null")
-		e.line("array.new_fixed %s %d", watTypeArrRef, len(x.args)+1)
+		e.linef("array.new_fixed %s %d", watTypeArrRef, len(x.args)+1)
 	} else {
-		e.line("array.new_fixed %s %d", watTypeArrRef, len(x.args))
+		e.linef("array.new_fixed %s %d", watTypeArrRef, len(x.args))
 	}
 	e.line("local.set " + env)
 	thunk := fmt.Sprintf("$zcthunk%s", id)
@@ -1691,7 +1698,7 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 		e.line("local.get $clo")
 		e.line("struct.get " + watTypeClosure + " $env")
 		e.line("ref.as_non_null")
-		e.line("i32.const %d", len(paramTypes))
+		e.linef("i32.const %d", len(paramTypes))
 		e.line("array.get " + watTypeArrRef)
 		e.line("ref.cast (ref " + watTypeClosure + ")")
 		e.line("local.set " + tgt)
@@ -1708,7 +1715,7 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 				e.line("ref.null eq") // a builtin's Unit argument
 				continue
 			}
-			e.line("local.get $a%d", at)
+			e.linef("local.get $a%d", at)
 			e.castFromEqref(t)
 			continue
 		}
@@ -2464,14 +2471,14 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 		local := newLocal(watTypeJsonSchema)
 		switch s.kind {
 		case "int", "bool", "string":
-			e.line("i32.const %d", leafKind[s.kind])
+			e.linef("i32.const %d", leafKind[s.kind])
 			e.line("ref.null " + watTypeJsonSchema)
 			e.line("ref.null " + watTypeArrRef)
 			e.line("ref.null " + watTypeJsonMakeFn)
 			e.line("ref.null " + watTypeJsonGetFn)
 		case "list", "map", "option":
 			child := build(s.element)
-			e.line("i32.const %d", innerKind[s.kind])
+			e.linef("i32.const %d", innerKind[s.kind])
 			e.line("local.get " + child)
 			e.line("ref.null " + watTypeArrRef)
 			e.line("ref.null " + watTypeJsonMakeFn)
@@ -2490,7 +2497,7 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 				e.line("local.get " + children[i])
 				e.line("struct.new " + watTypeJsonField)
 			}
-			e.line("array.new_fixed %s %d", watTypeArrRef, len(s.fields))
+			e.linef("array.new_fixed %s %d", watTypeArrRef, len(s.fields))
 			arr := newLocal(watTypeArrRef)
 			e.line("local.set " + arr)
 			id := e.nextIDInt()
@@ -2505,7 +2512,7 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 				isMake bool
 				r      *recordType
 			}{getName, false, r})
-			e.line("i32.const %d", watJsonSchemaRecord)
+			e.linef("i32.const %d", watJsonSchemaRecord)
 			e.line("ref.null " + watTypeJsonSchema)
 			e.line("local.get " + arr)
 			e.line("ref.func " + makeName)
@@ -2538,7 +2545,7 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 			// build the record struct.
 			for i, f := range rec.r.fields {
 				e.line("local.get $f")
-				e.line("i32.const %d", i)
+				e.linef("i32.const %d", i)
 				e.line("array.get " + watTypeArrRef)
 				e.unboxPayload(f.typ)
 			}
@@ -2550,11 +2557,11 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 			// and return the fields array.
 			for i, f := range rec.r.fields {
 				e.line("local.get $v")
-				e.line("ref.cast (ref %s)", watRecordName(rec.r))
-				e.line("struct.get %s $f%d", watRecordName(rec.r), i)
+				e.linef("ref.cast (ref %s)", watRecordName(rec.r))
+				e.linef("struct.get %s $f%d", watRecordName(rec.r), i)
 				e.boxEnv(f.typ)
 			}
-			e.line("array.new_fixed %s %d", watTypeArrRef, len(rec.r.fields))
+			e.linef("array.new_fixed %s %d", watTypeArrRef, len(rec.r.fields))
 			e.thunks = append(e.thunks, e.funcText(rec.thunk,
 				[]string{"(type " + watTypeJsonGetFn + ")", "(param $v (ref null eq))"}, "(ref null "+watTypeArrRef+")"))
 		}
@@ -2621,11 +2628,11 @@ func (e *watEmitter) fieldExpr(x *expression) {
 				e.line("drop")
 				return // a Unit field carries no value
 			}
-			e.line("struct.get %s $f%d", watRecordName(r), idx)
+			e.linef("struct.get %s $f%d", watRecordName(r), idx)
 			e.assertNonNull(fieldType)
 			return
 		}
-		e.line("struct.get %s $f%d", watRecordName(r), idx)
+		e.linef("struct.get %s $f%d", watRecordName(r), idx)
 		t = fieldType
 	}
 }
@@ -2683,7 +2690,7 @@ func (e *watEmitter) indexExpr(x *expression) {
 		for _, a := range x.args {
 			e.expr(a)
 		}
-		e.line("array.new_fixed %s %d", watTypeArrI64, len(x.args))
+		e.linef("array.new_fixed %s %d", watTypeArrI64, len(x.args))
 		e.line("call " + watArrayGet(spec))
 	}
 	if spec == watSpecRef && !isUnitValue(inner) {
@@ -2727,7 +2734,7 @@ func (e *watEmitter) indexWrite(x *expression) {
 	for _, a := range idx.args {
 		e.expr(a)
 	}
-	e.line("array.new_fixed %s %d", watTypeArrI64, len(idx.args))
+	e.linef("array.new_fixed %s %d", watTypeArrI64, len(idx.args))
 	e.expr(x.right)
 	if isUnitValue(inner) {
 		e.line("ref.null eq")
@@ -2757,9 +2764,9 @@ func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
 	for i := 0; i < len(x.arms)-1; i++ {
 		arm := &x.arms[i]
 		e.line("local.get " + m)
-		e.line("ref.test (ref %s)", e.variantStruct(x.left.typ, arm))
+		e.linef("ref.test (ref %s)", e.variantStruct(x.left.typ, arm))
 		if withValue {
-			e.line("if (result %s)", vtype)
+			e.linef("if (result %s)", vtype)
 		} else {
 			e.line("if")
 		}
@@ -2791,15 +2798,15 @@ func (e *watEmitter) armBody(x *expression, arm *matchArm, m string, neutral boo
 			}
 			// each payload read re-casts: struct.get consumes its receiver
 			e.line("local.get " + m)
-			e.line("ref.cast (ref %s)", v)
-			e.line("struct.get %s %s", v, field)
+			e.linef("ref.cast (ref %s)", v)
+			e.linef("struct.get %s %s", v, field)
 			if b.typ == unitType {
 				e.line("drop")
 			} else {
 				// the generic Some's payload is eqref; narrow it to the
 				// binding's type (Option<String> and friends)
 				if v == watTypeSomeRef {
-					e.line("ref.cast %s", e.watLocalType(b.typ))
+					e.linef("ref.cast %s", e.watLocalType(b.typ))
 				}
 				e.line("local.set " + e.local(b))
 			}
@@ -2860,7 +2867,7 @@ func (e *watEmitter) catchExpr(x *expression) {
 	if x.typ == unitType {
 		e.line("if")
 	} else {
-		e.line("if (result %s)", e.watValueType(x.typ))
+		e.linef("if (result %s)", e.watValueType(x.typ))
 	}
 	e.depth++
 	e.line("local.get " + res)
@@ -2895,7 +2902,7 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 	if isUnitValue(inner) {
 		e.line("if")
 	} else {
-		e.line("if (result %s)", e.watValueType(inner))
+		e.linef("if (result %s)", e.watValueType(inner))
 	}
 	e.depth++
 	e.line("local.get " + res)
@@ -2923,7 +2930,7 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 		e.line("ref.test (ref " + watTypeErr + ")")
 		e.line("if")
 		e.depth++
-		e.line("i32.const %d", watFailUnhandledResult)
+		e.linef("i32.const %d", watFailUnhandledResult)
 		e.line("local.get " + res)
 		e.line("struct.get " + watTypeResult + " $payload")
 		e.line("ref.cast (ref " + watTypeErr + ")")
@@ -2934,7 +2941,7 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 		e.depth--
 		e.line("else")
 		e.depth++
-		e.line("i32.const %d", watFailUnhandled)
+		e.linef("i32.const %d", watFailUnhandled)
 		e.line("call " + watFail)
 		e.line("unreachable") // the trap never returns; satisfy the result type
 		e.depth--
