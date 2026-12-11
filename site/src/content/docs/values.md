@@ -76,6 +76,8 @@ The full precedence table is on the [syntax page](syntax.html#expression-shape).
 
 Integers are signed 128-bit values (from −170141183460469231731687303715884105728 to 170141183460469231731687303715884105727). Overflow, division by zero, and remainder by zero are runtime errors with source locations. Division truncates toward zero. Remainder has the dividend's sign. The minimum integer divided by `-1` overflows; its remainder modulo `-1` is zero. `int.mod-floor(value, modulus)` is the floored modulo for wrap-around positions: a nonzero result has the modulus's sign (`int.mod-floor(-7, 3)` is `2`, `int.mod-floor(7, -3)` is `-2`), and a zero modulus is the same runtime error as `%`.
 
+Two words count an integer's bits: `int.popcount(n)` returns the number of set bits and `int.count-trailing-zeros(n)` the number of zero bits below the lowest set one, both in the interpreter's 128-bit two's complement (`int.popcount(-1)` is `128`; `int.count-trailing-zeros(0)` is `128`). Both return plain `Int` results; see the [performance guide](performance.html) for the bitset patterns they serve.
+
 Use `int.to-string` to format an integer for a string. There is no automatic conversion between numbers and text.
 
 For word signatures and how values move between operations, see [words and flows](words-and-flows.html). For branch and loop scope, see [control flow](control-flow.html).

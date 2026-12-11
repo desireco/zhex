@@ -130,4 +130,4 @@ Plain reads, append, insert, array creation and resize return ordinary values an
 
 `array.select(values, predicate)` follows the same callback contract: the predicate is an explicit partial or word name receiving each row as a fresh `List<T>`, called once per row left to right while the source array holds its traversal guard; kept rows come back unmodified in a fresh outer array that preserves the row width, elements are shared with the source, and an empty source or no matching rows gives a zero-row array. Only rank 2 can be represented as a row list, so any other rank fails at runtime with `array.select requires a rank-2 array, found rank N` (`array-rank`).
 
-Lists and arrays are shared mutable storage. See [collection iteration](iteration.html) for traversal order, positions, and mutation restrictions while iterating.
+Lists and arrays are shared mutable storage. See [collection iteration](iteration.html) for traversal order, positions, and mutation restrictions while iterating, and the [sets](sets.html) and [stacks](stacks.html) guides for the other collections.

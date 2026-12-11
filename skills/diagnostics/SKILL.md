@@ -286,7 +286,7 @@ Learn: https://desireco.github.io/zhex/errors.html#doctest-mismatch
 
 This name is already defined in the same scope.
 
-Fix: Choose a fresh name; shadowing is not allowed.
+Fix: Choose a fresh name; shadowing is not allowed. The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead.
 
 Learn: https://desireco.github.io/zhex/errors.html#duplicate-name
 
@@ -376,7 +376,7 @@ Learn: https://desireco.github.io/zhex/errors.html#file-bytes-range
 
 ## file-delete
 
-`file.delete` could not delete the path: it is missing, it is a nonempty folder (the safety default removes a file or an empty folder only; `file.delete-folder(recursive: true)` removes a tree), or the process may not remove it.
+`file.delete` could not delete the path: it is missing, it is a nonempty folder (the safety default removes a file or an empty folder only; `file.delete-folder(recursive: true)` removes a tree), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove it.
 
 Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 
@@ -384,7 +384,7 @@ Learn: https://desireco.github.io/zhex/errors.html#file-delete
 
 ## file-delete-folder
 
-`file.delete-folder` could not remove the folder: it holds entries while `recursive` is false (the default removes an empty folder only; pass `recursive: true` for the whole tree), or the process may not remove something inside it.
+`file.delete-folder` could not remove the folder: it holds entries while `recursive` is false (the default removes an empty folder only; pass `recursive: true` for the whole tree), it is missing while `recursive` is false (a missing path is nothing to remove otherwise), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove something inside it.
 
 Fix: Recursive removal is best-effort: part of the tree may already be gone when the first failure is reported, and earlier effects stand. The message names the folder and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 
@@ -562,7 +562,7 @@ Learn: https://desireco.github.io/zhex/errors.html#json-field
 
 A JSON integer or collection exceeds the supported range.
 
-Fix: Correct the value or reduce the list size.
+Fix: Correct the value, or reduce the size of the list or object.
 
 Learn: https://desireco.github.io/zhex/errors.html#json-range
 

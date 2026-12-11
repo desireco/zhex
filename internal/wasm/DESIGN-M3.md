@@ -106,7 +106,10 @@ emits a module importing `wasi_snapshot_preview1` (`fd_write`, `fd_read`, `path_
 `path_remove_directory`, `path_rename`, `environ_sizes_get`, `environ_get`, `proc_exit`) whose
 adapter functions (WAT text in the host layer, H's file) implement the same `$zhex_host_*`
 names; all guest paths resolve against the first preopen (fd 3), leading `/` stripped (shortcut:
-single-preopen assumption). Its `$zhex_fail`/`$zhex_fail_msg` follow Surprises 8; it exports
+single-preopen assumption). `fs_open_read` handles live in a growable `$wasi_file_slots` array
+(8 initial slots, doubled whenever the scan finds none free — 2026-12-11 amendment: the fixed
+8-slot table returned a spurious "too many open files" where the interpreter and the browser skin
+open as many files as the host allows). Its `$zhex_fail`/`$zhex_fail_msg` follow Surprises 8; it exports
 `_start` (calls `zhex_main`) beside the M1 exports. Runners: browser = `node run.mjs <wasm>
 --root <dir> --stdin <file> [--env K=V …]`; WASI = `wasmtime run --dir <dir>::/ [--env K=V]
 <wasm> < stdin` (wasmtime 50 flags verified).
@@ -119,7 +122,10 @@ separator on **all skins** — parity is with `zhex run` on the CI OS (Linux, wh
 uses `/`); Windows `zhex run` divergence is out of scope. Pinned semantics: `fs_write_file`
 truncates/creates (0644, unobservable); append creates missing files; `fs_make_folder` without
 `parents` fails EEXIST on any existing target, with `parents` tolerates one; `fs_delete` of a
-non-empty folder → ENOTEMPTY; `fs_list` returns bare names in byte-sorted order; `fs_read_line`
+non-empty folder → ENOTEMPTY; the top of the tree is never a deletion target — both delete words
+answer EPERM for it before anything is removed, the interpreter's own refusal (`filesystemRoot` in
+`files.go`); an empty path is ENOENT, and `fs_delete_folder` with `recursive` of a missing path is
+a no-op, as `os.RemoveAll` is; `fs_list` returns bare names in byte-sorted order; `fs_read_line`
 returns raw bytes through the next `"\n"` (partial final line included). No permissions are
 modeled (EACCES unreachable on this skin; WASI shares the fixture set). Open handles read live
 node contents; delete-then-read-into-an-open-handle is excluded by fixture discipline
@@ -315,14 +321,21 @@ is fenced, §8; the fixture renders with `duration.to-string`).
     1) under **both** skins.
 11. Fence unit tests (emitter, no tools): `file.free-space`, `xml.decode`, `date.new`,
     `console.arg` → `not-available-in-build`.
+12. `stream-try.zhex` — a propagating `try` inside a `file.stream` loop exits through the word's
+    failure path, which must close the stream handle on the way out (the interpreter's defers do);
+    the file stays readable for the second, counting loop. `files-many-open.zhex` — ten handles
+    open simultaneously (past the WASI skin's old 8-slot cap), read and closed. `stack-fail.zhex`
+    (diagnostics) — `stack.pop` on an empty stack renders fail code 22's fixed text on both skins
+    (`runtime error: stack index is out of range`; the WASI table had shipped without it).
 
 ## 10. Builder split (3-way, disjoint files; names first)
 
 - **H — runtime host + M3 prelude**: `internal/lang/watnames_m3.go` (**checked in first**; E and
-  T compile against it): skin enum, `$zhex_host_*` helper names, the §1a import and §1c WASI
-  import names, errno constants, fail codes 16–18, families 2–5,
-  `$zhex_file`/`$zhex_buffer`/Json/node/schema type and helper names, duration/path/json/env
-  helper names. Then `internal/lang/watprelude_m3.go` (skin-independent text) and the two skin
+  T compile against it): skin enum, `$zhex_host_*` helper names, the §1a import seam, fail codes
+  16–18, `$zhex_file`/`$zhex_buffer`/Json/node/schema type and helper names, duration/path/json/env
+  helper names — every name the emitter spells from Go; the §1c WASI import names and errno
+  numbers are literals of the WASI skin's raw WAT (`wathost_wasi.go`) and the families 2–5
+  literals of the prelude, each documented where it is written. Then `internal/lang/watprelude_m3.go` (skin-independent text) and the two skin
   layers `internal/lang/wathost_browser.go` / `internal/lang/wathost_wasi.go` (same
   `$zhex_host_*` + `$zhex_fail`/`$zhex_fail_msg` names, §1c + Surprises 8).
 - **E — emitter**: `internal/lang/wat.go` + `wat_test.go`: skin parameter on `CompileWat`,

@@ -88,6 +88,7 @@ No binding or word has this name. The hint suggests the closest known one; if th
 
 ## duplicate-name
 This name is already defined in the same scope. Choose a fresh name; shadowing is not allowed.
+The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead.
 
 ## duplicate-word
 A word with this name already exists, or it collides with a host word. Rename one of them.
@@ -262,10 +263,10 @@ A file's content is not valid UTF-8. Zhex reads UTF-8 text only; re-save the fil
 `file.make-folder` could not create the folder: a parent is missing (pass `parents: true` to create ancestors), or the target already exists (the default one-level form refuses it; `parents: true` tolerates an existing folder), or the process may not write the parent. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 
 ## file-delete
-`file.delete` could not delete the path: it is missing, it is a nonempty folder (the safety default removes a file or an empty folder only; `file.delete-folder(recursive: true)` removes a tree), or the process may not remove it. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+`file.delete` could not delete the path: it is missing, it is a nonempty folder (the safety default removes a file or an empty folder only; `file.delete-folder(recursive: true)` removes a tree), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove it. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 
 ## file-delete-folder
-`file.delete-folder` could not remove the folder: it holds entries while `recursive` is false (the default removes an empty folder only; pass `recursive: true` for the whole tree), or the process may not remove something inside it. Recursive removal is best-effort: part of the tree may already be gone when the first failure is reported, and earlier effects stand. The message names the folder and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+`file.delete-folder` could not remove the folder: it holds entries while `recursive` is false (the default removes an empty folder only; pass `recursive: true` for the whole tree), it is missing while `recursive` is false (a missing path is nothing to remove otherwise), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove something inside it. Recursive removal is best-effort: part of the tree may already be gone when the first failure is reported, and earlier effects stand. The message names the folder and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 
 ## file-move
 `file.move` could not rename the source to the target: the source is missing, the target exists (pass `overwrite: true` to replace an existing file), the target is a folder (never replaced in either mode), the two paths are on different devices (no copy fallback), or the process may not rename. The check-then-act window between the target check and the rename is inherent: a target that appears in between is left to the rename itself. The message names both paths and the reason; the failure lives inside the `Result` and surfaces through `try`.
@@ -305,7 +306,7 @@ A JSON object has an unknown, duplicate, or missing required field. Inspect the 
 
 ## json-range
 
-A JSON integer or collection exceeds the supported range. Correct the value or reduce the list size.
+A JSON integer or collection exceeds the supported range. Correct the value, or reduce the size of the list or object.
 
 ## json-depth
 

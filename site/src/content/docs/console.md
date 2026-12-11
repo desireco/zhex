@@ -62,3 +62,14 @@ print("Hello, " + name)
 ```
 
 This is a deliberate failure path: it writes no language diagnostic and does not call the automatic error reporter. Active `file.stream` loops close as the program exits; explicit `file.open` handles still need `file.close`. Calling `console.fail` from a reporter cannot replace the original program outcome.
+
+## Write progress to standard error
+
+`console.err(text) -> Unit` writes the text and a newline to standard error, and the program continues — the non-exiting sibling of `console.fail(message)`. It returns `Unit` and never fails, so it can report progress from anywhere without touching the program's stdout:
+
+```zhex
+console.err("working...")
+print("answer")
+```
+
+Here `answer` goes to stdout and `working...` to stderr. See the [performance guide](performance.html) for progress output beside `--heartbeat`.
