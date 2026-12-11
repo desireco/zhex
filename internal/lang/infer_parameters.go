@@ -126,24 +126,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 	if err := prepare(c, p.words); err != nil {
 		return err
 	}
-	effects := make(map[*word]map[string]bool, len(words))
-	for _, w := range words {
-		effects[w] = map[string]bool{}
-	}
-	for changed := true; changed; {
-		changed = false
-		for _, w := range words {
-			found := map[string]bool{}
-			views[w].effectBlock(w.body, map[string]string{}, effects, found)
-			for family := range found {
-				if !effects[w][family] {
-					effects[w][family] = true
-					changed = true
-				}
-			}
-		}
-	}
-	solver := &returnInference{checker: c, views: views, entryView: c, entry: p.body, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}, effects: effects}
+	solver := &returnInference{checker: c, views: views, entryView: c, entry: p.body, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}}
 	if session != nil {
 		solver.entryScope = session.scope
 	}

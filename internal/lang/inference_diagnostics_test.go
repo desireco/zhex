@@ -1,0 +1,109 @@
+package lang
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+// The inference pass must not preempt the checking pass's own diagnostics:
+// print's rejection stays with the checker (print-type), and flow steps plus
+// callable bindings narrate argument mismatches exactly as a direct call does.
+
+// compareDiagnostics pins that adding an inference-triggering word to a
+// program leaves the checker's diagnostic untouched: same code, message,
+// hint, and span. The probe is appended so positions cannot shift.
+func compareDiagnostics(t *testing.T, base, probe string) {
+	t.Helper()
+	_, original := Compile("test.zhex", base)
+	_, combined := Compile("test.zhex", base+probe)
+	first, ok1 := original.(*diagnostic)
+	second, ok2 := combined.(*diagnostic)
+	if !ok1 || !ok2 {
+		t.Fatalf("original %v, combined %v", original, combined)
+	}
+	if first.code != second.code || first.message != second.message || first.hint != second.hint ||
+		first.spanStart.line != second.spanStart.line || first.spanStart.column != second.spanStart.column ||
+		first.spanEnd.line != second.spanEnd.line || first.spanEnd.column != second.spanEnd.column {
+		t.Fatalf("original %v, combined %v", original, combined)
+	}
+}
+
+func TestInferenceAcceptsPrintableSetsAndStacks(t *testing.T) {
+	source := `word probe(v)
+    v + 1
+word main() -> Unit
+    let s: Set<Int> = set.new()
+    set.add(s, 2)
+    print(s)
+    let st: Stack<Int> = stack.new()
+    stack.push(st, 3)
+    print(st)
+    print(probe(1))
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "{2}\n[3]\n2\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestInferenceLeavesPrintRejectionToChecker(t *testing.T) {
+	base := "word main() -> Unit\n    print([1, 2])\n"
+	compareDiagnostics(t, base, "word probe(v)\n    v + 1\n")
+	got := runError(t, "word probe(v)\n    v + 1\nword main() -> Unit\n    print([1, 2])\n")
+	if !strings.HasPrefix(got, "bad.zhex:4:5: print does not support type List<Int>") {
+		t.Fatalf("first line changed: %q", got)
+	}
+	if !strings.Contains(got, "errors.html#print-type") {
+		t.Fatalf("missing print-type learn URL: %q", got)
+	}
+	if strings.Contains(got, "argument-type") || strings.Contains(got, "is not supported") {
+		t.Fatalf("inference preempted the checker's print diagnostic: %q", got)
+	}
+}
+
+func TestInferenceNarratesFlowStepArgumentMismatch(t *testing.T) {
+	base := "word main() -> Unit\n    let n = flow [3, 1]\n        text.upper\n    print(n)\n"
+	compareDiagnostics(t, base, "word probe(v)\n    v + 1\n")
+	got := runError(t, "word probe(v)\n    v + 1\nword main() -> Unit\n    let n = flow [3, 1]\n        text.upper\n    print(n)\n")
+	if !strings.HasPrefix(got, "bad.zhex:5:9: argument 1 of text.upper requires type String, found List<Int>") {
+		t.Fatalf("first line changed: %q", got)
+	}
+	if !strings.Contains(got, "            text.upper\n            ^^^^^^^^^^\n") {
+		t.Fatalf("caret must span the step: %q", got)
+	}
+	if strings.Contains(got, "incompatible inferred types") || strings.Contains(got, "return annotation") {
+		t.Fatalf("generic inference diagnostic survived: %q", got)
+	}
+}
+
+func TestInferenceNarratesWithStepArgumentMismatch(t *testing.T) {
+	base := "word main() -> Unit\n    let n = flow 5\n    with text\n        upper\n    print(n)\n"
+	compareDiagnostics(t, base, "word probe(v)\n    v + 1\n")
+	got := runError(t, "word probe(v)\n    v + 1\nword main() -> Unit\n    let n = flow 5\n    with text\n        upper\n    print(n)\n")
+	if !strings.HasPrefix(got, "bad.zhex:6:9: argument 1 of text.upper requires type String, found Int") {
+		t.Fatalf("first line changed: %q", got)
+	}
+	if !strings.Contains(got, "            upper\n            ^^^^^\n") {
+		t.Fatalf("caret must span the step: %q", got)
+	}
+}
+
+func TestInferenceNarratesCallableBindingArgumentMismatch(t *testing.T) {
+	got := runError(t, "word main() -> Unit\n    var f: (Int) -> String = int.to-string(_)\n    print(f(\"x\"))\n")
+	if !strings.HasPrefix(got, "bad.zhex:3:11: argument 1 of f requires type Int, found String") {
+		t.Fatalf("first line changed: %q", got)
+	}
+	if !strings.Contains(got, "errors.html#argument-type") {
+		t.Fatalf("missing argument-type learn URL: %q", got)
+	}
+	if !strings.Contains(got, "        print(f(\"x\"))\n                ^^^\n") {
+		t.Fatalf("caret must span the argument: %q", got)
+	}
+	if strings.Contains(got, "incompatible inferred types") || strings.Contains(got, "return annotation") {
+		t.Fatalf("generic inference diagnostic survived: %q", got)
+	}
+}

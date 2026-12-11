@@ -571,7 +571,7 @@ func (c *checker) checkWords(words []*word) error {
 		}
 	}
 	if hasOmitted {
-		inference := &returnInference{checker: c, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}, effects: c.collectWordEffects(words)}
+		inference := &returnInference{checker: c, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}}
 		for _, w := range words {
 			for _, param := range w.params {
 				if param.typ == "" {
@@ -2426,9 +2426,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			if len(args) != 1 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "print requires 1 argument, found %d", len(args)), x)
 			}
-			stackElem, isStack := stackTypes(args[0])
-			printableStack := isStack && (stackElem == intType || stackElem == stringType || stackElem == boolType)
-			if _, isSet := setTypes(args[0]); args[0] != intType && args[0] != stringType && args[0] != boolType && !isSet && !printableStack {
+			if !printAccepts(args[0]) {
 				var span *expression
 				if len(x.args) > 0 {
 					span = x.args[0]
@@ -2671,4 +2669,15 @@ func valueError(pos position, span *expression, code Code, msg, hint string, ope
 		err = withSpan(err, span)
 	}
 	return err
+}
+
+// printAccepts is the one printability rule: the scalar types, any Set, and
+// Stacks of printable scalars. The checking pass's print case owns it — the
+// inference pass deliberately imposes nothing on print's argument so it cannot
+// preempt the print-type diagnostic with argument-type.
+func printAccepts(typ valueType) bool {
+	stackElem, isStack := stackTypes(typ)
+	_, isSet := setTypes(typ)
+	return typ == intType || typ == stringType || typ == boolType || isSet ||
+		(isStack && (stackElem == intType || stackElem == stringType || stackElem == boolType))
 }

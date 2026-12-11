@@ -15,7 +15,6 @@ type returnInference struct {
 	entryScope   *scope
 	views        map[*word]*checker
 	entryView    *checker
-	effects      map[*word]map[string]bool
 	families     map[*word]*typeConstraint
 	fallible     map[*word]bool
 	partialTerms map[*expression]*typeConstraint
@@ -815,6 +814,14 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 		if root.name == "@function" || (root.name == "" && word == nil && !HostWord(x.text)) {
 			result = freshType()
 			params := append(append([]*typeConstraint{}, args...), result)
+			// A binding with declared parameter types narrates a mismatched
+			// argument as the checking pass's function-value call does, instead
+			// of failing the unify below with the generic inference message.
+			for i := range args {
+				if i+1 < len(root.args) {
+					s.callArgument(x, args, i, root.args[i], offset)
+				}
+			}
 			s.equal(binding, namedType("@function", params...), x.pos)
 		} else if root.name == "" {
 			// A later call site may establish that this binding is callable.
@@ -954,14 +961,23 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	return table
 }()
 
-func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i int, expected *typeConstraint) {
+// callArgument unifies one argument with its expected term, narrating a
+// mismatch between two concrete types as the checking pass's call does. A
+// flow step's leading argument is the passing value, which has no written
+// expression yet (offset 1); the checking pass spans the whole step there,
+// so inference does too.
+func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i int, expected *typeConstraint, offset int) {
 	actual := args[i]
-	if len(x.args) == len(args) && s.err == nil {
+	if s.err == nil {
 		found, foundOK := constraintType(actual)
 		required, requiredOK := constraintType(expected)
 		if foundOK && requiredOK && found != required {
+			span := x
+			if i >= offset && i-offset < len(x.args) {
+				span = x.args[i-offset]
+			}
 			msg := fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, required, found)
-			s.err = valueError(x.pos, x.args[i], CodeArgumentType, msg, tryHint(found), x.args[i])
+			s.err = valueError(x.pos, span, CodeArgumentType, msg, tryHint(found), span)
 		}
 	}
 	s.equal(actual, expected, x.pos)
@@ -1023,7 +1039,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 				if terms := s.params[word]; i < len(terms) {
 					expected = terms[i]
 				}
-				s.callArgument(x, args, i, expected)
+				s.callArgument(x, args, i, expected, offset)
 			}
 		}
 		return s.wordResult(word)
@@ -1041,7 +1057,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		}
 		for i := range args {
 			if i < len(signature.params) {
-				s.callArgument(x, args, i, termFromType(signature.params[i]))
+				s.callArgument(x, args, i, termFromType(signature.params[i]), offset)
 			}
 		}
 		return termFromType(signature.result)
@@ -1052,13 +1068,13 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			s.equal(args[0], args[1], x.pos)
 		}
 		if len(args) >= 3 {
-			s.callArgument(x, args, 2, namedType("String"))
+			s.callArgument(x, args, 2, namedType("String"), offset)
 		}
 		return namedType("Unit")
 	case "print":
-		if len(args) > 0 {
-			s.constrain(args[0], x.pos, "Int", "String", "Bool")
-		}
+		// The checking pass owns print's rejection (printAccepts and the
+		// print-type diagnostic in call); constraining the argument here would
+		// preempt it and drift from the Set and Stack shapes it accepts.
 		return namedType("Unit")
 	case "ok", "err":
 		if s.current == nil {
