@@ -146,7 +146,7 @@ tree-sitter test --config-path test/config.json
 tree-sitter parse --grammar-path . --config-path test/config.json --quiet ../../examples/*.zhex ../testdata/highlighting.zhex
 ```
 
-After changing the Tree-sitter grammar, run `tree-sitter generate --abi 14` and check in the generated `src/` files. Keep `queries/highlights.scm` and Zed's copy identical. Zed's manifest pins a commit containing the generated parser; update that revision when the grammar changes, then rerun the local preparation command.
+After changing the Tree-sitter grammar, run `tree-sitter generate --abi 14` and check in the generated `src/` files. Keep `queries/highlights.scm` and Zed's copy identical. Zed's manifest pins a commit containing the generated parser; update that revision when the grammar changes, then rerun the local preparation command. A commit cannot contain its own hash, so the revision moves in the commit after the grammar change: `TestZedGrammarPinContainsTheGrammar` in `internal/lang` fails `just test` while the pinned commit is older than the grammar, and `just publish` runs the bar before every push. The test skips in a shallow clone, where the pinned commit may be absent.
 
 The VS Code packaging tools pin a patched `minimatch` version through an npm override. Remove that override when `@vscode/vsce` directly uses a fixed release. Development dependencies are excluded from the VSIX.
 

@@ -18,9 +18,9 @@ const (
 
 // RunOptions configures optional tracing, profiling, arguments, and reporting for one run.
 type RunOptions struct {
-	Trace            io.Writer
-	TraceMode        TraceMode
-	TraceReportJSON  bool // when true with TraceCount, emit JSON summary instead of text table
+	Trace             io.Writer
+	TraceMode         TraceMode
+	TraceReportJSON   bool // when true with TraceCount, emit JSON summary instead of text table
 	Profile           io.Writer
 	ProfileMode       ProfileMode
 	Heartbeat         io.Writer     // nil disables periodic progress heartbeats (zero cost)
@@ -28,10 +28,10 @@ type RunOptions struct {
 	Cost              io.Writer     // nil disables static cost notes
 	CostJSON          bool          // emit cost notes as JSON when true
 	Diagnostics       io.Writer     // console.fail output; nil discards it
-	Args             []string
-	Reporter         func(ErrorReport) error
-	IncludeSensitive bool
-	Correlation      string
+	Args              []string
+	Reporter          func(ErrorReport) error
+	IncludeSensitive  bool
+	Correlation       string
 }
 
 // SourceLocation identifies a Zhex location. File is omitted from default reports.
