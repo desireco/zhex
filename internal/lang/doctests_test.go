@@ -186,6 +186,27 @@ word show() -> Unit
 	}
 }
 
+// TestDoctestStderrWordsDoNotPanic pins the nil diagnostics writer the
+// doctest runtime used to carry: console.err and console.fail write to
+// it, so one documented example took the whole command down with a
+// nil-pointer panic instead of a result.
+func TestDoctestStderrWordsDoNotPanic(t *testing.T) {
+	if got := runDoctests(t, `## > note()
+word note() -> Unit
+    console.err("hello")
+`, nil); len(got) != 0 {
+		t.Fatalf("console.err in a doctest must pass: %q", doctestTexts(got))
+	}
+	// console.fail exits the example; the exit is reported, not a crash
+	got := doctestTexts(runDoctests(t, `## > stop()
+word stop() -> Unit
+    console.fail("no")
+`, nil))
+	if len(got) != 1 {
+		t.Fatalf("console.fail in a doctest must report exactly one failure: %q", got)
+	}
+}
+
 func TestDoctestsReportEveryFailureInOrder(t *testing.T) {
 	got := doctestTexts(runDoctests(t, `## > double(1)
 ## 3

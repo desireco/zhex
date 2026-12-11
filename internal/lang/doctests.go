@@ -149,7 +149,10 @@ func runDoctest(c *checker, w *word, t doctest, input *bufio.Reader, output io.W
 	if err != nil {
 		return doctestFailure(w, t, err, "failed to check")
 	}
-	r := runtime{input: input, output: output, records: c.types.all}
+	// A doctest's contract is its echo: like the output the caller discards,
+	// the diagnostics channel console.err and console.fail write to is
+	// discarded, and never left nil (a nil writer panicked on both words).
+	r := runtime{input: input, output: output, diagnostics: io.Discard, records: c.types.all}
 	v, err := r.block(dp.body, make(frame))
 	if err != nil {
 		if _, exiting := err.(*ExitError); exiting {
