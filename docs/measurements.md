@@ -117,6 +117,39 @@ Amortized list/buffer growth (a capacity field with doubling appends) and buffer
 
 Two rows still lose, both outside #187's no-redesign scope and filed as #188: the flow chain's residual 8.4× (the prelude's insertion sort, where the interpreter sorts in O(n log n)) and the network walk's 19× (map.put growing its key and value arrays one entry per put).
 
+### WebAssembly JSON, before and after (#282)
+
+The prelude's JSON parser and encoder were quadratic, through three steps: the parser appended every array item and object member by copying the array so far, it compared each new key with every member so far, and the encoder concatenated each piece onto the whole text so far. The parser now builds through the prelude's doubling buffer and checks duplicate keys through a hash from 16 keys on; the encoder collects a container's pieces and joins them once.
+
+Measured on the node harness of `TestWatPreludeM3` (node 26.13.1, V8, the same machine as above). After: the median of nine runs. Before: the median of seven runs for the parse and of three for the round trip, and a single run where one was all the baseline allowed — every value of five or more digits. All times in ms; `—` marks a size the baseline was not run at. The round trip is `json.parse` followed by `json.encode`.
+
+| flat object `"k<i>":<i>` | bytes | parse before | parse after | round trip before | round trip after |
+|---|---:|---:|---:|---:|---:|
+| 1,000 keys | 8,891 | 5.5 | 0.9 | 36.2 | 2.0 |
+| 2,000 keys | 18,891 | 15.8 | 1.3 | 118.9 | 2.0 |
+| 4,000 keys | 38,891 | 64.7 | 3.1 | 660.0 | 4.2 |
+| 8,000 keys | 78,891 | 262.4 | 5.5 | 4,431.8 | 8.4 |
+| 16,000 keys | 164,891 | 1,097.7 | 12.2 | 24,518 | 20.0 |
+| 32,000 keys | 340,891 | 6,573.2 | 26.6 | — | 42.1 |
+| 64,000 keys | 692,891 | — | 58.4 | — | 90.8 |
+| 92,000 keys | 1,000,891 | 112,064 | 104.5 | — | 161.8 |
+
+The typed path — `json.decode` into the harness's `Config` record, then `json.encode` — with as many endpoints as limits:
+
+| `Config` | bytes | before | after |
+|---|---:|---:|---:|
+| 1,000 | 37,648 | 76.7 | 5.1 |
+| 2,000 | 79,648 | 468.3 | 8.9 |
+| 4,000 | 163,648 | 2,620.1 | 17.8 |
+| 8,000 | 331,648 | 12,319.6 | 32.2 |
+| 16,000 | 691,648 | 50,562.7 | 72.3 |
+| 32,000 | 1,427,648 | — | 150.9 |
+
+- Before, each doubling cost about 4×, and more once garbage collection joined in. The encoder was the worst of the three steps: at 8,000 keys it cost 16× the parse.
+- After, each doubling costs at most 2.4× for the parse and the round trip and 2.2× for the typed path through 1 MB, and 2.2–2.4× on to 3 MB.
+- A 12 MB object of 1,000,000 keys, which did not finish in ten minutes, parses in 1.8 s; at 1,000,001 keys the parser reports the `map exceeds element limit` the direct limit test pins.
+- The harness module grew by 820 bytes (108,853 to 109,673): the growth helpers alone.
+
 ## Profiling and trace overhead (Wave 1: #252, #253, #254)
 
 Five-run median wall time on `aoc/2026/day03.zhex` against `aoc/2026/data/day03.txt` (real input, including built-in calls in both trace and profile):

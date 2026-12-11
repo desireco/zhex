@@ -1259,11 +1259,72 @@ t('json deep tree at the word-depth edge', () => {
   eq(outStr(exports.t_json_parse_msg(enc.encode(deep).length)), 'JSON nesting limit exceeded at "' + '/0'.repeat(257) + '"', 'depth limit');
 });
 t('json object at and past the element limit', () => {
-  // the node is built directly: the parser itself is far too slow at this
-  // size to run in a test, and the count is the tree conversion's own check
+  // the node is built directly: the count under test is the tree
+  // conversion's own check, and parsing 12 MB to reach it costs seconds
+  // (the real parser was checked once at and past the limit, #282)
   fresh(); eq(exports.t_json_map_limit_tag(1000000), 0, 'a map at the limit converts');
   fresh(); eq(exports.t_json_map_limit_tag(1000001), 1, 'tag');
   eq(outStr(exports.t_json_map_limit_msg()), 'map exceeds element limit at ""', 'msg');
+});
+// ---- JSON parse and encode growth (#282) -----------------------------------
+// A long array, object, or typed value costs about linear time. Before the
+// parser's arrays grew by doubling and its duplicate-key check went through
+// a hash, a 1 MB object parsed in 112 s; before the encoder joined its
+// pieces once, a 16,000-key object round-tripped in 25 s and a typed record
+// of 16,000 endpoints in 51 s. The bounds sit about two orders of magnitude
+// above the measured times: they catch the quadratic steps and little else.
+const jsonBoundMs = 10000;
+const jsonTimed = (what, fn) => {
+  const t0 = performance.now();
+  const out = fn();
+  const ms = performance.now() - t0;
+  if (ms > jsonBoundMs) throw new Error(what + ' took ' + ms.toFixed(0) + ' ms; the bound is ' + jsonBoundMs);
+  return out;
+};
+const jsonObject = (n, value) => {
+  const parts = [];
+  for (let i = 0; i < n; i++) parts.push('"k' + i + '":' + (value ? value(i) : 0));
+  return '{' + parts.join(',') + '}';
+};
+t('json parse of a 1 MB object is bounded', () => {
+  fresh();
+  const raw = jsonObject(92000, (i) => i % 10);
+  const bytes = enc.encode(raw);
+  if (bytes.length < 1000000) throw new Error('the object shrank to ' + bytes.length + ' bytes');
+  grow(bytes.length + 64); mem().set(bytes, 0);
+  eq(jsonTimed('a 1 MB object parse', () => exports.t_json_parse_tag(bytes.length)), 0, 'tag');
+  eq(exports.t_json_top_len(bytes.length), 92000n, 'members');
+});
+t('json duplicate key is found late in a large object', () => {
+  // 15, 16, and 17 members straddle the scan-to-hash threshold; 20,000
+  // members put the duplicate where only the hash finds it in time
+  for (const [n, at] of [[15, 0], [16, 0], [17, 0], [17, 16], [20000, 7], [20000, 19999]]) {
+    fresh();
+    const raw = jsonObject(n).slice(0, -1) + ',"k' + at + '":0}';
+    put(0, raw);
+    eq(exports.t_json_parse_tag(enc.encode(raw).length), 1, 'tag ' + n + '/' + at);
+    eq(outStr(exports.t_json_parse_msg(enc.encode(raw).length)), 'duplicate object key at "/k' + at + '"', 'msg ' + n + '/' + at);
+  }
+});
+t('json round trip of a large object and array is bounded and exact', () => {
+  fresh();
+  const raw = jsonObject(16000, (i) => i);
+  put(0, raw);
+  eq(jsonTimed('a 16,000-key round trip', () => outStr(exports.t_json_rt(enc.encode(raw).length))), raw, 'round trip');
+  fresh();
+  const arr = [];
+  for (let i = 0; i < 40000; i++) arr.push(String(i % 7));
+  const list = '[' + arr.join(',') + ']';
+  put(0, list);
+  eq(jsonTimed('a 40,000-item round trip', () => outStr(exports.t_json_rt(enc.encode(list).length))), list, 'array round trip');
+});
+t('json typed round trip of a large record is bounded and exact', () => {
+  fresh();
+  const eps = [], lim = [];
+  for (let i = 0; i < 16000; i++) { eps.push('{"host":"h' + i + '","port":' + i + '}'); lim.push('"k' + i + '":' + i); }
+  const cfg = '{"service":"ingest","retries":3,"verbose":false,"endpoints":[' + eps.join(',') + '],"limits":{' + lim.join(',') + '},"timeout":null}';
+  put(0, cfg);
+  eq(jsonTimed('a 16,000-endpoint typed round trip', () => outStr(exports.t_dec_rt(enc.encode(cfg).length))), cfg, 'typed round trip');
 });
 t('json decode happy paths and default fill', () => {
   // staging exports write to offset 0, so re-put the input before every call
