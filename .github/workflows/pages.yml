@@ -14,8 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every job is bounded: a hung run fails loudly well inside GitHub's
+  # six-hour default (the build takes about five minutes here).
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -32,13 +35,13 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - name: Install site dependencies
         run: npm ci --prefix site
+      # The pins are the versions test.yml and laws.yml install: change all three together.
       - name: Install WebAssembly tools for the differential gate
-        run: |
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-x86_64-linux.tar.gz | tar -xz -C "$HOME/.local/bin" --strip-components=1 wasm-tools-1.263.0-x86_64-linux/wasm-tools
-          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.0/wasmtime-v50.0.0-x86_64-linux.tar.xz | tar -xJ -C "$HOME/.local/bin" --strip-components=1 wasmtime-v50.0.0-x86_64-linux/wasmtime
-          wasm-tools --version
-          wasmtime --version
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
+        with:
+          tool: wasm-tools@1.264.0,wasmtime@50.0.0
+      - name: Report WebAssembly tool versions
+        run: wasm-tools --version && wasmtime --version
       - name: Test interpreter and site data
         run: go test ./...
       - name: Check Go source
@@ -69,6 +72,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write

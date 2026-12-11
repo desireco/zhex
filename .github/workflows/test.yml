@@ -14,11 +14,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every job is bounded: a hung run fails loudly well inside GitHub's
+  # six-hour default (the bar itself takes about five minutes here).
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # Full history: TestZedGrammarPinContainsTheGrammar reads the
+          # grammar commit the Zed manifest pins, and skips in a shallow clone.
+          fetch-depth: 0
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
@@ -33,10 +40,11 @@ jobs:
       # Prebuilt binaries from GitHub Releases: just runs the bar; wasm-tools
       # and wasmtime keep the wasm corpus and differential gates from skipping
       # (they skip silently when the tools are absent, which would slim the bar).
+      # The pins are the versions pages.yml and laws.yml install: change all three together.
       - name: Install just, wasm-tools, and wasmtime
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
-          tool: just,wasm-tools,wasmtime
+          tool: just@1.59.0,wasm-tools@1.264.0,wasmtime@50.0.0
       - name: Install site dependencies
         run: npm ci --prefix site
       - name: Check Go source
@@ -47,3 +55,22 @@ jobs:
       - name: Vocabulary gaps report (non-blocking)
         run: bin/zhex test examples --gaps
         continue-on-error: true
+
+  # go.mod's floor is what the bar above promises. This leg runs the suite on
+  # the newest Go release, the one a fresh checkout's toolchain may pick up;
+  # the wasm differential gates skip here, which the floor leg covers.
+  test-latest-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Check Go source
+        run: go vet ./...
+      - name: Test on the latest Go
+        run: go test ./...

@@ -11,9 +11,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: editors-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   highlighting:
     runs-on: ubuntu-latest
+    # Bounded so a hung run fails loudly well inside GitHub's six-hour default.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
