@@ -256,7 +256,11 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 			return leanOK("([" + strings.Join(values, ", ") + "] : " + e.leanType(x.typ) + ")")
 		})
 	case "index":
-		if _, _, ok := collectionInner(x.left.typ); ok && len(x.args) == 1 && !x.checkedCollection {
+		// A checked read (xs[i] under try or catch) selects a Result; the
+		// checker marks it on the index itself, and only calls carry the
+		// collection flag. The model's list failures are uncatchable faults,
+		// so it is refused like a checked list.first.
+		if _, _, ok := collectionInner(x.left.typ); ok && len(x.args) == 1 && !x.checkedIndex {
 			return e.operands([]*expression{x.left, x.args[0]}, env, func(values []string) string {
 				return "(Laws.listGet " + values[0] + " " + values[1] + ")"
 			})

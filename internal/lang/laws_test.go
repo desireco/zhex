@@ -83,6 +83,46 @@ word expects(n: Int, result: Int) -> Bool
 	}
 }
 
+// A checked read selects a Result, and the model's list failures are
+// uncatchable faults, so the exporter refuses it the way it refuses a
+// checked list.first. The index case read the call-only flag and exported a
+// handler around the plain read, which Lean rejected inside the generated
+// model instead of refusing here with a position.
+func TestExportLeanLawRejectsCheckedIndexReads(t *testing.T) {
+	const entry = `word requires(xs: List<Int>, i: Int) -> Bool
+    true
+
+word expects(xs: List<Int>, i: Int, result: Int) -> Bool
+    true
+`
+	for _, tc := range []struct{ name, target string }{
+		{"catch", "word target(xs: List<Int>, i: Int) -> Int\n    xs[i] catch 0\n"},
+		{"try", "word target(xs: List<Int>, i: Int)\n    xs[i] try\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", entry+tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			// the position is the index expression's own: its bracket, the
+			// column the interpreter reports for an out-of-range read
+			if out != "" || err == nil || !strings.Contains(err.Error(), "laws: index on List<Int>") || !strings.Contains(err.Error(), "law.zhex:7:7") {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+		})
+	}
+	// the plain read keeps its model
+	p, err := Compile("law.zhex", entry+"word target(xs: List<Int>, i: Int) -> Int\n    xs[i]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+	if err != nil || !strings.Contains(out, "Laws.listGet") {
+		t.Fatalf("plain index read: export = %q, error = %v", out, err)
+	}
+}
+
 func TestExportLeanLawPassesActiveDepthToDirectCalls(t *testing.T) {
 	const source = `word identity(n: Int) -> Int
     n
