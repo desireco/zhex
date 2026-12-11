@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -311,26 +312,32 @@ func TestFileFreeSpace(t *testing.T) {
 	dir := makeFolder(t, "a.txt")
 
 	// Any existing path answers the bytes available on its volume: a folder
-	// and a file on the same volume agree.
-	out, err := runFile(t, "let free = file.free-space(\""+dir+"\") try\n"+
-		"print(free > 0)\n"+
-		"print(file.free-space(\""+filepath.Join(dir, "a.txt")+"\") try == free)\n")
+	// and a file on the same volume agree. statfs moves whenever anything
+	// writes to the volume — under a full suite other packages' tests build
+	// while this one runs — so the two readings agree within one percent: a
+	// wrong answer for one kind of path (a file's own size, or the volume's
+	// total) misses that bound by far more than writes landing between two
+	// adjacent reads can move it.
+	out, err := runFile(t, "print(file.free-space(\""+dir+"\") try)\n"+
+		"print(file.free-space(\""+filepath.Join(dir, "a.txt")+"\") try)\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// statfs can move between the two reads under full-suite disk load; the
-	// property under test is free-space reporting, not statfs determinism, so
-	// re-run once on disagreement before failing.
-	if out != "true\ntrue\n" {
-		out, err = runFile(t, "let free = file.free-space(\""+dir+"\") try\n"+
-			"print(free > 0)\n"+
-			"print(file.free-space(\""+filepath.Join(dir, "a.txt")+"\") try == free)\n")
-		if err != nil {
-			t.Fatal(err)
+	readings := strings.Split(strings.TrimSpace(out), "\n")
+	if len(readings) != 2 {
+		t.Fatalf("want a reading per path, got %q", out)
+	}
+	free := make([]int64, len(readings))
+	for i, reading := range readings {
+		n, err := strconv.ParseInt(reading, 10, 64)
+		if err != nil || n <= 0 {
+			t.Fatalf("reading %d is %q, want the bytes available on the volume", i+1, reading)
 		}
-		if out != "true\ntrue\n" {
-			t.Fatalf("got %q twice", out)
-		}
+		free[i] = n
+	}
+	larger, gap := max(free[0], free[1]), max(free[0]-free[1], free[1]-free[0])
+	if gap > larger/100 {
+		t.Fatalf("a folder and a file on the same volume read %d and %d bytes free, %d apart", free[0], free[1], gap)
 	}
 
 	missing := filepath.Join(t.TempDir(), "missing")
