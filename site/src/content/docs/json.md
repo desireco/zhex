@@ -45,7 +45,7 @@ JSON supports `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, and
 
 Integers must use an integer-form JSON number within the signed 128-bit range. Fractions and exponent notation are rejected, even when their mathematical value is an integer; there is no rounding or floating-point conversion.
 
-The current codec does not support `Unit`, Results, buffers, files, arrays, choices other than `Option`, or maps with non-string keys. These unsupported types are rejected by the checker before execution. JSON nesting is limited to 256 levels and a decoded list is limited to 1,000,000 elements.
+The current codec does not support `Unit`, Results, buffers, files, arrays, choices other than `Option`, or maps with non-string keys. These unsupported types are rejected by the checker before execution. JSON nesting is limited to 256 levels, and a decoded list or object is limited to 1,000,000 elements.
 
 ## Json trees
 
@@ -89,7 +89,7 @@ Recursion stays host-only: user types may not refer to themselves, but a user re
 
 ## Errors
 
-Both operations return `Result` values with the common `Error` family on failure; handle them with `try` or `catch`. Codes include `json-syntax` for invalid UTF-8, malformed input, or extra top-level values; `json-type` for a value with the wrong JSON type; `json-field` for unknown, duplicate, or missing required fields; `json-range` for integers or list sizes outside supported limits; and `json-depth` for nesting beyond the depth limit.
+Both operations return `Result` values with the common `Error` family on failure; handle them with `try` or `catch`. Codes include `json-syntax` for invalid UTF-8, malformed input, or extra top-level values; `json-type` for a value with the wrong JSON type; `json-field` for unknown, duplicate, or missing required fields; `json-range` for integers or list and object sizes outside supported limits; and `json-depth` for nesting beyond the depth limit.
 
 `error.detail(problem, "path")` returns an RFC 6901 JSON Pointer to the offending value, such as `/settings/retries`; `/` and `~` in a key are escaped as `~1` and `~0`. The root path is the empty string. Field errors also provide a `reason` such as `unknown`, `duplicate`, or `missing`; type errors provide `expected` and `actual`, and syntax errors provide an `offset`.
 

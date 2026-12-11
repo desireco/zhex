@@ -105,6 +105,7 @@ func watM3Literals() string {
 		"$mj_expecting":   " (expecting ",
 		"$mj_nesting":     "JSON nesting limit exceeded",
 		"$mj_list_limit":  "list exceeds element limit",
+		"$mj_map_limit":   "map exceeds element limit",
 		"$mj_exp_intform": "expected an integer-form signed 64-bit number",
 		"$mj_exp_int":     "expected Int",
 		"$mj_exp_bool":    "expected Bool",
@@ -2772,6 +2773,8 @@ const watM3JsonParse = `
   (local.set $m (call $zhex_map_new_str_ref))
   (local.set $items (ref.as_non_null (struct.get $zjson_node $members (local.get $n))))
   (local.set $n2 (array.len (ref.as_non_null (local.get $items))))
+  (if (i32.gt_u (local.get $n2) (i32.const 1000000))
+    (then (return (call $zjson_fail (call $mj_map_limit) (local.get $path)))))
   (block $built
     (loop $bl
       (br_if $built (i32.ge_u (local.get $i) (local.get $n2)))
@@ -3634,6 +3637,8 @@ const watM3JsonDecode = `
         (then (return (call $zjson_fail (call $mj_exp_obj) (local.get $path)))))
       (local.set $members (ref.as_non_null (struct.get $zjson_node $members (local.get $n))))
       (local.set $count (array.len (ref.as_non_null (local.get $members))))
+      (if (i32.gt_u (local.get $count) (i32.const 1000000))
+        (then (return (call $zjson_fail (call $mj_map_limit) (local.get $path)))))
       (if (i32.eq (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))) (i32.const 0))
         (then
           (local.set $i64v (call $zhex_map_new_str_i64))

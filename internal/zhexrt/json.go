@@ -131,6 +131,9 @@ func parseJSONTree(dec *json.Decoder, path string, depth int) (*Json, error) {
 			n := &Json{Kind: 5, Object: NewMap[string, *Json]()}
 			seen := map[string]bool{}
 			for dec.More() {
+				if len(n.Object.Entries) >= MaxElements {
+					return nil, &jsonFailure{path: path, message: "map exceeds element limit", code: "json-range", reason: "map-limit"}
+				}
 				key, err := dec.Token()
 				if err != nil {
 					return nil, jsonSyntaxError(dec, path, err)
@@ -303,7 +306,9 @@ func validateJSONSurrogates(raw string) error {
 		low := first >= 0xDC00 && first <= 0xDFFF
 		high := first >= 0xD800 && first <= 0xDBFF
 		if low || high && !(paired && second >= 0xDC00 && second <= 0xDFFF) {
-			return &jsonFailure{message: fmt.Sprintf("unpaired surrogate \\u%04X in JSON string", first), code: "json-syntax"}
+			// The interpreter's message and offset: the escape's own byte,
+			// counted from one.
+			return &jsonFailure{message: "unpaired UTF-16 surrogate", code: "json-syntax", offset: int64(i + 1)}
 		}
 		if high {
 			i += 6

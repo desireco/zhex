@@ -366,6 +366,30 @@ const watPreludeM3TestExports = `
         (ref.cast (ref $zhex_err)
           (struct.get $zhex_result $payload (call $zhex_json_parse (call $t_in (i32.const 0) (local.get $len)))))))
     (i32.const 0)))
+;; a kind-5 (object) node holding $n members that share one key "k": enough
+;; for the tree conversion's element count, cheap to build at the limit
+(func $t_json_object_node (param $n i32) (result (ref $zjson_node))
+  (local $members (ref null $zhex_arr_ref)) (local $i i32) (local $key (ref $zhex_string))
+  (local.set $key (array.new_fixed $zhex_string 1 (i32.const 107)))
+  (local.set $members (array.new_default $zhex_arr_ref (local.get $n)))
+  (block $done
+    (loop $fill
+      (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+      (array.set $zhex_arr_ref (ref.as_non_null (local.get $members)) (local.get $i)
+        (struct.new $zjson_member (local.get $key)
+          (struct.new $zjson_node (i32.const 0) (i32.const 0) (ref.null $zhex_string) (ref.null $zhex_arr_ref) (ref.null $zhex_arr_ref))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $fill)))
+  (struct.new $zjson_node (i32.const 5) (i32.const 0) (ref.null $zhex_string) (ref.null $zhex_arr_ref) (local.get $members)))
+(func (export "t_json_map_limit_tag") (param $n i32) (result i32)
+  (struct.get $zhex_result $tag (call $zjson_to_tree (call $t_json_object_node (local.get $n)) (array.new_fixed $zhex_string 0))))
+(func (export "t_json_map_limit_msg") (result i32)
+  (call $zhex_stage_utf8_at
+    (ref.as_non_null
+      (struct.get $zhex_err $message
+        (ref.cast (ref $zhex_err)
+          (struct.get $zhex_result $payload (call $zjson_to_tree (call $t_json_object_node (i32.const 1000001)) (array.new_fixed $zhex_string 0))))))
+    (i32.const 0)))
 (func (export "t_json_variants") (param $len i32) (result i32)
   (local $p (ref null eq))
   (local.set $p (struct.get $zhex_result $payload (call $zhex_json_parse (call $t_in (i32.const 0) (local.get $len)))))
@@ -1233,6 +1257,13 @@ t('json deep tree at the word-depth edge', () => {
   put(0, deep);
   eq(exports.t_json_parse_tag(enc.encode(deep).length), 1, 'tag');
   eq(outStr(exports.t_json_parse_msg(enc.encode(deep).length)), 'JSON nesting limit exceeded at "' + '/0'.repeat(257) + '"', 'depth limit');
+});
+t('json object at and past the element limit', () => {
+  // the node is built directly: the parser itself is far too slow at this
+  // size to run in a test, and the count is the tree conversion's own check
+  fresh(); eq(exports.t_json_map_limit_tag(1000000), 0, 'a map at the limit converts');
+  fresh(); eq(exports.t_json_map_limit_tag(1000001), 1, 'tag');
+  eq(outStr(exports.t_json_map_limit_msg()), 'map exceeds element limit at ""', 'msg');
 });
 t('json decode happy paths and default fill', () => {
   // staging exports write to offset 0, so re-put the input before every call
