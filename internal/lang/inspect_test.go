@@ -232,6 +232,147 @@ func TestInspectSymbolsHoverDefinitionCompletions(t *testing.T) {
 	}
 }
 
+func TestInspectConstHoverStructuralValues(t *testing.T) {
+	src := strings.Join([]string{
+		"const MAX = 3",
+		"const LABEL = \"hi\"",
+		"const FLAG = true",
+		"",
+		"type Point = record",
+		"    x: Int",
+		"    y: Int",
+		"",
+		"type Shape = choice",
+		"    Empty",
+		"    Circle(radius: Int)",
+		"",
+		"const ORIGIN = Point(3, 4)",
+		"const S: Shape = Shape.Circle(5)",
+		"const E: Shape = Shape.Empty",
+		"const N: Option<Int> = Option.None",
+		"const M: Option<Int> = Option.Some(9)",
+	}, "\n")
+
+	info, err := Inspect("/proj/main.zhex", src, nil)
+	if err != nil {
+		t.Fatalf("Inspect failed: %v", err)
+	}
+	cases := []struct {
+		line int
+		col  int
+		want string
+	}{
+		{1, 7, "const MAX: Int = 3"},
+		{2, 7, "const LABEL: String = \"hi\""},
+		{3, 7, "const FLAG: Bool = true"},
+		{13, 7, "const ORIGIN: Point = Point(x: 3, y: 4)"},
+		{14, 7, "const S: Shape = Shape.Circle(5)"},
+		{15, 7, "const E: Shape = Shape.Empty"},
+		{16, 7, "const N: Option<Int> = Option.None"},
+		{17, 7, "const M: Option<Int> = Option.Some(9)"},
+	}
+	for _, tc := range cases {
+		h, ok := info.HoverAt(tc.line, tc.col)
+		if !ok || !strings.Contains(h.Contents, tc.want) {
+			t.Errorf("hover at %d,%d: ok=%v contents=%q, want %q", tc.line, tc.col, ok, h.Contents, tc.want)
+		}
+	}
+}
+
+func TestInspectHoverBuiltinRecordConstructors(t *testing.T) {
+	src := strings.Join([]string{
+		"const N: Option<Int> = Option.None",
+		"const M: Option<Int> = Option.Some(9)",
+		"let j = Json.Text(\"x\")",
+		"let k: Json = Json.Null",
+	}, "\n")
+
+	info, err := Inspect("/proj/main.zhex", src, nil)
+	if err != nil {
+		t.Fatalf("Inspect failed: %v", err)
+	}
+	cases := []struct {
+		line int
+		col  int
+		want string
+	}{
+		{1, 24, "(built-in) Option.None"},
+		{2, 24, "(built-in) Option.Some(value: Int) -> Option<Int>"},
+		{3, 9, "(built-in) Json.Text(value: String) -> Json"},
+		{4, 15, "(built-in) Json.Null"},
+	}
+	for _, tc := range cases {
+		h, ok := info.HoverAt(tc.line, tc.col)
+		if !ok || !strings.Contains(h.Contents, tc.want) {
+			t.Errorf("hover at %d,%d: ok=%v contents=%q, want %q", tc.line, tc.col, ok, h.Contents, tc.want)
+		}
+	}
+}
+
+func TestInspectCompletionsNestedBlockBindings(t *testing.T) {
+	src := strings.Join([]string{
+		"word work(n: Int) -> Int",
+		"    let base = n * 2",
+		"    if n > 1",
+		"        let inner = base + 1",
+		"        inner",
+		"    else",
+		"        let other = 5",
+		"        other",
+		"    for i in range(0, 3)",
+		"        let step = base + i",
+		"        step",
+		"    let done = base",
+		"    done",
+	}, "\n")
+
+	info, err := Inspect("/proj/main.zhex", src, nil)
+	if err != nil {
+		t.Fatalf("Inspect failed: %v", err)
+	}
+	has := func(line int, label string) bool {
+		for _, item := range info.CompletionsAt(line, 1, "") {
+			if item.Label == label && item.Kind == "variable" {
+				return true
+			}
+		}
+		return false
+	}
+	// Inside the if body: its own binding, the outer binding, and the parameter.
+	for _, label := range []string{"inner", "base", "n"} {
+		if !has(5, label) {
+			t.Errorf("completions at line 5 missing %q", label)
+		}
+	}
+	// Inside the else body: the if body's binding is out of scope.
+	if has(8, "inner") {
+		t.Errorf("completions at line 8 offer if-body binding %q", "inner")
+	}
+	if !has(8, "other") || !has(8, "base") {
+		t.Errorf("completions at line 8 missing other/base")
+	}
+	// Inside the for body: the loop binding and outer bindings, not the branch bindings.
+	for _, label := range []string{"step", "i", "base"} {
+		if !has(11, label) {
+			t.Errorf("completions at line 11 missing %q", label)
+		}
+	}
+	if has(11, "inner") || has(11, "other") {
+		t.Errorf("completions at line 11 offer branch bindings")
+	}
+	// After the blocks: only the word's own scope survives.
+	for _, label := range []string{"base", "done", "n"} {
+		if !has(13, label) {
+			t.Errorf("completions at line 13 missing %q", label)
+		}
+	}
+	for _, label := range []string{"inner", "other", "step", "i"} {
+		if has(13, label) {
+			t.Errorf("completions at line 13 offer block-local binding %q", label)
+		}
+	}
+}
+
 func TestInspectErrorTolerantFallback(t *testing.T) {
 	// Valid syntax, type error on line 6.
 	src := strings.Join([]string{

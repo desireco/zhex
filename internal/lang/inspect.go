@@ -375,7 +375,7 @@ func (f *FileInfo) HoverAt(line, col int) (HoverInfo, bool) {
 		for _, c := range f.program.consts {
 			if hitName(c.pos, c.name, line, col) {
 				return HoverInfo{
-					Contents:    formatConstHover(c, f.checked),
+					Contents:    formatConstHover(c, f.checked, f.constHoverRecords()),
 					StartLine:   c.pos.line,
 					StartColumn: c.pos.column,
 					EndLine:     c.pos.line,
@@ -612,7 +612,12 @@ func (f *FileInfo) hoverForExpr(x *expression) (string, bool) {
 		return formatWordHover(x.word), true
 	}
 	if x.constDecl != nil {
-		return formatConstHover(x.constDecl, f.checked), true
+		return formatConstHover(x.constDecl, f.checked, f.constHoverRecords()), true
+	}
+	// Reserved constructors (Option.None, Json.Text) hover like host words,
+	// with the payload each variant declares.
+	if x.record != nil && (x.record.builtin || x.record == builtinOption) {
+		return formatBuiltinVariantHover(x), true
 	}
 	if x.record != nil && !x.record.builtin {
 		return formatRecordHover(x.record), true
@@ -637,7 +642,7 @@ func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 					return formatWordHover(w), true
 				}
 				if c := m.consts[member]; c != nil {
-					return formatConstHover(c, f.checked), true
+					return formatConstHover(c, f.checked, f.constHoverRecords()), true
 				}
 				for _, r := range m.recordOrder {
 					if r.name == member {
@@ -653,7 +658,7 @@ func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 			}
 			for _, c := range f.program.consts {
 				if c.name == ident {
-					return formatConstHover(c, f.checked), true
+					return formatConstHover(c, f.checked, f.constHoverRecords()), true
 				}
 			}
 			for _, r := range f.program.records {
@@ -1109,28 +1114,99 @@ func (f *FileInfo) localBindingsAt(line int) []*binding {
 					out = append(out, &binding{name: p.name, typ: p.typ, pos: p.pos})
 				}
 			}
-			collectStmtBindings(w.body, line, &out)
+			f.collectStmtBindings(w.body, line, &out)
 			return out
 		}
 	}
-	collectStmtBindings(f.program.body, line, &out)
+	f.collectStmtBindings(f.program.body, line, &out)
 	return out
 }
 
-func collectStmtBindings(stmts []*statement, line int, out *[]*binding) {
-	for _, s := range stmts {
+// collectStmtBindings gathers the bindings stmts declares plus the ones their
+// nested blocks contribute at line. Statements carry no end position, so
+// indentation delimits a block (lineInsideBlock) and the next sibling
+// statement's line ends it; an else/elif arm ends the body above it, and a
+// for statement's bindings live inside its body, so they follow the same
+// inside test.
+func (f *FileInfo) collectStmtBindings(stmts []*statement, line int, out *[]*binding) {
+	for i, s := range stmts {
 		if s == nil || s.pos.line > line {
 			continue
 		}
-		if s.binding != nil {
+		inside := f.lineInsideBlock(line, s.pos)
+		if s.binding != nil && (s.kind != "for" || inside) {
 			*out = append(*out, s.binding)
 		} else if (s.kind == "let" || s.kind == "var") && s.name != "" {
 			*out = append(*out, &binding{name: s.name, typ: s.annotation, pos: s.pos})
 		}
-		if s.secondBinding != nil {
+		if s.secondBinding != nil && (s.kind != "for" || inside) {
 			*out = append(*out, s.secondBinding)
 		}
+		if !inside {
+			continue
+		}
+		if next := i + 1; next < len(stmts) && stmts[next] != nil && line >= stmts[next].pos.line {
+			continue
+		}
+		f.collectStmtBlocks(s, s.pos, line, out)
 	}
+}
+
+// collectStmtBlocks recurses into the nested blocks s owns. gate is the
+// position whose column delimits them: the statement itself, or the owning
+// statement when a block expression wraps s mid-line.
+func (f *FileInfo) collectStmtBlocks(s *statement, gate position, line int, out *[]*binding) {
+	if len(s.otherwise) == 0 || line < s.otherwise[0].pos.line {
+		f.collectStmtBindings(s.body, line, out)
+	}
+	f.collectStmtBindings(s.otherwise, line, out)
+	f.collectExprBindings(s.expr, gate, line, out)
+	f.collectExprBindings(s.end, gate, line, out)
+	for _, step := range s.steps {
+		f.collectExprBindings(step, gate, line, out)
+	}
+}
+
+// collectExprBindings gathers bindings from the blocks an expression owns:
+// match arm bodies, catch handlers, and block expressions. Handlers hang off
+// the owning statement's line, so gate is that statement's position.
+func (f *FileInfo) collectExprBindings(x *expression, gate position, line int, out *[]*binding) {
+	if x == nil {
+		return
+	}
+	if x.statement != nil && f.lineInsideBlock(line, gate) {
+		f.collectStmtBlocks(x.statement, gate, line, out)
+	}
+	for _, arm := range x.arms {
+		if f.lineInsideBlock(line, arm.pos) {
+			f.collectStmtBindings(arm.body, line, out)
+		}
+	}
+	if len(x.handler) > 0 && f.lineInsideBlock(line, gate) {
+		f.collectStmtBindings(x.handler, line, out)
+	}
+	f.collectExprBindings(x.left, gate, line, out)
+	f.collectExprBindings(x.right, gate, line, out)
+	for _, arg := range x.args {
+		f.collectExprBindings(arg, gate, line, out)
+	}
+}
+
+// lineInsideBlock reports whether line sits inside the block opened at gate.
+// Statements carry no end position, so indentation delimits the extent: a
+// line indented past gate's column belongs to its body, a line at or left of
+// it has left the block, and a blank line has no indentation to read and
+// counts as outside. Tabs never start a line outside strings, so counting
+// leading spaces is exact.
+func (f *FileInfo) lineInsideBlock(line int, gate position) bool {
+	if line <= gate.line || line > len(f.lines) {
+		return false
+	}
+	text := f.lines[line-1]
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+	return len(text)-len(strings.TrimLeft(text, " ")) >= gate.column
 }
 
 func (f *FileInfo) modulePath(modName string) (string, bool) {
@@ -1342,7 +1418,17 @@ func constDisplayType(c *constDecl) valueType {
 	return c.annotation
 }
 
-func formatConstHover(c *constDecl, checked bool) string {
+// constHoverRecords is the record table a const hover renders folded record
+// and choice values against: every declared type plus predeclared Option and
+// Json, the same table the runtime's structural checks use.
+func (f *FileInfo) constHoverRecords() map[string]*recordType {
+	if f.program == nil {
+		return nil
+	}
+	return programRecords(f.program)
+}
+
+func formatConstHover(c *constDecl, checked bool, records map[string]*recordType) string {
 	name := c.name
 	if c.module != "" {
 		name = c.module + "." + c.name
@@ -1354,7 +1440,11 @@ func formatConstHover(c *constDecl, checked bool) string {
 	}
 	if checked && c.typ != "" {
 		valStr := formatValue(c.val, c.typ)
-		if c.typ == stringType {
+		if c.val.record != nil || c.val.choice != nil {
+			// Record and choice constants render structurally, like the
+			// check.* value diffs: Point(x: 3, y: 4), Shape.Circle(5).
+			valStr = renderCheckValue(c.val, c.typ, records, checkMaxValueChars)
+		} else if c.typ == stringType {
 			valStr = strconv.Quote(valStr)
 		}
 		if valStr != "" {
@@ -1366,6 +1456,30 @@ func formatConstHover(c *constDecl, checked bool) string {
 		md += "\n\n" + c.doc
 	}
 	return md
+}
+
+// formatBuiltinVariantHover renders a reserved constructor (Option.None,
+// Json.Text) in the host-word hover shape: a nullary variant is a value, a
+// payload variant carries its declared fields and result type.
+func formatBuiltinVariantHover(x *expression) string {
+	v := x.record.variants[x.variant]
+	sig := x.record.name + "." + v.name
+	if len(v.fields) > 0 {
+		fields := v.fields
+		if x.record.typeParam != "" && x.typeArg != "" {
+			fields = make([]parameter, len(v.fields))
+			for i, field := range v.fields {
+				sub := field
+				sub.typ = substituteType(field.typ, x.record.typeParam, x.typeArg)
+				fields[i] = sub
+			}
+		}
+		sig += "(" + formatVariantFields(fields) + ")"
+		if x.typ != "" {
+			sig += " -> " + string(x.typ)
+		}
+	}
+	return fmt.Sprintf("```zhex\n(built-in) %s\n```", sig)
 }
 
 func formatRecordHover(r *recordType) string {
