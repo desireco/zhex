@@ -480,7 +480,7 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 		if err := c.registerConsts(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
-		if err := c.checkAdopted(m.uses); err != nil {
+		if err := c.checkWordNames(m.order); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkConsts(m.constOrder); err != nil {

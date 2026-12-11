@@ -12,7 +12,8 @@ func (c *checker) registerConsts(consts []*constDecl) error {
 	}
 	for _, cd := range consts {
 		if strings.Contains(cd.name, ".") {
-			return errorAt(cd.pos, CodeExpectedName, "constant name %q cannot contain dots", cd.name)
+			return withHint(errorAt(cd.pos, CodeExpectedName, "constant name %q cannot contain dots", cd.name),
+				"a dot qualifies a word or constant of a used module; declare the constant under one name")
 		}
 		if c.consts[cd.name] != nil {
 			return errorAt(cd.pos, CodeDuplicateName, "constant %q is already defined", cd.name)

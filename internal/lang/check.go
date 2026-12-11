@@ -232,7 +232,7 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		if err := c.registerConsts(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
-		if err := c.checkAdopted(m.uses); err != nil {
+		if err := c.checkWordNames(m.order); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkConsts(m.constOrder); err != nil {
@@ -253,6 +253,9 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 	if err = c.register(p.words); err != nil {
 		return nil, annotateSource(err, sources)
 	}
+	if err = c.checkWordNames(p.words); err != nil {
+		return nil, annotateSource(err, sources)
+	}
 	if err = c.registerConsts(p.consts); err != nil {
 		return nil, annotateSource(err, sources)
 	}
@@ -260,9 +263,6 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		if err = checkEntryMain(p.words); err != nil {
 			return nil, annotateSource(err, sources)
 		}
-	}
-	if err = c.checkAdopted(useNames(p)); err != nil {
-		return nil, annotateSource(err, sources)
 	}
 	if err = c.checkConsts(p.consts); err != nil {
 		return nil, annotateSource(err, sources)
@@ -635,32 +635,50 @@ func (c *checker) checkWords(words []*word) error {
 	return nil
 }
 
-// checkAdopted rejects a file's own word that spells a used module's
-// importable word: both would answer to the same qualified name.
-func (c *checker) checkAdopted(uses []string) error {
-	for _, use := range uses {
-		m := c.modules[use]
-		if m == nil {
+// checkWordNames rejects a dotted word name in a file, entry or module: a
+// dot qualifies a word or constant of a used module, and a file declares
+// its words under one name — another file calls them qualified. The one
+// spelling with a more specific diagnostic is a used module's public word
+// or constant, which is already defined. A session entry is exempt: the
+// REPL spells an adopted word by its qualified name and replaces it under
+// that name. It runs after register, so a collision with a reserved
+// constructor or host word keeps its own diagnostic.
+func (c *checker) checkWordNames(words []*word) error {
+	for _, w := range words {
+		if !strings.Contains(w.name, ".") {
 			continue
 		}
-		for _, w := range m.order {
-			if strings.HasPrefix(w.name, "_") {
-				continue
-			}
-			if own := c.words[m.name+"."+w.name]; own != nil {
-				return errorAt(own.pos, CodeDuplicateWord, "word %q is already defined", m.name+"."+w.name)
-			}
+		if c.adopted(w.name) {
+			return errorAt(w.pos, CodeDuplicateWord, "word %q is already defined", w.name)
 		}
-		for _, cd := range m.constOrder {
-			if strings.HasPrefix(cd.name, "_") {
-				continue
-			}
-			if own := c.words[m.name+"."+cd.name]; own != nil {
-				return errorAt(own.pos, CodeDuplicateWord, "word %q is already defined", m.name+"."+cd.name)
-			}
-		}
+		return withHint(errorAt(w.pos, CodeExpectedName, "word name %q cannot contain dots", w.name),
+			"a dot qualifies a word or constant of a used module; declare the word under one name, and other files call it qualified")
 	}
 	return nil
+}
+
+// adopted reports whether a module this file uses declares the public word
+// or constant spelled name.
+func (c *checker) adopted(name string) bool {
+	prefix, local, ok := strings.Cut(name, ".")
+	if !ok || !c.used(prefix) {
+		return false
+	}
+	m := c.modules[prefix]
+	if m == nil {
+		return false
+	}
+	for _, w := range m.order {
+		if w.name == local && !strings.HasPrefix(w.name, "_") {
+			return true
+		}
+	}
+	for _, cd := range m.constOrder {
+		if cd.name == local && !strings.HasPrefix(cd.name, "_") {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveWord resolves a call name in the current file's view: its own

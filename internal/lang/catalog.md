@@ -48,7 +48,7 @@ A character cannot start any token. Check for stray punctuation or a non-ASCII s
 The parser expected a specific token and found something else. The message names both; fix the line to match the expected grammar. When a `[` follows `List`, `Array`, `Map`, `Option`, or `Result` in a type annotation or result signature, the hint names the angle-bracket spelling: write `Result<Int, Error>`, not `Result[Int, Error]`.
 
 ## expected-name
-A keyword appears where a name is required. `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them.
+A keyword appears where a name is required, or a declared name contains a dot. `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
 
 ## unknown-type
 A type name is not one of `Int`, `Bool`, `String`, `Unit`, `Buffer`, or `File`. Check the spelling; there are no user-defined types yet.

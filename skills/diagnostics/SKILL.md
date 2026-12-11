@@ -352,9 +352,9 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-indent
 
 ## expected-name
 
-A keyword appears where a name is required.
+A keyword appears where a name is required, or a declared name contains a dot.
 
-Fix: `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them.
+Fix: `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
 
 Learn: https://desireco.github.io/zhex/errors.html#expected-name
 

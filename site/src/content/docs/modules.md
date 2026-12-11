@@ -67,6 +67,22 @@ word _normalize(n: Int) -> Int
 
 The leading underscore is the visibility rule; there is no separate export declaration.
 
+## Declare words under one name
+
+A file — the entry file or a module — declares each word under one name; the dot belongs to the call. A word declared as `word math.triple(n: Int) -> Int` is rejected:
+
+```text
+main.zhex:3:6: word name "math.triple" cannot contain dots
+    word math.triple(n: Int) -> Int
+         ^
+hint: a dot qualifies a word or constant of a used module; declare the word under one name, and other files call it qualified
+learn: https://desireco.github.io/zhex/errors.html#expected-name
+```
+
+Otherwise the entry file would mint a name inside the module's namespace that the module never declared — including a private-looking one such as `math._helper`, callable from outside although the module's real `_helper` is private. A word spelled exactly like a public word or constant of a used module keeps the collision's diagnostic, `duplicate-word`. Constants follow the same rule: `const a.b = 1` cannot contain dots.
+
+The REPL is the one exception. It accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by: `word math.halve` entered before or after `use math` replaces the other and prints `redefined math.halve`.
+
 ## Resolution and errors
 
 `use` is allowed only at file top level. Repeating the same import is a no-op. A missing sibling file reports the searched path. Import cycles are errors, and the module names `text`, `int`, `buffer`, `file`, `console`, `error`, `list`, `stack`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, and `check` are reserved for built-in operations. The built-in `Option` type and its constructors are reserved names, but `Option` is not a reserved module name. An imported file with top-level statements is rejected (`module-body`); only `use`, `word`, `type`, and `const` declarations belong in a module.

@@ -77,7 +77,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		if err := c.registerConsts(m.constOrder); err != nil {
 			return err
 		}
-		if err := c.checkAdopted(m.uses); err != nil {
+		if err := c.checkWordNames(m.order); err != nil {
 			return err
 		}
 		if err := c.checkConsts(m.constOrder); err != nil {
@@ -116,7 +116,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		return err
 	}
 	if session == nil {
-		if err := c.checkAdopted(c.uses); err != nil {
+		if err := c.checkWordNames(p.words); err != nil {
 			return err
 		}
 	}

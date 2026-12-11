@@ -309,6 +309,90 @@ func TestEntryWordCollidingWithAdoptedKey(t *testing.T) {
 	}
 }
 
+// A file — entry or module — declares its words under one name: a dot
+// qualifies a word or constant of a used module. The spelling with a more
+// specific diagnostic, a used module's real word (above), stays
+// duplicate-word.
+func TestFilesRejectDottedWordNames(t *testing.T) {
+	const hint = "hint: a dot qualifies a word or constant of a used module; declare the word under one name, and other files call it qualified"
+	const learn = "learn: https://desireco.github.io/zhex/errors.html#expected-name"
+	module := "word shown() -> Int\n    1\nword _hidden() -> Int\n    2\n"
+	for _, tc := range []struct {
+		name, entry, module, first string
+	}{
+		{
+			name: "private word of a used module", module: module,
+			entry: "use m2\nword m2._fake() -> Int\n    7\n\nprint(m2._fake())\n",
+			first: `main.zhex:2:6: word name "m2._fake" cannot contain dots`,
+		},
+		{
+			name: "word a used module never declared", module: module,
+			entry: "use m2\nword m2.extra() -> Int\n    7\n\nprint(m2.extra())\n",
+			first: `main.zhex:2:6: word name "m2.extra" cannot contain dots`,
+		},
+		{
+			name:  "no module at all",
+			entry: "word weird.name(n: Int) -> Int\n    n\n\nprint(weird.name(3))\n",
+			first: `main.zhex:1:6: word name "weird.name" cannot contain dots`,
+		},
+		{
+			name: "module file", module: "word m2.extra() -> Int\n    7\n",
+			entry: "use m2\nprint(1)\n",
+			first: `m2.zhex:1:6: word name "m2.extra" cannot contain dots`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{}
+			if tc.module != "" {
+				files["m2.zhex"] = tc.module
+			}
+			got := compileModulesError(t, tc.entry, mapResolver(files))
+			if !strings.HasPrefix(got, tc.first+"\n") {
+				t.Fatalf("first line changed: %q", got)
+			}
+			for _, want := range []string{hint, learn} {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q: %q", want, got)
+				}
+			}
+		})
+	}
+
+	// A module's own dotted word that collides with its used module's real
+	// word keeps the collision's diagnostic.
+	files := map[string]string{
+		"b.zhex": "word thing() -> Int\n    1\n",
+		"a.zhex": "use b\nword b.thing() -> Int\n    2\n",
+	}
+	if got := compileModulesError(t, "use a\nprint(1)\n", mapResolver(files)); !strings.HasPrefix(got, `a.zhex:2:6: word "b.thing" is already defined`) {
+		t.Fatalf("first line changed: %q", got)
+	}
+
+	// Qualified calls and a module's bare words keep working.
+	p, err := CompileModules("main.zhex", "use m2\nprint(m2.shown())\n", mapResolver(map[string]string{"m2.zhex": module}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := p.Run(strings.NewReader(""), &out); err != nil || out.String() != "1\n" {
+		t.Fatalf("output %q, err %v", out.String(), err)
+	}
+}
+
+// The const rule states the same fix for the same mistake.
+func TestConstWithDotsNamesTheFix(t *testing.T) {
+	_, err := Compile("main.zhex", "const a.b = 1\n")
+	if err == nil {
+		t.Fatal("accepted a dotted constant name")
+	}
+	if !strings.HasPrefix(err.Error(), `main.zhex:1:7: constant name "a.b" cannot contain dots`) {
+		t.Fatalf("first line changed: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "hint: a dot qualifies a word or constant of a used module; declare the constant under one name") {
+		t.Fatalf("missing hint: %q", err.Error())
+	}
+}
+
 func TestTwoModulesNeverCollide(t *testing.T) {
 	files := map[string]string{
 		"math.zhex":  mathModule,
