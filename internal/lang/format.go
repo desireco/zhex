@@ -15,17 +15,30 @@ func Format(file, source string) (string, error) {
 	normalized := strings.ReplaceAll(source, "\r\n", "\n")
 	rawLines := strings.Split(normalized, "\n")
 
-	var out []string
-	var delims []rune
-	prevExprEnd := false
-
+	// Scan every line once first. A generic type may span lines inside open
+	// delimiters, so type angles are matched over one flattened token
+	// stream for the whole file, and each line below formats its own
+	// reclassified slice of that stream. Every line break joins the stream
+	// as a sentinel: "eol-open" while a delimiter is open (the parse
+	// continues there, so a match may cross), "eol" otherwise (a hard stop,
+	// keeping single-line types and statement tails as they were).
+	type scannedLine struct {
+		blank   bool
+		text    string // verbatim text for blank and comment-only lines
+		lead    string
+		comment string
+		start   int // flattened token range [start:end)
+		end     int
+	}
+	scanned := make([]scannedLine, 0, len(rawLines))
+	var flat []fmtToken
+	var openDelims []rune
 	for _, rawLine := range rawLines {
 		line := strings.TrimSuffix(rawLine, "\r")
 		trimmedRight := strings.TrimRight(line, " \t")
 		if trimmedRight == "" {
-			if len(out) > 0 && out[len(out)-1] != "" {
-				out = append(out, "")
-			}
+			scanned = append(scanned, scannedLine{blank: true})
+			flat = append(flat, fmtToken{kind: eolSentinel(len(openDelims))})
 			continue
 		}
 
@@ -39,14 +52,48 @@ func Format(file, source string) (string, error) {
 		// Full-line comments (# and ## doc comments) are preserved verbatim
 		// apart from trimmed trailing whitespace.
 		if strings.HasPrefix(rest, "#") {
-			out = append(out, lead+rest)
+			scanned = append(scanned, scannedLine{blank: true, text: lead + rest})
+			flat = append(flat, fmtToken{kind: eolSentinel(len(openDelims))})
 			continue
 		}
 
 		toks, comment := scanFormatLine(rest)
+		for _, tok := range toks {
+			switch tok.kind {
+			case "(", "[", "{":
+				openDelims = append(openDelims, rune(tok.kind[0]))
+			case ")", "]", "}":
+				if len(openDelims) > 0 {
+					openDelims = openDelims[:len(openDelims)-1]
+				}
+			}
+		}
+		scanned = append(scanned, scannedLine{lead: lead, comment: comment, start: len(flat), end: len(flat) + len(toks)})
+		flat = append(flat, toks...)
+		flat = append(flat, fmtToken{kind: eolSentinel(len(openDelims))})
+	}
+	markTypeAngles(flat)
+
+	var out []string
+	var delims []rune
+	prevExprEnd := false
+
+	for _, sl := range scanned {
+		if sl.blank {
+			if sl.text == "" {
+				if len(out) > 0 && out[len(out)-1] != "" {
+					out = append(out, "")
+				}
+			} else {
+				out = append(out, sl.text)
+			}
+			continue
+		}
+
+		toks := flat[sl.start:sl.end]
 		if len(toks) == 0 {
-			if comment != "" {
-				out = append(out, lead+comment)
+			if sl.comment != "" {
+				out = append(out, sl.lead+sl.comment)
 			}
 			continue
 		}
@@ -77,8 +124,6 @@ func Format(file, source string) (string, error) {
 			}
 		}
 
-		markTypeAngles(toks)
-
 		if len(delims) > 0 {
 			prevExprEnd = endsExpression(toks[len(toks)-1])
 		} else {
@@ -86,10 +131,10 @@ func Format(file, source string) (string, error) {
 		}
 
 		formatted := formatLineTokens(toks)
-		if comment != "" {
-			formatted += " " + comment
+		if sl.comment != "" {
+			formatted += " " + sl.comment
 		}
-		out = append(out, lead+formatted)
+		out = append(out, sl.lead+formatted)
 	}
 
 	// Trim trailing blank lines.
@@ -259,8 +304,20 @@ func isTypePreceder(toks []fmtToken, typeNameIdx int) bool {
 	return false
 }
 
-// matchTypeAngle scans from an opening '<' at start to its matching '>' on the
-// same line, ensuring only tokens valid inside Zhex type syntax appear within.
+// eolSentinel names the line-break sentinel for the flattened token stream:
+// "eol-open" while a delimiter is open (a match may cross the break there),
+// "eol" otherwise (a hard stop).
+func eolSentinel(openDelims int) string {
+	if openDelims > 0 {
+		return "eol-open"
+	}
+	return "eol"
+}
+
+// matchTypeAngle scans from an opening '<' at start to its matching '>',
+// ensuring only tokens valid inside Zhex type syntax appear within. A match
+// may cross an "eol-open" sentinel — parse only continues across a line
+// break inside an open delimiter — and never an "eol" one.
 func matchTypeAngle(toks []fmtToken, start int) (int, bool) {
 	angleDepth := 0
 	parenDepth := 0
@@ -284,7 +341,7 @@ func matchTypeAngle(toks []fmtToken, start int) (int, bool) {
 				return 0, false
 			}
 			parenDepth--
-		case ",", "->":
+		case ",", "->", "eol-open":
 			// valid inside type syntax
 		case "name":
 			if Reserved(t.text) {
@@ -298,13 +355,21 @@ func matchTypeAngle(toks []fmtToken, start int) (int, bool) {
 }
 
 // isTypeFollower reports whether the token immediately after a closing '>' at
-// closeIdx can legally follow a type expression in Zhex.
+// closeIdx can legally follow a type expression. An "eol" sentinel is the
+// end of the statement, like the end of the stream; past an "eol-open"
+// sentinel the expression continues, so the next real token is the follower.
 func isTypeFollower(toks []fmtToken, closeIdx int) bool {
-	if closeIdx+1 >= len(toks) {
+	next := closeIdx + 1
+	for next < len(toks) && (toks[next].kind == "eol" || toks[next].kind == "eol-open") {
+		if toks[next].kind == "eol" {
+			return true
+		}
+		next++
+	}
+	if next >= len(toks) {
 		return true
 	}
-	next := toks[closeIdx+1]
-	switch next.kind {
+	switch toks[next].kind {
 	case "=", ",", ")", ">", "type>":
 		return true
 	}

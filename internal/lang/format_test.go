@@ -199,6 +199,38 @@ func TestFormatUnit(t *testing.T) {
 				"",
 			}, "\n"),
 		},
+		{
+			name: "generic type spanning lines",
+			in: strings.Join([]string{
+				"word process(m: Map < String,",
+				"    List < Int > >, n: Int) -> Int",
+				"    1",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"word process(m: Map<String,",
+				"    List<Int>>, n: Int) -> Int",
+				"    1",
+				"",
+			}, "\n"),
+		},
+		{
+			name: "comparisons spanning lines stay spaced",
+			in: strings.Join([]string{
+				"word cmp(a: Int, b: Int) -> Bool",
+				"    a < b",
+				"print(cmp(x <",
+				"    y, z > w))",
+				"",
+			}, "\n"),
+			want: strings.Join([]string{
+				"word cmp(a: Int, b: Int) -> Bool",
+				"    a < b",
+				"print(cmp(x <",
+				"    y, z > w))",
+				"",
+			}, "\n"),
+		},
 	}
 
 	for _, tc := range cases {
