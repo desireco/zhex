@@ -103,8 +103,7 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 	}
 	source, err := os.ReadFile(file)
 	if err != nil {
-		fmt.Fprintln(diagnostics, err)
-		return 1
+		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err)
 	}
 	dir := filepath.Dir(file)
 	program, err := lang.CompileModules(file, string(source), func(name string) (lang.ModuleSource, bool) {
@@ -125,8 +124,7 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 		for _, sf := range stdinFiles {
 			data, rerr := os.ReadFile(sf)
 			if rerr != nil {
-				fmt.Fprintln(diagnostics, rerr)
-				return 1
+				return reportPathFailure(report, diagnostics, lang.SourceUnreadable(sf, rerr), rerr)
 			}
 			inputs = append(inputs, benchInput{label: sf, data: data})
 		}

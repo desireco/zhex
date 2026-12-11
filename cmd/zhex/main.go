@@ -150,31 +150,31 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		var perr error
 		pprofFile, perr = os.Create(pprofOutPath)
 		if perr != nil {
-			fmt.Fprintln(diagnostics, perr)
-			return 1
+			return reportPathFailure(report, diagnostics, lang.OutputUnwritable(pprofOutPath, perr), perr)
 		}
 		defer pprofFile.Close()
 		profile = pprofFile
 	}
 	source, err := os.ReadFile(file)
-	if err == nil {
-		dir := filepath.Dir(file)
-		err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{
-			Trace:             trace,
-			TraceMode:         traceMode,
-			TraceReportJSON:   report == "json",
-			Profile:           profile,
-			ProfileMode:       profileMode,
-			Heartbeat:         heartbeat,
-			HeartbeatInterval: heartbeatInterval,
-			Cost:              cost,
-			CostJSON:          report == "json",
-			Args:              programArgs,
-			Diagnostics:       diagnostics,
-		}, func(name string) (lang.ModuleSource, bool) {
-			return readModule(dir, name)
-		})
+	if err != nil {
+		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err)
 	}
+	dir := filepath.Dir(file)
+	err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{
+		Trace:             trace,
+		TraceMode:         traceMode,
+		TraceReportJSON:   report == "json",
+		Profile:           profile,
+		ProfileMode:       profileMode,
+		Heartbeat:         heartbeat,
+		HeartbeatInterval: heartbeatInterval,
+		Cost:              cost,
+		CostJSON:          report == "json",
+		Args:              programArgs,
+		Diagnostics:       diagnostics,
+	}, func(name string) (lang.ModuleSource, bool) {
+		return readModule(dir, name)
+	})
 	if err != nil {
 		var exit *lang.ExitError
 		if errors.As(err, &exit) {
@@ -190,6 +190,20 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// reportPathFailure prints a failure on a path the command names — a file
+// it could not read or create. Under --report=json it is the envelope of
+// the failure's code; otherwise the operating system's line, as before.
+func reportPathFailure(report string, diagnostics io.Writer, failure, cause error) int {
+	if report == "json" {
+		if jsonReport, ok := lang.Report(failure); ok {
+			fmt.Fprintln(diagnostics, jsonReport)
+			return 1
+		}
+	}
+	fmt.Fprintln(diagnostics, cause)
+	return 1
 }
 
 func resolveRunFile(path string) string {
@@ -324,8 +338,7 @@ func doctests(args []string, input io.Reader, output, diagnostics io.Writer) int
 	}
 	source, err := os.ReadFile(file)
 	if err != nil {
-		fmt.Fprintln(diagnostics, err)
-		return 1
+		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err)
 	}
 	dir := filepath.Dir(file)
 	failures := lang.RunDoctests(file, string(source), input, io.Discard, func(name string) (lang.ModuleSource, bool) {

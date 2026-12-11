@@ -238,6 +238,56 @@ func TestTestCommandReportsJSONFailures(t *testing.T) {
 	}
 }
 
+// A path zhex test names or discovers and cannot read reports the envelope
+// under --report=json — one source-unreadable line per path — and the
+// operating system's text otherwise.
+func TestTestCommandReportsUnreadablePaths(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	code, out, diagnostics := runZhexTest(t, []string{"test", missing, "--report=json"})
+	if code != 1 || out != "" {
+		t.Fatalf("--report=json: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+	var report map[string]any
+	if err := json.Unmarshal([]byte(diagnostics), &report); err != nil {
+		t.Fatalf("stderr is not one JSON line: %v: %q", err, diagnostics)
+	}
+	for key, want := range map[string]any{"code": "source-unreadable", "file": missing, "line": float64(0), "column": float64(0)} {
+		if report[key] != want {
+			t.Fatalf("%s is %v, want %v: %s", key, report[key], want, diagnostics)
+		}
+	}
+	_, reason := os.Stat(missing)
+	code, out, diagnostics = runZhexTest(t, []string{"test", missing})
+	if code != 1 || out != "" || diagnostics != reason.Error()+"\n" {
+		t.Fatalf("text: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+
+	// Files the run discovers and then cannot read: links that lead nowhere.
+	folder := t.TempDir()
+	for _, name := range []string{"broken.test.zhex", "broken.zhex"} {
+		if err := os.Symlink(filepath.Join(folder, "nowhere"), filepath.Join(folder, name)); err != nil {
+			t.Skipf("this system does not create symbolic links: %v", err)
+		}
+	}
+	code, out, diagnostics = runZhexTest(t, []string{"test", folder, "--report=json"})
+	if code != 1 || out != "" {
+		t.Fatalf("discovered: code=%d stdout=%q stderr=%q", code, out, diagnostics)
+	}
+	var files []string
+	for _, line := range strings.Split(strings.TrimSuffix(diagnostics, "\n"), "\n") {
+		if err := json.Unmarshal([]byte(line), &report); err != nil {
+			t.Fatalf("failure line is not JSON: %v: %q", err, line)
+		}
+		if report["code"] != "source-unreadable" {
+			t.Fatalf("failure line %q", line)
+		}
+		files = append(files, report["file"].(string))
+	}
+	if len(files) != 2 || files[0] != filepath.Join(folder, "broken.zhex") || files[1] != filepath.Join(folder, "broken.test.zhex") {
+		t.Fatalf("want one envelope per unreadable file, got %q in %q", files, diagnostics)
+	}
+}
+
 func TestTestCommandGapsListsUntestedPublicWords(t *testing.T) {
 	dir := t.TempDir()
 	copyTestModule(t, dir)

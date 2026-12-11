@@ -415,3 +415,11 @@ A `const` initializer must be a compile-time pure expression: literals, operator
 ## const-type
 
 A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
+
+## source-unreadable
+
+A file named on the command line could not be read: it is missing, it is a folder where a file is expected, or the process may not read it. Check the path and the working directory, or the file's permissions. The file is the program given to `zhex run`, `zhex doctests`, or `zhex bench`, a folder, test file, or doctest file given to or found by `zhex test`, or a benchmark's `--stdin` input; `file` is the path and the message carries the operating system's reason. This code belongs to the command line, not to a program: `--report=json` reports it, and the text report keeps the operating system's line.
+
+## output-unwritable
+
+The `--profile=pprof=<path>` output file could not be created because its folder is missing or not writable. Create the folder, or pass a path inside an existing one. This code belongs to the command line, not to a program: `--report=json` reports it, and the text report keeps the operating system's line.

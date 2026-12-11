@@ -163,6 +163,21 @@ func (r *testReporter) failFile(file, detail string, d time.Duration, fullDiag s
 	fmt.Fprintf(r.output, "FAIL %s: %s\n", file, detail)
 }
 
+// pathFailure reports a file the runner could not read: the envelope under
+// --report=json, the operating system's line otherwise (the live report
+// shows that line in its failure recap instead).
+func (r *testReporter) pathFailure(path string, err error) {
+	if r.report == "json" {
+		if jsonReport, ok := lang.Report(lang.SourceUnreadable(path, err)); ok {
+			fmt.Fprintln(r.diagnostics, jsonReport)
+			return
+		}
+	}
+	if !r.pretty {
+		fmt.Fprintln(r.diagnostics, err)
+	}
+}
+
 func (r *testReporter) finish(passedFiles, failedFiles, passedTests, failedTests int, total time.Duration) {
 	if r.report == "json" {
 		return
@@ -272,8 +287,7 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 	}
 	info, err := os.Stat(root)
 	if err != nil {
-		fmt.Fprintln(diagnostics, err)
-		return 1
+		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(root, err), err)
 	}
 	if !info.IsDir() && !strings.HasSuffix(root, ".zhex") {
 		fmt.Fprintf(diagnostics, "%s is not a .zhex file\n", root)
@@ -304,14 +318,12 @@ func testCommand(args []string, input io.Reader, output, diagnostics io.Writer) 
 func runTestsOnce(ctx context.Context, root string, recursive bool, report, filter string, trace bool, input io.Reader, output, diagnostics io.Writer) int {
 	info, err := os.Stat(root)
 	if err != nil {
-		fmt.Fprintln(diagnostics, err)
-		return 1
+		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(root, err), err)
 	}
 	var testFiles, doctestFiles []string
 	if info.IsDir() {
 		if testFiles, doctestFiles, err = discoverTestFiles(root, recursive); err != nil {
-			fmt.Fprintln(diagnostics, err)
-			return 1
+			return reportPathFailure(report, diagnostics, lang.SourceUnreadable(root, err), err)
 		}
 	} else if strings.HasSuffix(root, ".test.zhex") {
 		testFiles = []string{root}
@@ -537,9 +549,7 @@ func testDoctests(file string, input io.Reader, rep *testReporter) bool {
 	start := time.Now()
 	source, err := os.ReadFile(file)
 	if err != nil {
-		if !rep.pretty {
-			fmt.Fprintln(rep.diagnostics, err)
-		}
+		rep.pathFailure(file, err)
 		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return false
 	}
@@ -591,9 +601,7 @@ func testFile(ctx context.Context, file string, input io.Reader, lowerFilter str
 	start := time.Now()
 	source, err := os.ReadFile(file)
 	if err != nil {
-		if !rep.pretty {
-			fmt.Fprintln(rep.diagnostics, err)
-		}
+		rep.pathFailure(file, err)
 		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return 0, 1, 0, 0
 	}

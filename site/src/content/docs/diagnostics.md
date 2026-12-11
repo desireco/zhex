@@ -23,6 +23,14 @@ Type errors may say where a value came from. This can point to the operation tha
 
 The [error catalog](../errors.html) lists stable built-in diagnostic codes and their meanings. Codes supplied by `error.new` and `error.wrap` are application data and do not each have a catalog entry. On a language error, `zhex run file.zhex --report=json` emits a JSON object with `code`, `severity`, `file`, `line`, `column`, `message`, and `hint`. Checker diagnostics with an expression span can also include `span_start_column` and `span_end_column`; runtime diagnostics do not include these fields. Built-in catalog codes also carry `url`, that code's errors-page address. A successful run emits no report.
 
+A file the command itself cannot read is reported the same way. `zhex run missing.zhex --report=json` prints one line and exits 1:
+
+```text
+{"code":"source-unreadable","severity":"error","file":"missing.zhex","line":0,"column":0,"message":"open missing.zhex: no such file or directory","hint":"check the path and the working directory","url":"https://desireco.github.io/zhex/errors.html#source-unreadable"}
+```
+
+Line and column are `0`: nothing was checked. `zhex doctests`, `zhex test`, and `zhex bench` report a program, test, doctest, or input file they cannot read under the same code, and a `--profile=pprof=<path>` output file that cannot be created reports `output-unwritable`. Without `--report=json` these print the operating system's line alone, as before.
+
 The same catalog ships inside the binary: `zhex errors` lists every code with its one-line meaning, `zhex errors <code>` prints the full entry with its learn URL (an unknown code suggests the closest and exits nonzero), and `zhex errors --json` emits the whole catalog as `[{code, text, url}]`.
 
 ## Trace a run

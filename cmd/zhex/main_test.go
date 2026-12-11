@@ -706,6 +706,107 @@ func TestDoctestsCommandReportsJSON(t *testing.T) {
 	}
 }
 
+// TestPathFailuresReportJSON pins the envelope for a file the command names
+// and cannot read or create: under --report=json stderr is one JSON line
+// carrying the code, the path, and the operating system's reason.
+func TestPathFailuresReportJSON(t *testing.T) {
+	dir := t.TempDir()
+	program := filepath.Join(dir, "program.zhex")
+	if err := os.WriteFile(program, []byte("print(1)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, "no-such-folder", "profile.pprof")
+	for _, tc := range []struct {
+		name, code, path string
+		args             []string
+	}{
+		{"run entry file", "source-unreadable", "missing.zhex", []string{"run", "missing.zhex", "--report=json"}},
+		{"run folder", "source-unreadable", dir, []string{"run", dir, "--report=json"}},
+		{"run pprof output", "output-unwritable", output, []string{"run", program, "--profile=pprof=" + output, "--report=json"}},
+		{"doctests entry file", "source-unreadable", "missing.zhex", []string{"doctests", "missing.zhex", "--report=json"}},
+		{"bench program", "source-unreadable", "missing.zhex", []string{"bench", "missing.zhex", "--report=json"}},
+		{"bench stdin", "source-unreadable", "missing.txt", []string{"bench", program, "--stdin", "missing.txt", "--report=json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, diagnostics bytes.Buffer
+			if code := run(tc.args, strings.NewReader(""), &out, &diagnostics); code != 1 || out.Len() != 0 {
+				t.Fatalf("status %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+			}
+			lines := strings.Split(strings.TrimSuffix(diagnostics.String(), "\n"), "\n")
+			if len(lines) != 1 {
+				t.Fatalf("stderr is not one line: %q", diagnostics.String())
+			}
+			var report map[string]any
+			if err := json.Unmarshal([]byte(lines[0]), &report); err != nil {
+				t.Fatalf("stderr is not JSON: %v: %q", err, lines[0])
+			}
+			for key, want := range map[string]any{
+				"code": tc.code, "severity": "error", "file": tc.path, "line": float64(0), "column": float64(0),
+				"url": "https://desireco.github.io/zhex/errors.html#" + tc.code,
+			} {
+				if report[key] != want {
+					t.Errorf("%s is %v, want %v: %s", key, report[key], want, lines[0])
+				}
+			}
+			message, _ := report["message"].(string)
+			if !strings.Contains(message, tc.path) {
+				t.Errorf("message %q does not name the path", message)
+			}
+			if tc.name != "run folder" && report["hint"] == "" {
+				t.Errorf("the envelope names the fix: %s", lines[0])
+			}
+		})
+	}
+}
+
+// TestPathFailuresKeepTheTextReport pins the text report of the same
+// failures: the operating system's line alone, as before the codes existed.
+func TestPathFailuresKeepTheTextReport(t *testing.T) {
+	read := func(path string) func() error {
+		return func() error {
+			_, err := os.ReadFile(path)
+			return err
+		}
+	}
+	dir := t.TempDir()
+	program := filepath.Join(dir, "program.zhex")
+	if err := os.WriteFile(program, []byte("print(1)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, "no-such-folder", "profile.pprof")
+	for _, tc := range []struct {
+		name string
+		args []string
+		fail func() error
+	}{
+		{"run entry file", []string{"run", "missing.zhex"}, read("missing.zhex")},
+		{"run pprof output", []string{"run", program, "--profile=pprof=" + output}, func() error {
+			file, err := os.Create(output)
+			if err == nil {
+				file.Close()
+			}
+			return err
+		}},
+		{"doctests entry file", []string{"doctests", "missing.zhex"}, read("missing.zhex")},
+		{"bench program", []string{"bench", "missing.zhex"}, read("missing.zhex")},
+		{"bench stdin", []string{"bench", program, "--stdin", "missing.txt"}, read("missing.txt")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reason := tc.fail()
+			if reason == nil {
+				t.Fatal("expected the operating system to fail")
+			}
+			var out, diagnostics bytes.Buffer
+			if code := run(tc.args, strings.NewReader(""), &out, &diagnostics); code != 1 || out.Len() != 0 {
+				t.Fatalf("status %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+			}
+			if diagnostics.String() != reason.Error()+"\n" {
+				t.Fatalf("stderr %q, want the operating system's line %q", diagnostics.String(), reason.Error())
+			}
+		})
+	}
+}
+
 func TestDoctestsCommandUsage(t *testing.T) {
 	for _, args := range [][]string{{"doctests"}, {"doctests", "--report=xml", "a.zhex"}, {"doctests", "a.zhex", "b.zhex"}} {
 		var out, diagnostics bytes.Buffer

@@ -143,6 +143,9 @@ const (
 	CodeCheckFail       Code = "check-fail"
 
 	CodeNotAvailableInBuild Code = "not-available-in-build"
+
+	CodeSourceUnreadable Code = "source-unreadable"
+	CodeOutputUnwritable Code = "output-unwritable"
 )
 
 var diagnosticCodes = []Code{
@@ -163,7 +166,7 @@ var diagnosticCodes = []Code{
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileBytesRange, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileMakeFolder, CodeFileDelete, CodeFileDeleteFolder, CodeFileMove, CodeEnvRead, CodeEnvParse, CodeArgumentMissing,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
 	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,
-	CodeNotAvailableInBuild,
+	CodeNotAvailableInBuild, CodeSourceUnreadable, CodeOutputUnwritable,
 }
 
 //go:embed catalog.md

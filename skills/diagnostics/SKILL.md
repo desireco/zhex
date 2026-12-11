@@ -638,6 +638,14 @@ Fix: When the checker can trace the value to the word that produced it, the mess
 
 Learn: https://desireco.github.io/zhex/errors.html#ordering-type
 
+## output-unwritable
+
+The `--profile=pprof=<path>` output file could not be created because its folder is missing or not writable.
+
+Fix: Create the folder, or pass a path inside an existing one. This code belongs to the command line, not to a program: `--report=json` reports it, and the text report keeps the operating system's line.
+
+Learn: https://desireco.github.io/zhex/errors.html#output-unwritable
+
 ## print-type
 
 `print` accepts one `Int`, `String`, or `Bool` value.
@@ -675,6 +683,14 @@ Learn: https://desireco.github.io/zhex/errors.html#range-type
 Fix: Every position matches an empty string, so there is no sane result; this is a bug signal, not a recoverable case. Pass a nonempty old text.
 
 Learn: https://desireco.github.io/zhex/errors.html#replace-empty
+
+## source-unreadable
+
+A file named on the command line could not be read: it is missing, it is a folder where a file is expected, or the process may not read it.
+
+Fix: Check the path and the working directory, or the file's permissions. The file is the program given to `zhex run`, `zhex doctests`, or `zhex bench`, a folder, test file, or doctest file given to or found by `zhex test`, or a benchmark's `--stdin` input; `file` is the path and the message carries the operating system's reason. This code belongs to the command line, not to a program: `--report=json` reports it, and the text report keeps the operating system's line.
+
+Learn: https://desireco.github.io/zhex/errors.html#source-unreadable
 
 ## source-utf8
 
