@@ -1,0 +1,147 @@
+name: Main health
+
+# The red-main signal. A push that breaks main notifies once, by email, to
+# whoever pushed — and main sat red for four days in December 2026 before
+# anyone looked (#279). This watchdog runs twice a day, reads the newest run
+# on main of every other workflow, and while any of them is red keeps one
+# tracking issue open that mentions the owner; it closes the issue when main
+# is green again. The README badges show the same status at a glance.
+#
+# GitHub disables schedules in a repository with no activity for 60 days.
+
+on:
+  schedule:
+    - cron: '23 1,13 * * *' # twice a day, 01:23 and 13:23 UTC; off the hour, when the queue is short
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+jobs:
+  main-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the newest run of every workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # One row per workflow whose newest run on main did not pass.
+          red=""
+          pending=""
+          green=0
+          while IFS=$'\t' read -r path name; do
+            [ -n "$path" ] || continue
+            run="$(gh run list --repo "$GH_REPO" --workflow "$path" --branch main --limit 1 \
+              --json conclusion,status,url,headSha,createdAt,event \
+              --jq '.[0] // empty | [.status, (.conclusion // ""), .url, .headSha[0:7], .createdAt, .event] | @tsv')"
+            if [ -z "$run" ]; then
+              continue # the workflow has never run on main: nothing is red
+            fi
+            IFS=$'\t' read -r status conclusion url sha created event <<<"$run"
+            case "$status:$conclusion" in
+              completed:success|completed:skipped|completed:neutral)
+                green=$((green + 1)) ;;
+              completed:*)
+                red+="${name}"$'\t'"${url}"$'\t'"${sha}"$'\t'"${created} (${event})"$'\n' ;;
+              *)
+                pending+="${name} ($status)"$'\n' ;;
+            esac
+          done < <(gh api "repos/$GH_REPO/actions/workflows" --paginate \
+            --jq '.workflows[] | select(.path != ".github/workflows/main-health.yml" and .state == "active") | [.path, .name] | @tsv')
+
+          table() {
+            printf '| workflow | run | commit | created |\n|---|---|---|---|\n'
+            while IFS=$'\t' read -r name url sha created; do
+              [ -n "$name" ] || continue
+              printf '| %s | [%s](%s) | `%s` | %s |\n' "$name" "$name" "$url" "$sha" "$created"
+            done <<<"$red"
+          }
+
+          if [ -n "$red" ]; then
+            state=red
+          elif [ -n "$pending" ]; then
+            state=pending
+          else
+            state=green
+          fi
+          {
+            echo "## Main health: $state"
+            echo
+            echo "- workflows green: $green"
+            [ -z "$red" ] || { echo "- red:"; table; echo; }
+            [ -z "$pending" ] || { printf -- '- still running:\n%s\n' "$pending"; }
+          } >>"$GITHUB_STEP_SUMMARY"
+
+          label=ci-red
+          label_exists=0
+          if gh label list --repo "$GH_REPO" --search "$label" --json name --jq '.[].name' | grep -qx "$label"; then
+            label_exists=1
+          fi
+          # Without the label there is no tracking issue, and asking would
+          # fail: the label is created with the first one.
+          open=""
+          if [ "$label_exists" = 1 ]; then
+            open="$(gh issue list --repo "$GH_REPO" --label "$label" --state open --json number --jq '.[0].number // empty')"
+          fi
+
+          case "$state" in
+            red)
+              if [ "$label_exists" = 0 ]; then
+                gh label create "$label" --repo "$GH_REPO" --color D93F0B \
+                  --description "main is red: a workflow's newest run on main did not pass"
+              fi
+              if [ -z "$open" ]; then
+                body="$(mktemp)"
+                {
+                  echo "@${OWNER}: \`main\` is red. The newest run of each of these workflows on \`main\` did not pass."
+                  echo
+                  table
+                  echo
+                  echo "The **Main health** workflow (\`.github/workflows/main-health.yml\`) opens this issue and checks twice a day. It closes the issue when every workflow's newest run on \`main\` passes again — fix forward on \`main\` or re-run the failed workflow."
+                } >"$body"
+                created="$(gh issue create --repo "$GH_REPO" --title "CI: main is red" --label "$label" --body-file "$body")"
+                echo "opened ${created}"
+              else
+                # A comment only when the failing set changes: a mention on
+                # every run would be noise.
+                current="$(table)"
+                last="$(gh issue view "$open" --repo "$GH_REPO" --json body,comments \
+                  --jq '[.body] + [.comments[].body] | map(split("\n") | map(select(startswith("|"))) | join("\n")) | map(select(length > 0)) | last // ""')"
+                if [ "$current" != "$last" ]; then
+                  gh issue comment "$open" --repo "$GH_REPO" \
+                    --body "The failing set changed:"$'\n\n'"$current"
+                  echo "commented on #${open}"
+                else
+                  echo "#${open} is up to date"
+                fi
+              fi
+              ;;
+            pending)
+              echo "main is not green yet: a workflow is still running; nothing opened or closed"
+              ;;
+            green)
+              if [ -n "$open" ]; then
+                gh issue close "$open" --repo "$GH_REPO" --reason completed \
+                  --comment "\`main\` is green again: the newest run of every workflow on \`main\` passes."
+                echo "closed #${open}"
+              fi
+              ;;
+          esac
+
+          if [ "$state" = red ]; then
+            message="main is red:"
+            while IFS=$'\t' read -r name url sha created; do
+              [ -n "$name" ] || continue
+              message+=$'\n'"  ${name} ${url} (${sha})"
+            done <<<"$red"
+            echo "::error title=main is red::${message//$'\n'/%0A}"
+            exit 1
+          fi

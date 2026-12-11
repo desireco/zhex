@@ -1,5 +1,7 @@
 # Zhex
 
+[![Verification bar](https://github.com/desireco/zhex/actions/workflows/test.yml/badge.svg)](https://github.com/desireco/zhex/actions/workflows/test.yml) [![Documentation and GitHub Pages](https://github.com/desireco/zhex/actions/workflows/pages.yml/badge.svg)](https://github.com/desireco/zhex/actions/workflows/pages.yml) [![Platform smoke](https://github.com/desireco/zhex/actions/workflows/platforms.yml/badge.svg)](https://github.com/desireco/zhex/actions/workflows/platforms.yml) [![Zhex Laws](https://github.com/desireco/zhex/actions/workflows/laws.yml/badge.svg)](https://github.com/desireco/zhex/actions/workflows/laws.yml) [![Editor syntax support](https://github.com/desireco/zhex/actions/workflows/editors.yml/badge.svg)](https://github.com/desireco/zhex/actions/workflows/editors.yml) [![Main health](https://github.com/desireco/zhex/actions/workflows/main-health.yml/badge.svg)](https://github.com/desireco/zhex/actions/workflows/main-health.yml)
+
 **Small words. Big ideas.**
 
 Zhex is an experimental **Forth-inspired language for builders**: you build the vocabulary you program with, and compose small operations into larger programs. It keeps the idea of passing values through a sequence of words, while adding named inputs, local values, familiar expressions, and clear control flow.
