@@ -165,6 +165,29 @@ func TestSessionFailedEntryDefinesNothing(t *testing.T) {
 	}
 }
 
+// TestSessionShortPartialReportsArityAtThePartial pins the session's report
+// of a partial that leaves a required argument out (#285): the same
+// argument-count diagnostic a file gets, at the partial, and a session that
+// goes on without the binding.
+func TestSessionShortPartialReportsArityAtThePartial(t *testing.T) {
+	var out bytes.Buffer
+	session := NewSession(strings.NewReader(""), &out, nil, nil)
+	if _, err := session.Enter("word add(a: Int, b: Int) -> Int\n    a + b\n"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := session.Enter("let stub = add _")
+	failure, ok := err.(*diagnostic)
+	if !ok || failure.code != CodeArgumentCount || !strings.Contains(err.Error(), "add requires 2 arguments, found 1") {
+		t.Fatalf("expected argument-count at the partial, got %v", err)
+	}
+	if _, err := session.Enter("stub"); err == nil || err.(*diagnostic).code != CodeUnknownName {
+		t.Fatalf("expected unknown-name for stub, got %v", err)
+	}
+	if echo, err := session.Enter("print(add(1, 2))"); err != nil || echo != "" || out.String() != "3\n" {
+		t.Fatalf("echo %q, output %q, error %v", echo, out.String(), err)
+	}
+}
+
 func TestSessionValueRedefinitionShadows(t *testing.T) {
 	var out bytes.Buffer
 	session := NewSession(strings.NewReader(""), &out, nil, nil)

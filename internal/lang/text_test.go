@@ -189,11 +189,11 @@ func TestTextCodePointWords(t *testing.T) {
 // one String, from-code-points one List<Int>.
 func TestTextCodePointTyping(t *testing.T) {
 	cases := []struct{ name, source, want string }{
-		{"to-code-points argument count", "print(text.to-code-points())\n", "text.to-code-points requires 1 arguments, found 0"},
+		{"to-code-points argument count", "print(text.to-code-points())\n", "text.to-code-points requires 1 argument, found 0"},
 		{"to-code-points value type", "print(text.to-code-points(1))\n", "argument 1 of text.to-code-points requires type String, found Int"},
 		{"from-code-points wants a list", "print(text.from-code-points(\"ab\"))\n", "argument 1 of text.from-code-points requires type List<Int>, found String"},
 		{"from-code-points element type", "print(text.from-code-points([\"a\"]))\n", "list element has type String; expected Int"},
-		{"from-code-points argument count", "print(text.from-code-points([65], [66]))\n", "text.from-code-points requires 1 arguments, found 2"},
+		{"from-code-points argument count", "print(text.from-code-points([65], [66]))\n", "text.from-code-points requires 1 argument, found 2"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -471,8 +471,8 @@ func TestTextSentencesJoinRoundTrip(t *testing.T) {
 // List<String> result of text.sentences.
 func TestTextSentencesTyping(t *testing.T) {
 	cases := []struct{ name, source, want string }{
-		{"argument count zero", "print(list.length(text.sentences()))\n", "text.sentences requires 1 arguments, found 0"},
-		{"argument count two", "print(list.length(text.sentences(\"a\", \"b\")))\n", "text.sentences requires 1 arguments, found 2"},
+		{"argument count zero", "print(list.length(text.sentences()))\n", "text.sentences requires 1 argument, found 0"},
+		{"argument count two", "print(list.length(text.sentences(\"a\", \"b\")))\n", "text.sentences requires 1 argument, found 2"},
 		{"value type", "print(list.length(text.sentences(1)))\n", "argument 1 of text.sentences requires type String, found Int"},
 		{"result type", "let counts: List<Int> = text.sentences(\"A.\")\n", "binding counts has type List<String>; declared List<Int>"},
 	}

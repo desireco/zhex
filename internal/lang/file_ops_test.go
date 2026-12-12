@@ -611,7 +611,7 @@ func TestFileOpsCallDiagnostics(t *testing.T) {
 		{"file.make-folder(\"a\", true, 1) try\n", "file.make-folder requires 1 to 2 arguments, found 3"},
 		{"file.make-folder(1) try\n", "argument 1 of file.make-folder requires type String, found Int"},
 		{"file.make-folder(\"a\", 1) try\n", "argument 2 of file.make-folder requires type Bool, found Int"},
-		{"file.delete(\"a\", \"b\") try\n", "file.delete requires 1 arguments, found 2"},
+		{"file.delete(\"a\", \"b\") try\n", "file.delete requires 1 argument, found 2"},
 		{"file.delete(1) try\n", "argument 1 of file.delete requires type String, found Int"},
 		{"file.delete-folder() try\n", "file.delete-folder requires 1 to 2 arguments, found 0"},
 		{"file.delete-folder(\"a\", 1) try\n", "argument 2 of file.delete-folder requires type Bool, found Int"},

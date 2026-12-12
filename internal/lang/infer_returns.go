@@ -806,6 +806,9 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 	}
 	if len(holes) > 0 {
 		checked = false
+		if !s.partialArity(x, args, env, offset) {
+			return freshType()
+		}
 	}
 	var result *typeConstraint
 	if binding := env[x.text]; binding != nil {
@@ -860,6 +863,69 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 	}
 	s.partialTerms[x] = partial
 	return partial
+}
+
+// partialArity reports a partial that does not name every argument of what
+// it applies — one hole or value per parameter, with a defaulted one allowed
+// to be left out — and says whether inference may go on. The checking pass
+// reports the same diagnostic, but it runs after inference: a partial that
+// is short would leave with a function type of one parameter per hole and
+// fail at the first use of the value, away from the partial (#285). A range
+// inference does not know is left to the checking pass.
+func (s *returnInference) partialArity(x *expression, args []*typeConstraint, env inferScope, offset int) bool {
+	if s.err != nil {
+		return true
+	}
+	minimum, maximum := -1, -1
+	if binding := env[x.text]; binding != nil && binding.root().name == "@function" {
+		if count := len(binding.root().args) - 1; count > 0 {
+			minimum, maximum = count, count
+		}
+	} else if word, _ := s.checker.resolveWord(x.text); word != nil {
+		maximum = len(word.params)
+		for minimum = maximum; minimum > 0 && word.params[minimum-1].defaultExpr != nil; minimum-- {
+		}
+	} else if signature, ok := inferenceBuiltins[x.text]; ok {
+		maximum = len(signature.params)
+		minimum = maximum
+		if d := builtinTrailingDefaults[x.text]; len(d.values) > 0 {
+			minimum = d.arity - len(d.values)
+		}
+	} else if bounds, ok := inferenceArities[x.text]; ok {
+		minimum, maximum = bounds[0], bounds[1]
+	}
+	if minimum < 0 || (minimum <= len(args) && len(args) <= maximum) {
+		return true
+	}
+	if x.text == "list.slice" {
+		s.err = withSpan(errorAt(x.pos, CodeArgumentCount, "list.slice requires 2 or 3 arguments, found %d", len(args)), x)
+	} else {
+		s.err = argumentCountError(x, minimum, maximum, len(args), hasFlowLeadingHole(x, offset))
+	}
+	return false
+}
+
+// inferenceArities gives the argument range of the built-ins that call
+// handles by name instead of through a table signature. The checking pass
+// owns each range; TestPartialsArityMatchesTheCheckingPass pins that a
+// partial and a plain call report the same diagnostic for every entry.
+var inferenceArities = map[string][2]int{
+	"print":       {1, 1},
+	"list.append": {2, 2}, "list.length": {1, 1},
+	"list.map": {2, 2}, "list.filter": {2, 2}, "list.select": {2, 2}, "list.find": {2, 2},
+	"list.any": {2, 2}, "list.all": {2, 2}, "list.fold": {3, 3},
+	"array.select": {2, 2}, "list.contains": {2, 2}, "list.insert": {3, 3},
+	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3},
+	"list.sort": {1, 1}, "list.sort-by": {2, 2}, "file.exists": {1, 1},
+	"array.new": {2, 2}, "array.resize": {3, 3},
+	"array.shape": {1, 1}, "array.rank": {1, 1}, "array.length": {1, 1},
+	"map.length": {1, 1}, "map.keys": {1, 1}, "map.values": {1, 1},
+	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.into": {2, 2}, "map.put": {3, 3},
+	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
+	"set.length": {1, 1}, "set.values": {1, 1},
+	"stack.push": {2, 2}, "stack.pop": {1, 1}, "stack.peek": {1, 1}, "stack.length": {1, 1},
+	"stack.dup": {1, 1}, "stack.swap": {1, 1}, "stack.drop": {1, 1},
+	"json.parse": {1, 1}, "json.encode": {1, 1}, "json.decode": {2, 2}, "xml.decode": {2, 2},
 }
 
 type inferenceSignature struct {

@@ -403,10 +403,10 @@ func TestFileListInfersResultWord(t *testing.T) {
 func TestFileInspectCallDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct{ source, want string }{
-		{"print(file.list(\"x\", \"y\") try)\n", "file.list requires 1 arguments, found 2"},
+		{"print(file.list(\"x\", \"y\") try)\n", "file.list requires 1 argument, found 2"},
 		{"print(file.list(1) try)\n", "argument 1 of file.list requires type String, found Int"},
 		{"print(file.exists(1))\n", "argument 1 of file.exists requires type String, found Int"},
-		{"print(file.exists())\n", "file.exists requires 1 arguments, found 0"},
+		{"print(file.exists())\n", "file.exists requires 1 argument, found 0"},
 		{"print(file.size(1) try)\n", "argument 1 of file.size requires type String, found Int"},
 		{"print(file.free-space(1) try)\n", "argument 1 of file.free-space requires type String, found Int"},
 		{"file.list(\"" + dir + "\")\n", "Result must be handled or propagated"},

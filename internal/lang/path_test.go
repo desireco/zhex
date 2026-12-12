@@ -164,7 +164,7 @@ func TestFilePathTypes(t *testing.T) {
 	_, err = runFile(t, "print(file.directory-of(\"a\", \"b\"))\n")
 	code, message = codeOf(t, err)
 	if code != "argument-count" ||
-		!strings.Contains(message, "file.directory-of requires 1 arguments, found 2") {
+		!strings.Contains(message, "file.directory-of requires 1 argument, found 2") {
 		t.Fatalf("directory-of arity: %s %q", code, message)
 	}
 }

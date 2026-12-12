@@ -217,7 +217,7 @@ func TestStackWordSignatureMismatches(t *testing.T) {
 		want   string
 	}{
 		{"let s: Stack<Int> = stack.new\nstack.push(s, \"x\")\n", "stack.push item requires Int"},
-		{"let s: Stack<Int> = stack.new\nlet x = stack.pop(s, 2)\n", "stack.pop requires 1 arguments"},
+		{"let s: Stack<Int> = stack.new\nlet x = stack.pop(s, 2)\n", "stack.pop requires 1 argument, found 2"},
 		{"print(stack.length(5))\n", "stack.length requires a Stack"},
 		{"stack.values(5)\n", "unknown word"},
 		{"let s = stack.new\n", "stack.new requires an expected Stack type"},

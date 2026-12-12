@@ -326,7 +326,7 @@ func TestMapKeysValuesTyping(t *testing.T) {
 	cases := []struct{ name, source, want string }{
 		{"keys wants a Map", "print(map.keys(\"Ada\"))\n", "map.keys requires a Map"},
 		{"values wants a Map", "print(map.values(1))\n", "map.values requires a Map"},
-		{"keys argument count", "let scores = {\"Ada\": 1}\nprint(map.keys(scores, \"x\"))\n", "map.keys requires 1 arguments"},
+		{"keys argument count", "let scores = {\"Ada\": 1}\nprint(map.keys(scores, \"x\"))\n", "map.keys requires 1 argument, found 2"},
 		{"Int keys do not join as text", "let numbers = {1: 2}\nprint(text.join(map.keys(numbers), \",\"))\n", "argument 1 of text.join requires type List<String>, found List<Int>"},
 	}
 	for _, tc := range cases {

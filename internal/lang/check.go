@@ -1984,7 +1984,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				count = 2
 			}
 			if len(args) != count {
-				return "", errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments", x.text, count)
+				return "", argumentCountError(x, count, count, len(args), false)
 			}
 			target := args[0]
 			if count == 2 {
@@ -2022,7 +2022,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				count = 3
 			}
 			if len(args) != count {
-				return "", errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments", x.text, count)
+				return "", argumentCountError(x, count, count, len(args), false)
 			}
 			key, element, ok := mapTypes(args[0])
 			if !ok {
@@ -2078,7 +2078,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				count = 2
 			}
 			if len(args) != count {
-				return "", errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments", x.text, count)
+				return "", argumentCountError(x, count, count, len(args), false)
 			}
 			elem, ok := setTypes(args[0])
 			if !ok {
@@ -2115,7 +2115,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				count = 2
 			}
 			if len(args) != count {
-				return "", errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments", x.text, count)
+				return "", argumentCountError(x, count, count, len(args), false)
 			}
 			elem, ok := stackTypes(args[0])
 			if !ok {
@@ -2206,7 +2206,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				count = 3
 			}
 			if len(args) != count {
-				return "", errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments", x.text, count)
+				return "", argumentCountError(x, count, count, len(args), false)
 			}
 			if x.text == "array.new" {
 				if args[0] != "List<Int>" || isResult(args[1]) {
@@ -2643,10 +2643,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		}
 	}
 	if len(args) < minimum || len(args) > len(params) {
-		if minimum != len(params) {
-			return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires %d to %d arguments, found %d", x.text, minimum, len(params), len(args)), x)
-		}
-		return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments, found %d", x.text, len(params), len(args)), x)
+		return "", argumentCountError(x, minimum, len(params), len(args), false)
 	}
 	if isCheckedCollectionOperation(x.text) && !x.checkedCollection {
 		result, _ = resultInner(result)

@@ -68,7 +68,7 @@ The `add 2` step is equivalent to `add(4, 2)`, so this prints `6`.
 
 ## Explicit partial application
 
-Use `_` in an argument position to leave that argument for later. Each hole becomes a required parameter of the resulting function, in left-to-right order. Every other required argument must be supplied now: `add 5` is a missing-argument error, not an automatic partial. `_` is a slot on its own, not an anonymous function body. Supplied arguments are evaluated once, from left to right, and captured when the partial is created:
+Use `_` in an argument position to leave that argument for later. Each hole becomes a required parameter of the resulting function, in left-to-right order. Every other required argument must be supplied now: `add 5` is a missing-argument error, not an automatic partial. A short-form partial names every parameter the same way, one hole or value each: `add _, _` leaves both for later, and `add _` is reported at the partial as `add requires 2 arguments, found 1`. `_` is a slot on its own, not an anonymous function body. Supplied arguments are evaluated once, from left to right, and captured when the partial is created:
 
 ```zhex
 word add left: Int, right: Int -> Int

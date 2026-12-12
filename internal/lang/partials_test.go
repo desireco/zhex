@@ -2,6 +2,8 @@ package lang
 
 import (
 	"bytes"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -825,5 +827,169 @@ flow 1
 				t.Fatalf("missing flow hole hint in %q (err: %v)", d.hint, err)
 			}
 		})
+	}
+}
+
+// TestPartialWithTooFewArgumentsFailsAtThePartial pins the contract that a
+// short-form partial names every argument: one hole or value per parameter,
+// with a defaulted one allowed to be left out (#285). The return-inference
+// pass runs before the checking pass and gave such a partial a function
+// type with one parameter per hole; the first use of the value then failed
+// under the generic word-result code, away from the partial. Each case
+// names the text the partial starts at, and the diagnostic must sit there.
+func TestPartialsWithTooFewArgumentsFailsAtThePartial(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, at, want string
+	}{
+		{
+			name:   "user word, then a call of the partial",
+			source: "word add(a: Int, b: Int) -> Int\n    a + b\nlet stub = add _\nprint(stub(1, 2))\n",
+			at:     "add _", want: "add requires 2 arguments, found 1",
+		},
+		{
+			name:   "user word, then a record constructor that takes it",
+			source: "type Tool = record\n    run: (Int, Int) -> Int\n\nword add(a: Int, b: Int) -> Int\n    a + b\n\nlet stub = add _\nlet tool = Tool(stub)\nprint(tool.run(1, 2))\n",
+			at:     "add _", want: "add requires 2 arguments, found 1",
+		},
+		{
+			name:   "user word, under an annotation",
+			source: "word add(a: Int, b: Int) -> Int\n    a + b\nlet stub: (Int, Int) -> Int = add _\nprint(stub(1, 2))\n",
+			at:     "add _", want: "add requires 2 arguments, found 1",
+		},
+		{
+			name:   "three parameters, one hole, then a call",
+			source: "word add3(a: Int, b: Int, c: Int) -> Int\n    a + b + c\nlet stub = add3 _\nprint(stub(1, 2, 3))\n",
+			at:     "add3 _", want: "add3 requires 3 arguments, found 1",
+		},
+		{
+			name:   "inside a word's body",
+			source: "word add(a: Int, b: Int) -> Int\n    a + b\n\nword main() -> Unit\n    let stub = add _\n    print(stub(1, 2))\n",
+			at:     "add _", want: "add requires 2 arguments, found 1",
+		},
+		{
+			name:   "built-in with a table signature, then a call",
+			source: "let has = text.contains _\nprint(has(\"abc\", \"b\"))\n",
+			at:     "text.contains _", want: "text.contains requires 2 arguments, found 1",
+		},
+		{
+			name:   "function parameter",
+			source: "word add(a: Int, b: Int) -> Int\n    a + b\n\nword twice(op: (Int, Int) -> Int) -> Unit\n    let once = op _\n    print(once(1, 2))\n\ntwice(add(_, _))\n",
+			at:     "op _", want: "op requires 2 arguments, found 1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Compile("test.zhex", tc.source)
+			code, message := codeOf(t, err)
+			if code != "argument-count" || message != tc.want {
+				t.Fatalf("got %s %q, want argument-count %q", code, message, tc.want)
+			}
+			line, column := 1, 0
+			for _, text := range strings.Split(tc.source, "\n") {
+				if column = strings.Index(text, tc.at); column >= 0 {
+					column++
+					break
+				}
+				line++
+			}
+			if prefix := "test.zhex:" + strconv.Itoa(line) + ":" + strconv.Itoa(column) + ": " + tc.want; !strings.HasPrefix(err.Error(), prefix) {
+				t.Fatalf("diagnostic does not sit at the partial:\n%s\nwant prefix %q", err.Error(), prefix)
+			}
+		})
+	}
+}
+
+// TestPartialArityIsOneDiagnosticInEveryForm pins that the short form, the
+// parenthesized form, and too many arguments report the same code and text.
+func TestPartialsArityIsOneDiagnosticInEveryForm(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"word add(a: Int, b: Int) -> Int\n    a + b\nlet stub = add _\n", "add requires 2 arguments, found 1"},
+		{"word add(a: Int, b: Int) -> Int\n    a + b\nlet stub = add(_)\n", "add requires 2 arguments, found 1"},
+		{"word add(a: Int, b: Int) -> Int\n    a + b\nlet stub = add _, _, _\n", "add requires 2 arguments, found 3"},
+		{"word one(n: Int) -> Int\n    n\nlet stub = one _, _\n", "one requires 1 argument, found 2"},
+		{"let has = text.contains _\n", "text.contains requires 2 arguments, found 1"},
+		{"let has = text.contains _, \"a\", \"b\"\n", "text.contains requires 2 arguments, found 3"},
+	} {
+		_, err := Compile("test.zhex", tc.source)
+		code, message := codeOf(t, err)
+		if code != "argument-count" || message != tc.want {
+			t.Fatalf("%q: got %s %q, want argument-count %q", tc.source, code, message, tc.want)
+		}
+	}
+}
+
+// TestPartialArityCountsDefaultsAndTheFlowValue pins the two ways a partial
+// names fewer arguments than its word takes parameters and is still whole:
+// a defaulted parameter may be left out, and a flow step's current value
+// fills the first parameter without being written.
+func TestPartialsArityCountsDefaultsAndTheFlowValue(t *testing.T) {
+	source := `word add(a: Int, b: Int) -> Int
+    a + b
+word greet(name: String, mark: String = "!") -> String
+    name + mark
+let greeter = greet _
+let plus-five = add _, 5
+let plus-b = flow 7
+    add _
+print(greeter("Ada"))
+print(plus-five(7))
+print(plus-b(1))
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "Ada!\n12\n8\n" {
+		t.Fatal(out.String())
+	}
+}
+
+// TestPartialArityMatchesTheCheckingPass pins that inference's knowledge of
+// a built-in's argument range is the checking pass's: for every range the
+// inference pass consults, a partial with one argument too few or too many
+// and a plain call with the same number of arguments report one diagnostic.
+// Built-ins that cannot be partially applied answer the checking pass's own
+// rejection instead, so they are not compared.
+func TestPartialsArityMatchesTheCheckingPass(t *testing.T) {
+	type bounds struct{ minimum, maximum int }
+	ranges := map[string]bounds{}
+	for name, signature := range inferenceBuiltins {
+		minimum := len(signature.params)
+		if d := builtinTrailingDefaults[name]; len(d.values) > 0 {
+			minimum = d.arity - len(d.values)
+		}
+		ranges[name] = bounds{minimum, len(signature.params)}
+	}
+	for name, limits := range inferenceArities {
+		ranges[name] = bounds{limits[0], limits[1]}
+	}
+	for _, name := range []string{"range", "file.stream", "error.set-reporter", "ok", "err", "console.exit", "console.fail"} {
+		delete(ranges, name)
+	}
+	names := make([]string, 0, len(ranges))
+	for name := range ranges {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	arguments := func(count int, written string) string {
+		parts := make([]string, count)
+		for i := range parts {
+			parts[i] = written
+		}
+		return strings.Join(parts, ", ")
+	}
+	for _, name := range names {
+		limits := ranges[name]
+		for _, wrong := range []int{limits.minimum - 1, limits.maximum + 1} {
+			if wrong < 1 {
+				continue
+			}
+			_, err := Compile("test.zhex", name+"("+arguments(wrong, `"a"`)+")\n")
+			plainCode, plain := codeOf(t, err)
+			_, err = Compile("test.zhex", "let f = "+name+" "+arguments(wrong, "_")+"\n")
+			partialCode, partial := codeOf(t, err)
+			if plainCode != "argument-count" || partialCode != "argument-count" || plain != partial {
+				t.Errorf("%s with %d arguments: a plain call reports %s %q, a partial reports %s %q", name, wrong, plainCode, plain, partialCode, partial)
+			}
+		}
 	}
 }
