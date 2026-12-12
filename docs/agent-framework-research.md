@@ -98,36 +98,6 @@ The rest of the Elixir ecosystem, as reported by the research pass:
 - **Durable means state in storage plus resume from it**, everywhere: Claude's transcripts, OpenAI's `RunState` snapshots ([human in the loop](https://openai.github.io/openai-agents-python/human_in_the_loop/)), LangGraph's checkpoints, and Temporal's event history and replay ([durable execution](https://docs.temporal.io/durable-execution)). None of them is a process that must stay alive.
 - **One task list with a status field is the established minimum.** Codex's `update_plan` keeps steps that are pending, in progress, or completed ([guide](https://developers.openai.com/cookbook/examples/gpt-5/codex_prompting_guide)). Two-level designs exist only where two systems meet: Jido runs each signal from its server's queue through a route and commits the result as one turn, and the [A2A protocol](https://a2a-protocol.org/latest/topics/life-of-a-task/) turns a message into a task.
 
-## Standard Agent Specification
-
-The [Standard Agent Specification](https://standardagentspec.org/) (v0.2.0, MIT) is "an open-source standard for creating portable, composable, domain-specific agents." Its first principle is the shape this research keeps arriving at: "Agents are _deterministic_ software that harnesses the non-deterministic results produced by models in pursuit of a desired objective." Read in full on 2026-12-11 — its specification text, its runtimes and community pages, its npm packages, and its GitHub organization — at the owner's question whether it can be ignored.
-
-**What it is: the specification of a hosted conversational agent runtime, written in TypeScript.**
-
-- An agent "has exactly two sides", each "backed by exactly one of three things: a human, a prompt, or a handler" — a handler being deterministic code that takes that side's turns ([agents](https://standardagentspec.org/0.2.0/specification/agents), [handlers](https://standardagentspec.org/0.2.0/specification/handlers)). Two prompt-backed sides talk to each other; a human side parks the thread until a person answers.
-- A thread is "an instance of an agent — the runtime execution context where conversations happen", with isolated storage for messages and files, a queue, and handoffs that keep the history ([threads](https://standardagentspec.org/0.2.0/specification/threads)).
-- A runtime executes one step at a time per thread: drain the queue, assemble context, call the model, persist the response, run the tool calls in order, persist their results, evaluate the stop conditions. "A conforming runtime executes conversations deterministically around non-deterministic model output." ([runtime](https://standardagentspec.org/0.2.0/infrastructure/runtime))
-- Around the loop: subagents as child threads with three injected lifecycle tools, hooks at fourteen points of a turn, scheduled effects, a file system and a key-value store per thread, a sandbox for model-written JavaScript, and agents packed as npm packages ([subagents](https://standardagentspec.org/0.2.0/specification/subagents), [hooks](https://standardagentspec.org/0.2.0/specification/hooks), [effects](https://standardagentspec.org/0.2.0/specification/effects), [packaging](https://standardagentspec.org/0.2.0/distribution/packaging)).
-
-**How far it has travelled (2026-12-11):**
-
-- One runtime is listed, Standard Agents Builder, by the team that maintains the specification; it "runs on Cloudflare Workers" and its public repository is an issue tracker. The page notes: "A listing is not an endorsement, and it does not certify conformance." ([runtimes](https://standardagentspec.org/runtimes))
-- One runtime from outside the team is on npm: `@t-works/standardagents-runtime` 0.2.5, "Reference Standard Agents runtime", first published on 2026-11-22. Another appeared in the specification's GitHub organization on 2026-12-08.
-- The specification repository was created on 2026-01-05 and has 177 stars, 13 forks, and two contributors. `@standardagents/spec` is at 0.46.0, published on 2026-12-09, beside sixteen sibling packages: ten providers, a decision provider, three client libraries, a command-line tool with sign-in and deployment, and a skills package.
-- "This project is young, and its process is intentionally light. It has no working groups, formal proposal process, or foundation structure", and the team intends "to donate the specification once we identify a proper steward" ([community](https://standardagentspec.org/community)).
-- A web search surfaced no discussion of it outside its own site and repository.
-
-**judgment** — Nothing to adopt, and no ecosystem to join. It is a careful specification of a hosted chat platform — threads, queues, HTTP endpoints, users — and the owner's ruling is the opposite shape: an agent is a process started from the command line, compiled, and not a chat. A Zhex agent could not be written to it without a TypeScript runtime to live in. Portability across runtimes, its central claim, has one implementation outside its authors, three weeks old.
-
-**judgment** — Four ideas are worth keeping where the design can reach them:
-
-1. **A decision is not a turn.** `state.decide()` asks typed questions — a choice among named options, a score on a rubric, a boolean — against context the caller supplies, "returns the answers without advancing the conversation", and keeps the whole probability distribution; a provider "MUST NOT coerce a boolean probability to a boolean or apply an application threshold" ([decisions](https://standardagentspec.org/0.2.0/specification/threads/decisions)). A classify-or-judge step is a poor fit for free text; a word that answers with one alternative of a declared choice is the Zhex shape of the idea.
-2. **A tool may declare what it calls.** A tool's `uses` lists the tools, prompts, and agents it invokes by name, and "the runtime MUST reject an invocation of a target outside the list" — an optional declaration, enforced at the call ([tools](https://standardagentspec.org/0.2.0/specification/tools)). Required variables are declared the same way, a secret among them. One answer to the access question: the program is trusted and declares what it needs.
-3. **A side can be code, a model, or a person.** One mechanism yields a generator and a critic talking to each other, and an approval gate where a person takes a turn. In Zhex the program is already the code side.
-4. **A helper the model cannot see.** A `hidden` subagent stays spawnable by code and is "excluded from every LLM request's tool surface" — for infrastructure the model must never invoke ([subagents](https://standardagentspec.org/0.2.0/specification/subagents)).
-
-Not taken: threads and queues, endpoints and streams, users and credential grants, the hook ladder, scheduled effects, the model catalog, the code sandbox, and npm packaging. Tools there are "trusted definition code"; the specification fences which definitions a tool calls, not what its code touches, and its sandbox is for code the model writes.
-
 ## The owner's sketch against the evidence
 
 The owner's sketch of 2026-12-08: agents are durable, they initialize, they listen for instructions, they keep a queue of queries that becomes a queue of tasks (or a single queue), they do the work, they wind down, they save their state, and they have memory and skills.
@@ -220,6 +190,5 @@ Before all of them, the jobs. Proposed on #278 on 2026-12-11 and awaiting the ow
 - The smaller Elixir libraries and ReqLLM were read only through their READMEs, and Legion and LangChain for Elixir only through their introductions.
 - LangGraph's default `recursion_limit` of 25 was read from search snippets of its error text, not from the page.
 - The Claude Agent SDK's task tools were named from search snippets, not from the page.
-- The Standard Agent Specification was read, not run: no Standard Agent was executed, and its conformance surface and the third-party runtime on npm were not tried. The counts under "How far it has travelled" are from its GitHub organization and the npm registry on 2026-12-11.
 - Whether Eve has a setup or ready hook: none was found, which does not prove there is none.
 - Skipped by the research passes: LangGraph's prebuilt `create_agent`, AutoGen Core's runtime internals, ADK's multi-agent transfer, CrewAI's CLI internals, and Mastra's workflows.
