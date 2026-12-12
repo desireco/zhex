@@ -92,6 +92,74 @@ func TestInferenceNarratesWithStepArgumentMismatch(t *testing.T) {
 	}
 }
 
+// A try or catch on a value that is not a Result is the checker's
+// try-input diagnostic, first line and caret span alike, whether or not
+// the inference pass runs: its own mismatch used to arrive first (#286).
+func TestInferenceLeavesMisplacedTryAndCatchToChecker(t *testing.T) {
+	probe := "word probe(v)\n    v + 1\n"
+	for _, tc := range []struct{ name, base, first, caret string }{
+		{
+			name:  "try on a call",
+			base:  "word unit() -> Unit\n    print(1)\nword main() -> Unit\n    unit() try\n",
+			first: "bad.zhex:4:12: try requires a Result, found Unit",
+			caret: "        unit() try\n        ^^^^^^^^^^\n",
+		},
+		{
+			name:  "try on a name",
+			base:  "word main() -> Unit\n    let n = 1\n    n try\n",
+			first: "bad.zhex:3:7: try requires a Result, found Int",
+			caret: "        n try\n        ^^^^^\n",
+		},
+		{
+			name:  "try at a binding",
+			base:  "word unit() -> Unit\n    print(1)\nlet x = unit() try\n",
+			first: "bad.zhex:3:16: try requires a Result, found Unit",
+			caret: "    let x = unit() try\n            ^^^^^^^^^^\n",
+		},
+		{
+			name:  "catch with a one-line fallback",
+			base:  "word seven() -> Int\n    7\nword main() -> Unit\n    let n = seven() catch 0\n    print(n)\n",
+			first: "bad.zhex:4:21: catch requires a Result, found Int",
+			caret: "        let n = seven() catch 0\n                ^^^^^^^^^^^^^\n",
+		},
+		{
+			name:  "catch with a block",
+			base:  "word seven() -> Int\n    7\nword main() -> Unit\n    seven() catch\n        0\n",
+			first: "bad.zhex:4:13: catch requires a Result, found Int",
+			caret: "        seven() catch\n        ^^^^^^^^^^^^^\n",
+		},
+		{
+			name:  "catch with a named error",
+			base:  "word seven() -> Int\n    7\nword main() -> Unit\n    let n = seven() catch problem\n        0\n    print(n)\n",
+			first: "bad.zhex:4:21: catch requires a Result, found Int",
+			caret: "        let n = seven() catch problem\n                ^^^^^^^^^^^^^\n",
+		},
+		{
+			name:  "a flow step marked try",
+			base:  "word main() -> Unit\n    flow 1\n        int.to-string try\n        print(_)\n",
+			first: "bad.zhex:3:9: try requires a Result, found String",
+			caret: "            int.to-string try\n            ^\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			compareDiagnostics(t, tc.base, probe)
+			got := runError(t, tc.base+probe)
+			if !strings.HasPrefix(got, tc.first) {
+				t.Fatalf("first line changed: %q", got)
+			}
+			if !strings.Contains(got, tc.caret) {
+				t.Fatalf("caret must match the checker's: %q", got)
+			}
+			if !strings.Contains(got, "errors.html#try-input") {
+				t.Fatalf("missing try-input learn URL: %q", got)
+			}
+			if strings.Contains(got, "incompatible inferred types") || strings.Contains(got, "return annotation") {
+				t.Fatalf("generic inference diagnostic survived: %q", got)
+			}
+		})
+	}
+}
+
 func TestInferenceNarratesCallableBindingArgumentMismatch(t *testing.T) {
 	got := runError(t, "word main() -> Unit\n    var f: (Int) -> String = int.to-string(_)\n    print(f(\"x\"))\n")
 	if !strings.HasPrefix(got, "bad.zhex:3:11: argument 1 of f requires type Int, found String") {

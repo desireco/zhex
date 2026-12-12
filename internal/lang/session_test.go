@@ -169,6 +169,33 @@ func TestSessionFailedEntryDefinesNothing(t *testing.T) {
 // of a partial that leaves a required argument out (#285): the same
 // argument-count diagnostic a file gets, at the partial, and a session that
 // goes on without the binding.
+// A try on a value that is not a Result keeps the checker's diagnostic
+// in a word that also holds a partial, where the inference pass runs
+// first (#286).
+func TestSessionMisplacedTryKeepsItsDiagnostic(t *testing.T) {
+	var out bytes.Buffer
+	session := NewSession(strings.NewReader(""), &out, nil, nil)
+	for _, entry := range []string{
+		"word g(a: String, b: String) -> String\n    a + b\n",
+		"word f() -> Unit\n    print(1)\n",
+	} {
+		if _, err := session.Enter(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := session.Enter("word main() -> Unit\n    let stub = g _, _\n    f() try\n")
+	failure, ok := err.(*diagnostic)
+	if !ok || failure.code != CodeTryInput || !strings.HasPrefix(err.Error(), "repl:3:9: try requires a Result, found Unit") {
+		t.Fatalf("expected try-input at the try, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "        f() try\n        ^^^^^^^\n") {
+		t.Fatalf("caret must span the expression: %q", err)
+	}
+	if _, err := session.Enter("print(g(\"a\", \"b\"))"); err != nil || out.String() != "ab\n" {
+		t.Fatalf("the session must survive: output %q, error %v", out.String(), err)
+	}
+}
+
 func TestSessionShortPartialReportsArityAtThePartial(t *testing.T) {
 	var out bytes.Buffer
 	session := NewSession(strings.NewReader(""), &out, nil, nil)

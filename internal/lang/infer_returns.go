@@ -290,15 +290,31 @@ func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env in
 		value = s.termCall(step, args, env, step.propagate, 1)
 		if step.propagate {
 			var family *typeConstraint
-			value, family = s.unwrapParts(value, step.pos)
+			value, family = s.unwrapParts(value, step.pos, nil, "try")
 			s.recordEffect(family, step.pos)
 		}
 	}
 	return value
 }
 
-func (s *returnInference) unwrapParts(result *typeConstraint, pos position) (*typeConstraint, *typeConstraint) {
+// unwrapParts splits a Result into its success and failure types. An
+// operand of a concrete type that is not a Result is the checking pass's
+// try-input diagnostic (#286): inference runs first, and its own mismatch
+// used to arrive there instead. form is "try" or "catch"; x supplies the
+// caret span of the whole expression, and is nil for a flow step, which
+// the checking pass reports at one column.
+func (s *returnInference) unwrapParts(result *typeConstraint, pos position, x *expression, form string) (*typeConstraint, *typeConstraint) {
 	inner, family := freshType(), freshType()
+	if s.err == nil {
+		if typ, ok := constraintType(result); ok && !isResult(typ) {
+			err := errorAt(pos, CodeTryInput, "%s requires a Result, found %s", form, typ)
+			if x != nil {
+				err = withSpan(err, x)
+			}
+			s.err = err
+			return inner, family
+		}
+	}
 	s.equal(result, namedType("Result", inner, family), pos)
 	return inner, family
 }
@@ -533,11 +549,11 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		}
 		return s.termCall(x, args, env, checked, 0)
 	case "try":
-		inner, family := s.unwrapParts(s.expr(x.left, env, true), x.pos)
+		inner, family := s.unwrapParts(s.expr(x.left, env, true), x.pos, x, "try")
 		s.recordEffect(family, x.pos)
 		return inner
 	case "catch":
-		inner, family := s.unwrapParts(s.expr(x.left, env, true), x.pos)
+		inner, family := s.unwrapParts(s.expr(x.left, env, true), x.pos, x, "catch")
 		nested := copyInferScope(env)
 		if x.text != "" {
 			nested[x.text] = namedType("Error")
