@@ -526,10 +526,18 @@ word test-md-round-trip-law()
     _canonicalizes("one\r\n\r\n- a\r\n- b", "crlf input canonicalizes to lf")
     _canonicalizes("```\nplain line\n```", "a code block is already canonical")
 
-    # the documented exclusion: escapable punctuation in a rendered position
-    # escapes on every pass, so neither law can hold — parse never unescapes
-    check.equal(md.render(md.parse("Hello *world*")), "Hello \\*world\\*", "punctuation escapes on the first pass")
-    check.not-equal(md.render(md.parse(md.render(md.parse("Hello *world*")))), md.render(md.parse("Hello *world*")), "escaping is not idempotent")
+    # parsed inline content is Markdown source: render writes a heading's,
+    # a paragraph's, and a table's text back as it came, so punctuation and
+    # inline markup are no exclusion — both laws hold for real prose
+    check.equal(md.render(md.parse("Hello *world*")), "Hello *world*", "emphasis round trips")
+    check.equal(md.render(md.parse(md.render(md.parse("Hello *world*")))), md.render(md.parse("Hello *world*")), "render is idempotent on emphasis")
+
+    let prose-doc = "# Release 1.0, notes\n\nThe team has shipped; see the program below (it works).\n\n## What's new: a_b, `code`, and <tags>\n\nRead [the guide](https://example.com/a_b), then email@example.com.\n\n| name, with | value. |\n| ---------- | ------ |\n| *x*        | [y](z) |\n\nA closing line: \"quoted\", it's 100% done."
+    _round-trips(prose-doc, "prose with punctuation, links, emphasis, code, and tags round trips")
+    # the write-side words keep their contract: data text still escapes
+    check.equal(md.paragraph("a < b & c"), "a \\< b \\& c", "the paragraph word escapes data text")
+    check.equal(md.heading(2, "1. What's new?"), "## 1\\. What\\'s new\\?", "the heading word escapes data text")
+    check.equal(md.table(["a|b"], [["c, d"]]), "| a\\|b  |\n| ----- |\n| c\\, d |", "the table word escapes data text")
 
     # property-style sweep: deterministic composed documents from canonical
     # block fragments, a few hundred cases checked under the equality law

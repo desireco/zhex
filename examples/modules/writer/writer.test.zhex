@@ -45,6 +45,9 @@ word test-edits-and-round-trip()
     _expect-outline-row(promoted, 2, 1, "What moved", "promoted section row")
     let edited = md.replace-block(promoted, 1, md.Block.Paragraph("Quiet systems still move. This draft gathers what one week of watching revealed, and where it moved.")) try
     check.equal(edited.blocks[1], md.Block.Paragraph("Quiet systems still move. This draft gathers what one week of watching revealed, and where it moved."), "the intro paragraph was replaced")
+    let rendered = md.render(edited)
+    check.true(text.contains(rendered, "revealed, and where it moved."), "the replacement sentence renders as written")
+    check.false(text.contains(rendered, "\\"), "the edited draft renders without escapes")
 
     let canonical = "# Title\n\none\ntwo\n\n- a\n- b"
     check.equal(md.render(md.parse(canonical)), canonical, "canonical text round trips")

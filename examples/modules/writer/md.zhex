@@ -106,27 +106,27 @@
 #   md.section-stats is that fold over md.section's slice (Result like
 #   md.section).
 # - CRLF line endings are normalized to LF first,
-#   and inline content is kept verbatim — no unescaping, inline parsing
-#   is a later story.
-# - md.render writes a Doc back through the write-side words above (so
-#   heading and paragraph text escape as they pin; item and quote text is
-#   verbatim, matching the parse) and joins blocks with blank lines,
-#   except that a run of consecutive same-kind items or quotes joins with
-#   single newlines as one list — every parsed list is tight, so a blank
-#   line inside a list is dropped and loose lists tighten on the round
-#   trip; rules render as ---.
+#   and inline content is kept verbatim both ways — no unescaping and no
+#   escaping; inline parsing is a later story.
+# - md.render writes a Doc back as the Markdown it came from: heading,
+#   paragraph, and table-cell text verbatim (parsed inline content is
+#   Markdown source, so a link stays a link), a table in the write side's
+#   padded shape, and blocks joined with blank lines, except that a run
+#   of consecutive same-kind items or quotes joins with single newlines
+#   as one list — every parsed list is tight, so a blank line inside a
+#   list is dropped and loose lists tighten on the round trip; rules
+#   render as ---. The write-side words above are for data, not
+#   Markdown: they keep escaping, so text that is not already Markdown
+#   stays literal.
 # - The round-trip law, pinned in md.test.zhex: render(parse(text)) ==
-#   text holds for canonical text — no escapable ASCII punctuation in
-#   heading, paragraph, or table-cell text (item, quote, and code text
-#   is verbatim and unrestricted), tight lists, and tables already in
-#   the write side's normalized shape. The looser canonicalization law,
+#   text holds for canonical text — tight lists and tables already in
+#   the write side's normalized shape — whatever punctuation or inline
+#   markup its text carries. The looser canonicalization law,
 #   render(parse(render(parse(text)))) == render(parse(text)), holds for
-#   any text whose rendered positions are punctuation-free: one pass
-#   absorbs the shape divergences — loose lists tightening, alignment
-#   markers dropping, cell padding normalizing, CRLF reducing to LF —
-#   after which the equality law holds. Escapable punctuation in a
-#   rendered position escapes on every pass (parse never unescapes), so
-#   it is excluded from both laws; md.test.zhex pins that edge too.
+#   any text: one pass absorbs the shape divergences — loose lists
+#   tightening, alignment markers dropping, cell padding normalizing,
+#   CRLF reducing to LF — after which the equality law holds. Text is
+#   never changed on the way back; only shape is normalized.
 #
 # Export side (md.to-html, md.to-html-page):
 # - Every block kind renders as escaped HTML, blocks joined with single
@@ -182,27 +182,31 @@ word code-block(language: String, lines: List<String>) -> String
         mark + "\n" + text.join(lines, "\n") + "\n" + mark
 
 word table(headers: List<String>, rows: List<List<String>>) -> String
+    var esc-rows: List<List<String>> = list.new()
+    for row in rows
+        list.append(esc-rows, list.map(row, _esc(_)))
+    _table-text(list.map(headers, _esc(_)), esc-rows)
+
+# A table from cells that are already Markdown: parsed cells written back
+# as they came, in the write side's shape.
+word _table-text(headers: List<String>, rows: List<List<String>>) -> String
     let width = list.length(headers)
     # shortcut: strict rows — a row that misses or exceeds the header
     # width is reported by the out-of-range read, upgrade: none.
     for row in rows
         if list.length(row) != width
             let _short-or-long = row[list.length(row)]
-    let esc-headers = list.map(headers, _esc(_))
-    var esc-rows: List<List<String>> = list.new()
-    for row in rows
-        list.append(esc-rows, list.map(row, _esc(_)))
     var widths: List<Int> = list.new()
     for j in range(0, width)
-        var w = text.length(esc-headers[j])
-        for row in esc-rows
+        var w = text.length(headers[j])
+        for row in rows
             if text.length(row[j]) > w
                 w = text.length(row[j])
         list.append(widths, w)
     var lines: List<String> = list.new()
-    list.append(lines, _table-row(esc-headers, widths))
+    list.append(lines, _table-row(headers, widths))
     list.append(lines, _table-separator(widths))
-    for row in esc-rows
+    for row in rows
         list.append(lines, _table-row(row, widths))
     text.join(lines, "\n")
 
@@ -328,7 +332,8 @@ word parse(text: String) -> Doc
     _absorb(blocks, pending)
     Doc(blocks)
 
-## Renders a Doc back to Markdown text through the write-side words.
+## Renders a Doc back as the Markdown it came from: text verbatim, shape
+## normalized. The write-side words are for data text and keep escaping.
 ## > render(Doc([Block.Rule]))
 ## ---
 ## > render(Doc([Block.BulletItem("-", "a", 0), Block.BulletItem("-", "b", 1)]))
@@ -725,15 +730,15 @@ word _check-at(doc: Doc, at: Int) -> Result<Bool, Error>
 word _render-plain(fragments: List<String>, block: Block) -> Unit
     match block
         case Block.Heading(level, text)
-            list.append(fragments, heading(level, text))
+            list.append(fragments, _repeat("#", _clamped(level)) + " " + text)
         case Block.Paragraph(text)
-            list.append(fragments, paragraph(text))
+            list.append(fragments, text)
         case Block.Rule
             list.append(fragments, "---")
         case Block.Code(_fence, info, lines)
             list.append(fragments, code-block(info, lines))
         case Block.Table(header, rows)
-            list.append(fragments, table(header, rows))
+            list.append(fragments, _table-text(header, rows))
         case _
             let _item-kind = ""
 
