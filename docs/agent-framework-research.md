@@ -4,7 +4,7 @@ How existing agent frameworks are built, and what Zhex Agents takes from them. W
 
 The owner's rule for this work: take what serves a simple, effective framework and copy no one.
 
-The brainstorm paused on 2026-12-08 and continues on #278. The three compiler defects found along the way are #274, #276, and #277.
+The brainstorm paused on 2026-12-08 and continues on #278. The three compiler defects found along the way are #274, #276, and #277; all three are fixed, and what each compile target carries was re-measured on 2026-12-11 under "What an agent needs from the language". Two more findings from that day are #284 and #285.
 
 ## How this was read
 
@@ -98,6 +98,12 @@ The rest of the Elixir ecosystem, as reported by the research pass:
 - **Durable means state in storage plus resume from it**, everywhere: Claude's transcripts, OpenAI's `RunState` snapshots ([human in the loop](https://openai.github.io/openai-agents-python/human_in_the_loop/)), LangGraph's checkpoints, and Temporal's event history and replay ([durable execution](https://docs.temporal.io/durable-execution)). None of them is a process that must stay alive.
 - **One task list with a status field is the established minimum.** Codex's `update_plan` keeps steps that are pending, in progress, or completed ([guide](https://developers.openai.com/cookbook/examples/gpt-5/codex_prompting_guide)). Two-level designs exist only where two systems meet: Jido runs each signal from its server's queue through a route and commits the result as one turn, and the [A2A protocol](https://a2a-protocol.org/latest/topics/life-of-a-task/) turns a message into a task.
 
+## Standard Agent Specification
+
+The [Standard Agent Specification](https://standardagentspec.org/) (v0.2.0, MIT) is "an open-source standard for creating portable, composable, domain-specific agents." Its first line is the shape this research keeps arriving at: "Agents are _deterministic_ software that harnesses the non-deterministic results produced by models in pursuit of a desired objective." Its five principles are vendor-agnostic, domain-specific, coupled to a model, composable, and portable. A standard agent is rules, hooks, sub-prompts, sub-agents, the exact provider and model, storage, and code execution, and "Standard agents are invoked by other agents like any other tool call", each in its own isolated thread.
+
+**judgment** — What it says fits a Zhex agent; what it is does not. Agents, prompts, models, tools, and hooks are written in TypeScript and packaged as npm, a runtime must execute TypeScript, and its unit is a thread: two sides of a conversation, each backed by a human, a prompt, or a handler. The owner's ruling is that an agent is a process and not a chat. What to take from it is decided after the jobs are (#278).
+
 ## The owner's sketch against the evidence
 
 The owner's sketch of 2026-12-08: agents are durable, they initialize, they listen for instructions, they keep a queue of queries that becomes a queue of tasks (or a single queue), they do the work, they wind down, they save their state, and they have memory and skills.
@@ -106,7 +112,7 @@ The owner's sketch of 2026-12-08: agents are durable, they initialize, they list
 - **Going further than they do:** the two-level queue. They keep one list; the two-level shape belongs at the boundary between systems.
 - **Needing something that stays running in every existing design:** listening. Eve's channels and schedules assume a server, and Jido's live agent is a process. Jido still keeps a pure layer that needs no process, and leaves starting an agent to the application.
 - **Settled by the owner (2026-12-08):** an agent is a process started from the command line, with no server and no client. You may pass it a prompt, and it can take a stream of text from a pipe. It is not a chat, and nothing has to stay running between runs.
-- **Already expressible in Zhex** (throwaway programs, 2026-12-08): a single queue with a kind per line, a step limit, a memory file, a tool as a record holding a name, a description, and a function, and a save after each step. The programs run in the interpreter and as a native binary, and a run stopped after one step continues from the saved queue. A later variant listens on the terminal, an empty line winding it down. That one runs in the interpreter only: dropping the value of a call that can fail inside a `-> Unit` word breaks the native build, and the WebAssembly build too when that call ends an arm of the word's last `if` (#276).
+- **Already expressible in Zhex** (throwaway programs, 2026-12-08): a single queue with a kind per line, a step limit, a memory file, a tool as a record holding a name, a description, and a function, and a save after each step. The programs run in the interpreter and as a native binary, and a run stopped after one step continues from the saved queue. A later variant listens on the terminal, an empty line winding it down. That one runs in the interpreter only: dropping the value of a call that can fail inside a `-> Unit` word breaks the native build, and the WebAssembly build too when that call ends an arm of the word's last `if` (#276). Both defects are fixed, and the two program shapes build on every target since 2026-12-11.
 
 ## Taking input from the command line
 
@@ -134,20 +140,22 @@ What writing it showed:
 - **The agent cannot tell a pipe from a terminal.** No word says so, and a program that reads input when nothing was piped simply waits. The simple answer is to read only when told to.
 - **Reading a stream to its end costs a dozen lines and four rules:** one failure family per word; a caught read failure cannot be passed to a user word; an early `return` in a fallible word needs `ok()`; and the end of input is read with `error.detail`. The same idiom is in `aoc/2026/input.zhex`. The framework should provide it once.
 - **Audio is a stream of text by the time the agent sees it.** Zhex has no audio words; a transcriber pipes text in.
-- **WebAssembly refuses this program cleanly.** It cannot branch on the end of input yet (#135) and has no `console.fail`.
-- **A third compiler defect, native only.** An early `return ok(value)` in a word whose Result signature is inferred emits Go that does not compile: `cannot use ... zhexrt.Result[zhexrt.Int] as zhexrt.Int value in return statement`. The same word with an explicit `-> Result<Int, ParseError>` signature builds, and so does the word without the early return. Filed as #277.
+- **WebAssembly refused this program cleanly on 2026-12-08**: it could not branch on the end of input (#135) and had no `console.fail`. Re-measured on 2026-12-11: it compiles the same reading of a stream to its end and runs it under wasmtime. `console.fail` is still refused there, so such a program reports a read failure another way.
+- **A third compiler defect, native only.** An early `return ok(value)` in a word whose Result signature is inferred emits Go that does not compile: `cannot use ... zhexrt.Result[zhexrt.Int] as zhexrt.Int value in return statement`. The same word with an explicit `-> Result<Int, ParseError>` signature builds, and so does the word without the early return. Filed as #277 and fixed.
 
 ## What an agent needs from the language
 
-Measured on 2026-12-08 with 23 small programs, one word each.
+Measured on 2026-12-08 with 23 small programs, one word each, and re-measured on 2026-12-11 with eighteen after #274, #276, and #277 shipped.
 
 - **A network request** — missing on every target, and the first prerequisite. On the interpreter and the native target it is an ordinary new word, since they share runtime code. On WebAssembly each host would have to supply it, and none does.
 - **The clock** — `instant.now` and the other temporal words work in the interpreter and are refused by both compiled targets.
 - **Randomness** — no word exists on any target.
 - **Starting another program** — no word exists on any target. It is also a security decision of its own.
-- **JSON** — `json.parse` and `json.encode` work on all three targets. while reading JSON straight into a record (`json.decode`) is refused by the native target.
+- **JSON** — `json.parse` and `json.encode` work on all three targets, while reading JSON straight into a record (`json.decode`) is refused by the native target, and by WebAssembly when the defaults record uses field defaults.
 - **A way to tell a pipe from a terminal** — no word exists on any target.
-- **Reading a stream to its end** — possible in the interpreter today, at the cost described above; refused by WebAssembly, which cannot branch on the end of input (#135).
+- **Reading a stream to its end** — works in the interpreter and on the native target, at the cost described above. WebAssembly compiles it and runs it under wasmtime, as long as the program does not call `console.fail`, which it refuses.
+
+On 2026-12-11 the native target carries everything an agent's spine needs except the network request and the clock. Arguments, a stream read to its end, `console.err`, `console.exit`, and `console.fail`, `env.get` and `env.load`, `error.*` values, the newer text words, `list.insert` and with it the `diff` module, `file.write-bytes`, the `md` module, and a tool kept as a record that holds a function value all compile and run there; `error.set-reporter` and typed `json.decode` are refused. On browser and WASI the same programs are refused one by one with "is not available in this build", except the `md` module, the environment words, a stream read to its end, and the tool record. Two notes from writing them: a word becomes a function value only through a partial, one hole per parameter (`let stub = _stub _, _, _`), and a choice value cannot be compared with `==`.
 
 ## What Zhex Agents takes
 
@@ -169,6 +177,8 @@ Graphs, personas, crews, teams, handoffs, guardrails, tracing backends, session 
 
 ## Open design points
 
+Before all of them, the jobs. Proposed on #278 on 2026-12-11 and awaiting the owner's decision: four kinds by how much the model decides — the filter, the pass, the worker, and the clerk — each with what it needs, and `proof` over Markdown as the first agent.
+
 1. **Access.** The owner's rule is that each agent's access is defined and it can touch only that. Open: what the definition can contain in a first version (folders, tools, the network, commands) and who enforces it: the framework's own words, the operating system, or the WebAssembly host. For background, Claude Code has allowed tools, a permission callback, and a sandbox ([overview](https://platform.claude.com/docs/en/agent-sdk/overview)), Eve has per-tool approval ([tools](https://eve.dev/docs/tools.md)), and the Agent Skills standard has an optional, experimental `allowed-tools` field.
 2. **The input schema of a tool.** Every framework derives it from code; Zhex has no reflection, so a tool has to declare its parameters another way.
 3. **The model call.** No compile target has a network word; this is the first prerequisite.
@@ -186,5 +196,6 @@ Graphs, personas, crews, teams, handoffs, guardrails, tracing backends, session 
 - The smaller Elixir libraries and ReqLLM were read only through their READMEs, and Legion and LangChain for Elixir only through their introductions.
 - LangGraph's default `recursion_limit` of 25 was read from search snippets of its error text, not from the page.
 - The Claude Agent SDK's task tools were named from search snippets, not from the page.
+- The Standard Agent Specification's own pages were not read for this note on 2026-12-11; only its overview page was.
 - Whether Eve has a setup or ready hook: none was found, which does not prove there is none.
 - Skipped by the research passes: LangGraph's prebuilt `create_agent`, AutoGen Core's runtime internals, ADK's multi-agent transfer, CrewAI's CLI internals, and Mastra's workflows.
