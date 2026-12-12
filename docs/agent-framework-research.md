@@ -119,7 +119,39 @@ The owner's sketch of 2026-12-08: agents are durable, they initialize, they list
 - **Settled by the owner (2026-12-08):** an agent is a process started from the command line, with no server and no client. You may pass it a prompt, and it can take a stream of text from a pipe. It is not a chat, and nothing has to stay running between runs.
 - **Already expressible in Zhex** (throwaway programs, 2026-12-08): a single queue with a kind per line, a step limit, a memory file, a tool as a record holding a name, a description, and a function, and a save after each step. The programs run in the interpreter and as a native binary, and a run stopped after one step continues from the saved queue. A later variant listens on the terminal, an empty line winding it down. That one runs in the interpreter only: dropping the value of a call that can fail inside a `-> Unit` word breaks the native build, and the WebAssembly build too when that call ends an arm of the word's last `if` (#276). Both defects are fixed, and the two program shapes build on every target since 2026-12-11.
 - **The owner's sketch of 2026-12-11** (on #278): scenarios that agents run with; state that is the agent's memory, updatable; one mechanism for a one-off job and a permanent agent; lifecycle methods on the compiled agent; and freezing the state so it can continue at any point.
-- **Tested the same day:** a compiled agent with `init`, `tell`, `run`, and `status` as subcommands and one JSON document for its queue and its memory, committed whole after every step. A step killed before its commit leaves nothing behind and the next run runs it again; the same binary serves a one-off job and a permanent agent. 147 lines with the model stubbed, the same output from the interpreter and a native binary. It could not keep its state in a record: the native target refuses typed `json.decode`, so the program walks a `Json` tree by hand.
+- **Tested the same day:** a compiled agent with `init`, `tell`, `run`, and `status` as subcommands and one JSON document for its queue and its memory, committed whole after every step. A step killed before its commit leaves nothing behind and the next run runs it again; the same binary serves a one-off job and a permanent agent. 147 lines with the model stubbed, the same output from the interpreter and a native binary. It could not keep its state in a record: the native target refuses `json.encode` of a record and typed `json.decode` ([#287](https://github.com/desireco/zhex/issues/287)), so the program builds and walks a `Json` tree by hand.
+
+## The storage contract
+
+The owner's statement of 2026-12-11, in the brainstorm on #278: "essentially you keep state of agent in some form of storage so it can always continue". Everything else in the sketch follows from it. The lifecycle methods read and write that storage: start empty, add an input, advance, show it. A one-off job and a permanent agent are the same agent, and differ only in whether the storage is kept. Freezing is nothing extra: a saved state is already frozen, and continuing is loading it.
+
+The statement decides one thing: what the storage promises. A proposal, in four lines, for the owner's decision:
+
+1. **What is stored.** One state, with a version, holding everything the agent needs to continue: its memory and the recent exchange.
+2. **When.** Once per step, written whole, before anything is shown.
+3. **The promise.** Whatever stops the agent — it exits, it crashes, the power goes — the next start finds the state from before the step or after it, never in between.
+4. **How agents reach it.** Through two words, load and commit, never directly. "Some form" then stays open: a file per agent first, because it is the only form a compiled agent can use today, and another form later without touching an agent.
+
+**judgment** — The third line holds for a process crash today and not for a power loss, since no word forces a save to the device ([#290](https://github.com/desireco/zhex/issues/290)). The first needs the typed JSON codec on the native target ([#287](https://github.com/desireco/zhex/issues/287)) and the clock there ([#288](https://github.com/desireco/zhex/issues/288)).
+
+### What compiling buys (2026-12-11)
+
+The stand-in agent compiled with `--target=native` and timed against the interpreter and against a bare process of other runtimes: scratch programs on a Xeon W-2140B with Go 1.27.5, Node 26.13.1, and Bun 1.4.5, the median of 300 runs for a start-up and of 3 to 20 for the rest, peak memory read from the child process itself.
+
+| | compiled agent | interpreted | bare Node | bare Bun |
+| --- | ---: | ---: | ---: | ---: |
+| start-up and `status` | 1.5 ms | 64 ms | 34 ms | 1.1 ms |
+| peak memory | 3.2 MB | 10.9 MB | 44.8 MB | 5.1 MB |
+| the binary | 4.4 MB | 11.1 MB | | |
+
+- Compiling takes 4.0 s on a machine with an empty Go build cache, and 0.1 to 0.4 s after that.
+- **A step costs microseconds.** 1,000 steps, each committing the whole state, take 3 to 4 ms in all, on the RAM-backed `/tmp` and on a disk-backed folder alike, because nothing forces the writes to the device.
+- **Streaming out works today.** A line in and a line out over stdio, `read-line` and `print`: the reply comes 0.1 ms after the line arrives, at about 915,000 lines a second compiled and 244,000 interpreted.
+- **Parsing is not a constraint.** One JSON document of 2.6 MB with 20,000 items parses in 41 ms compiled and 89 ms interpreted. 20,000 streaming events of about 60 bytes parse in 65 ms (310,000 a second) and 254 ms (79,000 a second).
+- **A whole-state commit grows with the memory.** One step takes 2.3 ms with a state of 18 KB, 10 ms with 189 KB, and 93 ms with 1.99 MB, compiled, against 67, 93, and 249 ms interpreted: about 45 ms per MB per step.
+- **Division is the slow arithmetic.** Numeric loops of 5,000,000 passes: adding takes 4 ns a pass compiled and 210 ns interpreted, adding and multiplying 14 ns and 383 ns, dividing and taking the remainder 604 ns and 1,114 ns. Division and remainder go through `math/big`, 43 times a pass with an addition and a multiplication, and compiling gains 2 times there ([#289](https://github.com/desireco/zhex/issues/289)).
+
+**judgment** — Compiling makes an agent cheap, not fast. A step waits seconds on a model, and everything the compiled agent does around that wait is under a millisecond, so compiling buys a start of 1.5 ms and 3.2 MB held. That is enough for an agent to exit after every step and be started again by anything, the strongest form of continuing from a saved state, with a resident agent as the same binary reading lines from stdio. Bun is in the same class (1.1 ms, 5.1 MB), so the margin over JavaScript is against Node. Two consequences for the storage: a state is committed as a change or kept small, since writing it whole costs 45 ms per MB per step; and a step that streamed a partial answer stores it once, when it completes, so a step interrupted mid-stream repeats the request whole. Streaming from the model needs the network word, and that word should deliver the body as it arrives, with a whole response as the same word joined into one text.
 
 ## Taking input from the command line
 
@@ -158,11 +190,12 @@ Measured on 2026-12-08 with 23 small programs, one word each, and re-measured on
 - **The clock** — `instant.now` and the other temporal words work in the interpreter and are refused by both compiled targets.
 - **Randomness** — no word exists on any target.
 - **Starting another program** — no word exists on any target. It is also a security decision of its own.
-- **JSON** — `json.parse` and `json.encode` work on all three targets, while reading JSON straight into a record (`json.decode`) is refused by the native target, and by WebAssembly when the defaults record uses field defaults.
+- **JSON** — `json.parse` and `json.encode` of a `Json` tree work on all three targets. The typed codec does not reach the native target in either direction: `json.encode` of a record and `json.decode` into one are both refused there ([#287](https://github.com/desireco/zhex/issues/287)), and WebAssembly refuses a decode whose defaults record uses field defaults.
+- **A way to force a save to the device** — no word on any target calls the operating system's sync, so a saved state survives a process crash and not a power loss ([#290](https://github.com/desireco/zhex/issues/290), a proposal).
 - **A way to tell a pipe from a terminal** — no word exists on any target.
 - **Reading a stream to its end** — works in the interpreter and on the native target, at the cost described above. WebAssembly compiles it and runs it under wasmtime, as long as the program does not call `console.fail`, which it refuses.
 
-On 2026-12-11 the native target carries everything an agent's spine needs except the network request and the clock. Arguments, a stream read to its end, `console.err`, `console.exit`, and `console.fail`, `env.get` and `env.load`, `error.*` values, the newer text words, `list.insert` and with it the `diff` module, `file.write-bytes`, the `md` module, and a tool kept as a record that holds a function value all compile and run there; `error.set-reporter` and typed `json.decode` are refused. On browser and WASI the same programs are refused one by one with "is not available in this build", except the `md` module, the environment words, a stream read to its end, and the tool record. Two notes from writing them: a word becomes a function value only through a partial, one hole per parameter (`let stub = _stub _, _, _`), and a choice value cannot be compared with `==`.
+On 2026-12-11 the native target carries everything an agent's spine needs except the network request and the clock. Arguments, a stream read to its end, `console.err`, `console.exit`, and `console.fail`, `env.get` and `env.load`, `error.*` values, the newer text words, `list.insert` and with it the `diff` module, `file.write-bytes`, the `md` module, and a tool kept as a record that holds a function value all compile and run there; `error.set-reporter`, `json.encode` of a record, and typed `json.decode` are refused. On browser and WASI the same programs are refused one by one with "is not available in this build", except the `md` module, the environment words, a stream read to its end, and the tool record. Two notes from writing them: a word becomes a function value only through a partial, one hole per parameter (`let stub = _stub _, _, _`), and a choice value cannot be compared with `==`.
 
 ## What Zhex Agents takes
 
@@ -184,7 +217,7 @@ Graphs, personas, crews, teams, handoffs, guardrails, tracing backends, session 
 
 ## Open design points
 
-Before all of them, the owner's sketch of 2026-12-11 on #278: scenarios that agents run with, state that is the agent's memory, lifecycle methods on the compiled agent, and freezing the state to continue at any point. Open from it: what a scenario is, whether the agent's history is part of the frozen state, and which lifecycle methods a compiled agent has. A proposal of four kinds of jobs — the filter, the pass, the worker, and the clerk — was set aside as the starting point.
+Before all of them, the owner's sketch of 2026-12-11 on #278: scenarios that agents run with, state that is the agent's memory, lifecycle methods on the compiled agent, and freezing the state to continue at any point. Its core, in the owner's words of the same day, is that the agent's state is kept in some form of storage so it can always continue: see [the storage contract](#the-storage-contract). Open from the sketch: what a scenario is, whether the agent's history is part of the state, and which lifecycle methods a compiled agent has. A proposal of four kinds of jobs — the filter, the pass, the worker, and the clerk — was set aside as the starting point.
 
 1. **Access.** The owner's rule is that each agent's access is defined and it can touch only that. Open: what the definition can contain in a first version (folders, tools, the network, commands) and who enforces it: the framework's own words, the operating system, or the WebAssembly host. For background, Claude Code has allowed tools, a permission callback, and a sandbox ([overview](https://platform.claude.com/docs/en/agent-sdk/overview)), Eve has per-tool approval ([tools](https://eve.dev/docs/tools.md)), and the Agent Skills standard has an optional, experimental `allowed-tools` field.
 2. **The input schema of a tool.** Every framework derives it from code; Zhex has no reflection, so a tool has to declare its parameters another way.
@@ -193,7 +226,7 @@ Before all of them, the owner's sketch of 2026-12-11 on #278: scenarios that age
 5. **Which model API comes first.**
 6. **Whether tools are Zhex words only, or also shell commands.**
 7. **Effects inside a step.** In the test programs a step writes its memory line itself, before the queue is saved, so a step that dies in between repeats that line. Harmless for a note. Jido's answer is to return effects as data and perform them after the commit, which is the upgrade when an effect is more than a note.
-8. **The format of saved state.** Plain text lines work on every target, which is what the test programs use. A record saved as JSON needs typed `json.decode`, which the native target refuses. Jido stops when a checkpoint's code has changed; records with default fields would give a missing field a value instead.
+8. **The format of saved state.** Plain text lines work on every target, which is what the test programs use. A record saved as JSON needs the typed codec, which the native target refuses in both directions ([#287](https://github.com/desireco/zhex/issues/287)). Jido stops when a checkpoint's code has changed; records with default fields would give a missing field a value instead.
 
 ## Not checked
 
