@@ -22,7 +22,7 @@ func TestLeanLaws(t *testing.T) {
 	}
 	project := t.TempDir()
 	guide := readLawFixture(t, "../../site/src/content/docs/laws.md")
-	for _, name := range []string{"abs-law.zhex", "count-law.zhex", "counts.zhex", "record-law.zhex", "record-limits.zhex", "record-option-law.zhex", "AbsProof.lean", "CountProof.lean", "RecordProof.lean", "RecordOptionProof.lean"} {
+	for _, name := range []string{"abs-law.zhex", "count-law.zhex", "counts.zhex", "record-law.zhex", "record-limits.zhex", "record-option-law.zhex", "shift-law.zhex", "AbsProof.lean", "CountProof.lean", "RecordProof.lean", "RecordOptionProof.lean"} {
 		fixture := readLawFixture(t, filepath.Join(library, "examples", name))
 		if strings.HasSuffix(name, ".zhex") && !strings.Contains(guide, "```zhex\n"+fixture+"```") {
 			t.Fatalf("website guide does not show the checked %s example", name)

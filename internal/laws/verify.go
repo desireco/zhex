@@ -41,14 +41,34 @@ type VerifyOptions struct {
 }
 
 // LawReport records the outcome of checking or exporting a single law.
+// Status is "verified" (the proof checked), "rejected" (the proof pipeline
+// ran and the proof did not check), "exported" (model printed, no proof
+// given), or "failed" (the law could not run to a verdict). Expect and
+// Mismatch are filled only in project mode, from the manifest's "expect".
 type LawReport struct {
 	Name      string   `json:"name,omitempty"`
 	Target    string   `json:"target"`
 	Toolchain string   `json:"toolchain,omitempty"`
 	Status    string   `json:"status"`
+	Expect    string   `json:"expect,omitempty"`
+	Mismatch  bool     `json:"mismatch,omitempty"`
 	Axioms    []string `json:"axioms,omitempty"`
 	Artifacts string   `json:"artifacts,omitempty"`
 	Error     string   `json:"error,omitempty"`
+}
+
+// metExpectation reports whether a law's outcome satisfies the manifest's
+// expectation. "verified" and "rejected" are verdicts; any other status is
+// a tool failure no expectation can cover.
+func metExpectation(status, expect string) bool {
+	switch status {
+	case "verified":
+		return expect == "holds"
+	case "rejected":
+		return expect == "rejected"
+	default:
+		return false
+	}
 }
 
 func loadLibrary(library string) (toolchain string, semantics []byte, err error) {
@@ -137,6 +157,11 @@ func VerifyLaw(library, proof, model, target string, opts VerifyOptions, output,
 		if err := RunLean(lean, work, diagnostics, "-o", name+".olean", name+".lean"); err != nil {
 			err = fmt.Errorf("laws: checking %s.lean: %w", name, err)
 			rep.Error = err.Error()
+			// A proof that does not compile has not checked; the model is
+			// generated from checked source, so its failure is the tool's.
+			if name == "Proof" {
+				rep.Status = "rejected"
+			}
 			return rep, err
 		}
 	}
@@ -145,6 +170,7 @@ func VerifyLaw(library, proof, model, target string, opts VerifyOptions, output,
 	var checkLog bytes.Buffer
 	if err := RunLean(lean, work, io.MultiWriter(diagnostics, &checkLog), "--run", "Check.lean"); err != nil {
 		err = fmt.Errorf("laws: checking proof: %w\n%s", err, strings.TrimSpace(checkLog.String()))
+		rep.Status = "rejected"
 		rep.Error = err.Error()
 		return rep, err
 	}

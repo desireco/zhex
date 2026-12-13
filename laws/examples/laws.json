@@ -7,6 +7,15 @@
       "requires": "clamp-requires",
       "expects": "clamp-expects",
       "proof": "CountProof.lean"
+    },
+    {
+      "name": "shift-right-floors",
+      "source": "shift-law.zhex",
+      "word": "half-shift",
+      "requires": "half-requires",
+      "expects": "half-expects",
+      "proof": "ShiftProof.lean",
+      "expect": "rejected"
     }
   ]
 }

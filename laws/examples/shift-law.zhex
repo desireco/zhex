@@ -1,0 +1,8 @@
+word half-shift(n: Int) -> Int
+    int.shift-right(n, 1)
+
+word half-requires(n: Int) -> Bool
+    true
+
+word half-expects(n: Int, answer: Int) -> Bool
+    answer == n / 2

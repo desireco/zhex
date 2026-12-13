@@ -117,4 +117,7 @@ end ZhexLawProof
 	if report.Verified != 1 || report.Failed != 0 || len(report.Laws) != 1 || report.Laws[0].Name != "identity" {
 		t.Fatalf("unexpected report: %+v", report)
 	}
+	if report.Laws[0].Expect != "holds" || report.Laws[0].Mismatch {
+		t.Fatalf("the unstated expectation must read as holds: %+v", report.Laws[0])
+	}
 }

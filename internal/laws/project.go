@@ -16,20 +16,29 @@ import (
 	"zhex/internal/lang"
 )
 
-// ProjectLaw describes one entry in a laws.json manifest.
+// ProjectLaw describes one entry in a laws.json manifest. Expect is "" for
+// the default, or "holds"/"rejected" as validated by ReadProject.
 type ProjectLaw struct {
 	Name, Source, Proof string
+	Expect              string
 	Selected            lang.Law
 }
 
-// ProjectReport summarizes verification across a laws.json manifest.
+// ProjectReport summarizes verification across a laws.json manifest. Verified
+// and Rejected count laws that reached those verdicts, Failed counts laws the
+// tool could not run to a verdict, and Mismatched counts laws whose outcome
+// differed from their expectation.
 type ProjectReport struct {
-	Laws     []LawReport `json:"laws"`
-	Verified int         `json:"verified"`
-	Failed   int         `json:"failed"`
+	Laws       []LawReport `json:"laws"`
+	Verified   int         `json:"verified"`
+	Rejected   int         `json:"rejected,omitempty"`
+	Failed     int         `json:"failed"`
+	Mismatched int         `json:"mismatched,omitempty"`
 }
 
-// RunProject checks every law listed in a laws.json manifest.
+// RunProject checks every law listed in a laws.json manifest against its
+// expectation: a proof that should hold must hold, and one marked "rejected"
+// must be rejected. Green means the whole suite still replays.
 func RunProject(path, library string, opts VerifyOptions, output, diagnostics io.Writer) error {
 	laws, err := ReadProject(path)
 	if err != nil {
@@ -44,17 +53,48 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 		var result bytes.Buffer
 		rep, err := RunLaw(law.Source, law.Selected, library, law.Proof, innerOpts, &result, diagnostics)
 		rep.Name = law.Name
-		summary.Laws = append(summary.Laws, rep)
-		if err != nil {
-			summary.Failed++
-			failures = append(failures, fmt.Errorf("law %q: %w", law.Name, err))
-			continue
+		rep.Expect = law.Expect
+		if rep.Expect == "" {
+			rep.Expect = "holds"
 		}
-		summary.Verified++
-		if opts.Report != "json" {
-			if _, err := fmt.Fprintf(output, "Law %q: %s", law.Name, result.String()); err != nil {
-				return err
+		rep.Mismatch = !metExpectation(rep.Status, rep.Expect)
+		switch rep.Status {
+		case "verified":
+			summary.Verified++
+		case "rejected":
+			summary.Rejected++
+			if !rep.Mismatch {
+				err = nil // the manifest asked for this rejection; the reason stays in the report
 			}
+		}
+		summary.Laws = append(summary.Laws, rep)
+		if opts.Report != "json" {
+			if rep.Mismatch && (rep.Status == "verified" || rep.Status == "rejected") {
+				fmt.Fprintf(output, "FAIL %s: expected %s, got %s\n", law.Name, rep.Expect, outcomeWord(rep.Status))
+			}
+			if result.Len() > 0 {
+				if _, err := fmt.Fprintf(output, "Law %q: %s", law.Name, result.String()); err != nil {
+					return err
+				}
+			} else if !rep.Mismatch && rep.Status == "rejected" {
+				if _, err := fmt.Fprintf(output, "Law %q: rejected as expected\n", law.Name); err != nil {
+					return err
+				}
+			}
+		}
+		if err != nil {
+			if rep.Status != "rejected" {
+				summary.Failed++
+				failures = append(failures, fmt.Errorf("law %q: %w", law.Name, err))
+				continue
+			}
+			// A rejected proof is a verdict, not a tool failure: when the
+			// expectation did not ask for it, the mismatch names the gap, and
+			// the checker's reason stays in the diagnostics.
+			err = nil
+		}
+		if rep.Mismatch {
+			failures = append(failures, fmt.Errorf("law %q: expected %s, got %s", law.Name, rep.Expect, outcomeWord(rep.Status)))
 		}
 	}
 	if opts.Report == "json" {
@@ -68,7 +108,23 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 		return nil
 	}
 	if len(failures) > 0 {
+		mismatched := 0
+		for _, rep := range summary.Laws {
+			if rep.Mismatch {
+				mismatched++
+			}
+		}
+		fmt.Fprintf(output, "%d of %d project laws not as expected:\n", mismatched, len(laws))
+		for _, rep := range summary.Laws {
+			if rep.Mismatch {
+				fmt.Fprintf(output, "  %s\n", rep.Name)
+			}
+		}
 		return errors.Join(failures...)
+	}
+	if summary.Rejected > 0 {
+		_, err = fmt.Fprintf(output, "%d of %d project laws as expected\n", len(laws), len(laws))
+		return err
 	}
 	if len(laws) == 1 {
 		_, err = fmt.Fprintln(output, "Verified 1 project law")
@@ -76,6 +132,17 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 	}
 	_, err = fmt.Fprintf(output, "Verified %d project laws\n", len(laws))
 	return err
+}
+
+// outcomeWord names a verdict the way the manifest's expectation does.
+func outcomeWord(status string) string {
+	if status == "verified" {
+		return "holds"
+	}
+	if status == "rejected" {
+		return "rejected"
+	}
+	return "failed"
 }
 
 // ReadProject parses and validates a laws.json manifest.
@@ -118,7 +185,7 @@ func ReadProject(path string) ([]ProjectLaw, error) {
 
 func readProjectLaw(data []byte, directory string) (ProjectLaw, error) {
 	var law ProjectLaw
-	object, err := manifestObject(data, "law", "name", "source", "word", "requires", "expects", "proof")
+	object, err := manifestObject(data, "law", "name", "source", "word", "requires", "expects", "proof", "expect")
 	if err != nil {
 		return law, err
 	}
@@ -137,6 +204,17 @@ func readProjectLaw(data []byte, directory string) (ProjectLaw, error) {
 		if err := json.Unmarshal(object[field.name], field.value); err != nil || strings.TrimSpace(*field.value) == "" {
 			return law, fmt.Errorf("field %q must be a non-empty string", field.name)
 		}
+	}
+	if raw, ok := object["expect"]; ok {
+		var expect string
+		trimmed := ""
+		if err := json.Unmarshal(raw, &expect); err == nil {
+			trimmed = strings.TrimSpace(expect)
+		}
+		if trimmed != "holds" && trimmed != "rejected" {
+			return law, fmt.Errorf(`field "expect" must be "holds" or "rejected"`)
+		}
+		law.Expect = trimmed
 	}
 	if strings.TrimSpace(law.Name) != law.Name || strings.ContainsFunc(law.Name, unicode.IsControl) {
 		return law, fmt.Errorf("law name %q must have no surrounding space or control characters", law.Name)

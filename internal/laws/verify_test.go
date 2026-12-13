@@ -13,6 +13,25 @@ import (
 	"time"
 )
 
+func TestMetExpectation(t *testing.T) {
+	for _, tc := range []struct {
+		status, expect string
+		met            bool
+	}{
+		{"verified", "holds", true},
+		{"verified", "rejected", false},
+		{"rejected", "rejected", true},
+		{"rejected", "holds", false},
+		{"failed", "holds", false},
+		{"failed", "rejected", false},
+		{"exported", "holds", false},
+	} {
+		if got := metExpectation(tc.status, tc.expect); got != tc.met {
+			t.Fatalf("metExpectation(%q, %q) = %v, want %v", tc.status, tc.expect, got, tc.met)
+		}
+	}
+}
+
 func TestParseProofAxioms(t *testing.T) {
 	for _, tc := range []struct {
 		name, log string
