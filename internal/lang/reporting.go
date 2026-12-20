@@ -14,7 +14,7 @@ const (
 	TraceCount TraceMode = "count" // aggregate counts only; emit summary at exit
 )
 
-// RunOptions configures optional tracing, profiling, arguments, and reporting for one run.
+// RunOptions configures optional tracing, profiling, and arguments for one run.
 type RunOptions struct {
 	Trace             io.Writer
 	TraceMode         TraceMode

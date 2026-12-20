@@ -310,7 +310,6 @@ var genericTypeNames = map[string]bool{
 	"Array":  true,
 	"Map":    true,
 	"Set":    true,
-	"Stack":  true,
 	"Option": true,
 	"Result": true,
 }
@@ -866,20 +865,11 @@ func (p *parser) wholeExpression() *expression {
 	if x.kind == "name" && p.bareArgumentStart() && p.current().pos.line == x.end.line && p.current().pos.column > x.end.column {
 		x.kind = "call"
 		x.args = p.bareArguments()
-		var caught *expression
 		last := x.args[len(x.args)-1]
 		x.end = last.end
-		guard := (*expression)(nil)
 		if p.at("try") {
 			t := p.take()
-			guard = &expression{pos: t.pos, end: t.end}
-		}
-		if guard != nil {
-			x = p.checkDepth(&expression{kind: "try", pos: guard.pos, end: guard.end, left: p.checkDepth(x)})
-		}
-		if caught != nil {
-			caught.left = x
-			return p.checkDepth(caught)
+			x = p.checkDepth(&expression{kind: "try", pos: t.pos, end: t.end, left: p.checkDepth(x)})
 		}
 		return p.checkDepth(x)
 	}
