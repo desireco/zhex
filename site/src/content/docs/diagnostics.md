@@ -31,7 +31,7 @@ A file the command itself cannot read is reported the same way. `zhex run missin
 
 Line and column are `0`: nothing was checked. `zhex doctests`, `zhex test`, and `zhex bench` report a program, test, doctest, or input file they cannot read under the same code, and a `--profile=pprof=<path>` output file that cannot be created reports `output-unwritable`. Without `--report=json` these print the operating system's line alone, as before.
 
-The same catalog ships inside the binary: `zhex errors` lists every code with its one-line meaning, `zhex errors <code>` prints the full entry with its learn URL (an unknown code suggests the closest and exits nonzero), and `zhex errors --json` emits the whole catalog as `[{code, text, url}]`.
+The same catalog ships inside the binary: `zhex errors` lists every code with its one-line meaning, `zhex errors <code>` prints the full entry with its learn URL (an unknown code suggests the closest and exits nonzero), and `zhex errors --json` emits the whole catalog as `[{code, text, url}]`. The generated repair workflow is also available as an installable [agent skill](agent-skills.html).
 
 ## Trace a run
 

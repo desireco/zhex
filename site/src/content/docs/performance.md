@@ -5,7 +5,7 @@ section: Tools
 order: 125
 ---
 
-Zhex treats performance as an observable report, never a diagnostic: profiling, heartbeats, trace summaries, and cost notes never change a program's exit code and add zero cost when off. Every mode ships a machine-readable JSON form alongside its human table.
+Zhex treats performance as an observable report, never a diagnostic: profiling, heartbeats, trace summaries, and cost notes never change a program's exit code and add zero cost when off. Every mode ships a machine-readable JSON form alongside its human table. This workflow is also packaged as an installable [agent skill](agent-skills.html).
 
 ## Profile a run (`--profile`)
 

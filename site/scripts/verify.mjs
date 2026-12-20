@@ -207,6 +207,12 @@ for (const file of (await readdir('../_site/docs')).filter(f => f.endsWith('.htm
   const line = `- [${title}](https://desireco.github.io${BASE}/docs/${slug}.md): ${description}`;
   assert(llmsIndex.includes(line), `llms-index.txt lists ${slug} with its title, description, and markdown link`);
 }
+// #305: the agent-skills page advertises the install command and links each
+// canonical skill source without duplicating it.
+const agentSkills = await read('docs/agent-skills.html');
+for (const marker of ['npx skills add desireco/zhex', 'zhex-diagnostics', 'zhex-performance', 'skills/diagnostics/SKILL.md', 'skills/performance/SKILL.md']) {
+  assert(agentSkills.includes(marker), `agent-skills page carries ${marker}`);
+}
 const search = JSON.parse(await read('search-index.json'));
 const docPages = (await readdir('../_site/docs')).filter(f => f.endsWith('.html'));
 assert.equal(search.length, docPages.length, 'search index covers every docs page');
