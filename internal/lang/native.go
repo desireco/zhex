@@ -2278,7 +2278,7 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "list.map":
 		need(2)
 		return fmt.Sprintf("zhexrt.ListMap(%s, %s)", args[0], args[1])
-	case "list.filter", "list.select":
+	case "list.filter":
 		need(2)
 		return fmt.Sprintf("zhexrt.ListFilter(%s, %s)", args[0], args[1])
 	case "list.fold":
@@ -2308,6 +2308,36 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			return fmt.Sprintf("zhexrt.ListSortByString(%s, %s)", args[0], args[1])
 		}
 		return fmt.Sprintf("zhexrt.ListSortByInt(%s, %s)", args[0], args[1])
+	case "list.concat":
+		need(1)
+		return fmt.Sprintf("zhexrt.ListConcat(%s, %s)", pos, args[0])
+	case "list.append-all":
+		need(2)
+		return fmt.Sprintf("zhexrt.ListAppendAll(%s, %s, %s)", pos, args[0], args[1])
+	case "list.reverse":
+		need(1)
+		return fmt.Sprintf("zhexrt.ListReverse(%s)", args[0])
+	case "list.remove-at":
+		need(2)
+		return fmt.Sprintf("zhexrt.ListRemoveAt(%s, %s, %s)", pos, args[0], args[1])
+	case "list.unique":
+		need(1)
+		if x.inputType == "List<String>" {
+			return fmt.Sprintf("zhexrt.ListUniqueStrings(%s)", args[0])
+		}
+		return fmt.Sprintf("zhexrt.ListUniqueInts(%s)", args[0])
+	case "list.map-indexed":
+		need(2)
+		return fmt.Sprintf("zhexrt.ListMapIndexed(%s, %s)", args[0], args[1])
+	case "list.zip-with":
+		need(3)
+		return fmt.Sprintf("zhexrt.ListZipWith(%s, %s, %s)", args[0], args[1], args[2])
+	case "list.sort-with":
+		need(2)
+		return fmt.Sprintf("zhexrt.ListSortWith(%s, %s)", args[0], args[1])
+	case "list.try-map":
+		need(2)
+		return fmt.Sprintf("zhexrt.ListTryMap(%s, %s)", args[0], args[1])
 
 	// map words
 	case "map.length":

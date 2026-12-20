@@ -2317,11 +2317,6 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.line("call " + watListFilter(watSpecOf(in)))
-	case "list.select":
-		_, in, _ := collectionInner(x.inputType)
-		e.expr(x.args[0])
-		e.expr(x.args[1])
-		e.line("call " + watListSelect(watSpecOf(in)))
 	case "list.fold":
 		if _, stepResult, _ := functionTypeParts(x.args[2].typ); isUnitValue(stepResult) {
 			watFence(x.pos, "callbacks with Unit results") // no void row (§3a)
@@ -2357,6 +2352,60 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.line("call " + watListSortBy(watSpecOf(in), watSpecOf(key)))
+	case "list.concat":
+		_, inner, _ := collectionInner(x.typ)
+		e.expr(x.args[0])
+		e.line("call " + watListConcat(watSpecOf(inner)))
+	case "list.append-all":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watListAppendAll(watSpecOf(inner)))
+	case "list.reverse":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.line("call " + watListReverse(watSpecOf(inner)))
+	case "list.remove-at":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watListRemoveAt(watSpecOf(inner)))
+	case "list.unique":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.line("call " + watListUnique(watSpecOf(inner)))
+	case "list.map-indexed":
+		if _, cbResult, _ := functionTypeParts(x.args[1].typ); isUnitValue(cbResult) {
+			watFence(x.pos, "callbacks with Unit results")
+		}
+		_, in, _ := collectionInner(x.inputType)
+		_, out, _ := collectionInner(x.typ)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watListMapIndexed(watSpecOf(in), watSpecOf(out)))
+	case "list.zip-with":
+		if _, cbResult, _ := functionTypeParts(x.args[2].typ); isUnitValue(cbResult) {
+			watFence(x.pos, "callbacks with Unit results")
+		}
+		_, inA, _ := collectionInner(x.args[0].typ)
+		_, inB, _ := collectionInner(x.args[1].typ)
+		_, out, _ := collectionInner(x.typ)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.expr(x.args[2])
+		e.line("call " + watListZipWith(watSpecOf(inA), watSpecOf(inB), watSpecOf(out)))
+	case "list.sort-with":
+		_, in, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watListSortWith(watSpecOf(in)))
+	case "list.try-map":
+		_, in, _ := collectionInner(x.inputType)
+		innerResult, _ := resultInner(x.typ)
+		_, out, _ := collectionInner(innerResult)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watListTryMap(watSpecOf(in), watSpecOf(out)))
 	case "array.select":
 		_, in, _ := collectionInner(x.inputType)
 		e.expr(x.args[0])

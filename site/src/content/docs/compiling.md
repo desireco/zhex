@@ -72,7 +72,7 @@ hint: install it — cargo install wasm-tools (rustup), pacman -S wasm-tools (Ar
 
 ## What compiles today
 
-Most of the [examples corpus](../examples.html) compiles to WebAssembly: words and recursion, flows, collections, text work, JSON trees, XML decode, buffers, files, and reading input. Some constructs are not compiled yet — dates and time zones beyond `duration.` words, console arguments and exits, `error.*` inspection other than `error.message` and `error.detail`, word parameter and record field defaults, generic choices, and a few checked collection forms.
+Most of the [examples corpus](../examples.html) compiles to WebAssembly: words and recursion, flows, collections, text work, JSON trees, XML decode, buffers, files, and reading input. Some constructs are not compiled yet — dates and time zones beyond `duration.` words, console arguments and exits, `error.*` inspection other than `error.message` and `error.detail`, word parameter and record field defaults, generic choices, and a few checked collection forms. List management Phase A's plain/total words and `list.try-map` compile; the checked `try`/`catch` forms of `list.concat`, `list.append-all`, and `list.remove-at` (like `list.append`/`list.insert`) are fenced with `not-available-in-build`.
 
 WebAssembly programs use 64-bit integers by design — WebAssembly has no wider integer type. A literal beyond the signed 64-bit range refuses with the `not-available-in-build` diagnostic below, and computed arithmetic past the bound reports `integer overflow`, while `zhex run` and the native target compute the same program at the interpreter's full 128-bit width.
 

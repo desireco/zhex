@@ -99,7 +99,7 @@ It flags four patterns:
 - **Nested loops (`loop-depth`)**: loops nested 3 or more levels deep with calls in the innermost body.
 - **Linear scans in loops (`linear-in-loop`)**: `list.contains`, `list.find`, `list.any`, `list.all`, `text.index-of`, or `text.contains` inside a loop.
 - **Allocation idioms (`single-char-slice`, `alloc-in-loop`)**: `text.slice(x, i, i + 1)` (suggesting `text.code-at`) and `list.slice` inside loops.
-- **Per-element partials (`partial-per-element`)**: a partial `_` passed to `list.map`, `list.filter`, `list.select`, `list.fold`, `list.find`, `list.any`, `list.all`, or `list.sort-by`.
+- **Per-element partials (`partial-per-element`)**: a partial `_` passed to `list.map`, `list.filter`, `list.fold`, `list.find`, `list.any`, `list.all`, `list.sort-by`, `list.try-map`, `list.map-indexed`, `list.zip-with`, or `list.sort-with`.
 
 ## Performance-oriented standard library words
 

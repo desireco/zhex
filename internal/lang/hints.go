@@ -15,9 +15,18 @@ func suggestHint(name string, candidates []string) string {
 	return ""
 }
 
+// retiredWordHints names the replacement for a removed word whose spelling is
+// too far from the replacement for the edit-distance suggestion to find it.
+var retiredWordHints = map[string]string{
+	"list.select": "list.filter",
+}
+
 // suggestWordHint is suggestHint for word calls, plus one more rule: a bare
 // name may spell a used module's importable word — gcd suggests math.gcd.
 func suggestWordHint(name string, candidates []string) string {
+	if replacement, ok := retiredWordHints[name]; ok {
+		return fmt.Sprintf("did you mean %q?", replacement)
+	}
 	if hint := suggestHint(name, candidates); hint != "" {
 		return hint
 	}

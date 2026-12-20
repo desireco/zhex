@@ -6,170 +6,6 @@ import (
 	"testing"
 )
 
-func TestListSelectKeepsMatchingElementsUnmodified(t *testing.T) {
-	source := `word even(n: Int) -> Bool
-    n % 2 == 0
-let values = [3, 1, 4, 1, 5, 9, 2, 6]
-let kept = list.select(values, even(_))
-print(list.length(kept))
-print(kept[0])
-print(kept[1])
-print(kept[2])
-print(kept[0] == values[2])
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "3\n4\n2\n6\ntrue\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestListSelectEmptyAllFalseAllTrue(t *testing.T) {
-	source := `word always(n: Int) -> Bool
-    true
-word never(n: Int) -> Bool
-    false
-let values = [1, 2, 3]
-let empty: List<Int> = list.new()
-print(list.length(list.select(empty, always(_))))
-print(list.length(list.select(values, never(_))))
-let copy = list.select(values, always(_))
-print(list.length(copy))
-list.append(copy, 4)
-print(list.length(values))
-print(copy[3])
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "0\n0\n3\n3\n4\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestListSelectFreshOuterListWithSharedElements(t *testing.T) {
-	source := `word same(values: List<Int>) -> Bool
-    true
-let inner = [1, 2]
-let outer = [inner]
-let kept = list.select(outer, same(_))
-list.append(inner, 3)
-print(list.length(kept[0]))
-list.append(kept, [4])
-print(list.length(outer))
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "3\n1\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestListSelectVisitsEveryElementLeftToRight(t *testing.T) {
-	source := `word noisy(n: Int) -> Bool
-    print(n)
-    false
-print(list.length(list.select([3, 1, 2], noisy(_))))
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "3\n1\n2\n0\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestListSelectHoldsTraversalGuard(t *testing.T) {
-	source := `word push-onto(values: List<Int>, n: Int) -> Bool
-    list.append(values, n)
-    true
-let values = [1, 2]
-let predicate = push-onto(values, _)
-let kept = list.select(values, predicate)
-`
-	var out bytes.Buffer
-	err := Run("test.zhex", source, strings.NewReader(""), &out)
-	if d, ok := err.(*diagnostic); !ok || d.code != CodeCollectionIterating {
-		t.Fatalf("expected collection-iterating, got %v", err)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("ran effects before failing: %q", out.String())
-	}
-}
-
-func TestListSelectCallbackFailureKeepsEarlierEffects(t *testing.T) {
-	source := `word fail-second(n: Int) -> Bool
-    print(n)
-    n / (n - 1) == 0
-let kept = list.select([1, 2], fail-second(_))
-`
-	var out bytes.Buffer
-	err := Run("test.zhex", source, strings.NewReader(""), &out)
-	if d, ok := err.(*diagnostic); !ok || d.code != CodeDivisionZero {
-		t.Fatalf("expected division by zero, got %v", err)
-	}
-	if out.String() != "1\n" {
-		t.Fatalf("earlier effects lost: %q", out.String())
-	}
-}
-
-func TestListSelectAcceptsBuiltinPartialsAndFlows(t *testing.T) {
-	source := `let names = ["Ada", "Grace", "Alan"]
-let a-names = list.select(names, text.starts-with(_, "A"))
-print(list.length(a-names))
-print(a-names[1])
-flow names
-    list.select(text.starts-with(_, "A"))
-    text.join(", ")
-    print
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "2\nAlan\nAda, Alan\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestSelectAcceptsModulePredicates(t *testing.T) {
-	files := map[string]string{"math.zhex": "word even(n: Int) -> Bool\n    n % 2 == 0\nword first-is-even(row: List<Int>) -> Bool\n    even(row[0])\n"}
-	program, err := CompileModules("main.zhex", "use math\nlet g = array.new([2, 2], 0)\nprint(list.length(list.select([1, 2, 3], math.even(_))))\nprint(array.length(array.select(g, math.first-is-even(_))))\n", mapResolver(files))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := program.Run(strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "1\n4\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestListSelectInfersOmittedSignatures(t *testing.T) {
-	source := `word even(n: Int) -> Bool
-    n % 2 == 0
-word evens(values)
-    list.select(values, even(_))
-print(list.length(evens([1, 2, 3, 4])))
-print(evens([10])[0])
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "2\n10\n" {
-		t.Fatal(out.String())
-	}
-}
-
 func TestArraySelectKeepsMatchingRowsUnmodified(t *testing.T) {
 	source := `word first-is-big(row: List<Int>) -> Bool
     row[0] > 1
@@ -369,21 +205,31 @@ print(array.length(big-rows(grid)))
 	}
 }
 
-func TestSelectRejectsWrongTypesBeforeEffects(t *testing.T) {
+func TestArraySelectAcceptsModulePredicates(t *testing.T) {
+	files := map[string]string{"math.zhex": "word first-is-even(row: List<Int>) -> Bool\n    row[0] % 2 == 0\n"}
+	program, err := CompileModules("main.zhex", "use math\nlet g = array.new([2, 2], 0)\nprint(array.length(array.select(g, math.first-is-even(_))))\n", mapResolver(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := program.Run(strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "4\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestArraySelectRejectsWrongTypesBeforeEffects(t *testing.T) {
 	grid := "let g = array.new([1, 2], 0)\n"
 	cases := []struct {
 		source  string
 		message string
 	}{
-		{"let x = list.select(5, 2)\n", "list.select requires a List"},
-		{"let x = list.select([1], 2)\n", "argument 2 of list.select requires type (Int) -> Bool, found Int"},
-		{"let x = list.select([1])\n", "list.select requires 2 arguments, found 1"},
 		{grid + "let x = array.select(5, 2)\n", "array.select requires an Array"},
 		{grid + "let x = array.select(g)\n", "array.select requires 2 arguments, found 1"},
 		{grid + "let x = array.select(g, 2)\n", "argument 2 of array.select requires type (List<Int>) -> Bool, found Int"},
 		{grid + "let x = array.select(g, even-rows(_))\n" + "word even-rows(n: Int) -> Bool\n    n % 2 == 0\n", "incompatible inferred types"},
-		{"word double(n: Int) -> Int\n    n + n\nlet x = list.select([1], double(_))\n", "incompatible inferred types"},
-		{"word parse(raw: String) -> Result<Int, Error>\n    ok(text.to-int(raw) try)\nlet x = list.select([\"1\"], parse(_))\n", "incompatible inferred types"},
 		{"word parse(raw: String) -> Result<Int, Error>\n    ok(text.to-int(raw) try)\nlet s = array.new([1, 2], \"x\")\nlet x = array.select(s, parse(_))\n", "incompatible inferred types"},
 	}
 	for _, tc := range cases {

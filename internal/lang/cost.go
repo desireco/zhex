@@ -34,14 +34,17 @@ var linearBuiltins = map[string]bool{
 }
 
 var higherOrderListBuiltins = map[string]bool{
-	"list.map":     true,
-	"list.filter":  true,
-	"list.select":  true,
-	"list.fold":    true,
-	"list.find":    true,
-	"list.any":     true,
-	"list.all":     true,
-	"list.sort-by": true,
+	"list.map":         true,
+	"list.filter":      true,
+	"list.fold":        true,
+	"list.find":        true,
+	"list.any":         true,
+	"list.all":         true,
+	"list.sort-by":     true,
+	"list.try-map":     true,
+	"list.map-indexed": true,
+	"list.zip-with":    true,
+	"list.sort-with":   true,
 }
 
 // CostNotes inspects a checked program and returns static structural cost

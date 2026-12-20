@@ -69,7 +69,7 @@ var hostWords = []string{
 	"json.decode", "json.encode", "json.parse", "xml.decode",
 	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
-	"list.new", "list.length", "list.append", "list.map", "list.filter", "list.select", "list.fold", "list.find", "list.any", "list.all", "list.contains", "list.sort", "list.sort-by", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
@@ -1604,9 +1604,22 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if x.text == "list.insert" && i == 2 && len(args) > 0 {
 				_, expected, _ = collectionInner(args[0])
 			}
-			if (x.text == "list.filter" || x.text == "list.select" || x.text == "list.find" || x.text == "list.any" || x.text == "list.all") && i == 1 && len(args) > 0 {
+			if (x.text == "list.filter" || x.text == "list.find" || x.text == "list.any" || x.text == "list.all") && i == 1 && len(args) > 0 {
 				if _, inner, ok := collectionInner(args[0]); ok {
 					expected = functionType([]valueType{inner}, boolType)
+				}
+			}
+			if x.text == "list.concat" && i == 0 {
+				if kind, _, ok := collectionInner(c.expected); ok && kind == "List" {
+					expected = valueType("List<" + string(c.expected) + ">")
+				}
+			}
+			if x.text == "list.append-all" && i == 1 && len(args) > 0 {
+				expected = args[0]
+			}
+			if x.text == "list.sort-with" && i == 1 && len(args) > 0 {
+				if _, inner, ok := collectionInner(args[0]); ok {
+					expected = functionType([]valueType{inner, inner}, intType)
 				}
 			}
 			if x.text == "array.select" && i == 1 && len(args) > 0 {
@@ -2206,7 +2219,60 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				return "", errorAt(x.pos, CodeArgumentType, "list.length requires a List")
 			}
 			params, result = args, intType
-		case "list.map", "list.filter", "list.select", "list.fold", "list.find", "list.any", "list.all":
+		case "list.concat":
+			if len(args) != 1 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.concat requires 1 argument, found %d", len(args))
+			}
+			kind, outer, ok := collectionInner(args[0])
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.concat requires a List of Lists")
+			}
+			innerKind, element, ok := collectionInner(outer)
+			if !ok || innerKind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.concat requires a List of Lists")
+			}
+			params, result = args, valueType("Result<List<"+string(element)+">, Error>")
+		case "list.append-all":
+			if len(args) != 2 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.append-all requires 2 arguments, found %d", len(args))
+			}
+			kind, inner, ok := collectionInner(args[0])
+			kind2, inner2, ok2 := collectionInner(args[1])
+			if !ok || kind != "List" || !ok2 || kind2 != "List" || inner != inner2 {
+				return "", errorAt(x.pos, CodeArgumentType, "list.append-all requires two Lists with the same element type")
+			}
+			if inner == errorType && x.args[1].binding != nil && x.args[1].binding.errorFamily != "" && x.args[1].binding.errorFamily != "Error" {
+				return "", errorAt(x.pos, CodeArgumentType, "convert concrete errors with error.wrap before storing them")
+			}
+			params, result = args, valueType("Result<"+string(args[0])+", Error>")
+		case "list.reverse":
+			if len(args) != 1 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.reverse requires 1 argument, found %d", len(args))
+			}
+			kind, _, ok := collectionInner(args[0])
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.reverse requires a List")
+			}
+			params, result = args, args[0]
+		case "list.remove-at":
+			if len(args) != 2 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.remove-at requires 2 arguments, found %d", len(args))
+			}
+			kind, _, ok := collectionInner(args[0])
+			if !ok || kind != "List" || args[1] != intType {
+				return "", errorAt(x.pos, CodeArgumentType, "list.remove-at requires a List and an Int index")
+			}
+			params, result = args, valueType("Result<"+string(args[0])+", Error>")
+		case "list.unique":
+			if len(args) != 1 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.unique requires 1 argument, found %d", len(args))
+			}
+			kind, inner, ok := collectionInner(args[0])
+			if !ok || kind != "List" || (inner != intType && inner != stringType) {
+				return "", valueError(x.pos, x.args[0], CodeArgumentType, fmt.Sprintf("list.unique requires a List<Int> or List<String>, found %s", args[0]), "test other element types with list.any and a predicate, or use a set", x.args[0])
+			}
+			params, result = args, args[0]
+		case "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all":
 			count := 2
 			if x.text == "list.fold" {
 				count = 3
@@ -2230,11 +2296,11 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 					return "", errorAt(x.pos, CodeUnhandledResult, "a Result cannot be returned from a callback")
 				}
 				params, result = args, valueType("List<"+string(callbackResult)+">")
-			case "list.filter", "list.select", "list.find", "list.any", "list.all":
+			case "list.filter", "list.find", "list.any", "list.all":
 				predicate := functionType([]valueType{inner}, boolType)
 				params = []valueType{args[0], predicate}
 				switch x.text {
-				case "list.filter", "list.select":
+				case "list.filter":
 					result = args[0]
 				case "list.find":
 					result = valueType("Option<" + string(inner) + ">")
@@ -2248,6 +2314,56 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 				params = []valueType{args[0], args[1], functionType([]valueType{args[1], inner}, args[1])}
 				result = args[1]
 			}
+		case "list.map-indexed":
+			if len(args) != 2 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.map-indexed requires 2 arguments, found %d", len(args))
+			}
+			kind, inner, ok := collectionInner(args[0])
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.map-indexed requires a List")
+			}
+			callbackArgs, callbackResult, callable := functionTypeParts(args[1])
+			if !callable || len(callbackArgs) != 2 || callbackArgs[0] != intType || callbackArgs[1] != inner {
+				return "", valueError(x.pos, x.args[1], CodeArgumentType, fmt.Sprintf("argument 2 of list.map-indexed requires a transform from (Int, %s), found %s", inner, args[1]), "", x.args[1])
+			}
+			if isResult(callbackResult) {
+				return "", errorAt(x.pos, CodeUnhandledResult, "a Result cannot be returned from a callback")
+			}
+			params, result = args, valueType("List<"+string(callbackResult)+">")
+		case "list.zip-with":
+			if len(args) != 3 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.zip-with requires 3 arguments, found %d", len(args))
+			}
+			kindA, innerA, okA := collectionInner(args[0])
+			kindB, innerB, okB := collectionInner(args[1])
+			if !okA || kindA != "List" || !okB || kindB != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.zip-with requires two Lists and a combiner")
+			}
+			callbackArgs, callbackResult, callable := functionTypeParts(args[2])
+			if !callable || len(callbackArgs) != 2 || callbackArgs[0] != innerA || callbackArgs[1] != innerB {
+				return "", valueError(x.pos, x.args[2], CodeArgumentType, fmt.Sprintf("argument 3 of list.zip-with requires a combiner from (%s, %s), found %s", innerA, innerB, args[2]), "", x.args[2])
+			}
+			if isResult(callbackResult) {
+				return "", errorAt(x.pos, CodeUnhandledResult, "a Result cannot be returned from a callback")
+			}
+			params, result = args, valueType("List<"+string(callbackResult)+">")
+		case "list.try-map":
+			if len(args) != 2 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.try-map requires 2 arguments, found %d", len(args))
+			}
+			kind, inner, ok := collectionInner(args[0])
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.try-map requires a List")
+			}
+			callbackArgs, callbackResult, callable := functionTypeParts(args[1])
+			if !callable || len(callbackArgs) != 1 || callbackArgs[0] != inner {
+				return "", valueError(x.pos, x.args[1], CodeArgumentType, fmt.Sprintf("argument 2 of list.try-map requires a transform from %s, found %s", inner, args[1]), "", x.args[1])
+			}
+			mapped, family, isRes := resultParts(callbackResult)
+			if !isRes || family != "Error" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.try-map requires a transform returning Result<U, Error>, found %s", callbackResult)
+			}
+			params, result = args, valueType("Result<List<"+string(mapped)+">, Error>")
 		case "list.contains":
 			if len(args) != 2 {
 				return "", errorAt(x.pos, CodeArgumentCount, "list.contains requires 2 arguments, found %d", len(args))
@@ -2321,6 +2437,25 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			}
 			if callbackResult != intType && callbackResult != stringType {
 				return "", errorAt(x.pos, CodeArgumentType, "list.sort-by key must return Int or String, found %s", callbackResult)
+			}
+			params, result = args, args[0]
+		case "list.sort-with":
+			if len(args) != 2 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.sort-with requires 2 arguments, found %d", len(args))
+			}
+			kind, inner, ok := collectionInner(args[0])
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.sort-with requires a List")
+			}
+			callbackArgs, callbackResult, callable := functionTypeParts(args[1])
+			if !callable || len(callbackArgs) != 2 || callbackArgs[0] != inner || callbackArgs[1] != inner {
+				return "", valueError(x.pos, x.args[1], CodeArgumentType, fmt.Sprintf("list.sort-with requires a comparator from (%s, %s), found %s", inner, inner, args[1]), "", x.args[1])
+			}
+			if isResult(callbackResult) {
+				return "", errorAt(x.pos, CodeUnhandledResult, "a Result cannot be returned from a callback")
+			}
+			if callbackResult != intType {
+				return "", errorAt(x.pos, CodeArgumentType, "list.sort-with comparator must return Int, found %s", callbackResult)
 			}
 			params, result = args, args[0]
 		case "ok":

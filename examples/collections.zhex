@@ -1,8 +1,16 @@
-# Lists grow by append; select keeps the elements a predicate accepts; arrays are rectangular, select whole rows, and keep overlapping values on resize.
+# Lists grow by append (except remove-at); filter keeps the elements a predicate accepts; arrays are rectangular, select whole rows, and keep overlapping values on resize.
 word short(name: String) -> Bool
     text.length(name) < 5
 word big-first(row: List<Int>) -> Bool
     row[0] > 1
+word compare(a: Int, b: Int) -> Int
+    a - b
+word label(index: Int, name: String) -> String
+    int.to-string(index) + ":" + name
+word join-pair(name: String, n: Int) -> String
+    name + "=" + int.to-string(n)
+word parse-field(raw: String) -> Result<Int, Error>
+    ok(text.to-int(raw) try)
 
 let names: List<String> = ["Ada", "Grace"]
 list.append(names, "Lin")
@@ -21,9 +29,35 @@ for index, name in names
         print(error.code(problem))
         alias
 
-let short-names = list.select(names, short(_))
+let short-names = list.filter(names, short(_))
 print(list.length(short-names))
 print(short-names[1])
+
+let merged = list.concat([names, ["Maya"]])
+print(list.length(merged))
+let extended = list.append-all([1, 2], [3, 4])
+print(list.length(extended))
+let reordered = list.reverse([1, 2, 3])
+print(reordered[0])
+let trimmed = [10, 20, 30]
+list.remove-at(trimmed, -1)
+print(list.length(trimmed))
+let deduped = list.unique([2, 1, 2])
+print(list.length(deduped))
+let ranked = list.sort-with([3, 1, 2], compare(_, _))
+print(ranked[0])
+let indexed = list.map-indexed(["a", "b"], label(_, _))
+print(indexed[1])
+let zipped = list.zip-with(["x", "y"], [1, 2], join-pair(_, _))
+print(zipped[0])
+let parsed = list.try-map(["1", "2"], parse-field(_)) try
+print(list.length(parsed))
+let refused = list.try-map(["1", "x"], parse-field(_))
+let fallback = refused catch problem
+    print(error.code(problem))
+    let empty: List<Int> = list.new()
+    empty
+print(list.length(fallback))
 
 let grid: Array<Int> = array.new([2, 3], 0)
 grid[0, 0] = 1

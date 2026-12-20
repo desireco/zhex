@@ -1,0 +1,104 @@
+# Phase A plain/total list words and list.try-map in the compiled subset.
+word label(i: Int, name: String) -> String
+    int.to-string(i) + ":" + name
+word pair(a: String, b: Int) -> String
+    a + ":" + int.to-string(b)
+word desc(a: Int, b: Int) -> Int
+    b - a
+word by-parity(a: Int, b: Int) -> Int
+    (a % 2) - (b % 2)
+word by-length(a: String, b: String) -> Int
+    text.length(a) - text.length(b)
+word parse(s: String) -> Result<Int, Error>
+    ok(text.to-int(s) try)
+word noisy-parse(s: String) -> Result<Int, Error>
+    print(s)
+    ok(text.to-int(s) try)
+
+let merged = list.concat([[1, 2], [], [3]])
+print(list.length(merged))
+print(merged[0])
+print(merged[2])
+let names: List<String> = ["a", "b"]
+let joined = list.concat([names, ["c"]])
+print(list.length(joined))
+print(joined[2])
+let empty-outer: List<Int> = list.concat([])
+print(list.length(empty-outer))
+
+let xs = [1]
+let same = list.append-all(xs, [2, 3])
+list.append(same, 4)
+print(list.length(xs))
+print(xs[3])
+let alias = [5, 6]
+list.append-all(alias, alias)
+print(list.length(alias))
+print(alias[3])
+let none: List<Int> = list.new()
+list.append-all(xs, none)
+print(list.length(xs))
+
+let reversed = list.reverse([1, 2, 3])
+print(reversed[0])
+print(reversed[2])
+let reversed-words = list.reverse(["a", "b"])
+print(reversed-words[0])
+let empty-rev: List<Int> = list.new()
+print(list.length(list.reverse(empty-rev)))
+
+let trimmed = [10, 20, 30]
+let same-list = list.remove-at(trimmed, -1)
+print(list.length(trimmed))
+print(same-list[1])
+list.remove-at(trimmed, 0)
+print(trimmed[0])
+
+let uniq = list.unique([2, 1, 2, 3, 1])
+print(list.length(uniq))
+print(uniq[0])
+print(uniq[1])
+print(uniq[2])
+let uniq-words = list.unique(["b", "a", "b", "c", "a"])
+print(list.length(uniq-words))
+print(uniq-words[0])
+print(uniq-words[2])
+
+let indexed = list.map-indexed(["a", "b"], label(_, _))
+print(indexed[0])
+print(indexed[1])
+
+let zipped = list.zip-with(["a", "b", "c"], [1, 2], pair(_, _))
+print(list.length(zipped))
+print(zipped[0])
+print(zipped[1])
+let no-names: List<String> = list.new()
+let empty-ints: List<Int> = list.new()
+print(list.length(list.zip-with(no-names, empty-ints, pair(_, _))))
+
+let sorted = list.sort-with([4, 1, 2, 3], by-parity(_, _))
+print(sorted[0])
+print(sorted[1])
+print(sorted[2])
+print(sorted[3])
+let ranked = list.sort-with(["ccc", "a", "bb", "dd"], by-length(_, _))
+print(ranked[0])
+print(ranked[2])
+print(ranked[3])
+let desc-sorted = list.sort-with([1, 3, 2], desc(_, _))
+print(desc-sorted[0])
+print(desc-sorted[2])
+let one = list.sort-with([9], desc(_, _))
+print(one[0])
+
+let parsed = list.try-map(["1", "2"], parse(_)) try
+print(list.length(parsed))
+print(parsed[1])
+let empty-strings: List<String> = list.new()
+print(list.length(list.try-map(empty-strings, parse(_)) try))
+let failed = list.try-map(["1", "x", "3"], noisy-parse(_))
+let fallback = failed catch problem
+    print("caught")
+    let empty: List<Int> = list.new()
+    empty
+print(list.length(fallback))

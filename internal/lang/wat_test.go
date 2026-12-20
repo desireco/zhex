@@ -1180,6 +1180,74 @@ print(inc(5))
 	}
 }
 
+func TestWatListDataWords(t *testing.T) {
+	wat := watOf(t, `
+let merged = list.concat([[1], [2, 3]])
+print(list.length(merged))
+let xs = [1, 2]
+list.append-all(xs, [3])
+list.remove-at(xs, -1)
+print(list.length(xs))
+print(list.reverse(xs)[0])
+print(list.unique([2, 1, 2])[1])
+`)
+	for _, want := range []string{
+		"call $zhex_list_concat_i64",
+		"call $zhex_list_append_all_i64",
+		"call $zhex_list_remove_at_i64",
+		"call $zhex_list_reverse_i64",
+		"call $zhex_list_unique_i64",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestWatCheckedListWordsStayFenced(t *testing.T) {
+	for _, tc := range []struct{ name, source, want string }{
+		{"concat", "let xs = list.concat([[1]]) try\n", "checked list.concat is not available in this build"},
+		{"append-all", "let xs = [1]\nlist.append-all(xs, [2]) try\n", "checked list.append-all is not available in this build"},
+		{"remove-at", "let xs = [1]\nlist.remove-at(xs, 0) try\n", "checked list.remove-at is not available in this build"},
+	} {
+		_, err := CompileWat("repl", tc.source, nil, WatSkinBrowser)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: wanted %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
+func TestWatListCallbackWords(t *testing.T) {
+	wat := watOf(t, `
+word tag(i: Int, n: Int) -> String
+    int.to-string(i) + ":" + int.to-string(n)
+word add(a: Int, b: Int) -> Int
+    a + b
+word cmp(a: Int, b: Int) -> Int
+    a - b
+word parse(s: String) -> Result<Int, Error>
+    ok(text.to-int(s) try)
+let indexed = list.map-indexed([7, 8], tag(_, _))
+print(indexed[0])
+let zipped = list.zip-with([1, 2, 3], [10, 20], add(_, _))
+print(list.length(zipped))
+let sorted = list.sort-with([3, 1, 2], cmp(_, _))
+print(sorted[0])
+let parsed = list.try-map(["1", "2"], parse(_)) try
+print(list.length(parsed))
+`)
+	for _, want := range []string{
+		"call $zhex_list_map_indexed_i64_ref",
+		"call $zhex_list_zip_with_i64_i64_i64",
+		"call $zhex_list_sort_with_i64",
+		"call $zhex_list_try_map_ref_i64",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 func TestWatCallbackWordsEmitHelpers(t *testing.T) {
 	wat := watOf(t, `
 word big(n: Int) -> Bool
@@ -1187,7 +1255,7 @@ word big(n: Int) -> Bool
 
 let numbers = [1, 2, 3, 4]
 let evens = list.filter(numbers, big(_))
-let picked = list.select(numbers, big(_))
+let picked = list.filter(numbers, big(_))
 match list.find(numbers, big(_))
     case Option.Some(n)
         print(n)
@@ -1198,7 +1266,6 @@ print(list.all(numbers, big(_)))
 `)
 	for _, want := range []string{
 		"call " + watListFilter(watSpecI64),
-		"call " + watListSelect(watSpecI64),
 		"call " + watListFind(watSpecI64),
 		"call " + watListAny(watSpecI64),
 		"call " + watListAll(watSpecI64),

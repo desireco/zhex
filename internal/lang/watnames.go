@@ -74,18 +74,27 @@ const (
 )
 
 // Prelude helper names per specialization; X ∈ {i64, i32, ref}.
-func watArrType(s watSpec) string     { return "$zhex_arr_" + string(s) }
-func watListType(s watSpec) string    { return "$zhex_list_" + string(s) }
-func watArrayType(s watSpec) string   { return "$zhex_array_" + string(s) }
-func watSomeType(s watSpec) string    { return "$zhex_some_" + string(s) }
-func watListNew(s watSpec) string     { return "$zhex_list_new_" + string(s) }
-func watListAppend(s watSpec) string  { return "$zhex_list_append_" + string(s) }
-func watListLength(s watSpec) string  { return "$zhex_list_length_" + string(s) }
-func watListGet(s watSpec) string     { return "$zhex_list_get_" + string(s) }
-func watListSet(s watSpec) string     { return "$zhex_list_set_" + string(s) }
-func watListFirst(s watSpec) string   { return "$zhex_list_first_" + string(s) }
-func watListLast(s watSpec) string    { return "$zhex_list_last_" + string(s) }
-func watListSlice(s watSpec) string   { return "$zhex_list_slice_" + string(s) }
+func watArrType(s watSpec) string    { return "$zhex_arr_" + string(s) }
+func watListType(s watSpec) string   { return "$zhex_list_" + string(s) }
+func watArrayType(s watSpec) string  { return "$zhex_array_" + string(s) }
+func watSomeType(s watSpec) string   { return "$zhex_some_" + string(s) }
+func watListNew(s watSpec) string    { return "$zhex_list_new_" + string(s) }
+func watListAppend(s watSpec) string { return "$zhex_list_append_" + string(s) }
+func watListLength(s watSpec) string { return "$zhex_list_length_" + string(s) }
+func watListGet(s watSpec) string    { return "$zhex_list_get_" + string(s) }
+func watListSet(s watSpec) string    { return "$zhex_list_set_" + string(s) }
+func watListFirst(s watSpec) string  { return "$zhex_list_first_" + string(s) }
+func watListLast(s watSpec) string   { return "$zhex_list_last_" + string(s) }
+func watListSlice(s watSpec) string  { return "$zhex_list_slice_" + string(s) }
+func watListConcat(s watSpec) string { return "$zhex_list_concat_" + string(s) }
+func watListAppendAll(s watSpec) string {
+	return "$zhex_list_append_all_" + string(s)
+}
+func watListRemoveAt(s watSpec) string {
+	return "$zhex_list_remove_at_" + string(s)
+}
+func watListReverse(s watSpec) string { return "$zhex_list_reverse_" + string(s) }
+func watListUnique(s watSpec) string  { return "$zhex_list_unique_" + string(s) }
 func watArrayNew(s watSpec) string    { return "$zhex_array_new_" + string(s) }
 func watArrayGet(s watSpec) string    { return "$zhex_array_get_" + string(s) }
 func watArraySet(s watSpec) string    { return "$zhex_array_set_" + string(s) }

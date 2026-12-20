@@ -26,7 +26,8 @@ var watPreludeM2 = watM2Types +
 	watM2Text +
 	watM2Maps +
 	watM2ClosureTypes +
-	watM2Callbacks
+	watM2Callbacks +
+	watPreludeM5
 
 // watM2Types: the §2b err value, §3 map structs (key repr × value repr,
 // plus the per-entry $next chain array a chained hash needs), §4 closure
@@ -3237,46 +3238,6 @@ const watM2Callbacks = `
   (local.set $out (struct.new $zhex_list_i64 (local.get $fin) (local.get $w) (i32.const 0)))
   (ref.as_non_null (local.get $out)))
 
-(func $zhex_list_select_i64 (param $src (ref $zhex_list_i64)) (param $clo (ref $zhex_closure)) (result (ref $zhex_list_i64))
-  (local $items (ref null $zhex_arr_i64))
-  (local $n i32)
-  (local $i i32)
-  (local $w i32)
-  (local $arr (ref null $zhex_arr_i64))
-  (local $fin (ref null $zhex_arr_i64))
-  (local $out (ref null $zhex_list_i64))
-(struct.set $zhex_list_i64 $active (local.get $src)
-    (i32.add (struct.get $zhex_list_i64 $active (local.get $src)) (i32.const 1)))
-  (local.set $items (struct.get $zhex_list_i64 $items (local.get $src)))
-  (local.set $n (struct.get $zhex_list_i64 $len (local.get $src)))
-  (local.set $arr (array.new_default $zhex_arr_i64 (local.get $n)))
-  (block $filtered
-    (loop $filter
-      (br_if $filtered (i32.ge_u (local.get $i) (local.get $n)))
-      (if (local.get $clo)
-          (array.get $zhex_arr_i64 (local.get $items) (local.get $i))
-          (local.get $clo)
-          (struct.get $zhex_closure $fn)
-          (ref.cast (ref $zhex_clo_i64_r_i32))
-          (call_ref $zhex_clo_i64_r_i32)
-        (then
-          (array.set $zhex_arr_i64 (local.get $arr) (local.get $w) (array.get $zhex_arr_i64 (local.get $items) (local.get $i)))
-          (local.set $w (i32.add (local.get $w) (i32.const 1)))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $filter)))
-(struct.set $zhex_list_i64 $active (local.get $src)
-    (i32.sub (struct.get $zhex_list_i64 $active (local.get $src)) (i32.const 1)))
-  (local.set $fin (array.new_default $zhex_arr_i64 (local.get $w)))
-  (local.set $i (i32.const 0))
-  (block $shrunk
-    (loop $shrink
-      (br_if $shrunk (i32.ge_u (local.get $i) (local.get $w)))
-      (array.set $zhex_arr_i64 (local.get $fin) (local.get $i) (array.get $zhex_arr_i64 (local.get $arr) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $shrink)))
-  (local.set $out (struct.new $zhex_list_i64 (local.get $fin) (local.get $w) (i32.const 0)))
-  (ref.as_non_null (local.get $out)))
-
 (func $zhex_list_fold_i64_i64 (param $src (ref $zhex_list_i64)) (param $acc i64) (param $clo (ref $zhex_closure)) (result i64)
   (local $items (ref null $zhex_arr_i64))
   (local $n i32)
@@ -3480,46 +3441,6 @@ const watM2Callbacks = `
   (local.set $out (struct.new $zhex_list_i32 (local.get $fin) (local.get $w) (i32.const 0)))
   (ref.as_non_null (local.get $out)))
 
-(func $zhex_list_select_i32 (param $src (ref $zhex_list_i32)) (param $clo (ref $zhex_closure)) (result (ref $zhex_list_i32))
-  (local $items (ref null $zhex_arr_i32))
-  (local $n i32)
-  (local $i i32)
-  (local $w i32)
-  (local $arr (ref null $zhex_arr_i32))
-  (local $fin (ref null $zhex_arr_i32))
-  (local $out (ref null $zhex_list_i32))
-(struct.set $zhex_list_i32 $active (local.get $src)
-    (i32.add (struct.get $zhex_list_i32 $active (local.get $src)) (i32.const 1)))
-  (local.set $items (struct.get $zhex_list_i32 $items (local.get $src)))
-  (local.set $n (struct.get $zhex_list_i32 $len (local.get $src)))
-  (local.set $arr (array.new_default $zhex_arr_i32 (local.get $n)))
-  (block $filtered
-    (loop $filter
-      (br_if $filtered (i32.ge_u (local.get $i) (local.get $n)))
-      (if (local.get $clo)
-          (array.get $zhex_arr_i32 (local.get $items) (local.get $i))
-          (local.get $clo)
-          (struct.get $zhex_closure $fn)
-          (ref.cast (ref $zhex_clo_i32_r_i32))
-          (call_ref $zhex_clo_i32_r_i32)
-        (then
-          (array.set $zhex_arr_i32 (local.get $arr) (local.get $w) (array.get $zhex_arr_i32 (local.get $items) (local.get $i)))
-          (local.set $w (i32.add (local.get $w) (i32.const 1)))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $filter)))
-(struct.set $zhex_list_i32 $active (local.get $src)
-    (i32.sub (struct.get $zhex_list_i32 $active (local.get $src)) (i32.const 1)))
-  (local.set $fin (array.new_default $zhex_arr_i32 (local.get $w)))
-  (local.set $i (i32.const 0))
-  (block $shrunk
-    (loop $shrink
-      (br_if $shrunk (i32.ge_u (local.get $i) (local.get $w)))
-      (array.set $zhex_arr_i32 (local.get $fin) (local.get $i) (array.get $zhex_arr_i32 (local.get $arr) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $shrink)))
-  (local.set $out (struct.new $zhex_list_i32 (local.get $fin) (local.get $w) (i32.const 0)))
-  (ref.as_non_null (local.get $out)))
-
 (func $zhex_list_fold_i32_i64 (param $src (ref $zhex_list_i32)) (param $acc i64) (param $clo (ref $zhex_closure)) (result i64)
   (local $items (ref null $zhex_arr_i32))
   (local $n i32)
@@ -3684,46 +3605,6 @@ const watM2Callbacks = `
   (local.get $res))
 
 (func $zhex_list_filter_ref (param $src (ref $zhex_list_ref)) (param $clo (ref $zhex_closure)) (result (ref $zhex_list_ref))
-  (local $items (ref null $zhex_arr_ref))
-  (local $n i32)
-  (local $i i32)
-  (local $w i32)
-  (local $arr (ref null $zhex_arr_ref))
-  (local $fin (ref null $zhex_arr_ref))
-  (local $out (ref null $zhex_list_ref))
-(struct.set $zhex_list_ref $active (local.get $src)
-    (i32.add (struct.get $zhex_list_ref $active (local.get $src)) (i32.const 1)))
-  (local.set $items (struct.get $zhex_list_ref $items (local.get $src)))
-  (local.set $n (struct.get $zhex_list_ref $len (local.get $src)))
-  (local.set $arr (array.new_default $zhex_arr_ref (local.get $n)))
-  (block $filtered
-    (loop $filter
-      (br_if $filtered (i32.ge_u (local.get $i) (local.get $n)))
-      (if (local.get $clo)
-          (array.get $zhex_arr_ref (local.get $items) (local.get $i))
-          (local.get $clo)
-          (struct.get $zhex_closure $fn)
-          (ref.cast (ref $zhex_clo_ref_r_i32))
-          (call_ref $zhex_clo_ref_r_i32)
-        (then
-          (array.set $zhex_arr_ref (local.get $arr) (local.get $w) (array.get $zhex_arr_ref (local.get $items) (local.get $i)))
-          (local.set $w (i32.add (local.get $w) (i32.const 1)))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $filter)))
-(struct.set $zhex_list_ref $active (local.get $src)
-    (i32.sub (struct.get $zhex_list_ref $active (local.get $src)) (i32.const 1)))
-  (local.set $fin (array.new_default $zhex_arr_ref (local.get $w)))
-  (local.set $i (i32.const 0))
-  (block $shrunk
-    (loop $shrink
-      (br_if $shrunk (i32.ge_u (local.get $i) (local.get $w)))
-      (array.set $zhex_arr_ref (local.get $fin) (local.get $i) (array.get $zhex_arr_ref (local.get $arr) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $shrink)))
-  (local.set $out (struct.new $zhex_list_ref (local.get $fin) (local.get $w) (i32.const 0)))
-  (ref.as_non_null (local.get $out)))
-
-(func $zhex_list_select_ref (param $src (ref $zhex_list_ref)) (param $clo (ref $zhex_closure)) (result (ref $zhex_list_ref))
   (local $items (ref null $zhex_arr_ref))
   (local $n i32)
   (local $i i32)

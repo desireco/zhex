@@ -525,6 +525,167 @@ func sortBy[T, K any](items []T, keys []K, less func(a, b K) bool) *List[T] {
 	return &List[T]{Items: sorted}
 }
 
+// ListConcat flattens one level of lists in source order. The limit is
+// checked from lengths before allocating.
+func ListConcat[T any](pos Pos, lists *List[*List[T]]) Result[*List[T]] {
+	total := 0
+	for _, inner := range lists.Items {
+		if len(inner.Items) > MaxElements-total {
+			return collectionFailure[*List[T]](pos, "collection-limit", "list.concat", "list exceeds element limit", nil)
+		}
+		total += len(inner.Items)
+	}
+	items := make([]T, 0, total)
+	for _, inner := range lists.Items {
+		items = append(items, inner.Items...)
+	}
+	return Ok(&List[T]{Items: items})
+}
+
+// ListAppendAll appends a snapshot of items onto l after the guard and
+// limit prechecks; self-alias is safe.
+func ListAppendAll[T any](pos Pos, l *List[T], items *List[T]) Result[*List[T]] {
+	if l.Active > 0 {
+		return collectionFailure[*List[T]](pos, "collection-iterating", "list.append-all", "collection is being iterated", nil)
+	}
+	if len(items.Items) > MaxElements-len(l.Items) {
+		return collectionFailure[*List[T]](pos, "collection-limit", "list.append-all", "list exceeds element limit", nil)
+	}
+	snapshot := append([]T(nil), items.Items...)
+	l.Items = append(l.Items, snapshot...)
+	return Ok(l)
+}
+
+// ListRemoveAt removes the element at index (negative counts from the end)
+// after the guard and range prechecks; failures leave l unchanged.
+func ListRemoveAt[T any](pos Pos, l *List[T], index Int) Result[*List[T]] {
+	if l.Active > 0 {
+		return collectionFailure[*List[T]](pos, "collection-iterating", "list.remove-at", "collection is being iterated", nil)
+	}
+	fail := func() Result[*List[T]] {
+		return collectionFailure[*List[T]](pos, "list-range", "list.remove-at", "list index is out of range", map[string]string{"index": Str(index), "length": strconv.Itoa(len(l.Items))})
+	}
+	if !index.Fits64() {
+		return fail()
+	}
+	at := index.AsInt64()
+	if at < 0 {
+		at += int64(len(l.Items))
+	}
+	if at < 0 || at >= int64(len(l.Items)) {
+		return fail()
+	}
+	l.Items = append(l.Items[:at], l.Items[at+1:]...)
+	return Ok(l)
+}
+
+// ListReverse returns a fresh reversed copy sharing elements.
+func ListReverse[T any](l *List[T]) *List[T] {
+	items := make([]T, len(l.Items))
+	for i, item := range l.Items {
+		items[len(l.Items)-1-i] = item
+	}
+	return &List[T]{Items: items}
+}
+
+// ListUniqueInts keeps the first occurrence of each Int in source order.
+func ListUniqueInts(l *List[Int]) *List[Int] {
+	items := make([]Int, 0, len(l.Items))
+	for _, item := range l.Items {
+		seen := false
+		for _, kept := range items {
+			if Cmp(item, kept) == 0 {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			items = append(items, item)
+		}
+	}
+	return &List[Int]{Items: items}
+}
+
+// ListUniqueStrings keeps the first occurrence of each String in source order.
+func ListUniqueStrings(l *List[string]) *List[string] {
+	items := make([]string, 0, len(l.Items))
+	for _, item := range l.Items {
+		seen := false
+		for _, kept := range items {
+			if item == kept {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			items = append(items, item)
+		}
+	}
+	return &List[string]{Items: items}
+}
+
+// ListMapIndexed calls f(index, item) with a zero-based Int index.
+func ListMapIndexed[T, U any](l *List[T], f func(Int, T) U) *List[U] {
+	l.Active++
+	defer func() { l.Active-- }()
+	items := make([]U, 0, len(l.Items))
+	for i, item := range l.Items {
+		items = append(items, f(I64(int64(i)), item))
+	}
+	return &List[U]{Items: items}
+}
+
+// ListZipWith pairs elements up to the shorter list, holding both guards.
+func ListZipWith[A, B, C any](a *List[A], b *List[B], f func(A, B) C) *List[C] {
+	a.Active++
+	defer func() { a.Active-- }()
+	b.Active++
+	defer func() { b.Active-- }()
+	n := len(a.Items)
+	if len(b.Items) < n {
+		n = len(b.Items)
+	}
+	items := make([]C, 0, n)
+	for i := 0; i < n; i++ {
+		items = append(items, f(a.Items[i], b.Items[i]))
+	}
+	return &List[C]{Items: items}
+}
+
+// ListSortWith returns a stable ascending copy ordered by the comparator sign.
+func ListSortWith[T any](l *List[T], compare func(T, T) Int) *List[T] {
+	l.Active++
+	defer func() { l.Active-- }()
+	order := make([]int, len(l.Items))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return Cmp(compare(l.Items[order[a]], l.Items[order[b]]), I64(0)) < 0
+	})
+	items := make([]T, len(l.Items))
+	for i, at := range order {
+		items[i] = l.Items[at]
+	}
+	return &List[T]{Items: items}
+}
+
+// ListTryMap stops at the first failing callback and returns its error
+// unchanged; no partial list escapes.
+func ListTryMap[T, U any](l *List[T], f func(T) Result[U]) Result[*List[U]] {
+	l.Active++
+	defer func() { l.Active-- }()
+	items := make([]U, 0, len(l.Items))
+	for _, item := range l.Items {
+		mapped := f(item)
+		if mapped.Err != nil {
+			return Result[*List[U]]{Err: mapped.Err}
+		}
+		items = append(items, mapped.Value)
+	}
+	return Ok(&List[U]{Items: items})
+}
+
 // ---------------------------------------------------------------- array words
 
 // Array is Zhex Array<T>: a shape plus row-major items, shared by pointer.

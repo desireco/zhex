@@ -73,14 +73,32 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 		}
 		pinned = append(pinned,
 			"(func "+watListFilter(p)+" ",
-			"(func "+watListSelect(p)+" ",
 			"(func "+watListFind(p)+" ",
 			"(func "+watListAny(p)+" ",
 			"(func "+watListAll(p)+" ",
 			"(func "+watListSortBy(p, watSpecI64)+" ",
 			"(func "+watListSortBy(p, watSpecRef)+" ",
 			"(func "+watArraySelect(p)+" ",
+			"(func "+watListConcat(p)+" ",
+			"(func "+watListAppendAll(p)+" ",
+			"(func "+watListRemoveAt(p)+" ",
+			"(func "+watListReverse(p)+" ",
+			"(func "+watListSortWith(p)+" ",
 		)
+	}
+	for _, in := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
+		for _, out := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
+			pinned = append(pinned,
+				"(func "+watListMapIndexed(in, out)+" ",
+				"(func "+watListTryMap(in, out)+" ",
+			)
+			for _, b := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
+				pinned = append(pinned, "(func "+watListZipWith(in, b, out)+" ")
+			}
+		}
+	}
+	for _, p := range []watSpec{watSpecI64, watSpecRef} {
+		pinned = append(pinned, "(func "+watListUnique(p)+" ")
 	}
 	pinned = append(pinned,
 		"(func "+watListSort(watSpecI64)+" ",
@@ -291,6 +309,7 @@ func TestWatPreludeM2(t *testing.T) {
 // as UTF-8 bytes JS writes at fixed memory offsets and leave through the
 // staging slot at offset 0, exactly what the production runner decodes.
 const watPreludeM2TestExports = `
+(global $t_try_calls (mut i32) (i32.const 0))
 (func $t_from_utf8_at (param $off i32) (param $len i32) (result (ref $zhex_string))
   (local $i i32)
   (local $n i32)
@@ -724,8 +743,6 @@ const watPreludeM2TestExports = `
   (call $zhex_list_length_i64 (call $zhex_list_filter_i64 (call $t_l_l16) (call $t_clo_gt3))))
 (func (export "t_filter_at") (param $i i64) (result i64)
   (call $zhex_list_get_i64 (call $zhex_list_filter_i64 (call $t_l_l16) (call $t_clo_gt3)) (local.get $i)))
-(func (export "t_select_len") (result i64)
-  (call $zhex_list_length_i64 (call $zhex_list_select_i64 (call $t_l_l16) (call $t_clo_gt3))))
 (func (export "t_fold_sum") (result i64)
   (call $zhex_list_fold_i64_i64 (call $t_l123) (i64.const 0) (call $t_clo_add2)))
 (func (export "t_fold_empty_init") (result i64)
@@ -896,7 +913,235 @@ const watPreludeM2TestExports = `
 (func (export "t_arrsel_rank3")
   (drop (call $zhex_array_select_i64 (call $t_arr222) (call $t_clo_row_gt5))))
 
-(elem declare func $t_inc $t_zero $t_add2 $t_gt_env $t_up_ref $t_id_ref $t_len_key $t_lower_key $t_row_gt5 $t_row_keep_append $t_row_append_all $t_append_src)
+;; ---- Phase A list helpers ----
+(func $t_sub2 (param $clo (ref $zhex_closure)) (param $a i64) (param $b i64) (result i64)
+  (i64.sub (local.get $a) (local.get $b)))
+(func $t_desc2 (param $clo (ref $zhex_closure)) (param $a i64) (param $b i64) (result i64)
+  (i64.sub (local.get $b) (local.get $a)))
+(func $t_zero2 (param $clo (ref $zhex_closure)) (param $a i64) (param $b i64) (result i64)
+  (i64.const 0))
+(func $t_trap2 (param $clo (ref $zhex_closure)) (param $a i64) (param $b i64) (result i64)
+  (call $zhex_fail (i32.const 1))
+  (i64.const 0))
+(func $t_clo_sub2 (result (ref $zhex_closure))
+  (struct.new $zhex_closure (ref.func $t_sub2) (array.new_fixed $zhex_arr_ref 0)))
+(func $t_clo_desc2 (result (ref $zhex_closure))
+  (struct.new $zhex_closure (ref.func $t_desc2) (array.new_fixed $zhex_arr_ref 0)))
+(func $t_clo_zero2 (result (ref $zhex_closure))
+  (struct.new $zhex_closure (ref.func $t_zero2) (array.new_fixed $zhex_arr_ref 0)))
+(func $t_clo_trap2 (result (ref $zhex_closure))
+  (struct.new $zhex_closure (ref.func $t_trap2) (array.new_fixed $zhex_arr_ref 0)))
+(func $t_append_src2 (param $clo (ref $zhex_closure)) (param $i i64) (param $x i64) (result i64)
+  (drop (call $zhex_list_append_i64
+    (ref.cast (ref $zhex_list_i64)
+      (array.get $zhex_arr_ref (struct.get $zhex_closure $env (local.get $clo)) (i32.const 0)))
+    (i64.const 99)))
+  (local.get $x))
+(func $t_try_step (param $clo (ref $zhex_closure)) (param $x i64) (result (ref null eq))
+  (global.set $t_try_calls (i32.add (global.get $t_try_calls) (i32.const 1)))
+  (if (i64.eq (local.get $x) (i64.const 2))
+    (then (return (struct.new $zhex_result (i32.const 1) (ref.null eq)))))
+  (struct.new $zhex_result (i32.const 0)
+    (struct.new $zhex_some_i64 (i64.mul (local.get $x) (i64.const 10)))))
+(func $t_clo_try_step (result (ref $zhex_closure))
+  (struct.new $zhex_closure (ref.func $t_try_step) (array.new_fixed $zhex_arr_ref 0)))
+(func $t_try_append (param $clo (ref $zhex_closure)) (param $x i64) (result (ref null eq))
+  (drop (call $zhex_list_append_i64
+    (ref.cast (ref $zhex_list_i64)
+      (array.get $zhex_arr_ref (struct.get $zhex_closure $env (local.get $clo)) (i32.const 0)))
+    (i64.const 99)))
+  (struct.new $zhex_result (i32.const 0) (struct.new $zhex_some_i64 (local.get $x))))
+(func $t_outer_concat (result (ref $zhex_list_ref))
+  (local $outer (ref $zhex_list_ref))
+  (local $a (ref $zhex_list_i64))
+  (local $b (ref $zhex_list_i64))
+  (local.set $outer (call $zhex_list_new_ref))
+  (local.set $a (call $zhex_list_new_i64))
+  (drop (call $zhex_list_append_i64 (local.get $a) (i64.const 1)))
+  (drop (call $zhex_list_append_i64 (local.get $a) (i64.const 2)))
+  (drop (call $zhex_list_append_ref (local.get $outer) (local.get $a)))
+  (drop (call $zhex_list_append_ref (local.get $outer) (call $zhex_list_new_i64)))
+  (local.set $b (call $zhex_list_new_i64))
+  (drop (call $zhex_list_append_i64 (local.get $b) (i64.const 3)))
+  (drop (call $zhex_list_append_ref (local.get $outer) (local.get $b)))
+  (local.get $outer))
+(func $t_l_one (result (ref $zhex_list_i64))
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $zhex_list_new_i64))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 1)))
+  (local.get $l))
+(func $t_l12 (result (ref $zhex_list_i64))
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $zhex_list_new_i64))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 1)))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 2)))
+  (local.get $l))
+(func $t_l_dup (result (ref $zhex_list_i64))
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $zhex_list_new_i64))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 2)))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 1)))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 2)))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 3)))
+  (drop (call $zhex_list_append_i64 (local.get $l) (i64.const 1)))
+  (local.get $l))
+(func $t_lstr_dup (result (ref $zhex_list_ref))
+  (local $l (ref $zhex_list_ref))
+  (local.set $l (call $zhex_list_new_ref))
+  (drop (call $zhex_list_append_ref (local.get $l) (array.new_fixed $zhex_string 1 (i32.const 98))))
+  (drop (call $zhex_list_append_ref (local.get $l) (array.new_fixed $zhex_string 1 (i32.const 97))))
+  (drop (call $zhex_list_append_ref (local.get $l) (array.new_fixed $zhex_string 1 (i32.const 98))))
+  (drop (call $zhex_list_append_ref (local.get $l) (array.new_fixed $zhex_string 1 (i32.const 99))))
+  (drop (call $zhex_list_append_ref (local.get $l) (array.new_fixed $zhex_string 1 (i32.const 97))))
+  (local.get $l))
+
+(func (export "t_concat_len") (result i64)
+  (call $zhex_list_length_i64 (call $zhex_list_concat_i64 (call $t_outer_concat))))
+(func (export "t_concat_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_concat_i64 (call $t_outer_concat)) (local.get $i)))
+(func (export "t_concat_empty_len") (result i64)
+  (call $zhex_list_length_i64 (call $zhex_list_concat_i64 (call $zhex_list_new_ref))))
+(func (export "t_append_all_len") (result i64)
+  (local $dst (ref $zhex_list_i64))
+  (local.set $dst (call $t_l_one))
+  (call $zhex_list_length_i64
+    (call $zhex_list_append_all_i64 (local.get $dst) (call $t_l123))))
+(func (export "t_append_all_identity") (result i32)
+  (local $dst (ref $zhex_list_i64))
+  (local.set $dst (call $t_l_one))
+  (ref.eq (local.get $dst) (call $zhex_list_append_all_i64 (local.get $dst) (call $t_l123))))
+(func (export "t_append_all_self_len") (result i64)
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (call $zhex_list_length_i64 (call $zhex_list_append_all_i64 (local.get $l) (local.get $l))))
+(func (export "t_append_all_self_at") (param $i i64) (result i64)
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (drop (call $zhex_list_append_all_i64 (local.get $l) (local.get $l)))
+  (call $zhex_list_get_i64 (local.get $l) (local.get $i)))
+(func (export "t_append_all_guard")
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l_one))
+  (struct.set $zhex_list_i64 $active (local.get $l) (i32.const 1))
+  (drop (call $zhex_list_append_all_i64 (local.get $l) (call $zhex_list_new_i64))))
+(func (export "t_remove_at_len") (result i64)
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (call $zhex_list_length_i64 (call $zhex_list_remove_at_i64 (local.get $l) (i64.const -1))))
+(func (export "t_remove_at_at") (param $i i64) (result i64)
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (drop (call $zhex_list_remove_at_i64 (local.get $l) (i64.const -1)))
+  (call $zhex_list_get_i64 (local.get $l) (local.get $i)))
+(func (export "t_remove_at_first") (result i64)
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (drop (call $zhex_list_remove_at_i64 (local.get $l) (i64.const 0)))
+  (call $zhex_list_get_i64 (local.get $l) (i64.const 0)))
+(func (export "t_remove_at_oob")
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (drop (call $zhex_list_remove_at_i64 (local.get $l) (i64.const 3))))
+(func (export "t_remove_at_guard")
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (struct.set $zhex_list_i64 $active (local.get $l) (i32.const 1))
+  (drop (call $zhex_list_remove_at_i64 (local.get $l) (i64.const 0))))
+(func (export "t_reverse_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_reverse_i64 (call $t_l123)) (local.get $i)))
+(func (export "t_reverse_src_first") (result i64)
+  (local $l (ref $zhex_list_i64))
+  (local.set $l (call $t_l123))
+  (drop (call $zhex_list_reverse_i64 (local.get $l)))
+  (call $zhex_list_get_i64 (local.get $l) (i64.const 0)))
+(func (export "t_unique_len") (result i64)
+  (call $zhex_list_length_i64 (call $zhex_list_unique_i64 (call $t_l_dup))))
+(func (export "t_unique_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_unique_i64 (call $t_l_dup)) (local.get $i)))
+(func (export "t_unique_str_len") (result i64)
+  (call $zhex_list_length_ref (call $zhex_list_unique_ref (call $t_lstr_dup))))
+(func (export "t_unique_str_at") (param $i i64) (result i32)
+  (call $zhex_stage_utf8
+    (ref.cast (ref $zhex_string)
+      (call $zhex_list_get_ref (call $zhex_list_unique_ref (call $t_lstr_dup)) (local.get $i)))))
+
+(func (export "t_map_indexed_len") (result i64)
+  (call $zhex_list_length_i64 (call $zhex_list_map_indexed_i64_i64 (call $t_l123) (call $t_clo_add2))))
+(func (export "t_map_indexed_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_map_indexed_i64_i64 (call $t_l123) (call $t_clo_add2)) (local.get $i)))
+(func (export "t_map_indexed_guard")
+  (local $src (ref $zhex_list_i64))
+  (local.set $src (call $t_l123))
+  (drop (call $zhex_list_map_indexed_i64_i64 (local.get $src)
+    (struct.new $zhex_closure (ref.func $t_append_src2)
+      (array.new_fixed $zhex_arr_ref 1 (local.get $src))))))
+(func (export "t_zip_len") (result i64)
+  (call $zhex_list_length_i64
+    (call $zhex_list_zip_with_i64_i64_i64 (call $t_l123) (call $t_l12) (call $t_clo_add2))))
+(func (export "t_zip_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64
+    (call $zhex_list_zip_with_i64_i64_i64 (call $t_l123) (call $t_l12) (call $t_clo_add2))
+    (local.get $i)))
+(func (export "t_zip_empty_len") (result i64)
+  (call $zhex_list_length_i64
+    (call $zhex_list_zip_with_i64_i64_i64 (call $zhex_list_new_i64) (call $t_l12) (call $t_clo_trap2))))
+(func (export "t_zip_guard")
+  (local $a (ref $zhex_list_i64))
+  (local $b (ref $zhex_list_i64))
+  (local.set $a (call $t_l123))
+  (local.set $b (call $t_l12))
+  (drop (call $zhex_list_zip_with_i64_i64_i64 (local.get $a) (local.get $b)
+    (struct.new $zhex_closure (ref.func $t_append_src2)
+      (array.new_fixed $zhex_arr_ref 1 (local.get $a))))))
+(func (export "t_sort_with_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_sort_with_i64 (call $t_l312) (call $t_clo_desc2)) (local.get $i)))
+(func (export "t_sort_with_stable_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_sort_with_i64 (call $t_l_stable) (call $t_clo_zero2)) (local.get $i)))
+(func (export "t_sort_with_single") (result i64)
+  (call $zhex_list_get_i64 (call $zhex_list_sort_with_i64 (call $t_l_one) (call $t_clo_trap2)) (i64.const 0)))
+(func (export "t_sort_with_empty_len") (result i64)
+  (call $zhex_list_length_i64
+    (call $zhex_list_sort_with_i64 (call $zhex_list_new_i64) (call $t_clo_trap2))))
+(func (export "t_sort_with_guard")
+  (local $src (ref $zhex_list_i64))
+  (local.set $src (call $t_l123))
+  (drop (call $zhex_list_sort_with_i64 (local.get $src)
+    (struct.new $zhex_closure (ref.func $t_append_src2)
+      (array.new_fixed $zhex_arr_ref 1 (local.get $src))))))
+(func (export "t_try_map_reset")
+  (global.set $t_try_calls (i32.const 0)))
+(func (export "t_try_map_calls") (result i32)
+  (global.get $t_try_calls))
+(func (export "t_try_map_ok_tag") (result i32)
+  (struct.get $zhex_result $tag
+    (call $zhex_list_try_map_i64_i64 (call $t_l_one) (call $t_clo_try_step))))
+(func (export "t_try_map_ok_len") (result i64)
+  (call $zhex_list_length_i64
+    (ref.cast (ref $zhex_list_i64)
+      (struct.get $zhex_result $payload
+        (call $zhex_list_try_map_i64_i64 (call $t_l_one) (call $t_clo_try_step))))))
+(func (export "t_try_map_ok_at") (param $i i64) (result i64)
+  (call $zhex_list_get_i64
+    (ref.cast (ref $zhex_list_i64)
+      (struct.get $zhex_result $payload
+        (call $zhex_list_try_map_i64_i64 (call $t_l_one) (call $t_clo_try_step))))
+    (local.get $i)))
+(func (export "t_try_map_fail_tag") (result i32)
+  (struct.get $zhex_result $tag
+    (call $zhex_list_try_map_i64_i64 (call $t_l123) (call $t_clo_try_step))))
+(func (export "t_try_map_empty_len") (result i64)
+  (call $zhex_list_length_i64
+    (ref.cast (ref $zhex_list_i64)
+      (struct.get $zhex_result $payload
+        (call $zhex_list_try_map_i64_i64 (call $zhex_list_new_i64) (call $t_clo_try_step))))))
+(func (export "t_try_map_guard")
+  (local $src (ref $zhex_list_i64))
+  (local.set $src (call $t_l_one))
+  (drop (call $zhex_list_try_map_i64_i64 (local.get $src)
+    (struct.new $zhex_closure (ref.func $t_try_append)
+      (array.new_fixed $zhex_arr_ref 1 (local.get $src))))))
+
+(elem declare func $t_inc $t_zero $t_add2 $t_gt_env $t_up_ref $t_id_ref $t_len_key $t_lower_key $t_row_gt5 $t_row_keep_append $t_row_append_all $t_append_src $t_sub2 $t_desc2 $t_zero2 $t_trap2 $t_append_src2 $t_try_step $t_try_append)
 
 (export "memory" (memory $zhex_mem))
 (export "zhex_last_error" (func $zhex_last_error))
@@ -1243,10 +1488,6 @@ t('list.filter keeps matching elements', () => {
   eq(exports.t_filter_at(1n), 5n, 'at 1');
   eq(exports.t_filter_at(2n), 6n, 'at 2');
 });
-t('list.select matches list.filter', () => {
-  fresh();
-  eq(exports.t_select_len(), 3n, 'len');
-});
 t('list.fold sums; empty returns init', () => {
   fresh();
   eq(exports.t_fold_sum(), 6n, 'sum');
@@ -1342,6 +1583,105 @@ t('array.select rank 3 traps 15 with staged message', () => {
 t('fail 12 stages the message at offset 0', () => {
   fresh();
   trapMsg(() => exports.t_fail12(), 12, '314');
+});
+
+// ---- Phase A list vocabulary -------------------------------------------
+t('list.concat flattens one level in order', () => {
+  fresh();
+  eq(exports.t_concat_len(), 3n, 'len');
+  eq(exports.t_concat_at(0n), 1n, 'at 0');
+  eq(exports.t_concat_at(1n), 2n, 'at 1');
+  eq(exports.t_concat_at(2n), 3n, 'at 2');
+  eq(exports.t_concat_empty_len(), 0n, 'empty');
+});
+t('list.append-all mutates identity and snapshots self', () => {
+  fresh();
+  eq(exports.t_append_all_len(), 4n, 'len');
+  eq(exports.t_append_all_identity(), 1, 'identity');
+  eq(exports.t_append_all_self_len(), 6n, 'self len');
+  eq(exports.t_append_all_self_at(0n), 1n, 'self at 0');
+  eq(exports.t_append_all_self_at(3n), 1n, 'self at 3');
+  eq(exports.t_append_all_self_at(5n), 3n, 'self at 5');
+});
+t('list.append-all guard traps 10', () => {
+  fresh(); trap(() => exports.t_append_all_guard(), 10);
+});
+t('list.remove-at negative and first indexes, range and guard traps', () => {
+  fresh();
+  eq(exports.t_remove_at_len(), 2n, 'len');
+  eq(exports.t_remove_at_at(1n), 2n, 'at 1');
+  eq(exports.t_remove_at_first(), 2n, 'first');
+});
+t('list.remove-at out of range traps 3', () => {
+  fresh(); trap(() => exports.t_remove_at_oob(), 3);
+});
+t('list.remove-at guard traps 10', () => {
+  fresh(); trap(() => exports.t_remove_at_guard(), 10);
+});
+t('list.reverse fresh copy, source unchanged', () => {
+  fresh();
+  eq(exports.t_reverse_at(0n), 3n, 'at 0');
+  eq(exports.t_reverse_at(2n), 1n, 'at 2');
+  eq(exports.t_reverse_src_first(), 1n, 'source unchanged');
+});
+t('list.unique first occurrence order for Int and String', () => {
+  fresh();
+  eq(exports.t_unique_len(), 3n, 'len');
+  eq(exports.t_unique_at(0n), 2n, 'at 0');
+  eq(exports.t_unique_at(1n), 1n, 'at 1');
+  eq(exports.t_unique_at(2n), 3n, 'at 2');
+  eq(exports.t_unique_str_len(), 3n, 'str len');
+  eq(outStr(exports.t_unique_str_at(0n)), 'b', 'str at 0');
+  eq(outStr(exports.t_unique_str_at(1n)), 'a', 'str at 1');
+  eq(outStr(exports.t_unique_str_at(2n)), 'c', 'str at 2');
+});
+t('list.map-indexed passes zero-based index and guards', () => {
+  fresh();
+  eq(exports.t_map_indexed_len(), 3n, 'len');
+  eq(exports.t_map_indexed_at(0n), 1n, 'at 0');
+  eq(exports.t_map_indexed_at(1n), 3n, 'at 1');
+  eq(exports.t_map_indexed_at(2n), 5n, 'at 2');
+});
+t('list.map-indexed guard traps 10', () => {
+  fresh(); trap(() => exports.t_map_indexed_guard(), 10);
+});
+t('list.zip-with truncates to shorter and skips empty', () => {
+  fresh();
+  eq(exports.t_zip_len(), 2n, 'len');
+  eq(exports.t_zip_at(0n), 2n, 'at 0');
+  eq(exports.t_zip_at(1n), 4n, 'at 1');
+  eq(exports.t_zip_empty_len(), 0n, 'empty');
+});
+t('list.zip-with guard traps 10', () => {
+  fresh(); trap(() => exports.t_zip_guard(), 10);
+});
+t('list.sort-with sorts stably and skips 0/1 comparisons', () => {
+  fresh();
+  eq(exports.t_sort_with_at(0n), 3n, 'at 0');
+  eq(exports.t_sort_with_at(1n), 2n, 'at 1');
+  eq(exports.t_sort_with_at(2n), 1n, 'at 2');
+  for (let i = 0n; i < 4n; i++) eq(exports.t_sort_with_stable_at(i), 100n + i, 'stable ' + i);
+  eq(exports.t_sort_with_single(), 1n, 'single');
+  eq(exports.t_sort_with_empty_len(), 0n, 'empty');
+});
+t('list.sort-with guard traps 10', () => {
+  fresh(); trap(() => exports.t_sort_with_guard(), 10);
+});
+t('list.try-map returns ok lists and stops at first error', () => {
+  fresh();
+  exports.t_try_map_reset();
+  eq(exports.t_try_map_ok_tag(), 0, 'ok tag');
+  eq(exports.t_try_map_ok_len(), 1n, 'ok len');
+  eq(exports.t_try_map_ok_at(0n), 10n, 'ok at 0');
+  exports.t_try_map_reset();
+  eq(exports.t_try_map_fail_tag(), 1, 'fail tag');
+  eq(exports.t_try_map_calls(), 2, 'later callbacks not called');
+  exports.t_try_map_reset();
+  eq(exports.t_try_map_empty_len(), 0n, 'empty len');
+  eq(exports.t_try_map_calls(), 0, 'empty calls none');
+});
+t('list.try-map guard traps 10', () => {
+  fresh(); trap(() => exports.t_try_map_guard(), 10);
 });
 
 const failures = [];

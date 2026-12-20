@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,68 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		rest := append([]value{args[2]}, args[0].list.items[at:]...)
 		args[0].list.items = append(args[0].list.items[:at], rest...)
 		return value{result: &inputResult{value: args[0]}}, nil
+	case "list.concat":
+		total := 0
+		for _, outer := range args[0].list.items {
+			if outer.list == nil {
+				return value{}, errorAt(x.pos, CodeUnsupportedCode, "list.concat expected a List of Lists")
+			}
+			if len(outer.list.items) > maxCollectionElements-total {
+				return failedCollection(x.pos, CodeCollectionLimit, "list.concat", "list exceeds element limit", nil), nil
+			}
+			total += len(outer.list.items)
+		}
+		items := make([]value, 0, total)
+		for _, outer := range args[0].list.items {
+			items = append(items, outer.list.items...)
+		}
+		return value{result: &inputResult{value: value{list: &listValue{items: items}}}}, nil
+	case "list.append-all":
+		receiver := args[0].list
+		if receiver.active > 0 {
+			return failedCollection(x.pos, CodeCollectionIterating, "list.append-all", "collection is being iterated", nil), nil
+		}
+		snapshot := append([]value(nil), args[1].list.items...)
+		if len(snapshot) > maxCollectionElements-len(receiver.items) {
+			return failedCollection(x.pos, CodeCollectionLimit, "list.append-all", "list exceeds element limit", nil), nil
+		}
+		receiver.items = append(receiver.items, snapshot...)
+		return value{result: &inputResult{value: args[0]}}, nil
+	case "list.reverse":
+		source := args[0].list
+		items := make([]value, len(source.items))
+		for i, item := range source.items {
+			items[len(source.items)-1-i] = item
+		}
+		return value{list: &listValue{items: items}}, nil
+	case "list.remove-at":
+		receiver := args[0].list
+		if receiver.active > 0 {
+			return failedCollection(x.pos, CodeCollectionIterating, "list.remove-at", "collection is being iterated", nil), nil
+		}
+		idx, ok := resolveIndex(args[1].number, int64(len(receiver.items)))
+		if !ok {
+			return failedCollection(x.pos, CodeListRange, "list.remove-at", "list index is out of range", map[string]string{"index": zhexrt.Str(args[1].number), "length": strconv.Itoa(len(receiver.items))}), nil
+		}
+		receiver.items = append(receiver.items[:idx], receiver.items[idx+1:]...)
+		return value{result: &inputResult{value: args[0]}}, nil
+	case "list.unique":
+		source := args[0].list
+		_, inner, _ := collectionInner(x.inputType)
+		items := make([]value, 0, len(source.items))
+		for _, item := range source.items {
+			seen := false
+			for _, kept := range items {
+				if (inner == stringType && item.text == kept.text) || (inner != stringType && item.number == kept.number) {
+					seen = true
+					break
+				}
+			}
+			if !seen {
+				items = append(items, item)
+			}
+		}
+		return value{list: &listValue{items: items}}, nil
 	case "list.first":
 		if len(args[0].list.items) == 0 {
 			return failedCollection(x.pos, CodeListRange, "list.first", "list index is out of range", map[string]string{"index": "0", "length": "0"}), nil
@@ -216,7 +279,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			items = append(items, mapped)
 		}
 		return value{list: &listValue{items: items}}, nil
-	case "list.filter", "list.select":
+	case "list.filter":
 		source := args[0].list
 		source.active++
 		defer func() { source.active-- }()
@@ -231,6 +294,85 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			}
 		}
 		return value{list: &listValue{items: items}}, nil
+	case "list.map-indexed":
+		source := args[0].list
+		source.active++
+		defer func() { source.active-- }()
+		items := make([]value, 0, len(source.items))
+		for i, item := range source.items {
+			mapped, err := r.callFunction(args[1].function, x.pos, value{number: zhexrt.I64(int64(i))}, item)
+			if err != nil {
+				return value{}, err
+			}
+			items = append(items, mapped)
+		}
+		return value{list: &listValue{items: items}}, nil
+	case "list.zip-with":
+		a, b := args[0].list, args[1].list
+		a.active++
+		defer func() { a.active-- }()
+		b.active++
+		defer func() { b.active-- }()
+		n := len(a.items)
+		if len(b.items) < n {
+			n = len(b.items)
+		}
+		items := make([]value, 0, n)
+		for i := 0; i < n; i++ {
+			combined, err := r.callFunction(args[2].function, x.pos, a.items[i], b.items[i])
+			if err != nil {
+				return value{}, err
+			}
+			items = append(items, combined)
+		}
+		return value{list: &listValue{items: items}}, nil
+	case "list.sort-with":
+		source := args[0].list
+		source.active++
+		defer func() { source.active-- }()
+		order := make([]int, len(source.items))
+		for i := range order {
+			order[i] = i
+		}
+		var callErr error
+		sort.SliceStable(order, func(a, b int) bool {
+			if callErr != nil {
+				return false
+			}
+			cmp, err := r.callFunction(args[1].function, x.pos, source.items[order[a]], source.items[order[b]])
+			if err != nil {
+				callErr = err
+				return false
+			}
+			return cmp.number.Negative()
+		})
+		if callErr != nil {
+			return value{}, callErr
+		}
+		items := make([]value, len(source.items))
+		for i, at := range order {
+			items[i] = source.items[at]
+		}
+		return value{list: &listValue{items: items}}, nil
+	case "list.try-map":
+		source := args[0].list
+		source.active++
+		defer func() { source.active-- }()
+		items := make([]value, 0, len(source.items))
+		for _, item := range source.items {
+			mapped, err := r.callFunction(args[1].function, x.pos, item)
+			if err != nil {
+				return value{}, err
+			}
+			if mapped.result == nil {
+				return value{}, errorAt(x.pos, CodeUnsupportedCode, "list.try-map transform did not return a Result")
+			}
+			if mapped.result.err != nil {
+				return value{result: &inputResult{err: mapped.result.err}}, nil
+			}
+			items = append(items, mapped.result.value)
+		}
+		return value{result: &inputResult{value: value{list: &listValue{items: items}}}}, nil
 	case "list.fold":
 		source := args[0].list
 		source.active++

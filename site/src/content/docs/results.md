@@ -150,6 +150,7 @@ These built-in operations return a `Result` directly:
 | `file.write(contents, path, append = false)` | `Result<Unit, Error>` | The path cannot be opened for writing, the write fails, or closing fails; a partial or truncated file may remain. |
 | `buffer.line(buffer, i)` | `Result<String, Error>` | Index is outside the buffer's lines. |
 | `buffer.set-line(buffer, i, line)` | `Result<Buffer, Error>` | Index is outside the buffer's lines; success returns the buffer. |
+| `list.try-map(list, transform)` | `Result<List<U>, Error>` | The `(T) -> Result<U, Error>` transform failed; that callback's own error is preserved unchanged, later callbacks are not called, and no partial list is exposed. |
 | `error.cause(error)` | `Result<Error, Error>` | The error has no cause (`error-no-cause`). |
 
 List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type:
@@ -157,6 +158,11 @@ List and array operations normally return ordinary values and report invalid ope
 | Guarded operation | Result type when guarded | Example failure |
 | --- | --- | --- |
 | `list.append(list, value)` | `Result<List<T>, Error>` | The collection is being iterated (`collection-iterating`) or the size limit is exceeded (`collection-limit`); success returns the list. |
+| `list.concat(lists)` | `Result<List<T>, Error>` | The summed source lengths exceed the size limit (`collection-limit`) before any result list is allocated; success returns the fresh flattened list. |
+| `list.append-all(list, items)` | `Result<List<T>, Error>` | The receiver is being iterated (`collection-iterating`) or the combined size exceeds the limit (`collection-limit`) before any change; success returns the receiver. |
+| `list.remove-at(list, index)` | `Result<List<T>, Error>` | The receiver is being iterated (`collection-iterating`) or `index` is outside `-length .. length - 1` (`list-range`, with `index` and `length` details); failure leaves the list unchanged and success returns the receiver. |
+| `list.insert(list, index, value)` | `Result<List<T>, Error>` | The collection is being iterated (`collection-iterating`), the size limit is exceeded (`collection-limit`), or the insertion point is outside `0 .. length` (`list-range`); success returns the list. |
+| `list.first(list)` / `list.last(list)` | `Result<T, Error>` | The list is empty (`list-range`, with `index` and `length` details); success returns the end element. |
 | `list[index]` | `Result<T, Error>` | Index is outside the list (`list-range`). |
 | `(list[index] = value)` | `Result<Unit, Error>` | Invalid index or an active traversal prevents mutation. |
 | `array.new(dimensions, fill)` | `Result<Array<T>, Error>` | Invalid rank/shape, or the element limit is exceeded. |

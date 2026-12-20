@@ -45,7 +45,7 @@ for name, score in scores
     print(name + ": " + int.to-string(score))
 ```
 
-Lists and arrays cannot be changed while one of their traversals is active, including through an alias. Nested traversals keep the guard active until the last one finishes. Attempts to append, resize, or write an indexed element during a loop fail with `collection-iterating` before the mutation takes effect. Plain operations raise a runtime diagnostic; apply `try` or `catch` directly to append or resize, or parenthesize an indexed assignment to handle its failure as a Result:
+Lists and arrays cannot be changed while one of their traversals is active, including through an alias. Nested traversals keep the guard active until the last one finishes. Attempts to append, append-all, insert, remove-at, resize, or write an indexed element during a loop fail with `collection-iterating` before the mutation takes effect. Plain operations raise a runtime diagnostic; apply `try` or `catch` directly to append, append-all, insert, remove-at, or resize, or parenthesize an indexed assignment to handle its failure as a Result:
 
 ```zhex
 let names: List<String> = ["Ada", "Grace"]
@@ -58,6 +58,8 @@ for name in names
 ```
 
 An indexed assignment during an active traversal raises the runtime `collection-iterating` diagnostic and ends the run. To recover, collect during the loop and write after it — an indexed assignment is a statement, never an expression, so no guard form exists.
+
+Callback words hold the same guard while their callbacks run: `list.map`, `list.filter`, `list.fold`, `list.find`, `list.any`, `list.all`, `list.map-indexed`, `list.sort-by`, `list.sort-with`, and `list.try-map` hold the source list's guard (including on `list.try-map`'s failing path), and `list.zip-with` holds both source lists' guards while `combine` runs. Mutating a guarded source through an alias raises `collection-iterating` before the change; the read-only words `list.reverse`, `list.unique`, and `list.slice` are safe during active traversal.
 
 A different output collection can be built inside the loop. The traversal guard is released on every exit path, including word returns, `try` propagation, runtime faults, `console.exit`, and `console.fail`.
 

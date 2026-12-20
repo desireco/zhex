@@ -251,8 +251,8 @@ arguments, then the funcref. E's emitted order (see `closureInvoke` in
 **(d) Per-word shapes** (source: `host.go`; all set `$active` on the source and
 restore on every exit; all build fresh outer lists with shared elements):
 - `list.map(values, f)` — call f per item in order, collect results.
-- `list.filter` / `list.select` — identical semantics for lists (true keeps the
-  element *unmodified*); one shared prelude body is fine.
+- `list.filter` — keeps the elements the predicate accepts (true keeps the
+  element *unmodified*).
 - `list.fold(values, init, step)` — `step(acc, item)` per item; returns the
   final accumulator (or `init` unchanged when empty).
 - `list.find(values, pred)` — first match → `$zhex_some_<spec>` of the element;
@@ -342,7 +342,7 @@ run it with zhex run instead` (fence tests assert the new string). Fenced:
    iteration in insertion order, Option lookup match, aliasing; a separate
    `maps-iterate-fail.zhex` mutates during `for` → exit 1, stderr
    `runtime error: collection is being iterated`.
-4. `callbacks.zhex` — map/filter/select/fold/find (Some and None)/any/all with
+4. `callbacks.zhex` — map/filter/fold/find (Some and None)/any/all with
    user words and builtin partials (`text.trim(_)`, `text.contains(_, "Al")`),
    fresh-outer-list witness (append to source and to result afterwards), shared
    elements, `let`-bound closure reused twice, empty inputs.

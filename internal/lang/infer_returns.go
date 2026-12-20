@@ -913,8 +913,12 @@ func (s *returnInference) partialArity(x *expression, args []*typeConstraint, en
 var inferenceArities = map[string][2]int{
 	"print":       {1, 1},
 	"list.append": {2, 2}, "list.length": {1, 1},
-	"list.map": {2, 2}, "list.filter": {2, 2}, "list.select": {2, 2}, "list.find": {2, 2},
+	"list.concat": {1, 1}, "list.append-all": {2, 2}, "list.reverse": {1, 1},
+	"list.remove-at": {2, 2}, "list.unique": {1, 1},
+	"list.map": {2, 2}, "list.filter": {2, 2}, "list.find": {2, 2},
 	"list.any": {2, 2}, "list.all": {2, 2}, "list.fold": {3, 3},
+	"list.map-indexed": {2, 2}, "list.zip-with": {3, 3}, "list.sort-with": {2, 2},
+	"list.try-map": {2, 2},
 	"array.select": {2, 2}, "list.contains": {2, 2}, "list.insert": {3, 3},
 	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3},
 	"list.sort": {1, 1}, "list.sort-by": {2, 2}, "file.exists": {1, 1},
@@ -1158,6 +1162,53 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		return result
 	case "list.new":
 		return namedType("List", freshType())
+	case "list.concat":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", namedType("List", element)), x.pos)
+		}
+		if checked {
+			return namedType("Result", namedType("List", element), namedType("Error"))
+		}
+		return namedType("List", element)
+	case "list.append-all":
+		element := freshType()
+		list := namedType("List", element)
+		if len(args) > 0 {
+			s.equal(args[0], list, x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], list, x.pos)
+		}
+		if checked {
+			return namedType("Result", list, namedType("Error"))
+		}
+		return list
+	case "list.reverse":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", element), x.pos)
+		}
+		return namedType("List", element)
+	case "list.remove-at":
+		element := freshType()
+		list := namedType("List", element)
+		if len(args) > 0 {
+			s.equal(args[0], list, x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], namedType("Int"), x.pos)
+		}
+		if checked {
+			return namedType("Result", list, namedType("Error"))
+		}
+		return list
+	case "list.unique":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", element), x.pos)
+		}
+		return namedType("List", element)
 	case "list.map":
 		element := freshType()
 		if len(args) > 0 {
@@ -1169,7 +1220,44 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("List", mapped)
 		}
 		return freshType()
-	case "list.filter", "list.select", "list.find", "list.any", "list.all":
+	case "list.map-indexed":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", element), x.pos)
+		}
+		if len(args) > 1 {
+			mapped := freshType()
+			s.equal(args[1], namedType("@function", namedType("Int"), element, mapped), x.pos)
+			return namedType("List", mapped)
+		}
+		return freshType()
+	case "list.zip-with":
+		a := freshType()
+		b := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", a), x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], namedType("List", b), x.pos)
+		}
+		if len(args) > 2 {
+			c := freshType()
+			s.equal(args[2], namedType("@function", a, b, c), x.pos)
+			return namedType("List", c)
+		}
+		return freshType()
+	case "list.try-map":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", element), x.pos)
+		}
+		if len(args) > 1 {
+			mapped := freshType()
+			s.equal(args[1], namedType("@function", element, namedType("Result", mapped, namedType("Error"))), x.pos)
+			return namedType("Result", namedType("List", mapped), namedType("Error"))
+		}
+		return namedType("Result", namedType("List", freshType()), namedType("Error"))
+	case "list.filter", "list.find", "list.any", "list.all":
 		element := freshType()
 		if len(args) > 0 {
 			s.equal(args[0], namedType("List", element), x.pos)
@@ -1178,7 +1266,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			s.equal(args[1], namedType("@function", element, namedType("Bool")), x.pos)
 		}
 		switch x.text {
-		case "list.filter", "list.select":
+		case "list.filter":
 			return namedType("List", element)
 		case "list.find":
 			return namedType("Option", element)
@@ -1218,6 +1306,17 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			// The key's result is open between Int and String; the checking
 			// pass gates it, so no allowed-types rule is recorded here.
 			s.equal(args[1], namedType("@function", element, freshType()), x.pos)
+		}
+		return namedType("List", element)
+	case "list.sort-with":
+		element := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", element), x.pos)
+		}
+		if len(args) > 1 {
+			// The comparator's result is gated to Int by the checking pass,
+			// so inference leaves it open like list.sort-by's key.
+			s.equal(args[1], namedType("@function", element, element, freshType()), x.pos)
 		}
 		return namedType("List", element)
 	case "list.fold":

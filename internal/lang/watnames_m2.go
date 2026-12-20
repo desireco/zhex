@@ -111,15 +111,14 @@ func watCloType(params []watSpec, result watSpec) string {
 	return name + "_r_" + string(result)
 }
 
-// Callback word helpers (DESIGN-M2 §4d). map takes (in)->out; filter and
-// select share one body under two names; fold's step is (acc, item)->acc;
+// Callback word helpers (DESIGN-M2 §4d). map takes (in)->out; filter keeps
+// matching elements; fold's step is (acc, item)->acc;
 // find returns the Option Some/None; sort_by's key is Int (i64) or String
 // (ref); array.select takes a rank-2 array and a (List<T>)->Bool predicate.
 func watListMap(in, out watSpec) string {
 	return "$zhex_list_map_" + string(in) + "_" + string(out)
 }
 func watListFilter(t watSpec) string { return "$zhex_list_filter_" + string(t) }
-func watListSelect(t watSpec) string { return "$zhex_list_select_" + string(t) }
 func watListFold(t, acc watSpec) string {
 	return "$zhex_list_fold_" + string(t) + "_" + string(acc)
 }
@@ -129,5 +128,17 @@ func watListAll(t watSpec) string  { return "$zhex_list_all_" + string(t) }
 func watListSort(t watSpec) string { return "$zhex_list_sort_" + string(t) }
 func watListSortBy(t watSpec, key watSpec) string {
 	return "$zhex_list_sort_by_" + string(t) + "_" + string(key)
+}
+func watListMapIndexed(in, out watSpec) string {
+	return "$zhex_list_map_indexed_" + string(in) + "_" + string(out)
+}
+func watListZipWith(a, b, out watSpec) string {
+	return "$zhex_list_zip_with_" + string(a) + "_" + string(b) + "_" + string(out)
+}
+func watListSortWith(t watSpec) string {
+	return "$zhex_list_sort_with_" + string(t)
+}
+func watListTryMap(in, out watSpec) string {
+	return "$zhex_list_try_map_" + string(in) + "_" + string(out)
 }
 func watArraySelect(t watSpec) string { return "$zhex_array_select_" + string(t) }
