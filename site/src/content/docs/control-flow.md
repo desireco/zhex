@@ -54,6 +54,8 @@ This prints `1`. Without `-> Unit` the checker rejects `seed`: the word would ha
 
 An `if` whose branches return different types fails with `branch result types must match` wherever its value is used, including an `if` typed at the REPL prompt: the prompt echoes its value. A branch cannot end in a bare `Result` on any line; handle it with `try` or `catch`. Each branch has its own scope.
 
+Inside a `collect` block, an `if`/`elif`/`else` entry conditionally appends entries to the fresh list instead of producing a value: conditions must be `Bool`, and an `if` without `else` contributes nothing when false. See [lists and arrays](collections.html#construct-with-collect).
+
 ## Repeat a range
 
 `range(start, end)` iterates upward from `start` and stops before `end`. Both bounds are evaluated once. If `start >= end`, the loop body does not run. The iteration name is an immutable `Int`, local to the loop.
@@ -65,7 +67,7 @@ for n in range(1, 5)
 print(total)
 ```
 
-This prints `10`. The loop itself has type `Unit`; it does not produce a collection or a final value. `range` is available only in this loop syntax.
+This prints `10`. The loop itself has type `Unit`; it does not produce a collection or a final value. `range` is available only in this loop syntax and is not a `collect` entry source.
 
 ## Stream a file's lines
 
@@ -78,9 +80,9 @@ for line in file.stream("examples/text-stats-sample.txt")
 
 Run that program from the repository root so the sample path resolves.
 
-The loop closes the file when it finishes, including when the body fails. An empty file runs no iterations. A final line without a newline still runs. See [files](files.html) for line ending and failure details.
+The loop closes the file when it finishes, including when the body fails. An empty file runs no iterations. A final line without a newline still runs. `file.stream` is not a `collect` entry source. See [files](files.html) for line ending and failure details.
 
-Lists and arrays can also be traversed with `for value in collection`; see [collection iteration](iteration.html) for index and coordinate bindings, traversal order, and mutation rules.
+Lists and arrays can also be traversed with `for value in collection`; the same bindings and traversal guards apply to `for` entries inside a `collect` block. See [collection iteration](iteration.html) for index and coordinate bindings, traversal order, and mutation rules, and [lists and arrays](collections.html#construct-with-collect) for `collect`.
 
 ## Repeat while a condition holds
 

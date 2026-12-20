@@ -157,6 +157,7 @@ func (a *costAnalyzer) walkExpr(x *expression, loopDepth int) {
 	if x.handler != nil {
 		a.walkBlock(x.handler, loopDepth)
 	}
+	a.walkCollectEntries(x.entries, loopDepth)
 	if x.kind != "call" {
 		return
 	}
@@ -175,6 +176,19 @@ func (a *costAnalyzer) walkExpr(x *expression, loopDepth int) {
 				a.add("partial-per-element", arg.pos, fmt.Sprintf("partial passed to %s is invoked once per element", x.text))
 				break
 			}
+		}
+	}
+}
+
+func (a *costAnalyzer) walkCollectEntries(entries []*collectEntry, loopDepth int) {
+	for _, e := range entries {
+		a.walkExpr(e.expr, loopDepth)
+		switch e.kind {
+		case "if":
+			a.walkCollectEntries(e.body, loopDepth)
+			a.walkCollectEntries(e.otherwise, loopDepth)
+		case "for":
+			a.walkCollectEntries(e.body, loopDepth+1)
 		}
 	}
 }
@@ -262,5 +276,14 @@ func exprHasCall(x *expression) bool {
 			return true
 		}
 	}
-	return blockHasCall(x.handler)
+	return blockHasCall(x.handler) || collectHasCall(x.entries)
+}
+
+func collectHasCall(entries []*collectEntry) bool {
+	for _, e := range entries {
+		if exprHasCall(e.expr) || collectHasCall(e.body) || collectHasCall(e.otherwise) {
+			return true
+		}
+	}
+	return false
 }

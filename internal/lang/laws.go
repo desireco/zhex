@@ -241,6 +241,9 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 }
 
 func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (string, error) {
+	if x.kind == "collect" {
+		return "", lawUnsupported(x.pos, "expression %q", x.kind)
+	}
 	if e.leanType(x.typ) == "" {
 		return "", lawUnsupported(x.pos, "expression type %s", x.typ)
 	}

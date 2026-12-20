@@ -597,6 +597,9 @@ func repl(args []string, input io.Reader, output, diagnostics io.Writer) int {
 				}
 				pending = false
 			} else {
+				// A blank line submits the pending entry; the extra newline
+				// lets an empty collect header compile as the empty block.
+				buffer += "\n"
 				pending, blockPending = false, false
 			}
 		} else {

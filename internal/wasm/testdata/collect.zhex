@@ -1,0 +1,36 @@
+let left = [1, 2]
+let right = [3]
+let merged = collect
+    0
+    ...left
+    ...right
+    if true
+        4
+    else
+        5
+print(list.length(merged))
+print(merged[0])
+print(merged[2])
+print(merged[4])
+let words = collect
+    for s in ["b", "a"]
+        text.upper(s)
+print(words[0])
+print(words[1])
+let grid: Array<Int> = array.new([2, 2], 0)
+grid[0, 1] = 5
+grid[1, 0] = 7
+let coords = collect
+    for c, v in grid
+        if v > 0
+            c[0] * 10 + c[1]
+print(coords[0])
+print(coords[1])
+let m: Map<Int, String> = {2: "b", 1: "a"}
+let labels = collect
+    for k, v in m
+        int.to-string(k) + ":" + v
+print(labels[0])
+print(labels[1])
+let empty: List<Int> = collect
+print(list.length(empty))

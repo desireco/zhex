@@ -488,6 +488,21 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 	for _, arm := range x.arms {
 		e.walkStatements(arm.body)
 	}
+	e.walkCollectEntries(x.entries)
+}
+
+func (e *nativeEmitter) walkCollectEntries(entries []*collectEntry) {
+	for _, entry := range entries {
+		e.walkExpression(entry.expr)
+		if entry.binding != nil {
+			e.addType(entry.binding.typ)
+		}
+		if entry.secondBinding != nil {
+			e.addType(entry.secondBinding.typ)
+		}
+		e.walkCollectEntries(entry.body)
+		e.walkCollectEntries(entry.otherwise)
+	}
 }
 
 // collectRefs prewalks a body collecting every binding it reads, so the
@@ -1067,29 +1082,35 @@ func (e *nativeEmitter) emitForRange(s *statement) {
 // emitForCollection writes `for v in list|array|map` and the dual-binding
 // forms, with the interpreter's traversal guards as cleanups.
 func (e *nativeEmitter) emitForCollection(s *statement) {
+	e.emitCollectionLoop(s.expr, s.name, s.secondName, s.binding, s.secondBinding, func() {
+		e.statements(s.body, "")
+	})
+}
+
+func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName string, binding, secondBinding *binding, body func()) {
 	e.fn.pre = &strings.Builder{}
-	receiver := e.expr(s.expr)
+	receiver := e.expr(expr)
 	e.flushPre()
 	temp := e.temp()
 	e.linef("%s := %s", temp, receiver)
-	name := e.localName(s.name)
+	local := e.localName(name)
 	second := ""
-	if s.secondName != "" {
-		second = e.localName(s.secondName)
+	if secondName != "" {
+		second = e.localName(secondName)
 	}
-	if kind, _, ok := collectionInner(s.expr.typ); ok && kind == "List" {
+	if kind, _, ok := collectionInner(expr.typ); ok && kind == "List" {
 		e.linef("%s.Active++", temp)
 		e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 		index, item := "_", "_"
 		if second != "" {
-			if e.fn.refs[s.binding] {
+			if e.fn.refs[binding] {
 				index = "__i"
 			}
-			if e.fn.refs[s.secondBinding] {
+			if e.fn.refs[secondBinding] {
 				item = second
 			}
-		} else if e.fn.refs[s.binding] {
-			item = name
+		} else if e.fn.refs[binding] {
+			item = local
 		}
 		if index == "_" && item == "_" {
 			e.linef("for range %s.Items {", temp)
@@ -1098,27 +1119,27 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 		}
 		e.depth++
 		if index != "_" {
-			e.linef("%s := zhexrt.I64(int64(%s))", name, index)
+			e.linef("%s := zhexrt.I64(int64(%s))", local, index)
 		}
-		e.statements(s.body, "")
+		body()
 		e.depth--
 		e.line("}")
 		e.popCleanup()
 		return
 	}
-	if kind, _, ok := collectionInner(s.expr.typ); ok && kind == "Array" {
+	if kind, _, ok := collectionInner(expr.typ); ok && kind == "Array" {
 		e.linef("%s.Active++", temp)
 		e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 		index, item := "_", "_"
 		if second != "" {
-			if e.fn.refs[s.binding] {
+			if e.fn.refs[binding] {
 				index = "__i"
 			}
-			if e.fn.refs[s.secondBinding] {
+			if e.fn.refs[secondBinding] {
 				item = second
 			}
-		} else if e.fn.refs[s.binding] {
-			item = name
+		} else if e.fn.refs[binding] {
+			item = local
 		}
 		if index == "_" && item == "_" {
 			e.linef("for range %s.Items {", temp)
@@ -1136,9 +1157,9 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 			e.linef("__n /= %s.Shape[__axis]", temp)
 			e.depth--
 			e.line("}")
-			e.linef("%s := &zhexrt.List[zhexrt.Int]{Items: __coords}", name)
+			e.linef("%s := &zhexrt.List[zhexrt.Int]{Items: __coords}", local)
 		}
-		e.statements(s.body, "")
+		body()
 		e.depth--
 		e.line("}")
 		e.popCleanup()
@@ -1147,26 +1168,26 @@ func (e *nativeEmitter) emitForCollection(s *statement) {
 	// map: single binding iterates values, dual binding key then value
 	e.linef("%s.Active++", temp)
 	e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
-	if !e.fn.refs[s.binding] && (second == "" || !e.fn.refs[s.secondBinding]) {
+	if !e.fn.refs[binding] && (second == "" || !e.fn.refs[secondBinding]) {
 		e.linef("for range %s.Entries {", temp)
 		e.depth++
 	} else if second != "" {
 		e.linef("for _, __entry := range %s.Entries {", temp)
 		e.depth++
-		if e.fn.refs[s.binding] {
-			e.linef("%s := __entry.Key", name)
+		if e.fn.refs[binding] {
+			e.linef("%s := __entry.Key", local)
 		}
-		if e.fn.refs[s.secondBinding] {
+		if e.fn.refs[secondBinding] {
 			e.linef("%s := __entry.Value", second)
 		}
 	} else {
 		e.linef("for _, __entry := range %s.Entries {", temp)
 		e.depth++
-		if e.fn.refs[s.binding] {
-			e.linef("%s := __entry.Value", name)
+		if e.fn.refs[binding] {
+			e.linef("%s := __entry.Value", local)
 		}
 	}
-	e.statements(s.body, "")
+	body()
 	e.depth--
 	e.line("}")
 	e.popCleanup()
@@ -1278,6 +1299,55 @@ func (e *nativeEmitter) flowExpr(x *expression) string {
 	return out
 }
 
+// collectExpr emits a collect block into the enclosing preamble and returns
+// the temporary holding the fresh list.
+func (e *nativeEmitter) collectExpr(x *expression) string {
+	_, inner, _ := collectionInner(x.typ)
+	elemType := e.goType(x.pos, inner)
+	out := e.temp()
+	savedB, savedPre := e.b, e.fn.pre
+	e.b, e.fn.pre = strings.Builder{}, &strings.Builder{}
+	e.linef("%s := &zhexrt.List[%s]{}", out, elemType)
+	e.collectEntries(x.entries, out, inner)
+	body := e.b.String() + e.fn.pre.String()
+	e.b, e.fn.pre = savedB, savedPre
+	e.fn.pre.WriteString(body)
+	return out
+}
+
+func (e *nativeEmitter) collectEntries(entries []*collectEntry, out string, inner valueType) {
+	for _, entry := range entries {
+		switch entry.kind {
+		case "expression":
+			v := e.expr(entry.expr)
+			e.flushPre()
+			e.linef("%s = zhexrt.CollectAppend(%s, %s, %s)", out, e.posVar(entry.expr.pos), out, v)
+		case "splice":
+			src := e.expr(entry.expr)
+			e.flushPre()
+			e.linef("%s = zhexrt.CollectAppendAll(%s, %s, %s)", out, e.posVar(entry.expr.pos), out, src)
+		case "if":
+			cond := e.expr(entry.expr)
+			e.flushPre()
+			e.linef("if %s {", cond)
+			e.depth++
+			e.collectEntries(entry.body, out, inner)
+			e.depth--
+			if len(entry.otherwise) > 0 {
+				e.line("} else {")
+				e.depth++
+				e.collectEntries(entry.otherwise, out, inner)
+				e.depth--
+			}
+			e.line("}")
+		case "for":
+			e.emitCollectionLoop(entry.expr, entry.name, entry.secondName, entry.binding, entry.secondBinding, func() {
+				e.collectEntries(entry.body, out, inner)
+			})
+		}
+	}
+}
+
 // unwrapStep materializes a step's Result and unwraps it, propagating a
 // failure to the current function's error return — the statement-level
 // twin of tryExpr's Result branch.
@@ -1358,6 +1428,8 @@ func (e *nativeEmitter) expr(x *expression) string {
 		return e.tryExpr(x)
 	case "catch":
 		return e.catchExpr(x)
+	case "collect":
+		return e.collectExpr(x)
 	case "statement-value":
 		if x.statement.kind == "flow" {
 			return e.flowExpr(x)

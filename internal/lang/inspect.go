@@ -57,7 +57,7 @@ func HostWords() []string {
 }
 
 var reservedKeywords = []string{
-	"and", "case", "catch", "choice", "const", "elif", "else", "false",
+	"and", "case", "catch", "choice", "collect", "const", "elif", "else", "false",
 	"flow", "for", "if", "in", "let", "match", "not", "or",
 	"record", "return", "true", "try", "type", "use", "var", "while",
 	"with", "word",
@@ -562,6 +562,9 @@ func (f *FileInfo) hoverInExpr(x *expression, line, col int) (HoverInfo, bool) {
 			return info, true
 		}
 	}
+	if info, ok := f.hoverInCollectEntries(x.entries, line, col); ok {
+		return info, true
+	}
 
 	switch x.kind {
 	case "call":
@@ -747,6 +750,43 @@ func (f *FileInfo) DefinitionAt(line, col int) (LocationInfo, bool) {
 	return f.defByIdent(ident)
 }
 
+func (f *FileInfo) hoverInCollectEntries(entries []*collectEntry, line, col int) (HoverInfo, bool) {
+	for _, e := range entries {
+		if e.binding != nil && e.pos.line == line && e.name != "" {
+			if start, end, ok := f.findNameOnLine(line, e.pos.column, e.name); ok && col >= start && col < end {
+				return HoverInfo{
+					Contents:    formatBindingHover(e.binding),
+					StartLine:   line,
+					StartColumn: start,
+					EndLine:     line,
+					EndColumn:   end,
+				}, true
+			}
+		}
+		if e.secondBinding != nil && e.pos.line == line && e.secondName != "" {
+			if start, end, ok := f.findNameOnLine(line, e.pos.column, e.secondName); ok && col >= start && col < end {
+				return HoverInfo{
+					Contents:    formatBindingHover(e.secondBinding),
+					StartLine:   line,
+					StartColumn: start,
+					EndLine:     line,
+					EndColumn:   end,
+				}, true
+			}
+		}
+		if info, ok := f.hoverInExpr(e.expr, line, col); ok {
+			return info, true
+		}
+		if info, ok := f.hoverInCollectEntries(e.body, line, col); ok {
+			return info, true
+		}
+		if info, ok := f.hoverInCollectEntries(e.otherwise, line, col); ok {
+			return info, true
+		}
+	}
+	return HoverInfo{}, false
+}
+
 func (f *FileInfo) defInStmts(stmts []*statement, line, col int) (LocationInfo, bool) {
 	for _, s := range stmts {
 		if loc, ok := f.defInStmt(s, line, col); ok {
@@ -823,6 +863,9 @@ func (f *FileInfo) defInExpr(x *expression, line, col int) (LocationInfo, bool) 
 			return loc, true
 		}
 	}
+	if loc, ok := f.defInCollectEntries(x.entries, line, col); ok {
+		return loc, true
+	}
 
 	switch x.kind {
 	case "call":
@@ -836,6 +879,31 @@ func (f *FileInfo) defInExpr(x *expression, line, col int) (LocationInfo, bool) 
 	case "name":
 		if posContains(x.pos, x.end, line, col) {
 			return f.defForExpr(x)
+		}
+	}
+	return LocationInfo{}, false
+}
+
+func (f *FileInfo) defInCollectEntries(entries []*collectEntry, line, col int) (LocationInfo, bool) {
+	for _, e := range entries {
+		if e.binding != nil && e.pos.line == line && e.name != "" {
+			if start, end, ok := f.findNameOnLine(line, e.pos.column, e.name); ok && col >= start && col < end {
+				return locOf(e.binding.pos, e.binding.name), true
+			}
+		}
+		if e.secondBinding != nil && e.pos.line == line && e.secondName != "" {
+			if start, end, ok := f.findNameOnLine(line, e.pos.column, e.secondName); ok && col >= start && col < end {
+				return locOf(e.secondBinding.pos, e.secondBinding.name), true
+			}
+		}
+		if loc, ok := f.defInExpr(e.expr, line, col); ok {
+			return loc, true
+		}
+		if loc, ok := f.defInCollectEntries(e.body, line, col); ok {
+			return loc, true
+		}
+		if loc, ok := f.defInCollectEntries(e.otherwise, line, col); ok {
+			return loc, true
 		}
 	}
 	return LocationInfo{}, false
@@ -1189,6 +1257,27 @@ func (f *FileInfo) collectExprBindings(x *expression, gate position, line int, o
 	f.collectExprBindings(x.right, gate, line, out)
 	for _, arg := range x.args {
 		f.collectExprBindings(arg, gate, line, out)
+	}
+	f.collectCollectEntryBindings(x.entries, line, out)
+}
+
+func (f *FileInfo) collectCollectEntryBindings(entries []*collectEntry, line int, out *[]*binding) {
+	for _, e := range entries {
+		f.collectExprBindings(e.expr, e.pos, line, out)
+		if e.kind != "if" && e.kind != "for" {
+			continue
+		}
+		if !f.lineInsideBlock(line, e.pos) {
+			continue
+		}
+		if e.binding != nil {
+			*out = append(*out, e.binding)
+		}
+		if e.secondBinding != nil {
+			*out = append(*out, e.secondBinding)
+		}
+		f.collectCollectEntryBindings(e.body, line, out)
+		f.collectCollectEntryBindings(e.otherwise, line, out)
 	}
 }
 

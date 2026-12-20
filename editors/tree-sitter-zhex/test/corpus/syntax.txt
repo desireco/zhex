@@ -285,6 +285,32 @@ while i < 3
   (assignment (identifier) (binary_expression (identifier) (integer))))
 
 ==================
+Collect entries and splices
+==================
+let xs = collect
+    0
+    ...left
+    if flag
+        1
+    else
+        2
+    for n in nums
+        n * 2
+
+---
+
+(source_file
+  (binding (identifier) (collect_expression))
+  (expression_statement (integer))
+  (expression_statement (splice_expression (identifier)))
+  (if_header (identifier))
+  (expression_statement (integer))
+  (else_header)
+  (expression_statement (integer))
+  (for_header (identifier) (identifier))
+  (expression_statement (binary_expression (identifier) (integer))))
+
+==================
 Const bindings and postfix field access
 ==================
 const LIMIT: Int = 10

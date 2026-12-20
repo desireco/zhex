@@ -1533,6 +1533,14 @@
         },
         {
           "type": "SYMBOL",
+          "name": "collect_expression"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "splice_expression"
+        },
+        {
+          "type": "SYMBOL",
           "name": "identifier"
         },
         {
@@ -1596,6 +1604,27 @@
           "name": "catch_expression"
         }
       ]
+    },
+    "collect_expression": {
+      "type": "STRING",
+      "value": "collect"
+    },
+    "splice_expression": {
+      "type": "PREC",
+      "value": 10,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "..."
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_expression"
+          }
+        ]
+      }
     },
     "map_literal": {
       "type": "SEQ",

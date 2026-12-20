@@ -890,11 +890,12 @@ print(greet("you"))
             queueRepl(() => fireEntry(value));
             return;
           }
-          // A blank line with no open delimiter submits, without the blank.
+          // A blank line with no open delimiter submits; the extra newline
+          // lets an empty collect header compile as the empty block.
           pending = false;
           blockPending = false;
           entry.value = "";
-          queueRepl(() => fireEntry(before));
+          queueRepl(() => fireEntry(before + "\n"));
         } catch (failure) {
           if (failure !== stopError) transcriptBlock(failure === loadError ? loadFailedCopy : failure.message, "pg-fail");
         } finally {

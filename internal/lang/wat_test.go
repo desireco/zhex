@@ -28,6 +28,31 @@ func requireTool(t *testing.T, name string) {
 	}
 }
 
+func TestWatCollectEmitsListOps(t *testing.T) {
+	wat := watOf(t, `
+let left = [1, 2]
+let out = collect
+    0
+    ...left
+    if true
+        3
+    else
+        4
+    for i, n in left
+        n + i
+print(list.length(out))
+`)
+	for _, want := range []string{
+		"call $zhex_list_new_i64",
+		"call $zhex_list_append_i64",
+		"call $zhex_list_splice_i64",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 // ---------------------------------------------------------------- literals
 
 func TestWatLiteralsAndArithmetic(t *testing.T) {

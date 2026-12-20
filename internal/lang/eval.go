@@ -429,10 +429,131 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 	return value{}, nil
 }
 
+func collectLimitError(pos position) error {
+	return errorAt(pos, CodeCollectionLimit, "collect exceeds element limit")
+}
+
+func (r *runtime) evalCollect(x *expression, env frame) (value, error) {
+	items := make([]value, 0)
+	if err := r.evalCollectEntries(x.entries, env, &items); err != nil {
+		return value{}, err
+	}
+	if r.prof != nil {
+		r.prof.alloc(1, int64(len(items))*16)
+	}
+	return value{list: &listValue{items: items}}, nil
+}
+
+func (r *runtime) evalCollectEntries(entries []*collectEntry, env frame, items *[]value) error {
+	for _, e := range entries {
+		switch e.kind {
+		case "expression":
+			v, err := r.expression(e.expr, env)
+			if err != nil {
+				return err
+			}
+			if len(*items) >= maxCollectionElements {
+				return collectLimitError(e.expr.pos)
+			}
+			*items = append(*items, v)
+		case "splice":
+			src, err := r.expression(e.expr, env)
+			if err != nil {
+				return err
+			}
+			if len(src.list.items) > maxCollectionElements-len(*items) {
+				return collectLimitError(e.expr.pos)
+			}
+			*items = append(*items, src.list.items...)
+		case "if":
+			cond, err := r.expression(e.expr, env)
+			if err != nil {
+				return err
+			}
+			branch := e.body
+			if !cond.boolean {
+				branch = e.otherwise
+			}
+			if err := r.evalCollectEntries(branch, env, items); err != nil {
+				return err
+			}
+		case "for":
+			if err := r.evalCollectFor(e, env, items); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) error {
+	v, err := r.expression(e.expr, env)
+	if err != nil {
+		return err
+	}
+	if v.mapping != nil {
+		m := v.mapping
+		m.active++
+		defer func() { m.active-- }()
+		for _, entry := range m.entries {
+			first := entry.value
+			if e.secondBinding != nil {
+				first = m.keyValue(entry.key)
+				env[e.secondBinding] = entry.value
+				r.traceBinding(e.pos, e.secondBinding, entry.value)
+			}
+			env[e.binding] = first
+			r.traceBinding(e.pos, e.binding, first)
+			if err := r.evalCollectEntries(e.body, env, items); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var sourceItems []value
+	if v.list != nil {
+		v.list.active++
+		defer func() { v.list.active-- }()
+		sourceItems = v.list.items
+	} else if v.array != nil {
+		v.array.active++
+		defer func() { v.array.active-- }()
+		sourceItems = v.array.items
+	} else {
+		return errorAt(e.pos, CodeUnsupportedCode, "collect for requires a List, Array, or Map")
+	}
+	for index, item := range sourceItems {
+		first := item
+		if e.secondBinding != nil {
+			if v.list != nil {
+				first = value{number: zhexrt.I64(int64(index))}
+			} else {
+				coords := make([]value, len(v.array.shape))
+				n := int64(index)
+				for i := len(v.array.shape) - 1; i >= 0; i-- {
+					coords[i] = value{number: zhexrt.I64(n % v.array.shape[i])}
+					n /= v.array.shape[i]
+				}
+				first = value{list: &listValue{items: coords}}
+			}
+			env[e.secondBinding] = item
+			r.traceBinding(e.pos, e.secondBinding, item)
+		}
+		env[e.binding] = first
+		r.traceBinding(e.pos, e.binding, first)
+		if err := r.evalCollectEntries(e.body, env, items); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *runtime) expression(x *expression, env frame) (value, error) {
 	switch x.kind {
 	case "statement-value":
 		return r.statement(x.statement, env)
+	case "collect":
+		return r.evalCollect(x, env)
 	case "map":
 		keyType, _, _ := mapTypes(x.typ)
 		m := &mapValue{keyType: keyType, index: make(map[mapKey]int)}

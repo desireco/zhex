@@ -191,6 +191,11 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 			toks = append(toks, fmtToken{kind: "name", text: string(runes[start:i])})
 			continue
 		}
+		if c == '.' && i+2 < len(runes) && runes[i+1] == '.' && runes[i+2] == '.' {
+			i += 3
+			toks = append(toks, fmtToken{kind: "...", text: "..."})
+			continue
+		}
 		if c == '.' && i+1 < len(runes) && nameStart(runes[i+1]) {
 			i += 2
 			for i < len(runes) {
@@ -425,7 +430,7 @@ func needSpace(prev, curr fmtToken) bool {
 
 	// Tokens that never have a space after them.
 	switch prev.kind {
-	case "(", "[", "{", "type<", "unary-", "slice:":
+	case "(", "[", "{", "type<", "unary-", "slice:", "...":
 		return false
 	}
 

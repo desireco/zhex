@@ -30,6 +30,42 @@ print(list.length(names))
 let empty: List<String> = list.new()
 ```
 
+## Construct with `collect`
+
+`collect` is a reserved keyword and statement-boundary block that builds a fresh `List<T>`. It can be the whole right-hand side of a `let`, `var`, or assignment, the final expression of a word, or a REPL entry; it is not a nested expression, call argument, operator operand, or `return` expression, and a `collect` inside an entry is rejected.
+
+Entries are indented one level:
+
+- an expression appends one value;
+- `...expr` splices a `List<T>` once in source order (the formatter writes `...expr` with no space after the ellipsis);
+- `if`/`elif`/`else` conditionally appends entries — conditions must be `Bool`, and an `if` without `else` contributes nothing when false;
+- a collection `for` entry (`for x in xs` or `for i, x in xs`) traverses a `List`, `Array`, or `Map` in its usual order. `range` and `file.stream` are not collect loop sources and fail with `range-type`.
+
+Entries are expressions, not statements: `let`, `var`, assignments, `while`, `return`, `const`, `use`, `with`, and `flow` are rejected, and so are nested `collect` blocks. A bare `Result` entry is rejected with `unhandled-result` (`a Result cannot be an entry in collect`), while a `try` or `catch` inside an entry that produces a plain value is allowed. `collect` itself is plain: it has no `try`/`catch` form.
+
+```zhex
+let numbers = [1, 2, 3, 4]
+let evens = collect
+    for n in numbers
+        if n % 2 == 0
+            n * 10
+let merged = collect
+    0
+    ...evens
+    if true
+        99
+    else
+        100
+let empty: List<Int> = collect
+print(list.length(evens))
+print(merged[2])
+print(list.length(empty))
+```
+
+This prints `3`, `40`, and `0`. The result is a fresh outer list with shared elements; sources passed to a splice are unchanged, and appending to the result does not change them.
+
+An empty block needs an expected `List<T>` type; without one it fails `argument-type` with `collect requires an expected List type`. Otherwise the first contributing entry fixes `T`, and later entries, splices, and branches must match (`argument-type`). Before an append or splice would exceed the 1,000,000-element limit, the block fails `collection-limit` with `collect exceeds element limit`, discards the hidden builder, and keeps earlier effects. `for` entries reuse collection-loop traversal guards: mutating an actively traversed source through any alias fails `collection-iterating` before the change, and guards release on every exit. In the REPL and playground, a blank line submits an empty `collect` header so it compiles as the empty block. The block is not a checked operation, so `collect try` is rejected (`try requires a Result, found List<...>`).
+
 Plain operations return ordinary values and raise runtime diagnostics when validation fails. Mutation words return their receiver, so a `flow` can thread one collection through successive mutations. Apply `try` or `catch` directly to a supported operation to handle its own failure as a Result. Lists are grow-only except `list.remove-at`, which removes one element by index (the owner-approved Phase A exception to the #236 ruling). `list.select` is retired (#318): it fails as an unknown word with a did-you-mean hint naming `list.filter`; `array.select` stays unchanged. The list API is:
 
 | Operation | Result | Behavior |

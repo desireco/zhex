@@ -9,6 +9,14 @@ func outerAssignedBindings(stmts []*statement, env map[*binding]string) []*bindi
 	seen := make(map[*binding]bool)
 	var walkExpr func(x *expression)
 	var walkBlock func(ss []*statement)
+	var walkEntries func(entries []*collectEntry)
+	walkEntries = func(entries []*collectEntry) {
+		for _, entry := range entries {
+			walkExpr(entry.expr)
+			walkEntries(entry.body)
+			walkEntries(entry.otherwise)
+		}
+	}
 	walkExpr = func(x *expression) {
 		if x == nil {
 			return
@@ -25,6 +33,7 @@ func outerAssignedBindings(stmts []*statement, env map[*binding]string) []*bindi
 		if x.statement != nil {
 			walkBlock([]*statement{x.statement})
 		}
+		walkEntries(x.entries)
 	}
 	walkBlock = func(ss []*statement) {
 		for _, s := range ss {

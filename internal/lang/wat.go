@@ -210,6 +210,21 @@ func (e *watEmitter) walkExpr(x *expression) {
 	if x.statement != nil {
 		e.walkStatements([]*statement{x.statement})
 	}
+	e.walkCollectEntries(x.entries)
+}
+
+func (e *watEmitter) walkCollectEntries(entries []*collectEntry) {
+	for _, entry := range entries {
+		e.walkExpr(entry.expr)
+		if entry.binding != nil {
+			e.addType(entry.binding.typ)
+		}
+		if entry.secondBinding != nil {
+			e.addType(entry.secondBinding.typ)
+		}
+		e.walkCollectEntries(entry.body)
+		e.walkCollectEntries(entry.otherwise)
+	}
 }
 
 // ------------------------------------------------------------------- module
@@ -910,18 +925,26 @@ func (e *watEmitter) bumpActive(local, structType string, delta int) {
 // traversals of one collection work. Writes and appends during traversal
 // fail 10 inside the prelude helpers.
 func (e *watEmitter) forCollection(s *statement) {
-	if keyType, valType, isMap := mapTypes(s.expr.typ); isMap {
-		e.forMap(s, keyType, valType)
+	e.forCollectionBody(s.expr, s.pos, s.name, s.secondName, s.binding, s.secondBinding, func() {
+		for _, st := range s.body {
+			e.statementNeutral(st)
+		}
+	})
+}
+
+func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, body func()) {
+	if keyType, valType, isMap := mapTypes(expr.typ); isMap {
+		e.forMapBody(expr, pos, name, secondName, binding, secondBinding, keyType, valType, body)
 		return
 	}
-	kind, inner, ok := collectionInner(s.expr.typ)
+	kind, inner, ok := collectionInner(expr.typ)
 	if !ok {
-		watFence(s.pos, string(s.expr.typ))
+		watFence(pos, string(expr.typ))
 	}
 	k := e.nextID()
 	spec := watSpecOf(inner)
 	unit := isUnitValue(inner)
-	e.expr(s.expr)
+	e.expr(expr)
 	recvType := watListType(spec)
 	if kind == "Array" {
 		recvType = watArrayType(spec)
@@ -961,30 +984,28 @@ func (e *watEmitter) forCollection(s *statement) {
 	if kind == "List" {
 		// List dual binding: the first value is the zero-based index.
 		e.readElem(items, i, inner)
-		if s.secondBinding != nil {
+		if secondBinding != nil {
 			e.line("local.get " + i)
 			e.line("i64.extend_i32_u")
-			e.line("local.set " + e.local(s.binding))
+			e.line("local.set " + e.local(binding))
 		}
-	} else if s.secondBinding != nil {
+	} else if secondBinding != nil {
 		// Array dual binding: the first value is the coordinates list,
 		// rebuilt from the flat index exactly as eval does (axis
 		// remainders, last axis first).
-		e.emitCoords(recv, recvType, i, k, e.local(s.binding))
+		e.emitCoords(recv, recvType, i, k, e.local(binding))
 		e.readElem(items, i, inner)
 	} else {
 		e.readElem(items, i, inner)
 	}
 	if !unit {
-		if s.secondBinding != nil {
-			e.line("local.set " + e.local(s.secondBinding))
+		if secondBinding != nil {
+			e.line("local.set " + e.local(secondBinding))
 		} else {
-			e.line("local.set " + e.local(s.binding))
+			e.line("local.set " + e.local(binding))
 		}
 	}
-	for _, st := range s.body {
-		e.statementNeutral(st)
-	}
+	body()
 	e.line("local.get " + i)
 	e.line("i32.const 1")
 	e.line("i32.add")
@@ -1004,7 +1025,7 @@ func (e *watEmitter) forCollection(s *statement) {
 // second — eval's asymmetric binding order): snapshot the keys/vals arrays
 // into locals, raise the guard counter for the traversal, loop, restore
 // (DESIGN-M2 §3d). Mutating helpers fail 10 through the guard.
-func (e *watEmitter) forMap(s *statement, keyType, valType valueType) {
+func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, keyType, valType valueType, body func()) {
 	k := e.nextID()
 	kk, v := mapKeySpec(keyType), watSpecOf(valType)
 	mapT := watMapType(kk, v)
@@ -1012,7 +1033,7 @@ func (e *watEmitter) forMap(s *statement, keyType, valType valueType) {
 	keys := e.temp("items"+k, "(ref null "+mapKeyArrType(kk)+")")
 	vals := e.temp("vals"+k, "(ref null "+watArrType(v)+")")
 	i := e.temp("i"+k, "i32")
-	e.expr(s.expr)
+	e.expr(expr)
 	e.line("local.set " + recv)
 	e.line("local.get " + recv)
 	e.line("struct.get " + mapT + " $keys")
@@ -1034,19 +1055,19 @@ func (e *watEmitter) forMap(s *statement, keyType, valType valueType) {
 	e.line("i32.lt_u")
 	e.line("if")
 	e.depth++
-	if s.secondBinding != nil {
+	if secondBinding != nil {
 		// dual: key first (cast out of the keys array), value second
 		e.line("local.get " + keys)
 		e.line("local.get " + i)
 		e.line("array.get " + mapKeyArrType(kk))
 		e.castFromEqref(keyType)
-		e.line("local.set " + e.local(s.binding))
+		e.line("local.set " + e.local(binding))
 		if !isUnitValue(valType) {
 			e.line("local.get " + vals)
 			e.line("local.get " + i)
 			e.line("array.get " + watArrType(v))
 			e.castFromEqref(valType)
-			e.line("local.set " + e.local(s.secondBinding))
+			e.line("local.set " + e.local(secondBinding))
 		}
 	} else if !isUnitValue(valType) {
 		// single: values only
@@ -1054,11 +1075,9 @@ func (e *watEmitter) forMap(s *statement, keyType, valType valueType) {
 		e.line("local.get " + i)
 		e.line("array.get " + watArrType(v))
 		e.castFromEqref(valType)
-		e.line("local.set " + e.local(s.binding))
+		e.line("local.set " + e.local(binding))
 	}
-	for _, st := range s.body {
-		e.statementNeutral(st)
-	}
+	body()
 	e.line("local.get " + i)
 	e.line("i32.const 1")
 	e.line("i32.add")
@@ -1237,6 +1256,8 @@ func (e *watEmitter) expr(x *expression) {
 		e.catchExpr(x)
 	case "statement-value":
 		e.statementValue(x.statement)
+	case "collect":
+		e.collectExpr(x)
 	case "flow-value":
 		if e.flowCursor != "" {
 			e.line("local.get " + e.flowCursor)
@@ -1246,6 +1267,58 @@ func (e *watEmitter) expr(x *expression) {
 		e.mapLiteral(x)
 	default:
 		watFence(x.pos, x.kind)
+	}
+}
+
+func (e *watEmitter) collectExpr(x *expression) {
+	_, inner, _ := collectionInner(x.typ)
+	spec := watSpecOf(inner)
+	k := e.nextID()
+	b := e.temp("collect"+k, nullableRef("(ref "+watListType(spec)+")"))
+	e.line("call " + watListNew(spec))
+	e.line("local.set " + b)
+	e.collectEntries(x.entries, b, inner)
+	e.line("local.get " + b)
+	e.line("ref.as_non_null")
+}
+
+func (e *watEmitter) collectEntries(entries []*collectEntry, b string, inner valueType) {
+	spec := watSpecOf(inner)
+	for _, entry := range entries {
+		switch entry.kind {
+		case "expression":
+			e.line("local.get " + b)
+			e.line("ref.as_non_null")
+			e.expr(entry.expr)
+			if isUnitValue(inner) {
+				e.line("ref.null eq")
+			}
+			e.line("call " + watListAppend(spec))
+			e.line("local.set " + b)
+		case "splice":
+			e.line("local.get " + b)
+			e.line("ref.as_non_null")
+			e.expr(entry.expr)
+			e.line("call " + watListSplice(spec))
+			e.line("local.set " + b)
+		case "if":
+			e.expr(entry.expr)
+			e.line("if")
+			e.depth++
+			e.collectEntries(entry.body, b, inner)
+			e.depth--
+			if len(entry.otherwise) > 0 {
+				e.line("else")
+				e.depth++
+				e.collectEntries(entry.otherwise, b, inner)
+				e.depth--
+			}
+			e.line("end")
+		case "for":
+			e.forCollectionBody(entry.expr, entry.pos, entry.name, entry.secondName, entry.binding, entry.secondBinding, func() {
+				e.collectEntries(entry.body, b, inner)
+			})
+		}
 	}
 }
 

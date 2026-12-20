@@ -269,6 +269,26 @@ func MapValues[K comparable, V any](pos Pos, operation string, m *Map[K, V]) *Li
 
 func ListNew[T any]() *List[T] { return &List[T]{} }
 
+// CollectAppend appends one collected element after the element-limit check;
+// the builder is discarded by the caller on failure.
+func CollectAppend[T any](pos Pos, l *List[T], item T) *List[T] {
+	if len(l.Items) >= MaxElements {
+		panic(&Error{Pos: pos, Code: "collection-limit", Message: "collect exceeds element limit"})
+	}
+	l.Items = append(l.Items, item)
+	return l
+}
+
+// CollectAppendAll appends every element of src in order after a precheck;
+// the builder is discarded by the caller on failure.
+func CollectAppendAll[T any](pos Pos, l *List[T], src *List[T]) *List[T] {
+	if len(src.Items) > MaxElements-len(l.Items) {
+		panic(&Error{Pos: pos, Code: "collection-limit", Message: "collect exceeds element limit"})
+	}
+	l.Items = append(l.Items, src.Items...)
+	return l
+}
+
 // ListAppend is a checked collection operation: the Result selects the
 // failure (list-range-free; iteration and limit refuse here).
 func ListAppend[T any](pos Pos, l *List[T], item T) Result[*List[T]] {

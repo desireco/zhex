@@ -43,6 +43,23 @@ func TestInteractiveReplBlockValues(t *testing.T) {
 	}
 }
 
+func TestInteractiveReplCollectEmptyBlock(t *testing.T) {
+	s := startPTY(t)
+	s.send(t, "let xs: List<Int> = collect\r")
+	s.until(t, "....>     ")
+	s.send(t, "\r")
+	s.until(t, "zhex> ")
+	s.send(t, "list.length(xs)\r")
+	got := s.until(t, "zhex> ")
+	if !strings.Contains(got, "0") {
+		t.Fatalf("collect result: %q", got)
+	}
+	s.send(t, "bye()\r")
+	if err := s.cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInteractiveReplWithBlock(t *testing.T) {
 	s := startPTY(t)
 	s.send(t, "let clean = flow \"  ADA  \"\r")

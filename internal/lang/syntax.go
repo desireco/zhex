@@ -328,6 +328,20 @@ type Program struct {
 	modules map[string]*module // every loaded module, for doctests in module scope
 }
 
+// collectEntry is one entry in a collect block: a value expression, a
+// splice, an if/elif/else chain, or a collection for loop.
+type collectEntry struct {
+	kind          string // "expression", "splice", "if", "for"
+	pos           position
+	expr          *expression
+	body          []*collectEntry
+	otherwise     []*collectEntry
+	name          string
+	secondName    string
+	binding       *binding
+	secondBinding *binding
+}
+
 type expression struct {
 	kind              string
 	pos               position
@@ -347,6 +361,7 @@ type expression struct {
 	record            *recordType
 	fields            []int
 	arms              []matchArm
+	entries           []*collectEntry
 	variant           int
 	typeArg           valueType
 	handler           []*statement

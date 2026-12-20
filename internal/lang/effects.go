@@ -169,4 +169,22 @@ func (c *checker) effectExpr(x *expression, env map[string]string, effects map[*
 	for _, arm := range x.arms {
 		c.effectBlock(arm.body, copyEffectsEnv(env), effects, found)
 	}
+	if x.kind == "collect" {
+		c.effectCollectEntries(x.entries, env, effects, found)
+	}
+}
+func (c *checker) effectCollectEntries(entries []*collectEntry, env map[string]string, effects map[*word]map[string]bool, found map[string]bool) {
+	for _, e := range entries {
+		switch e.kind {
+		case "expression", "splice":
+			c.effectExpr(e.expr, env, effects, found)
+		case "if":
+			c.effectExpr(e.expr, env, effects, found)
+			c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
+			c.effectCollectEntries(e.otherwise, copyEffectsEnv(env), effects, found)
+		case "for":
+			c.effectExpr(e.expr, env, effects, found)
+			c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
+		}
+	}
 }

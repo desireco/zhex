@@ -41,7 +41,7 @@ print(greeting + " " + int.to-string(count))
 
 Bindings live in lexical block scope. A nested block may shadow an outer name; two bindings with the same name in one scope are an error. Word parameters are immutable. A word does not capture top-level local bindings; pass values through parameters instead.
 
-An `if`, `match`, or `flow` block may supply the entire right-hand side of a `let`, `var`, or assignment. See [words and flows](words-and-flows.html) for a complete example.
+An `if`, `match`, or `flow` block may supply the entire right-hand side of a `let`, `var`, or assignment; a `collect` block is the same whole-right-hand-side form (also a word tail and REPL entry) and builds a fresh `List<T>` from its entries. See [words and flows](words-and-flows.html) and [lists and arrays](collections.html#construct-with-collect).
 
 ## Module constants
 

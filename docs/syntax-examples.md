@@ -14,7 +14,7 @@ These source files are runnable Zhex programs validated by the interpreter's tes
 | [partials.zhex](../examples/partials.zhex) | None | `12`, `12`, `12`, `1`, `1`, `12`, `aDa`, `7`, `1`, `8`, `text-to-int`, `3` | Word and built-in partials, typed function values, captures, fresh deferred defaults, a flow step, and invocation-time error handling. |
 | [records.zhex](../examples/records.zhex) | None | `Ada, age 36` | A nominal record declaration, a positional constructor, typed binding, field reads, and a word that accepts the record. |
 | [choices.zhex](../examples/choices.zhex) | None | `running`, `Could not start: network unavailable`, `7`, `0` | Concrete and one-parameter alternatives, payload binding, contextual nullary types, and exhaustive matching with a default. |
-| [collections.zhex](../examples/collections.zhex) | None | `3` and `Grace`, then `3` — the length after a flow chains two `list.append` steps — then list indices and array coordinates, each append reports `collection-iterating`, `2`, `Lin` from `list.filter`, `4`, `4`, `3`, `2`, `2`, `1`, `1:b`, `x=1`, `2`, `text-to-int`, `0` from the nine list-management words, `1`, `5` from `array.select`, `6`, `7`, `12` after resize, then `2`, `Grace`, `2` from `names[-2:]` and `list.slice` | Shared list mutation and indexing, a flow chaining `list.append` steps (mutation words return their receiver), dual-binding traversal, predicate selection of elements and rows, list concatenation/append-all/reverse/remove-at/unique/try-map/map-indexed/zip-with/sort-with, row-major array access, pre-mutation guards, overlap-preserving resize, fill values, and list slicing (`xs[start:end]` and `list.slice`). |
+| [collections.zhex](../examples/collections.zhex) | None | `3` and `Grace`, then `3` — the length after a flow chains two `list.append` steps — then list indices and array coordinates, each append reports `collection-iterating`, `2`, `Lin` from `list.filter`, `4`, `4`, `3`, `2`, `2`, `1`, `1:b`, `x=1`, `2`, `text-to-int`, `0` from the nine list-management words, then `3`, `20`, `60`, `5`, `20`, `100`, `yes`, `0`, `2:b`, `1:a` from `collect` blocks (collection `for`, splices, `if`/`elif`/`else`, and an annotated empty block), `1`, `5` from `array.select`, `6`, `7`, `12` after resize, then `2`, `Grace`, `2` from `names[-2:]` and `list.slice` | Shared list mutation and indexing, a flow chaining `list.append` steps (mutation words return their receiver), dual-binding traversal, `collect` list construction with expression/splice/conditional/for entries, predicate selection of elements and rows, list concatenation/append-all/reverse/remove-at/unique/try-map/map-indexed/zip-with/sort-with, row-major array access, pre-mutation guards, overlap-preserving resize, fill values, and list slicing (`xs[start:end]` and `list.slice`). |
 | [maps.zhex](../examples/maps.zhex) | None | `1`, `3`, `Ada: 11`, `Morgan has no score`, `Ada: 11`, `Grace: 9`, `Nancy: 23`, `4`, `4` | Inferred and empty typed maps, optional lookups, insertion order, update/removal, and map operations composed in flows. |
 | [temporal.zhex](../examples/temporal.zhex) | None | Noon and 1 p.m. after the DST transition | Calendar-day and elapsed-duration arithmetic in a named zone. |
 | [json-config.zhex](../examples/json-config.zhex) | None | `3`, `true`, `{"retries":3,"verbose":true}` | Decode a typed record with a default for a missing field, then encode the complete value. |
@@ -81,7 +81,7 @@ Fizz
 FizzBuzz
 ```
 
-The collections example first chains `list.append` steps in a flow (mutation words return their receiver, so the list threads through) and prints the grown length, then also prints the zero-based list index with each name, reports the guarded append, selects the short names with `list.filter` and the rows whose first cell is big with `array.select` (one row per call as a `List<Int>`, rectangle preserved), walks the nine list-management words (`list.concat`, `list.append-all`, `list.reverse`, `list.remove-at`, `list.unique`, `list.sort-with`, `list.map-indexed`, `list.zip-with`, and `list.try-map` with its caught `text-to-int` failure), visits the 2×3 array in row-major coordinate order before showing preserved and new values after resize, and ends by slicing `names` with `names[-2:]` and `list.slice`:
+The collections example first chains `list.append` steps in a flow (mutation words return their receiver, so the list threads through) and prints the grown length, then also prints the zero-based list index with each name, reports the guarded append, selects the short names with `list.filter`, walks the nine list-management words (`list.concat`, `list.append-all`, `list.reverse`, `list.remove-at`, `list.unique`, `list.sort-with`, `list.map-indexed`, `list.zip-with`, and `list.try-map` with its caught `text-to-int` failure), builds lists with `collect` (a collection `for` with a conditional entry, splices `...evens` and `...([100])`, an `if`/`elif`/`else` entry, an annotated empty block, and a map `for`), selects the rows whose first cell is big with `array.select` (one row per call as a `List<Int>`, rectangle preserved), visits the 2×3 array in row-major coordinate order before showing preserved and new values after resize, and ends by slicing `names` with `names[-2:]` and `list.slice`:
 
 ```text
 3
@@ -106,6 +106,16 @@ x=1
 2
 text-to-int
 0
+3
+20
+60
+5
+20
+100
+yes
+0
+2:b
+1:a
 1
 5
 0,0: 1
@@ -167,6 +177,7 @@ zhex run examples/modules/math.test.zhex
 - Word parameter annotations may be omitted when body and same-program call constraints determine one concrete type; unresolved parameters need annotations, conflicting calls are type errors, and `Result` is never a parameter type. A return annotation is optional when the body determines one concrete success type. An escaping `try` infers a user word's effective `Result<T, E>` signature; explicit Result signatures remain available for `ok`/`err` construction. Local types and flow intermediate types are inferred.
 - `let` binds an immutable local. `var` explicitly permits reassignment within lexical scope; assignment preserves its type. Naming a value does not dictate its eventual machine representation.
 - Blocks use indentation. A word's final expression supplies its result, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines. A value that nothing reads is dropped: an `if` or `match` on an ordinary line may let its branches end with any type, while one whose value is used — as a word's result, or as the value of a binding or assignment — must have branches that end with the same type.
+- `collect` is a reserved keyword and whole-right-hand-side block (also a word tail and REPL entry) that builds a fresh `List<T>` from expression entries, `...expr` splices, `if`/`elif`/`else` entries, and collection `for` entries; an empty block needs an expected `List<T>`, and the formatter writes splices as `...expr`.
 - Calls may use parentheses or the simple comma-separated form at a complete expression boundary. Qualify type- and module-owned operations such as `text.reverse`, `math.gcd`, and `error.code`; hyphenated words such as `is-palindrome` are identifiers. Use spaces around subtraction between names: `a-b` is a name, while `a - b` subtracts.
 - `+` supports integer addition or string concatenation with matching operand types; the one exception is the string-context Int — a `String` concatenated with an `Int` renders the Int as `int.to-string` does, and `print` accepts an `Int` directly (#83). `%` is integer remainder. `==` compares same-typed values by value. `or` combines booleans with short-circuit evaluation.
 - `range(start, end)` is an ascending integer iteration with an exclusive end. When `start >= end`, it performs no iterations. It should not require materializing a list of all integers.

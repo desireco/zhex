@@ -8,22 +8,28 @@ import (
 // returnInference collects constraints on fresh terms, leaving the checked AST
 // untouched until all omitted signatures have concrete solutions.
 type returnInference struct {
-	checker      *checker
-	results      map[*word]*typeConstraint
-	params       map[*word][]*typeConstraint
-	entry        []*statement
-	entryScope   *scope
-	views        map[*word]*checker
-	entryView    *checker
-	families     map[*word]*typeConstraint
-	fallible     map[*word]bool
-	partialTerms map[*expression]*typeConstraint
-	current      *word
-	err          error
-	pending      []func() bool
-	allowed      []allowedTypes
-	valueReads   bool // the statement or expression being inferred feeds a reader
-	wordTail     bool // the statement being inferred is the word's answer
+	checker       *checker
+	results       map[*word]*typeConstraint
+	params        map[*word][]*typeConstraint
+	entry         []*statement
+	entryScope    *scope
+	views         map[*word]*checker
+	entryView     *checker
+	families      map[*word]*typeConstraint
+	fallible      map[*word]bool
+	partialTerms  map[*expression]*typeConstraint
+	current       *word
+	err           error
+	pending       []func() bool
+	allowed       []allowedTypes
+	valueReads    bool // the statement or expression being inferred feeds a reader
+	wordTail      bool // the statement being inferred is the word's answer
+	emptyCollects []emptyCollectRef
+}
+
+type emptyCollectRef struct {
+	element *typeConstraint
+	pos     position
 }
 type allowedTypes struct {
 	value *typeConstraint
@@ -384,6 +390,11 @@ func (s *returnInference) infer(words []*word) error {
 	if s.err != nil {
 		return s.err
 	}
+	for _, ec := range s.emptyCollects {
+		if _, ok := constraintType(ec.element); !ok {
+			return errorAt(ec.pos, CodeArgumentType, "collect requires an expected List type")
+		}
+	}
 	for _, rule := range s.allowed {
 		concrete, ok := constraintType(rule.value)
 		if !ok {
@@ -642,9 +653,50 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		}
 	case "match":
 		return s.match(x, env)
+	case "collect":
+		element := freshType()
+		if len(x.entries) == 0 {
+			s.emptyCollects = append(s.emptyCollects, emptyCollectRef{element, x.pos})
+		}
+		s.collectEntries(x.entries, env, element)
+		return namedType("List", element)
 	}
 	s.fail(x.pos, "unsupported inference expression %q", x.kind)
 	return freshType()
+}
+
+func (s *returnInference) collectEntries(entries []*collectEntry, env inferScope, element *typeConstraint) {
+	for _, e := range entries {
+		switch e.kind {
+		case "expression":
+			s.equal(element, s.expr(e.expr, env, false), e.expr.pos)
+		case "splice":
+			s.equal(s.expr(e.expr, env, false), namedType("List", element), e.expr.pos)
+		case "if":
+			cond := s.expr(e.expr, env, false)
+			if typ, ok := constraintType(cond); ok && typ != boolType && s.err == nil {
+				err := withHint(errorAt(e.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", typ), narrate(e.expr))), tryHint(typ))
+				s.err = withSpan(err, e.expr)
+			}
+			s.equal(cond, namedType("Bool"), e.expr.pos)
+			s.collectEntries(e.body, copyInferScope(env), element)
+			if len(e.otherwise) > 0 {
+				s.collectEntries(e.otherwise, copyInferScope(env), element)
+			}
+		case "for":
+			source := s.expr(e.expr, env, false)
+			nested := copyInferScope(env)
+			elementType, positionType := freshType(), freshType()
+			s.collectionParts(source, elementType, positionType, e.pos)
+			if e.secondName == "" {
+				nested[e.name] = elementType
+			} else {
+				nested[e.name] = positionType
+				nested[e.secondName] = elementType
+			}
+			s.collectEntries(e.body, nested, element)
+		}
+	}
 }
 
 func (s *returnInference) recordField(record *typeConstraint, name string, pos position) *typeConstraint {

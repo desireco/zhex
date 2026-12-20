@@ -754,6 +754,9 @@ func TestEngineProbes(t *testing.T) {
 		"let x = [1]\n",
 		"word f() -> Int\n    42\n",
 		"let a = 1\nprint(a)\n",
+		"let xs: List<Int> = collect\n",
+		"let xs: List<Int> = collect\n\n",
+		"let xs = collect\n    1\n",
 	}
 	want := make([]map[string]any, 0, len(sources))
 	for _, source := range sources {

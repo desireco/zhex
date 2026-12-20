@@ -225,7 +225,7 @@ func TestInspectSymbolsHoverDefinitionCompletions(t *testing.T) {
 	for _, item := range allItems {
 		allLabels[item.Label] = true
 	}
-	for _, want := range []string{"double", "MAX", "Point", "math", "print", "word"} {
+	for _, want := range []string{"double", "MAX", "Point", "math", "print", "word", "collect"} {
 		if !allLabels[want] {
 			t.Errorf("local completions missing %q", want)
 		}

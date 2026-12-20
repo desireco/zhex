@@ -9,6 +9,7 @@ import (
 type parser struct {
 	tokens       []token
 	index, depth int
+	collectDepth int
 	sourceLines  []string
 	// pendingTypeHint rides the next failing require: parseType defers the
 	// bracket-form hint (#223) because only the caller knows which token
@@ -209,7 +210,7 @@ func (p *parser) startsLine(i int) bool {
 // Reserved reports whether name is a Zhex keyword.
 func Reserved(name string) bool {
 	switch name {
-	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "and", "or", "not", "true", "false":
+	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "and", "or", "not", "true", "false", "collect":
 		return true
 	}
 	return false
@@ -888,6 +889,9 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 	if p.at("match") {
 		return p.parseMatch()
 	}
+	if p.at("collect") {
+		return p.parseCollect()
+	}
 	if !allowAssignment && (p.at("if") || p.at("flow")) {
 		t := p.current()
 		return &expression{kind: "statement-value", pos: t.pos, end: t.end, statement: p.parseStatement()}
@@ -930,6 +934,166 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 	}
 	p.require("newline")
 	return x
+}
+
+func (p *parser) parseCollect() *expression {
+	t := p.require("collect")
+	x := &expression{kind: "collect", pos: t.pos, end: t.end}
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > 256 {
+		panic(errorAt(t.pos, CodeNestingLimit, "syntax nesting limit exceeded"))
+	}
+	p.require("newline")
+	if p.at("indent") {
+		x.entries = p.collectIndentedEntries(t.pos)
+	} else if p.replCollectHeaderOpen() {
+		panic(errorAt(p.current().pos, CodeExpectedIndent, "expected an indented collect block"))
+	}
+	if end := p.lastEnd(); end.line != 0 {
+		x.end = end
+	}
+	return x
+}
+
+// replCollectHeaderOpen reports a collect header with no body in a REPL
+// entry that has not ended with a blank line. REPL drivers append a trailing
+// blank line when the user submits a blank line, which turns the same header
+// into the empty collect block.
+func (p *parser) replCollectHeaderOpen() bool {
+	if len(p.tokens) == 0 || p.tokens[0].pos.file != "repl" || p.tokens[0].pos.source == nil {
+		return false
+	}
+	if p.current().kind != "eof" {
+		return false
+	}
+	source := strings.ReplaceAll(*p.tokens[0].pos.source, "\r\n", "\n")
+	return !strings.HasSuffix(source, "\n\n")
+}
+
+func (p *parser) collectIndentedBlock(header position) []*collectEntry {
+	p.require("newline")
+	if !p.at("indent") {
+		panic(errorAt(p.current().pos, CodeExpectedIndent, "expected an indented collect block"))
+	}
+	return p.collectIndentedEntries(header)
+}
+
+func (p *parser) collectIndentedEntries(header position) []*collectEntry {
+	p.take() // indent
+	p.collectDepth++
+	defer func() { p.collectDepth-- }()
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > 256 {
+		panic(errorAt(header, CodeNestingLimit, "syntax nesting limit exceeded"))
+	}
+	var entries []*collectEntry
+	for !p.at("dedent") && !p.at("eof") {
+		entries = append(entries, p.parseCollectEntry())
+	}
+	p.require("dedent")
+	if len(entries) == 0 {
+		panic(errorAt(header, CodeEmptyBlock, "collect block requires at least one entry"))
+	}
+	return entries
+}
+
+func (p *parser) parseCollectEntry() *collectEntry {
+	t := p.current()
+	if p.at("collect") {
+		panic(errorAt(t.pos, CodeArgumentType, "collect cannot be nested inside collect"))
+	}
+	if p.at("let") || p.at("var") || p.at("while") || p.at("return") ||
+		p.at("const") || p.at("use") || p.at("with") || p.at("flow") {
+		panic(errorAt(t.pos, CodeExpectedExpression, "collect entries must be expressions, not statements"))
+	}
+	if p.at("if") {
+		return p.parseCollectIfFrom(p.take())
+	}
+	if p.at("for") {
+		return p.parseCollectFor()
+	}
+	if p.at("...") {
+		dots := p.take()
+		if p.at("newline") || p.at("dedent") || p.at("eof") {
+			panic(errorAt(p.current().pos, CodeExpectedExpression, "expected an expression after ..."))
+		}
+		e, ownLine := p.parseCollectValue()
+		if !ownLine {
+			p.require("newline")
+		}
+		return &collectEntry{kind: "splice", pos: dots.pos, expr: e}
+	}
+	e, ownLine := p.parseCollectValue()
+	if p.at("=") {
+		panic(errorAt(p.current().pos, CodeExpectedExpression, "collect entries cannot assign; write a plain expression"))
+	}
+	if !ownLine {
+		p.require("newline")
+	}
+	return &collectEntry{kind: "expression", pos: e.pos, expr: e}
+}
+
+func (p *parser) parseCollectIfFrom(t token) *collectEntry {
+	entry := &collectEntry{kind: "if", pos: t.pos, expr: p.expression(0)}
+	entry.body = p.collectIndentedBlock(t.pos)
+	if p.at("elif") {
+		entry.otherwise = []*collectEntry{p.parseCollectIfFrom(p.take())}
+	} else if p.at("else") {
+		e := p.take()
+		entry.otherwise = p.collectIndentedBlock(e.pos)
+	}
+	return entry
+}
+
+func (p *parser) parseCollectFor() *collectEntry {
+	t := p.require("for")
+	entry := &collectEntry{kind: "for", pos: t.pos}
+	entry.name = p.name().text
+	if p.accept(",") {
+		entry.secondName = p.name().text
+	}
+	p.require("in")
+	if entry.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
+		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
+	}
+	if entry.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
+		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
+	}
+	entry.expr = p.expression(0)
+	entry.body = p.collectIndentedBlock(t.pos)
+	return entry
+}
+
+// parseCollectValue parses one entry expression and reports whether it
+// consumed its own line through a match or block catch.
+func (p *parser) parseCollectValue() (*expression, bool) {
+	if p.at("match") {
+		return p.parseMatch(), true
+	}
+	x := p.wholeExpression()
+	if p.at("|>") {
+		x = p.inlinePipeFlow(x, true)
+	}
+	if p.at("catch") {
+		t := p.take()
+		name := ""
+		if p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+			name = p.name().text
+		} else if p.current().kind != "newline" && p.current().kind != "dedent" && p.current().kind != "eof" {
+			fallback := p.expression(0)
+			return &expression{kind: "catch", pos: t.pos, end: t.end, left: x,
+				handler: []*statement{{kind: "expression", pos: fallback.pos, expr: fallback}}}, false
+		}
+		hint := ""
+		if name != "" {
+			hint = "parenthesize a lone identifier fallback: catch (" + name + ")"
+		}
+		return &expression{kind: "catch", pos: t.pos, end: t.end, text: name, left: x,
+			handler: p.blockWithHint(hint)}, true
+	}
+	return x, false
 }
 
 func (p *parser) parseMatch() *expression {
@@ -1176,6 +1340,12 @@ func (p *parser) primary() *expression {
 	if p.at("true") || p.at("false") {
 		p.take()
 		return &expression{kind: "bool", text: t.text, pos: t.pos, end: t.end}
+	}
+	if t.kind == "name" && t.text == "collect" {
+		if p.collectDepth > 0 {
+			panic(errorAt(t.pos, CodeArgumentType, "collect cannot be nested inside collect"))
+		}
+		panic(errorAt(t.pos, CodeExpectedExpression, "expected an expression, found %q", "collect"))
 	}
 	if t.kind == "name" && !Reserved(t.text) {
 		p.take()

@@ -61,6 +61,7 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 		}
 	}
 	for _, p := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
+		pinned = append(pinned, "(func "+watListSplice(p)+" ")
 		for _, r := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
 			pinned = append(pinned,
 				"(type "+watCloType([]watSpec{p}, r)+" ",

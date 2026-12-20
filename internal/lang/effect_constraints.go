@@ -41,6 +41,14 @@ func expressionHasPropagation(x *expression) bool {
 			return true
 		}
 	}
+	return collectHasPropagation(x.entries)
+}
+func collectHasPropagation(entries []*collectEntry) bool {
+	for _, e := range entries {
+		if expressionHasPropagation(e.expr) || collectHasPropagation(e.body) || collectHasPropagation(e.otherwise) {
+			return true
+		}
+	}
 	return false
 }
 func typeHasFunction(typ valueType) bool {
@@ -78,6 +86,14 @@ func expressionHasFunction(x *expression) bool {
 	}
 	for _, arm := range x.arms {
 		if blockHasFunction(arm.body) {
+			return true
+		}
+	}
+	return collectHasFunction(x.entries)
+}
+func collectHasFunction(entries []*collectEntry) bool {
+	for _, e := range entries {
+		if expressionHasFunction(e.expr) || collectHasFunction(e.body) || collectHasFunction(e.otherwise) {
 			return true
 		}
 	}

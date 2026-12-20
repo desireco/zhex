@@ -797,6 +797,15 @@ func (c *checker) rewriteWithExpr(x *expression) {
 	for _, arm := range x.arms {
 		c.rewriteWithSteps(arm.body)
 	}
+	c.rewriteWithCollectEntries(x.entries)
+}
+
+func (c *checker) rewriteWithCollectEntries(entries []*collectEntry) {
+	for _, e := range entries {
+		c.rewriteWithExpr(e.expr)
+		c.rewriteWithCollectEntries(e.body)
+		c.rewriteWithCollectEntries(e.otherwise)
+	}
 }
 
 // An Error-valued continuation must not erase a concrete catch family.
@@ -1211,6 +1220,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 	case "flow-value":
 		typ = x.typ
+	case "collect":
+		collectType, err := c.checkCollect(x, env)
+		if err != nil {
+			return "", err
+		}
+		typ = collectType
 	case "map":
 		keyType, element, contextual := mapTypes(c.expected)
 		if !contextual {
@@ -1889,6 +1904,132 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 	}
 	x.typ = typ
 	return typ, nil
+}
+
+func (c *checker) checkCollect(x *expression, env *scope) (valueType, error) {
+	element := valueType("")
+	if kind, inner, ok := collectionInner(c.expected); ok && kind == "List" {
+		element = inner
+	}
+	if err := c.checkCollectEntries(x.entries, env, &element); err != nil {
+		return "", err
+	}
+	if element == "" {
+		return "", errorAt(x.pos, CodeArgumentType, "collect requires an expected List type")
+	}
+	return valueType("List<" + string(element) + ">"), nil
+}
+
+func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, element *valueType) error {
+	for _, e := range entries {
+		switch e.kind {
+		case "expression":
+			expected := *element
+			typ, err := c.expressionExpected(e.expr, env, expected)
+			if err != nil {
+				return err
+			}
+			if isResult(typ) {
+				return errorAt(e.expr.pos, CodeUnhandledResult, "a Result cannot be an entry in collect")
+			}
+			if typ == neverType {
+				continue
+			}
+			if typ == errorType && e.expr.binding != nil && e.expr.binding.errorFamily != "" && e.expr.binding.errorFamily != "Error" {
+				return errorAt(e.expr.pos, CodeArgumentType, "convert concrete errors with error.wrap before storing them")
+			}
+			if *element == "" {
+				*element = typ
+			} else if typ != *element {
+				return errorAt(e.expr.pos, CodeArgumentType, "collect entry has type %s; expected %s", typ, *element)
+			}
+		case "splice":
+			expected := valueType("")
+			if *element != "" && needsExpectedType(e.expr) {
+				expected = valueType("List<" + string(*element) + ">")
+			}
+			typ, err := c.expressionExpected(e.expr, env, expected)
+			if err != nil {
+				return err
+			}
+			if isResult(typ) {
+				return errorAt(e.expr.pos, CodeUnhandledResult, "a Result cannot be an entry in collect")
+			}
+			if typ == neverType {
+				continue
+			}
+			kind, inner, ok := collectionInner(typ)
+			if !ok || kind != "List" {
+				if *element != "" {
+					return errorAt(e.expr.pos, CodeArgumentType, "collect splice requires List<%s>, found %s", *element, typ)
+				}
+				return errorAt(e.expr.pos, CodeArgumentType, "collect splice requires a List, found %s", typ)
+			}
+			if *element == "" {
+				*element = inner
+			} else if inner != *element {
+				return errorAt(e.expr.pos, CodeArgumentType, "collect splice has element type %s; expected %s", inner, *element)
+			}
+		case "if":
+			cond, err := c.expressionExpected(e.expr, env, "")
+			if err != nil {
+				return err
+			}
+			if cond != boolType {
+				err := withHint(errorAt(e.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", cond), narrate(e.expr))), tryHint(cond))
+				return withSpan(err, e.expr)
+			}
+			if err := c.checkCollectEntries(e.body, newScope(env), element); err != nil {
+				return err
+			}
+			if len(e.otherwise) > 0 {
+				if err := c.checkCollectEntries(e.otherwise, newScope(env), element); err != nil {
+					return err
+				}
+			}
+		case "for":
+			source, err := c.expressionExpected(e.expr, env, "")
+			if err != nil {
+				return err
+			}
+			kind, inner, ok := collectionInner(source)
+			mapKey, mapValue, isMap := mapTypes(source)
+			if isMap {
+				kind, inner, ok = "Map", mapValue, true
+			}
+			if !ok {
+				return errorAt(e.pos, CodeRangeType, "collection loop requires a List, Array, or Map")
+			}
+			innerScope := newScope(env)
+			first := inner
+			if e.secondName != "" {
+				switch kind {
+				case "List":
+					first = intType
+				case "Map":
+					first = mapKey
+				default:
+					first = "List<Int>"
+				}
+			}
+			e.binding, err = c.define(innerScope, e.pos, e.name, first, false)
+			if err != nil {
+				return err
+			}
+			if e.secondName != "" {
+				e.secondBinding, err = c.define(innerScope, e.pos, e.secondName, inner, false)
+				if err != nil {
+					return err
+				}
+			}
+			if err := c.checkCollectEntries(e.body, innerScope, element); err != nil {
+				return err
+			}
+		default:
+			return errorAt(e.pos, CodeUnsupportedCode, "unsupported collect entry %q", e.kind)
+		}
+	}
+	return nil
 }
 
 func (c *checker) call(x *expression, args []valueType) (valueType, error) {

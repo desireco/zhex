@@ -36,6 +36,14 @@ func lawCallSCCs(roots []*word) ([][]*word, map[*word]map[*word]bool) {
 		}
 		var walkExpr func(x *expression)
 		var walkBlock func(stmts []*statement)
+		var walkEntries func(entries []*collectEntry)
+		walkEntries = func(entries []*collectEntry) {
+			for _, entry := range entries {
+				walkExpr(entry.expr)
+				walkEntries(entry.body)
+				walkEntries(entry.otherwise)
+			}
+		}
 		walkExpr = func(x *expression) {
 			if x == nil {
 				return
@@ -65,6 +73,7 @@ func lawCallSCCs(roots []*word) ([][]*word, map[*word]map[*word]bool) {
 			if x.statement != nil {
 				walkBlock([]*statement{x.statement})
 			}
+			walkEntries(x.entries)
 		}
 		walkBlock = func(stmts []*statement) {
 			for _, s := range stmts {

@@ -82,6 +82,12 @@ func lex(file, source string) ([]token, error) {
 			}
 			// A dot that starts a name continues a postfix field chain
 			// (bytes[0].x); a dot anywhere else is an unexpected character.
+			if c == '.' && i+2 < len(runes) && runes[i+1] == '.' && runes[i+2] == '.' {
+				i += 3
+				end := position{file: file, line: lineIndex + 1, column: i + 1}
+				tokens = append(tokens, token{kind: "...", text: "...", pos: pos, end: end})
+				continue
+			}
 			if c == '.' && i+1 < len(runes) && nameStart(runes[i+1]) {
 				i += 2
 				for i < len(runes) {

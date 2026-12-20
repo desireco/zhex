@@ -36,7 +36,7 @@ zhex> flow 3
 3
 ```
 
-The spaces shown after `....>` are editable spaces supplied by the terminal editor. To enter `else`, press Backspace four times to remove one indentation level before you type it. The flow sends `3` to `positive`, then sends the result to `print`. A one-line flow is a single entry with no indented block to collect: `[4] |> list.append 4 |> list.length` submits on Enter and echoes `2`. Inside a `flow` or `with` block entry, a step line may also use `|>` to separate steps; see [words and flows](words-and-flows.html).
+The spaces shown after `....>` are editable spaces supplied by the terminal editor. To enter `else`, press Backspace four times to remove one indentation level before you type it. The flow sends `3` to `positive`, then sends the result to `print`. A one-line flow is a single entry with no indented block to submit: `[4] |> list.append 4 |> list.length` submits on Enter and echoes `2`. Inside a `flow` or `with` block entry, a step line may also use `|>` to separate steps; see [words and flows](words-and-flows.html).
 
 A `with` block works the same way through the explicit `flow` form; press Backspace four times to type its `with` line at the seed's indentation, and the steps indent one level deeper:
 
@@ -52,7 +52,7 @@ zhex> kept
 
 Every step receives the original seed, so the block's value is the last step's — see [words and flows](words-and-flows.html#fix-a-seed-with-a-with-block). A bare expression line cannot fuse with `with` in the REPL, because expression entries submit immediately.
 
-An `if`, `match`, or `flow` block can be the whole value expression on the right side of a binding or assignment. The REPL keeps collecting an entry after a `match` header:
+An `if`, `match`, `flow`, or `collect` block can be the whole value expression on the right side of a binding or assignment. The REPL keeps an entry open after a `match` header:
 
 ```text
 zhex> let clean = flow "  ADA  "
@@ -71,7 +71,18 @@ zhex> value
 3
 ```
 
-The final value of each block supplies the binding. The block must be the entire right-hand side; it cannot be nested in a call or another expression.
+The final value of each `if`, `match`, or `flow` block supplies the binding; a `collect` block builds a fresh list from its entries (see [lists and arrays](collections.html#construct-with-collect)). The block must be the entire right-hand side; it cannot be nested in a call or another expression.
+
+A `collect` header is incomplete until its body arrives, and a blank line submits it as the empty block when the binding has an expected list type:
+
+```text
+zhex> let xs: List<Int> = collect
+....>
+zhex> list.length(xs)
+0
+```
+
+Without an expected `List<Int>` type, an empty `collect` fails with `collect requires an expected List type`. Piped entries need the blank line after the header too (`let xs: List<Int> = collect` followed by a blank line); the playground REPL follows the same blank-line submission rule.
 
 While editing, Ctrl-C cancels the current entry and returns to the top-level prompt. Ctrl-D on an empty top-level prompt exits with status 0; in a pending entry, Ctrl-D on an empty or spaces-only continuation line discards it and exits. Bracketed paste keeps the pasted source indentation, including literal tabs; tabs and non-ASCII whitespace outside strings or comments remain source errors. These editing conveniences apply only when both input and output are interactive terminals. Piped entries keep the existing line-based behavior and must include their own four-space indentation.
 

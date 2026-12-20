@@ -80,6 +80,7 @@ func watArrayType(s watSpec) string  { return "$zhex_array_" + string(s) }
 func watSomeType(s watSpec) string   { return "$zhex_some_" + string(s) }
 func watListNew(s watSpec) string    { return "$zhex_list_new_" + string(s) }
 func watListAppend(s watSpec) string { return "$zhex_list_append_" + string(s) }
+func watListSplice(s watSpec) string { return "$zhex_list_splice_" + string(s) }
 func watListLength(s watSpec) string { return "$zhex_list_length_" + string(s) }
 func watListGet(s watSpec) string    { return "$zhex_list_get_" + string(s) }
 func watListSet(s watSpec) string    { return "$zhex_list_set_" + string(s) }

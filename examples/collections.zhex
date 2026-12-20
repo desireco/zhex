@@ -59,6 +59,40 @@ let fallback = refused catch problem
     empty
 print(list.length(fallback))
 
+let evens = collect
+    for n in [1, 2, 3, 4, 5, 6]
+        if n % 2 == 0
+            n * 10
+print(list.length(evens))
+print(evens[0])
+print(evens[2])
+
+let merged-collect = collect
+    0
+    ...evens
+    ...([100])
+print(list.length(merged-collect))
+print(merged-collect[1])
+print(merged-collect[4])
+
+let chosen = collect
+    if true
+        "yes"
+    elif false
+        "maybe"
+    else
+        "no"
+print(chosen[0])
+
+let empty-collect: List<Int> = collect
+print(list.length(empty-collect))
+
+let labels = collect
+    for k, v in {2: "b", 1: "a"}
+        int.to-string(k) + ":" + v
+print(labels[0])
+print(labels[1])
+
 let grid: Array<Int> = array.new([2, 3], 0)
 grid[0, 0] = 1
 grid[0, 1] = 2

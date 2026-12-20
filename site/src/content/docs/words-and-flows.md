@@ -33,7 +33,7 @@ print(character-count("hello"))
 print(identity(7))
 ```
 
-This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)). An `if`, `match`, or `flow` can produce a value. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
+This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)). An `if`, `match`, or `flow` can produce a value, and a `collect` block builds a list as a word's final expression. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
 
 A contiguous block of `##` comments directly above a `word` or `const` declaration attaches as its doc (see [syntax](syntax.html)); for words, `words` prints it indented four spaces beneath the signature:
 
@@ -85,7 +85,7 @@ test.check(math.gcd(12, 18) == 6, "gcd(12, 18) should be 6")
 
 `zhex test` — or `zhex test <path>` to narrow to a file or folder — runs every `*.test.zhex` file under the working folder as its own process and every other `.zhex` file's doctests, skipping `.git`, `node_modules`, and `_site`. Each file gets one PASS or FAIL line with the captured failure line, then a summary such as `7 files: 6 passed, 1 failed`; any failure exits nonzero, and `--report=json` reports each failure in the diagnostic envelope. `zhex test --gaps` lists the public words referenced by no doctest and no test file.
 
-`if`, `match`, and `flow` blocks can also supply the entire right-hand side of a `let`, `var`, or assignment. Their final value becomes the binding or assignment value:
+`if`, `match`, and `flow` blocks can also supply the entire right-hand side of a `let`, `var`, or assignment. Their final value becomes the binding or assignment value; a `collect` block uses the same whole-right-hand-side position (and is also a word tail or REPL entry) to build a fresh list from its entries, as described under [lists and arrays](collections.html#construct-with-collect):
 
 ```zhex
 let normalized = flow "  ADA  "
@@ -107,7 +107,7 @@ print(normalized)
 print(selection)
 ```
 
-This prints `ada` and `updated`. These are whole right-hand-side blocks; they do not become general nested expressions or arguments to calls.
+This prints `ada` and `updated`. These are whole right-hand-side blocks; they do not become general nested expressions or arguments to calls. `collect` follows the same rule: it cannot be nested in a call or another expression, and a `collect` inside a collect entry is rejected.
 
 Definitions are top-level. Words may call later definitions in the same file, and a word may call itself recursively. Recursive execution has a depth limit of 256. Words do not capture top-level local values, so values a word needs must be passed as parameters.
 
