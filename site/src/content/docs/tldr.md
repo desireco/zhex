@@ -36,7 +36,7 @@ It prints `49`. A word's final expression supplies its result. Here, `flow` pass
 
 Types can be inferred where the program supplies enough information. There are no implicit conversions: turning an integer into text is an explicit operation. Fallible input and parsing use Results; `try` propagates a failure and `catch` supplies local recovery. The checker rejects incompatible composition before execution, while runtime checks handle problems such as overflow and invalid indexes.
 
-The working language includes records, choices, lists, multidimensional arrays, maps, sets, JSON and XML, dates and time zones, text/file reading, and sibling-file modules. The [examples](../examples.html) include text statistics, Game of Life, edit distance, Markdown/HTML/EPUB/PDF modules, and line diffing. An interactive session is available with `zhex repl`, alongside `zhex test`, `zhex bench`, `zhex fmt`, `zhex lsp`, and `zhex laws`.
+The working language includes records, choices, lists, multidimensional arrays, maps, sets, JSON and XML, dates and time zones, text/file reading, and sibling-file modules. The [examples](../examples.html) include text statistics, Game of Life, edit distance, Markdown/HTML/EPUB/PDF modules, and line diffing. An interactive session is available with `zhex repl`, alongside `zhex test`, `zhex bench`, `zhex doc`, `zhex fmt`, `zhex lsp`, and `zhex laws`.
 
 ## Where it stands
 

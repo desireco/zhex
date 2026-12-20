@@ -15,6 +15,7 @@ With `zhex` on your `PATH`:
 
 - **`zhex fmt [-w|--write] [--check] [path...]`** — canonical source formatter. Reads standard input to standard output when no path (or `-`) is given, formats files or directories in place with `-w`/`--write`, and exits nonzero without modifying files when `--check` finds unformatted source.
 - **`zhex lsp`** — Language Server Protocol server over stdio. Provides live checker diagnostics with catalog codes and learn URLs, hover signatures and `##` doc comments, go-to-definition across sibling modules, document symbols, completions, and document formatting.
+- **`zhex doc <file.zhex>`** — renders the file's public words and constants as Markdown on standard output: qualified signatures with effective types, each followed by its `##` doc, with `## >` doctest examples shown as fenced transcripts; private declarations are omitted, and undocumented public declarations are advisory report lines on standard error.
 
 ## Vim and Neovim
 

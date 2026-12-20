@@ -68,6 +68,10 @@ word gcd(a: Int, b: Int) -> Int
 
 A mismatch or an expression that fails to check or evaluate prints a diagnostic pointing at the doc line, and any failure exits nonzero; passing doctests print nothing. `zhex run` never executes docs.
 
+## Generate docs
+
+`zhex doc <file.zhex>` renders a file's public words and `const` declarations as Markdown on standard output, like `zhex fmt`'s default. Each heading carries the qualified signature with effective parameter, return, and `Result` types as `words` reports them (`math.gcd(a: Int, b: Int) -> Int`, default parameters shown as `= ...`, constants as `const math.min-input: Int = 1`), followed by its `##` doc. Doctest examples render inside the owning word's section as fenced `text` transcripts (`> expression` and expected output), with the fence growing past any backticks in the expected output. Private `_` declarations are omitted. An undocumented public word or constant is a report line on standard error (`file.zhex: word name has no doc`), not a failure — the command still exits 0; unreadable files and compile errors exit nonzero.
+
 ## Run tests
 
 A `*.test.zhex` file is a plain program named after what it tests: it finishes, it passed; `console.fail`, a crash, or an unhandled failure fails it. The one-word `test` module ships the assertion — place `test.zhex` beside the module under test, the same sibling rule `use math` follows, and call `check` with the whole expectation stated as fact in the label:

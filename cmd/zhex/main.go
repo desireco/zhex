@@ -32,7 +32,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -52,6 +52,9 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 	}
 	if len(args) >= 1 && args[0] == "doctests" {
 		return doctests(args[1:], input, output, diagnostics)
+	}
+	if len(args) >= 1 && args[0] == "doc" {
+		return docCmd(args[1:], output, diagnostics)
 	}
 	if len(args) >= 1 && args[0] == "test" {
 		return testCommand(args[1:], input, output, diagnostics)
@@ -355,6 +358,35 @@ func doctests(args []string, input io.Reader, output, diagnostics io.Writer) int
 	}
 	if len(failures) != 0 {
 		return 1
+	}
+	return 0
+}
+
+// docCmd renders a file's public words and consts as Markdown on stdout.
+// Undocumented public declarations are advisory report lines on stderr; the
+// command still exits 0. Read and compile errors exit 1, bad usage exits 2.
+func docCmd(args []string, output, diagnostics io.Writer) int {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintln(diagnostics, usage)
+		return 2
+	}
+	file := args[0]
+	source, err := os.ReadFile(file)
+	if err != nil {
+		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
+	dir := filepath.Dir(file)
+	markdown, gaps, err := lang.DocMarkdown(file, string(source), func(name string) (lang.ModuleSource, bool) {
+		return readModule(dir, name)
+	})
+	if err != nil {
+		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
+	fmt.Fprint(output, markdown)
+	for _, gap := range gaps {
+		fmt.Fprintf(diagnostics, "%s: %s %s has no doc\n", file, gap.Kind, gap.Name)
 	}
 	return 0
 }
