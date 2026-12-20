@@ -1,0 +1,102 @@
+*zhex.txt* *zhex*	Zhex language support for Vim and Neovim
+
+==============================================================================
+CONTENTS						*zhex-contents*
+
+1. Introduction		|zhex-introduction|
+2. Installation		|zhex-install|
+3. Editing options	|zhex-options|
+4. Formatting		|zhex-format|
+5. Language server	|zhex-lsp|
+6. License		|zhex-license|
+
+==============================================================================
+1. INTRODUCTION						*zhex-introduction*
+
+This plugin adds syntax highlighting, filetype detection, and buffer-local
+editing defaults for `.zhex` files in Vim and Neovim. It recognizes the
+current keywords, types, word definitions, calls, numbers, strings, escapes,
+and comments.
+
+The plugin is a local package. It has not been published to a Vim plugin
+registry. Clone https://github.com/desireco/zhex to obtain the source or
+build the archive described in |zhex-install|.
+
+==============================================================================
+2. INSTALLATION						*zhex-install*
+
+From a repository checkout, link the plugin into the Vim and Neovim package
+directories: >
+
+	sh editors/vim/install.sh
+<
+or from the repository root with just: >
+
+	just vim-install
+<
+The installer links `editors/vim` into `~/.vim/pack/zhex/start/zhex` and
+`~/.local/share/nvim/site/pack/zhex/start/zhex`. Neovim uses
+`$XDG_DATA_HOME` instead of `~/.local/share` when it is set. Repeating the
+command is safe; it refuses to replace a different existing plugin.
+
+To add the checkout directly to your runtime path: >
+
+	set runtimepath^=/absolute/path/to/zhex/editors/vim
+	filetype plugin on
+	syntax enable
+<
+Generate help tags once after adding the checkout to your runtime path: >
+
+	:helptags /absolute/path/to/zhex/editors/vim/doc
+<
+With vim-plug, declare the monorepo subdirectory: >
+
+	Plug 'desireco/zhex', {'rtp': 'editors/vim'}
+<
+To install the packaged archive, build it with `just vim-package` or
+`sh editors/vim/package.sh`, then extract it into your editor's package
+directory: >
+
+	mkdir -p ~/.vim/pack/zhex/start
+	tar -xzf dist/editors/zhex-vim.tar.gz -C ~/.vim/pack/zhex/start
+<
+For Neovim, extract into
+`~/.local/share/nvim/site/pack/zhex/start` instead. The archive includes
+generated help tags, so `:help zhex` works after extraction.
+
+==============================================================================
+3. EDITING OPTIONS					*zhex-options*
+
+Opening a `.zhex` file sets the filetype to `zhex`. The ftplugin sets
+buffer-local four-space indentation (`expandtab`, `shiftwidth=4`,
+`softtabstop=4`, `tabstop=4`), `#` comments, and word characters for hyphens
+and dots. It also sets `formatprg=zhex\ fmt` and defines an undo command
+that restores these options when the filetype changes.
+
+==============================================================================
+4. FORMATTING						*zhex-format*
+
+The plugin formats through the external `zhex` CLI. Put `zhex` on your
+`PATH`, then use the standard `gq` operator, for example `gggqG` to format
+the whole buffer through `zhex fmt`.
+
+==============================================================================
+5. LANGUAGE SERVER					*zhex-lsp*
+
+The `zhex lsp` command is a Language Server Protocol server over stdio.
+Configure your editor's LSP client to launch `zhex lsp` for the `zhex`
+filetype. In Neovim 0.11 or newer: >
+
+	vim.lsp.config('zhex', {
+	  cmd = { 'zhex', 'lsp' },
+	  filetypes = { 'zhex' },
+	  root_markers = { '.git' },
+	})
+	vim.lsp.enable('zhex')
+<
+==============================================================================
+6. LICENSE						*zhex-license*
+
+MIT License. See the LICENSE file distributed with the plugin.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

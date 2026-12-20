@@ -129,3 +129,7 @@ zed-grammar:
 # Install syntax support for Vim and Neovim.
 vim-install:
     sh editors/vim/install.sh
+
+# Package the Vim/Neovim plugin and help tags into dist/editors/zhex-vim.tar.gz.
+vim-package:
+    sh editors/vim/package.sh

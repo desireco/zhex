@@ -105,6 +105,13 @@ func prepare(root, output string) error {
 	if err := os.WriteFile(filepath.Join(output, "extension.toml"), []byte(manifest), 0644); err != nil {
 		return err
 	}
+	license, err := os.ReadFile(filepath.Join(extension, "LICENSE"))
+	if err != nil {
+		return fmt.Errorf("read Zed extension LICENSE: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(output, "LICENSE"), license, 0644); err != nil {
+		return err
+	}
 	return fs.WalkDir(os.DirFS(filepath.Join(extension, "languages")), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err

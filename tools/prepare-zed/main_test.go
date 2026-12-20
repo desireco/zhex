@@ -29,6 +29,7 @@ func TestPrepareLocalExtension(t *testing.T) {
 	revision := git("rev-parse", "HEAD")
 	manifest := "repository = \"https://github.com/desireco/zhex\"\n\n[grammars.zhex]\nrepository = \"https://github.com/desireco/zhex\"\nrev = \"" + revision + "\"\npath = \"editors/tree-sitter-zhex\"\n"
 	write(t, filepath.Join(root, "editors/zed/extension.toml"), manifest)
+	write(t, filepath.Join(root, "editors/zed/LICENSE"), "MIT fixture license\n")
 	write(t, filepath.Join(root, "editors/zed/languages/zhex/config.toml"), "name = \"Zhex\"\n")
 	write(t, filepath.Join(root, "editors/zed/languages/zhex/highlights.scm"), "(identifier) @variable\n")
 	output := filepath.Join(root, "dist/editors/zed")
@@ -57,6 +58,10 @@ func TestPrepareLocalExtension(t *testing.T) {
 		if err != nil || string(copied) != string(source) {
 			t.Fatalf("copy %s: %v", file, err)
 		}
+	}
+	license, err := os.ReadFile(filepath.Join(output, "LICENSE"))
+	if err != nil || string(license) != "MIT fixture license\n" {
+		t.Fatalf("prepared extension LICENSE = %q, %v", license, err)
 	}
 	write(t, filepath.Join(root, "editors/zed/extension.toml"), strings.Replace(manifest, revision, strings.Repeat("0", 40), 1))
 	badOutput := filepath.Join(root, "invalid-output")

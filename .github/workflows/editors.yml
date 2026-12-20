@@ -3,9 +3,25 @@ name: Editor syntax support
 on:
   push:
     branches: [main]
-    paths: ["editors/**", "examples/**", "tools/prepare-zed/**", "go.mod", ".github/workflows/editors.yml"]
+    paths:
+      - "editors/**"
+      - "examples/**"
+      - "tools/prepare-zed/**"
+      - "internal/lang/editors_*_test.go"
+      - "internal/lang/zed_pin_test.go"
+      - "justfile"
+      - "go.mod"
+      - ".github/workflows/editors.yml"
   pull_request:
-    paths: ["editors/**", "examples/**", "tools/prepare-zed/**", "go.mod", ".github/workflows/editors.yml"]
+    paths:
+      - "editors/**"
+      - "examples/**"
+      - "tools/prepare-zed/**"
+      - "internal/lang/editors_*_test.go"
+      - "internal/lang/zed_pin_test.go"
+      - "justfile"
+      - "go.mod"
+      - ".github/workflows/editors.yml"
   workflow_dispatch:
 
 permissions:
@@ -59,3 +75,40 @@ jobs:
             echo "$outline" | grep -qF "text: \`$name\`" || { echo "outline.scm does not list $name"; exit 1; }
           done
           cmp queries/highlights.scm ../zed/languages/zhex/highlights.scm
+
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Install Vim and Neovim
+        run: sudo apt-get update && sudo apt-get install -y vim neovim
+      - name: Build VS Code VSIX (dry run)
+        run: |
+          npm ci --prefix editors/vscode
+          npm --prefix editors/vscode test
+          npm --prefix editors/vscode run package
+          version=$(node -p "require('./editors/vscode/package.json').version")
+          test -f "dist/editors/zhex-${version}.vsix"
+          unzip -l "dist/editors/zhex-${version}.vsix" | grep -q 'extension/LICENSE'
+      - name: Build Vim archive (dry run)
+        run: |
+          sh editors/vim/package.sh
+          test -f dist/editors/zhex-vim.tar.gz
+          tar -tzf dist/editors/zhex-vim.tar.gz | grep -q '^zhex/doc/tags$'
+      - name: Validate Zed manifest and editor metadata
+        run: |
+          go run ./tools/prepare-zed
+          go test ./tools/prepare-zed -count=1
+          go test ./internal/lang -count=1 -run 'Test(Editor|Vim|VSCode|HighlightQueriesBuiltinLiterals|IndentationRulesMirrorZedAndVSCode|ZedGrammarPin)'

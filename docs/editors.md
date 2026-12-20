@@ -2,7 +2,7 @@
 
 The repository includes syntax highlighting for `.zhex` files in Vim/Neovim, VS Code, and Zed. Themes choose the colors. The packages recognize current keywords, types, word definitions, calls, numbers, strings, escapes, and comments. They provide four-space indentation settings and line-comment support; the Zed and VS Code extensions additionally auto-indent block bodies and close bracket pairs, and VS Code outdents Enter on a line holding only the block's indentation.
 
-These are local packages. The `zhex` CLI ships a canonical formatter (`zhex fmt`) and a Language Server Protocol server (`zhex lsp`) that work with any editor supporting external formatters or LSP over stdio. Extension-store publication remains future work. Clone the public repository to obtain the source.
+These are local packages; none is published to an editor marketplace or registry yet. The `zhex` CLI ships a canonical formatter (`zhex fmt`) and a Language Server Protocol server (`zhex lsp`) that work with any editor supporting external formatters or LSP over stdio. Clone the public repository to obtain the source, or build the local Vim archive and VS Code VSIX described below; the Zed extension is prepared as a local dev extension.
 
 ## Formatting and language server
 
@@ -19,7 +19,24 @@ From the repository root, install the Vim and Neovim packages with:
 just vim-install
 ```
 
-The installer links this checkout into `~/.vim/pack/zhex/start/zhex` and `~/.local/share/nvim/site/pack/zhex/start/zhex`. Neovim uses `$XDG_DATA_HOME` instead of `~/.local/share` when set. Keep the checkout at its current path. Repeating the command is safe; it refuses to replace a different existing plugin.
+Without `just`, run `sh editors/vim/install.sh`. The installer links this checkout into `~/.vim/pack/zhex/start/zhex` and `~/.local/share/nvim/site/pack/zhex/start/zhex`. Neovim uses `$XDG_DATA_HOME` instead of `~/.local/share` when set. Keep the checkout at its current path. Repeating the command is safe; it refuses to replace a different existing plugin.
+
+To build an installable archive instead, run `just vim-package` (or `sh editors/vim/package.sh`). It writes `dist/editors/zhex-vim.tar.gz` with the plugin under a top-level `zhex/` directory, generated `doc/tags`, and the MIT `LICENSE`; building requires Vim or Neovim to generate the help tags. Extract it into the Vim or Neovim package directory:
+
+```sh
+mkdir -p ~/.vim/pack/zhex/start
+tar -xzf dist/editors/zhex-vim.tar.gz -C ~/.vim/pack/zhex/start
+```
+
+For Neovim, extract into `${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/zhex/start` instead.
+
+With vim-plug, point the plugin at the `editors/vim` subdirectory of the repository:
+
+```vim
+Plug 'desireco/zhex', {'rtp': 'editors/vim'}
+```
+
+The plugin ships Vim help at `:help zhex` (`editors/vim/doc/zhex.txt`) and its own documentation in `editors/vim/README.md`.
 
 Restart Vim or Neovim after installation, then open a `.zhex` file. Alternatively, add the repository's `editors/vim` directory to your runtime path. Use an absolute path to your checkout:
 
@@ -61,15 +78,15 @@ npm test
 npm run package
 ```
 
-The package is written to `dist/editors/zhex-0.0.1.vsix`.
+The package is written to `dist/editors/zhex-<version>.vsix`, where `<version>` comes from `editors/vscode/package.json` (currently `0.0.1`). The MIT `LICENSE` is bundled in the VSIX.
 
 In VS Code, run **Extensions: Install from VSIX** and select that file. Alternatively:
 
 ```sh
-code --install-extension dist/editors/zhex-0.0.1.vsix
+code --install-extension dist/editors/zhex-<version>.vsix
 ```
 
-Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments. Its indentation rules are the Zed config's patterns verbatim (a Go test pins the two files together): Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. An `onEnterRules` entry covers what Zed's configuration cannot express: Enter on a line that holds only the block's indentation outdents the new line one level, so a single-level body line lands the cursor at column 1, and deeper lines step out one level per press; VS Code's default `editor.trimAutoWhitespace` empties the line above when its indentation was auto-inserted. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace.
+Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments. Its indentation rules are the Zed config's patterns verbatim (a Go test pins the two files together): Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. An `onEnterRules` entry covers what Zed's configuration cannot express: Enter on a line that holds only the block's indentation outdents the new line one level, so a single-level body line lands the cursor at column 1, and deeper lines step out one level per press; VS Code's default `editor.trimAutoWhitespace` empties the line above when its indentation was auto-inserted. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace. `editors/vscode/README.md` documents the extension's features and local install steps.
 
 For formatting and LSP in VS Code, run `zhex fmt -w <file>` (or wire `zhex fmt` through a custom-formatter extension reading stdin/stdout) and point a generic stdio LSP client extension at `zhex lsp` for the `zhex` language ID:
 
@@ -90,7 +107,7 @@ The Zed extension uses the included Tree-sitter grammar. Prepare a dev-extension
 just zed-prepare
 ```
 
-Run this from the repository root with Go 1.26 or newer and Git installed. Without `just`, run `go run ./tools/prepare-zed`. The command writes `dist/editors/zed` and prints its full path. In Zed, open **Extensions**, choose **Install Dev Extension**, and select that directory. Zed builds the grammar and recognizes `.zhex` files as **Zhex**. The helper changes only generated files under `dist/`; it does not modify editor settings.
+Run this from the repository root with Go 1.26 or newer and Git installed. Without `just`, run `go run ./tools/prepare-zed`. The command writes `dist/editors/zed` and prints its full path. The extension directory includes the MIT `LICENSE`. It has not yet been published to Zed's extension registry, so the local dev extension is the supported install path. In Zed, open **Extensions**, choose **Install Dev Extension**, and select that directory. Zed builds the grammar and recognizes `.zhex` files as **Zhex**. The helper changes only generated files under `dist/`; it does not modify editor settings.
 
 Zed compiles the grammar itself during the **Install Dev Extension** step. If you load `dist/editors/zed` another way — a symlink from your Zed extensions folder, for instance — Zed never performs that step and the language fails with a missing-grammar error; precompile it first with `just zed-grammar`, which builds `dist/editors/zed/grammars/zhex.wasm` using the wasi-sdk Zed downloads under `~/.local/share/zed/extensions/build/`. Restart Zed after replacing the grammar.
 
@@ -148,6 +165,8 @@ tree-sitter parse --grammar-path . --config-path test/config.json --quiet ../../
 
 After changing the Tree-sitter grammar, run `tree-sitter generate --abi 14` and check in the generated `src/` files. Keep `queries/highlights.scm` and Zed's copy identical. Zed's manifest pins a commit containing the generated parser; update that revision when the grammar changes, then rerun the local preparation command. A commit cannot contain its own hash, so the revision moves in the commit after the grammar change: `TestZedGrammarPinContainsTheGrammar` in `internal/lang` fails `just test` while the pinned commit is older than the grammar, and `just publish` runs the bar before every push. The test skips in a shallow clone, where the pinned commit may be absent.
 
-The VS Code packaging tools pin a patched `minimatch` version through an npm override. Remove that override when `@vscode/vsce` directly uses a fixed release. Development dependencies are excluded from the VSIX.
+The editor workflow (`.github/workflows/editors.yml`) runs a credential-free `dry-run` job on pushes and pull requests: it builds the VS Code VSIX and checks the bundled `LICENSE`, builds the Vim archive and checks its generated help tags, and validates the Zed manifest and editor metadata. It has no live publish steps.
+
+The VS Code packaging tools pin a patched `minimatch` version through an npm override. Remove that override when `@vscode/vsce` directly uses a fixed release. Development dependencies are excluded from the VSIX; the MIT `LICENSE` is included.
 
 The implementation follows the official [Vim/Neovim runtime](https://neovim.io/doc/user/syntax/), [VS Code TextMate](https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide), and [Zed language extension](https://zed.dev/docs/extensions/languages) mechanisms.
