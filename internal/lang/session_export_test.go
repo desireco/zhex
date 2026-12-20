@@ -187,25 +187,6 @@ func TestSessionExportSkipsUnserializableBindings(t *testing.T) {
 	}
 }
 
-func TestSessionExportReporter(t *testing.T) {
-	s := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, nil)
-	for _, entry := range []string{
-		"word report(problem: Error) -> Unit\n    print(\"reported\")\n",
-		"error.set-reporter(report)\n",
-	} {
-		if _, err := s.Enter(entry); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out, err := s.Export()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasSuffix(out, "error.set-reporter(report)\n") {
-		t.Fatalf("export missing reporter emission:\n%s", out)
-	}
-}
-
 func TestSessionExportRoundTripRestoresState(t *testing.T) {
 	s := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, nil)
 	for _, entry := range []string{

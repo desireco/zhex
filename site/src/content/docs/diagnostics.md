@@ -83,19 +83,8 @@ print(value)
 
 Use `error.detail` for structured fields such as a failed file path and normalized reason (`path`, `reason`), a bad buffer index (`index`, `length`), an array coordinate (`axis`, `index`, `extent`), a wrong array rank (`rank`, `expected_rank`), a bad shape (`axis`, `extent`), an element limit (`limit`), or an out-of-range argument (`index`, `argument-count`). File open reasons are `not-found`, `permission-denied`, or `other`; read reasons are `invalid-utf8`, `closed`, `read-failed`, or `end-of-file`. Missing detail keys return the empty string. `error.new(code, message)` creates a cause-less application error at that call site. `error.wrap(code, message, cause)` converts an existing error to the common `Error` family while preserving its origin and cause. Use `error.cause(problem) try` when a cause is required, or catch `error-no-cause` when it is optional.
 
-`Error` is the common built-in error type, not a user-defined record. Result error families remain `Error`, `Error`, `Error`, `Error`, and `Error`; when a word changes a concrete family to `Error`, the conversion through `error.wrap` is explicit.
+`Error` is the common built-in error type — the one error family — not a user-defined record.
 
-## Report handled and unhandled failures
+## Handled and unhandled failures
 
-An application may install a named reporter before its fallible calls:
-
-```zhex
-word report(problem: Error) -> Unit
-    print(error.code(problem))
-
-error.set-reporter(report)
-```
-
-The callback receives an `Error`. Call `error.report(problem)` in a `catch` body to report a failure the program handled. If a failure instead escapes the program, the runtime calls the reporter once before writing the normal diagnostic. Propagation through several `try` layers does not call it at each layer. Reporting the same occurrence explicitly and then allowing it to escape does not report that occurrence twice.
-
-The reporter runs synchronously. Its failure cannot replace the original error, and reporting is suppressed while the callback itself runs. Nothing is sent to a network or external service by default; the program defines what the callback does. Error messages and details can include input or paths, so select and sanitize fields deliberately.
+A failure that escapes the program prints its diagnostic and exits nonzero. A failure the program handled in a `catch` body is the application's to log — `console.err` writes one line to standard error without ending the run, and `error.wrap(code, message, problem)` builds a fresh error that preserves the cause when a handled failure needs re-raising with context.

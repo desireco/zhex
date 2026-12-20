@@ -305,3 +305,7 @@ func TestPanickingTraceWriterDoesNotChangeProgram(t *testing.T) {
 		t.Fatalf("output %q error %v", out.String(), err)
 	}
 }
+
+type panicWriter struct{}
+
+func (panicWriter) Write(p []byte) (int, error) { panic("write panicked") }

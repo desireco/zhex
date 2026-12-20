@@ -169,31 +169,6 @@ func TestInferredParametersAcrossFallibleModules(t *testing.T) {
 	}
 }
 
-func TestInferredParametersWithReporterRegistration(t *testing.T) {
-	source := `word report(problem)
-    print(error.code(problem))
-error.set-reporter(report)
-let n = text.to-int("bad") catch problem
-    error.report(problem)
-    7
-print(n)
-`
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "text-to-int\n7\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestReporterRegistrationConstrainsUnusedParameter(t *testing.T) {
-	source := "word report(problem)\n    print(\"reported\")\nerror.set-reporter(report)\n"
-	if _, err := Compile("test.zhex", source); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestInferredParametersResolveDeferredRecordAndIndex(t *testing.T) {
 	source := `type Person = record
     age: Int

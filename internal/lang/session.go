@@ -238,12 +238,10 @@ func (s *Session) Enter(source string) (string, error) {
 		}
 	}
 	// A runtime per entry resets the recursion depth but keeps the session frame.
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, reporter: s.reporter, records: programRecords(p)}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p)}
 	v, err := r.block(p.body, s.frame)
-	s.reporter = r.reporter
 	if err != nil {
 		err = unwrapPropagation(err)
-		r.report(err, "unhandled", position{})
 		pop()
 		s.pruneFrame()
 		return "", annotateSource(err, sources)

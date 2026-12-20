@@ -70,7 +70,7 @@ var hostWords = []string{
 	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
 	"stack.new", "stack.push", "stack.pop", "stack.peek", "stack.length", "stack.dup", "stack.swap", "stack.drop",
-	"list.new", "list.length", "list.append", "list.map", "list.filter", "list.select", "list.fold", "list.find", "list.any", "list.all", "list.contains", "list.sort", "list.sort-by", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.set-reporter", "error.report", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.append", "list.map", "list.filter", "list.select", "list.fold", "list.find", "list.any", "list.all", "list.contains", "list.sort", "list.sort-by", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
@@ -1508,20 +1508,6 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if err := c.prepareNamedRecordArguments(x); err != nil {
 				return "", err
 			}
-		}
-		if x.text == "error.set-reporter" {
-			if c.wordResult != "" || c.blockDepth != 1 {
-				return "", errorAt(x.pos, CodeArgumentType, "error.set-reporter is only allowed at the top level")
-			}
-			if len(x.args) != 1 || x.args[0].kind != "name" {
-				return "", errorAt(x.pos, CodeArgumentType, "error.set-reporter requires a named word")
-			}
-			w, private := c.resolveWord(x.args[0].text)
-			if w == nil || private != nil || len(w.params) != 1 || w.params[0].typ != errorType || w.result != unitType {
-				return "", errorAt(x.pos, CodeArgumentType, "reporter must be an accessible word with signature (Error) -> Unit")
-			}
-			x.word, x.typ = w, unitType
-			return unitType, nil
 		}
 		var params []valueType
 		if w, _ := c.resolveWord(x.text); w != nil {

@@ -43,13 +43,9 @@ func TestRank0ShapeFailsArrayRank(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var report ErrorReport
-	err = p.RunWithOptions(strings.NewReader(""), &bytes.Buffer{}, RunOptions{IncludeSensitive: true, Reporter: func(e ErrorReport) error { report = e; return nil }})
+	err = p.RunWithOptions(strings.NewReader(""), &bytes.Buffer{}, RunOptions{})
 	if err == nil || !strings.Contains(err.Error(), "array rank must be between 1 and 32") {
 		t.Fatalf("rank 0 must fail the rank bound, got: %v", err)
-	}
-	if report.Error.Details["min_rank"] != "1" || report.Error.Details["max_rank"] != "32" {
-		t.Fatalf("rank diagnostic keeps its bound details, got: %+v", report.Error)
 	}
 }
 

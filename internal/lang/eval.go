@@ -77,13 +77,6 @@ type errorOccurrence struct {
 	id       string
 }
 
-func ensureOccurrence(d *diagnostic) *errorOccurrence {
-	if d.occurrence == nil {
-		d.occurrence = newOccurrence()
-	}
-	return d.occurrence
-}
-
 type inputResult struct {
 	value value
 	err   error
@@ -115,25 +108,20 @@ func unwrapPropagation(err error) error {
 type frame map[*binding]value
 
 type runtime struct {
-	input            *bufio.Reader
-	output           io.Writer
-	diagnostics      io.Writer
-	trace            io.Writer // nil disables the JSONL step-event stream
-	traceMode        TraceMode
-	traceReportJSON  bool
-	traceStart       time.Time
-	traceCounts      map[traceCountKey]int
-	prof             *profiler  // nil disables profiling (zero cost)
-	heartbeat        *heartbeat // nil disables periodic heartbeats (zero cost)
-	depth            int
-	defaultDepth     int
-	args             []string
-	reporter         *expression
-	reporting        bool
-	hostReporter     func(ErrorReport) error
-	includeSensitive bool
-	correlation      string
-	records          map[string]*recordType
+	input           *bufio.Reader
+	output          io.Writer
+	diagnostics     io.Writer
+	trace           io.Writer // nil disables the JSONL step-event stream
+	traceMode       TraceMode
+	traceReportJSON bool
+	traceStart      time.Time
+	traceCounts     map[traceCountKey]int
+	prof            *profiler  // nil disables profiling (zero cost)
+	heartbeat       *heartbeat // nil disables periodic heartbeats (zero cost)
+	depth           int
+	defaultDepth    int
+	args            []string
+	records         map[string]*recordType
 }
 
 // Run checks a file before executing it against the supplied console streams.
@@ -201,19 +189,16 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 		defer hb.stop()
 	}
 	r := runtime{
-		input:            reader,
-		output:           output,
-		diagnostics:      diagnostics,
-		trace:            options.Trace,
-		traceMode:        options.TraceMode,
-		traceReportJSON:  options.TraceReportJSON,
-		prof:             newProfiler(options.Profile, options.ProfileMode),
-		heartbeat:        hb,
-		args:             options.Args,
-		hostReporter:     options.Reporter,
-		includeSensitive: options.IncludeSensitive,
-		correlation:      options.Correlation,
-		records:          programRecords(p),
+		input:           reader,
+		output:          output,
+		diagnostics:     diagnostics,
+		trace:           options.Trace,
+		traceMode:       options.TraceMode,
+		traceReportJSON: options.TraceReportJSON,
+		prof:            newProfiler(options.Profile, options.ProfileMode),
+		heartbeat:       hb,
+		args:            options.Args,
+		records:         programRecords(p),
 	}
 	if r.trace != nil {
 		r.traceStart = time.Now()
@@ -229,14 +214,7 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	}
 	r.prof.finish()
 	r.flushTraceCounts()
-	boundary := position{}
-	if propagated, ok := err.(*propagation); ok {
-		boundary = propagated.boundary
-	}
 	err = unwrapPropagation(err)
-	if err != nil {
-		r.report(err, "unhandled", boundary)
-	}
 	return annotateSource(err, p.sources)
 }
 
@@ -614,7 +592,6 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		return value{}, errorAt(x.pos, CodeUnsupportedCode, "unmatched choice")
 	case "call":
 		if x.text == "error.set-reporter" {
-			r.reporter = &expression{word: x.word, text: x.args[0].text, pos: x.pos, inputType: errorType}
 			return value{}, nil
 		}
 		var callable *partialValue
@@ -807,13 +784,9 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {
 			d.operation = x.text
 		}
-		if d, ok := result.fault.(*diagnostic); ok {
-			ensureOccurrence(d)
-		}
 		if result.result != nil && result.result.err != nil {
 			if d, ok := result.result.err.(*diagnostic); ok && d.operation == "" {
 				d.operation = x.text
-				ensureOccurrence(d)
 				if d.details == nil {
 					d.details = make(map[string]string)
 				}
@@ -901,34 +874,6 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 	}
 	r.traceWordReturn(x.word, result)
 	return result, nil
-}
-
-// report runs only at an explicit handled report or the terminal boundary.
-func (r *runtime) report(err error, outcome string, boundary position) {
-	d, ok := err.(*diagnostic)
-	if !ok || r.reporting || (r.reporter == nil && r.hostReporter == nil) {
-		return
-	}
-	occurrence := ensureOccurrence(d)
-	if occurrence.reported {
-		return
-	}
-	occurrence.reported = true
-	r.reporting = true
-	defer func() { r.reporting = false }()
-	if boundary.line == 0 {
-		boundary = d.pos
-	}
-	if r.reporter != nil {
-		func() { defer func() { _ = recover() }(); _, _ = r.call(r.reporter, []value{{fault: d}}) }()
-	}
-	if r.hostReporter != nil {
-		func() {
-			defer func() { _ = recover() }()
-			event := ErrorReport{SchemaVersion: 1, OccurrenceID: occurrence.id, Timestamp: time.Now().UTC(), Outcome: outcome, Error: snapshot(d, r.includeSensitive, 1), Boundary: location(boundary, r.includeSensitive), Correlation: r.correlation}
-			_ = r.hostReporter(event)
-		}()
-	}
 }
 
 func binary(x *expression, a, b value) (value, error) {

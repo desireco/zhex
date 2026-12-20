@@ -160,10 +160,10 @@ func TestTemporalInvalidComponentDetailsAndOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var report ErrorReport
-	err = p.RunWithOptions(strings.NewReader(""), &bytes.Buffer{}, RunOptions{IncludeSensitive: true, Reporter: func(e ErrorReport) error { report = e; return nil }})
-	if err == nil || report.Error.Operation != "date.new" || report.Error.Origin.Line != 1 || report.Error.Details["year"] != "2023" || report.Error.Details["month"] != "2" || report.Error.Details["day"] != "29" {
-		t.Fatalf("error %v, report %+v", err, report)
+	err = p.RunWithOptions(strings.NewReader(""), &bytes.Buffer{}, RunOptions{})
+	d, ok := err.(*diagnostic)
+	if !ok || d.operation != "date.new" || d.pos.line != 1 || d.details["year"] != "2023" || d.details["month"] != "2" || d.details["day"] != "29" {
+		t.Fatalf("error %v", err)
 	}
 }
 

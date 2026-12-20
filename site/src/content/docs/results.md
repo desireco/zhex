@@ -131,9 +131,9 @@ print(count)
 
 The Result binding is immutable and cannot be aliased, assigned to a mutable variable, passed to another word, or handled conditionally or in a later block. The next statement must be exactly `pending try` or `pending catch ...`, either as a standalone expression or as the entire right-hand side of a new `let`. For example, `print(pending try)` is rejected. For shorter code, put `try` or `catch` directly on the call. A REPL entry follows the same rule.
 
-A caught error is an ordinary `Error` value: pass it to user-defined words, return it as the payload of `Result<T, Error>`, store it in `Error` fields and collections, and use it as a choice payload. `error.wrap(code, message, cause)` still converts one error into a fresh one while preserving the cause — context, never a requirement. Built-in `error.*` accessors, `error.report`, and `error.wrap` accept the caught error directly. Error bindings are immutable.
+A caught error is an ordinary `Error` value: pass it to user-defined words, return it as the payload of `Result<T, Error>`, store it in `Error` fields and collections, and use it as a choice payload. `error.wrap(code, message, cause)` still converts one error into a fresh one while preserving the cause — context, never a requirement. Built-in `error.*` accessors and `error.wrap` accept the caught error directly. Error bindings are immutable.
 
-The [error guide](diagnostics.html) documents error inspection, causes, and the optional reporter.
+The [error guide](diagnostics.html) documents error inspection and causes.
 
 ## Built-ins that return results
 
@@ -164,4 +164,4 @@ List and array operations normally return ordinary values and report invalid ope
 | `array[i, j, ...]` | `Result<T, Error>` | Coordinates are outside the array (`array-range`). |
 | `(array[i, j, ...] = value)` | `Result<Unit, Error>` | Invalid coordinates or an active traversal prevents mutation. |
 
-See the [diagnostic guide](diagnostics.html) for structured error fields and the reporter, and the [error catalog](../errors.html) for stable diagnostic codes.
+See the [diagnostic guide](diagnostics.html) for structured error fields, and the [error catalog](../errors.html) for stable diagnostic codes.

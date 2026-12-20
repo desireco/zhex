@@ -532,17 +532,6 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		s.constrain(key, x.pos, "Int", "String", "Bool")
 		return namedType("Map", key, value)
 	case "call":
-		if x.text == "error.set-reporter" && len(x.args) == 1 && x.args[0].kind == "name" {
-			if word, private := s.checker.resolveWord(x.args[0].text); word != nil && private == nil && len(word.params) == 1 {
-				param := termFromType(word.params[0].typ)
-				if terms := s.params[word]; len(terms) == 1 {
-					param = terms[0]
-				}
-				s.equal(param, namedType("Error"), x.pos)
-				s.equal(s.wordResult(word), namedType("Unit"), x.pos)
-			}
-			return namedType("Unit")
-		}
 		args := make([]*typeConstraint, len(x.args))
 		for i, arg := range x.args {
 			args[i] = s.expr(arg, env, false)
@@ -1003,7 +992,6 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("check.fail", unitType, stringType)
 	add("env.get", "Option<String>", stringType)
 	add("env.load", valueTypeResultUnitError, stringType)
-	add("error.report", unitType, errorType)
 	add("error.new", errorType, stringType, stringType)
 	add("error.wrap", errorType, stringType, stringType, errorType)
 	add("error.has-cause", boolType, errorType)
