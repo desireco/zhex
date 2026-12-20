@@ -117,7 +117,7 @@ func TestInt128ParseBeyondWidthFails(t *testing.T) {
 	}
 }
 
-func TestInt128LiteralBeyondWidthIsParseError(t *testing.T) {
+func TestInt128LiteralBeyondWidthIsError(t *testing.T) {
 	_, err := runInt128(t, "print(170141183460469231731687303715884105728)\n")
 	if err == nil || !strings.Contains(err.Error(), "integer literal is outside the signed 128-bit range") {
 		t.Fatalf("error %v; want the literal-range diagnostic naming the signed 128-bit range", err)

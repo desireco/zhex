@@ -107,7 +107,7 @@ func TestDiagnosticsNameEndOfLineAndEndOfFile(t *testing.T) {
 
 func TestDiagnosticsSuggestTryForResultOperands(t *testing.T) {
 	got := runError(t, "let n = text.to-int(\"1\") try\nprint(n + text.to-int(\"2\"))\n")
-	if !strings.Contains(got, "incompatible operand types Int and Result<Int, ParseError>") {
+	if !strings.Contains(got, "incompatible operand types Int and Result<Int, Error>") {
 		t.Fatalf("wrong diagnostic: %q", got)
 	}
 	if !strings.Contains(got, "add postfix try") {
@@ -232,7 +232,7 @@ func TestCaretSpansWholeExpressions(t *testing.T) {
 			`bad.zhex:1:7: operator "not" requires type Bool, found Int`,
 			"\n          ^^^^^"},
 		{"condition", "if read-line(\"x\")\n    print(1)\n",
-			`bad.zhex:1:4: condition must have type Bool, found Result<String, InputError>`,
+			`bad.zhex:1:4: condition must have type Bool, found Result<String, Error>`,
 			"\n       ^^^^^^^^^^^^^^"},
 		{"try input", "let x = 1 try\nprint(x)\n",
 			`bad.zhex:1:11: try requires a Result, found Int`,
@@ -260,7 +260,7 @@ func TestStringContextStaysStrictBeyondInt(t *testing.T) {
 		{"bool plus text", "print(true + \"a\")\n", `bad.zhex:1:12: operator "+" has incompatible operand types Bool and String`},
 		{"bool plus bool", "print(true + true)\n", `bad.zhex:1:12: addition requires type Int or String`},
 		{"list plus text", "print([1] + \"a\")\n", `bad.zhex:1:11: operator "+" has incompatible operand types List<Int> and String`},
-		{"result operand still strict", "print(text.to-int(\"1\") + 2)\n", `bad.zhex:1:24: operator "+" has incompatible operand types Result<Int, ParseError> and Int`},
+		{"result operand still strict", "print(text.to-int(\"1\") + 2)\n", `bad.zhex:1:24: operator "+" has incompatible operand types Result<Int, Error> and Int`},
 		{"print still rejects List<Int>", "print([1, 2])\n", `bad.zhex:1:1: print does not support type List<Int>`},
 		{"word argument still requires String", "word greet(name: String) -> String\n    name\nprint greet(7)\n", `bad.zhex:3:7: argument 1 of greet requires type String, found Int`},
 	}
@@ -274,11 +274,11 @@ func TestStringContextStaysStrictBeyondInt(t *testing.T) {
 }
 
 func TestResultTypeParsingHandlesNestedGenericCommas(t *testing.T) {
-	typ := valueType("Result<Map<String, Int>, ParseError>")
+	typ := valueType("Result<Map<String, Int>, Error>")
 	if inner, ok := resultInner(typ); !ok || inner != "Map<String, Int>" {
 		t.Fatalf("inner %q, ok %t", inner, ok)
 	}
-	if family := resultFamily(typ); family != "ParseError" {
+	if family := resultFamily(typ); family != "Error" {
 		t.Fatalf("family %q", family)
 	}
 }

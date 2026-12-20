@@ -851,7 +851,7 @@ const watM3Path = `
 
 // watM3Buffer: the buffer suite (§4) - pure runtime, no imports, no element
 // limit (Surprises 10). line/set-line are bounds-checked Results in the
-// BufferError family with "buffer index <i> is outside 0..<n-1>". add-line
+// Error family with "buffer index <i> is outside 0..<n-1>". add-line
 // grows amortized like list append (#187): $lines holds capacity slack,
 // $len tracks the line count.
 const watM3Buffer = `

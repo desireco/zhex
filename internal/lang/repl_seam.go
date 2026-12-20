@@ -146,7 +146,7 @@ func (s *Session) seamSave(r *runtime, x *expression, args []value) (value, erro
 
 // seamLoad reads a session export and Enters it transactionally: the whole
 // file is one entry, so a failure adopts nothing. A read failure carries a
-// FileError; an entry failure keeps its own diagnostic inside the Result. An
+// Error; an entry failure keeps its own diagnostic inside the Result. An
 // exit requested by the loaded file propagates as an exit, not a failure.
 func (s *Session) seamLoad(r *runtime, x *expression, args []value) (value, error) {
 	source, err := readFile(x.pos, args[0].text)

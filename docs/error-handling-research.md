@@ -6,7 +6,7 @@ Approved implementation contract for [#23](https://github.com/desireco/zhex/issu
 
 ### Fallible words and explicit propagation
 
-Words that can return a recoverable failure declare `Result<T, E>`. T is one supported value type; E is InputError, ParseError, FileError, BufferError, or the common Error family. This is a dedicated Result return annotation, not general user-defined generics, error unions, or custom records. Ordinary words keep ordinary return types. Error is a supported parameter/value type for inspection and reporting; Result parameters are not part of this slice.
+Words that can return a recoverable failure declare `Result<T, E>`. T is one supported value type; E is Error, Error, Error, Error, or the common Error family. This is a dedicated Result return annotation, not general user-defined generics, error unions, or custom records. Ordinary words keep ordinary return types. Error is a supported parameter/value type for inspection and reporting; Result parameters are not part of this slice.
 
 `ok(value)` and `err(problem)` construct the two alternatives, checked against the enclosing fallible word's declared result. They require that context rather than inventing an unconstrained error type. A Result carries a value or an error, never both. A fallible word's final expression must construct the declared Result; there is no silent lifting of T into Result. `return` permits an explicit early Result return from a fallible word, including from a recovery block.
 
@@ -64,7 +64,7 @@ These words accept the common Error view. Error is not a printable, comparable, 
 
 Error bindings are immutable in this slice. Aliasing a caught error preserves its concrete family; putting it through an Error-valued return, success payload, or fallback must not erase that family implicitly. Ordinary inspection helpers returning String or Unit can accept a concrete caught error. Use explicit wrapping before a helper returns it as common Error. Error-valued Result constructors use direct calls rather than flow steps; Error-returning flow steps are conservatively excluded. The `error` module prefix is reserved for these standard operations.
 
-A catch converting FileError to a word's declared `Result<Int, Error>` uses `return err(error.wrap("settings-read", "Could not read settings.", problem))`. Result-family conversion is explicit. New domain error types and richer structured values remain separate #5 work. The origin denotes the failing Zhex operation's call site, never a Go implementation location. Cause information is preserved as data rather than repeated inside every outer message. Existing text/JSON diagnostic contracts remain stable.
+A catch converting Error to a word's declared `Result<Int, Error>` uses `return err(error.wrap("settings-read", "Could not read settings.", problem))`. Result-family conversion is explicit. New domain error types and richer structured values remain separate #5 work. The origin denotes the failing Zhex operation's call site, never a Go implementation location. Cause information is preserved as data rather than repeated inside every outer message. Existing text/JSON diagnostic contracts remain stable.
 
 `error.new` enables validation failures that have no earlier cause, such as `return err(error.new("invalid-count", "Count must be positive."))` from a `Result<Int, Error>` word. This creates a value of the built-in common Error family; it does not declare a new error type. Its origin is the Zhex `error.new` call. Application-provided codes and messages are application data; built-in code/catalog stability remains a separate guarantee.
 
@@ -113,7 +113,7 @@ The following records the earlier conversation and alternatives. Its hypothetica
 
 The [language contract](initial-language.md) and executable tests remain authoritative:
 
-- Nine operations produce fixed Result families: `read-line`, `text.to-int`, `console.arg`, `file.read-all`, `file.read-lines`, `file.open`, `file.read-line`, `buffer.line`, and `buffer.set-line`. Their error families are InputError, ParseError, FileError, and BufferError.
+- Nine operations produce fixed Result families: `read-line`, `text.to-int`, `console.arg`, `file.read-all`, `file.read-lines`, `file.open`, `file.read-line`, `buffer.line`, and `buffer.set-line`. Their error families are Error, Error, Error, and Error.
 - A Result can be bound to a name. Postfix `try` unwraps success; failure unwinds the current run to the runner, even inside a word. The REPL reports the error and survives the entry.
 - Word signatures accept Int, Bool, String, Unit, Buffer, and File. Programs cannot declare Result-returning words, construct success/error variants, branch on a Result, or inspect its error.
 - The checker rejects a Result used as an ordinary value. It does not currently enforce the proposed rule that every Result must be handled or propagated: a standalone Result-producing expression can be discarded.
@@ -199,23 +199,23 @@ The existing `file-open` diagnostic can include several operating-system reasons
 Hypothetical, non-executable Zhex. The first three words form a parsing/settings subsystem; the final two show application orchestration. These thin wrappers make the call boundaries visible; they are not a recommendation to split real code this finely.
 
 ```text
-word parse-retries(raw: String) -> Result<Int, ParseError>
+word parse-retries(raw: String) -> Result<Int, Error>
     let retries = text.to-int(raw) try
     ok(retries)
 
-word decode-settings(raw: String) -> Result<Int, ParseError>
+word decode-settings(raw: String) -> Result<Int, Error>
     let retries = parse-retries(text.trim(raw)) try
     ok(retries)
 
-word configure-job(raw: String) -> Result<Int, ParseError>
+word configure-job(raw: String) -> Result<Int, Error>
     let retries = decode-settings(raw) try
     ok(retries)
 
-word prepare-job(raw: String) -> Result<Int, ParseError>
+word prepare-job(raw: String) -> Result<Int, Error>
     let retries = configure-job(raw) try
     ok(retries)
 
-word run-job(raw: String) -> Result<Int, ParseError>
+word run-job(raw: String) -> Result<Int, Error>
     let retries = prepare-job(raw) try
     ok(retries)
 
@@ -228,13 +228,13 @@ print(retries)
 
 Each of the five inner fallible calls carries `try`; the application call carries the handler. A failure crosses each declared Result boundary unchanged and skips the remaining body of that word. Only the outer handler chooses a replacement and prints the application message. Successful work should not be repeated or rolled back implicitly.
 
-This example keeps ParseError throughout. A word declared to return an ordinary Int must not use `try` to leak an undeclared recoverable failure. At the program boundary, an explicitly unhandled failure can still be reported by the runner, but the spelling and exit behavior must be settled in the final plan.
+This example keeps Error throughout. A word declared to return an ordinary Int must not use `try` to leak an undeclared recoverable failure. At the program boundary, an explicitly unhandled failure can still be reported by the runner, but the spelling and exit behavior must be settled in the final plan.
 
 ### Error types must agree or be converted deliberately
 
-Both Elm `andThen` and Gleam `result.try` preserve one error type along a chain. A file read produces FileError and parsing produces ParseError; they do not magically become the same type.
+Both Elm `andThen` and Gleam `result.try` preserve one error type along a chain. A file read produces Error and parsing produces Error; they do not magically become the same type.
 
-For a future `load-settings` returning `Result<Int, SettingsError>`, the design must explicitly convert both FileError and ParseError into SettingsError, or explicitly declare both possible failures. The first option also needs a way to construct that domain error and retain its cause. Neither facility exists today.
+For a future `load-settings` returning `Result<Int, SettingsError>`, the design must explicitly convert both Error and Error into SettingsError, or explicitly declare both possible failures. The first option also needs a way to construct that domain error and retain its cause. Neither facility exists today.
 
 Elm's `mapError` and Gleam's `map_error` demonstrate conversion with the shape `Result<T, E> -> Result<T, F>`. This is useful evidence for a later mapping operation, not a reason to invent one in the first implementation. Initially, same-error propagation can remain the simple rule. Do not erase all errors to strings solely to make examples type-check.
 
@@ -251,7 +251,7 @@ General Result branching becomes attractive when success and failure trigger dif
 Hypothetical, non-executable Zhex:
 
 ```text
-word ask-number() -> Result<Int, InputError>
+word ask-number() -> Result<Int, Error>
     let line = read-line("N: ") try
     let number = text.to-int(line) catch
         print("Enter a decimal integer.")
@@ -259,7 +259,7 @@ word ask-number() -> Result<Int, InputError>
     ok(number)
 ```
 
-ParseError is handled locally. InputError, including end of input, propagates to the caller. This avoids retrying forever on EOF. The recursive retry's `try` is explicit, and its unwrapped Int matches the parse operation's success type.
+Error is handled locally. Error, including end of input, propagates to the caller. This avoids retrying forever on EOF. The recursive retry's `try` is explicit, and its unwrapped Int matches the parse operation's success type.
 
 This remains a limited sketch: recursive attempts consume the existing call-depth budget. A reliable indefinite prompt needs a separate loop/control-flow decision, or a deliberate retry construct. A bounded `for` plus state can support a fixed attempt count, but should not be presented as an unlimited loop. Error handling alone does not supply while/break/continue.
 
@@ -297,7 +297,7 @@ Propose one immutable common error view with the following data. This is a **dra
 | `details` | Optional, documented data specific to the error code. For file-open: the requested path and a normalized reason such as not-found, permission-denied, or other. Buffer errors can supply index and line-count. Missing arguments can supply index and argument-count. Do not include raw input text by default. |
 | `cause` | Optional reference to one earlier error when an explicit conversion adds domain context. No cause for ordinary propagation. Preserve a chain; do not flatten the original into a string. |
 
-There is no extra `kind` field duplicating `code`. The static error family E already distinguishes ParseError from FileError; a reporting adapter can derive a family label where needed. `details` is a small documented schema per code, not an arbitrary payload bag that application logic must guess at.
+There is no extra `kind` field duplicating `code`. The static error family E already distinguishes Error from Error; a reporting adapter can derive a family label where needed. `details` is a small documented schema per code, not an arbitrary payload bag that application logic must guess at.
 
 Illustrative serialization of the **proposed data**, not actual runner output:
 
@@ -314,7 +314,7 @@ Illustrative serialization of the **proposed data**, not actual runner output:
 
 The normalized file reason would be new structured information: today's error mainly embeds the host's reason in prose. Keep existing diagnostic codes stable and add details rather than renaming `file-open` for every operating-system condition. Boundary rendering can retain the existing first diagnostic line and JSON contract; this note does not silently replace either.
 
-An explicit conversion to a future SettingsError would create a new domain code/message and preserve the FileError as its cause. Preserve the original failing source location through that conversion; the conversion site can be reporting context. Do not create a wrapper for each `try`. Cause chains describe **why** an error happened; propagation frames describe **where it travelled**.
+An explicit conversion to a future SettingsError would create a new domain code/message and preserve the Error as its cause. Preserve the original failing source location through that conversion; the conversion site can be reporting context. Do not create a wrapper for each `try`. Cause chains describe **why** an error happened; propagation frames describe **where it travelled**.
 
 [Rust's Error trait](https://doc.rust-lang.org/std/error/trait.Error.html#method.source) separates an error's display from an optional lower-level source. [Go's wrapping model](https://go.dev/blog/go1.13-errors) preserves causes for inspection and warns that exposing a wrapped error makes it part of the API. These support preserving structured causes while deliberately documenting what callers may inspect. Render each cause once; do not repeat its full text inside every outer message.
 

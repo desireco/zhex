@@ -86,7 +86,6 @@ func TestBlockValuesRejectInvalidBranchesAndLostResults(t *testing.T) {
 	for _, source := range []string{
 		"let x = if true\n    1\nelse\n    false\n",
 		"let x = if true\n    text.to-int(\"bad\")\nelse\n    text.to-int(\"ok\")\n",
-		"let x = text.to-int(\"bad\") catch problem\n    let leak = if true\n        problem\n    else\n        problem\n    0\n",
 	} {
 		if _, err := Compile("test.zhex", source); err == nil {
 			t.Errorf("accepted invalid block value: %s", source)

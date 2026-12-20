@@ -53,13 +53,6 @@ func TestNamedRecordsRejectInvalidDeclarationsAndUse(t *testing.T) {
 	}
 }
 
-func TestRecordRejectsConcreteErrorWithoutExplicitWrap(t *testing.T) {
-	source := "type Box = record\n    problem: Error\nlet n = text.to-int(\"bad\") catch problem\n    let box = Box(problem)\n    0\n"
-	if _, err := Compile("test.zhex", source); err == nil {
-		t.Fatal("record erased concrete error family")
-	}
-}
-
 func TestRecordCanReturnThroughResultAndTrace(t *testing.T) {
 	source := "type Inner = record\n    count: Int\ntype Outer = record\n    inner: Inner\nword make() -> Result<Outer, Error>\n    ok(Outer(Inner(4)))\nlet x = make() try\nprint(x.inner.count)\n"
 	var out, trace bytes.Buffer
@@ -234,15 +227,8 @@ func TestRecordsCannotRecurThroughCollections(t *testing.T) {
 	}
 }
 
-func TestListCannotHideConcreteError(t *testing.T) {
-	source := "let n = text.to-int(\"bad\") catch problem\n    let errors: List<Error> = [problem]\n    0\n"
-	if _, err := Compile("test.zhex", source); err == nil {
-		t.Fatal("list erased concrete error family")
-	}
-}
-
 func TestGenericTypeNamesCannotBeDeclaredAsRecords(t *testing.T) {
-	for _, name := range []string{"List", "Array", "Result", "InputError", "ParseError", "FileError", "BufferError"} {
+	for _, name := range []string{"List", "Array", "Result", "Error", "Error", "Error", "Error"} {
 		if _, err := Compile("test.zhex", "type "+name+" = record\n    n: Int\n"); err == nil {
 			t.Errorf("accepted reserved type %s", name)
 		}
@@ -410,21 +396,6 @@ func TestCollectionLoopTypeAndScopeChecks(t *testing.T) {
 	}
 }
 
-func TestCaughtErrorsCannotBeLaunderedThroughUserWords(t *testing.T) {
-	source := "word collect(problem: Error) -> List<Error>\n    [problem]\nlet n = text.to-int(\"bad\") catch problem\n    let errors = collect(problem)\n    0\n"
-	if _, err := Compile("test.zhex", source); err == nil || !strings.Contains(err.Error(), "error.wrap") {
-		t.Fatalf("accepted concrete error laundering: %v", err)
-	}
-	safe := "word collect(problem: Error) -> List<Error>\n    [problem]\nlet n = text.to-int(\"bad\") catch problem\n    let errors = collect(error.wrap(\"converted\", \"converted\", problem))\n    print(list.length(errors))\n    0\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", safe, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "1\n" {
-		t.Fatalf("output %q", out.String())
-	}
-}
-
 func TestArrayErrorDetailsAndOrigin(t *testing.T) {
 	source := "let grid = array.new([2, 3], 0) try\nlet x = grid[1, 7] catch problem\n    print(error.operation(problem))\n    print(error.detail(problem, \"axis\"))\n    print(error.detail(problem, \"index\"))\n    print(error.detail(problem, \"extent\"))\n    print(error.line(problem))\n    0\n"
 	var out bytes.Buffer
@@ -525,7 +496,6 @@ func TestChoiceModulePrivacyAndREPL(t *testing.T) {
 
 func TestChoicePayloadAndMatchRestrictions(t *testing.T) {
 	cases := []string{
-		"type E = choice\n    Bad(reason: Error)\nlet x = text.to-int(\"bad\") catch problem\n    let e = E.Bad(problem)\n    0\n",
 		"type E = choice\n    Bad(problem: Result<Int, Error>)\n",
 		"type E = choice\n    A\n    A\n",
 		"type E = choice\n    A\nword E.A() -> Int\n    0\n",
@@ -579,17 +549,6 @@ func TestMatchCanReturnResultWithoutDiscard(t *testing.T) {
 	bad := "type Switch = choice\n    On\nword run() -> Result<Int, Error>\n    for n in range(0, 1)\n        match Switch.On\n            case Switch.On\n                err(error.new(\"lost\", \"lost\"))\n    ok(1)\n"
 	if _, err := Compile("test.zhex", bad); err == nil {
 		t.Fatal("discarded Result from match in loop")
-	}
-}
-
-func TestMatchCannotEraseCaughtErrorFamily(t *testing.T) {
-	source := "type Status = choice\n    Ready\nlet n = text.to-int(\"bad\") catch problem\n    let erased = match Status.Ready\n        case Status.Ready\n            problem\n    let errors: List<Error> = [erased]\n    0\n"
-	if _, err := Compile("test.zhex", source); err == nil {
-		t.Fatal("match erased caught error family")
-	}
-	safe := strings.Replace(source, "            problem\n", "            error.wrap(\"converted\", \"converted\", problem)\n", 1)
-	if _, err := Compile("test.zhex", safe); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -691,7 +650,7 @@ func TestGenericChoicePrivacyCyclesAndErrorFamily(t *testing.T) {
 	if _, err := CompileModules("main.zhex", "use model\n", resolve); err == nil {
 		t.Fatal("generic argument leaked private type")
 	}
-	for _, src := range []string{"type Maybe<T> = choice\n    Again(item: Maybe<T>)\n", "type Maybe<Int> = choice\n    Some(value: Int)\n", "type Maybe<T> = choice\n    Some(value: T)\nlet n = text.to-int(\"bad\") catch problem\n    let x = Maybe.Some(problem)\n    0\n"} {
+	for _, src := range []string{"type Maybe<T> = choice\n    Again(item: Maybe<T>)\n", "type Maybe<Int> = choice\n    Some(value: Int)\n"} {
 		if _, err := Compile("test.zhex", src); err == nil {
 			t.Errorf("accepted invalid generic choice:\n%s", src)
 		}
@@ -751,9 +710,9 @@ func TestInferredGenericTypeDepthIsBounded(t *testing.T) {
 
 func TestResultsCannotHideInRecordFieldsOrWordParameters(t *testing.T) {
 	cases := []string{
-		"type Box = record\n    pending: Result<Int, ParseError>\nlet box = Box(text.to-int(\"bad\"))\n",
-		"word discard(pending: Result<Int, ParseError>) -> Unit\n    print(\"discarded\")\ndiscard(text.to-int(\"bad\"))\n",
-		"word nested() -> Result<Result<Int, ParseError>, Error>\n    ok(text.to-int(\"bad\"))\n",
+		"type Box = record\n    pending: Result<Int, Error>\nlet box = Box(text.to-int(\"bad\"))\n",
+		"word discard(pending: Result<Int, Error>) -> Unit\n    print(\"discarded\")\ndiscard(text.to-int(\"bad\"))\n",
+		"word nested() -> Result<Result<Int, Error>, Error>\n    ok(text.to-int(\"bad\"))\n",
 	}
 	for _, src := range cases {
 		if _, err := Compile("test.zhex", src); err == nil {

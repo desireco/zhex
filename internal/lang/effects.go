@@ -69,13 +69,13 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 	case "call":
 		switch x.text {
 		case "read-line", "console.arg":
-			return []string{"InputError"}
+			return []string{"Error"}
 		case "text.to-int":
-			return []string{"ParseError"}
+			return []string{"Error"}
 		case "file.read", "file.open", "file.read-line", "file.write", "file.write-bytes", "file.list", "file.exists", "file.size", "file.free-space", "file.make-folder", "file.delete", "file.delete-folder", "file.move":
-			return []string{"FileError"}
+			return []string{"Error"}
 		case "buffer.line", "buffer.set-line":
-			return []string{"BufferError"}
+			return []string{"Error"}
 		case "list.append", "list.insert", "list.first", "list.last", "stack.push", "stack.pop", "stack.peek", "stack.dup", "stack.swap", "stack.drop", "array.new", "array.resize", "error.cause", "json.decode", "json.encode", "json.parse", "xml.decode", "date.parse", "time.parse", "duration.parse", "instant.parse", "timezone.load", "env.load":
 			return []string{"Error"}
 		}

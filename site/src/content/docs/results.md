@@ -18,9 +18,9 @@ flow " 12 "
     print
 ```
 
-This prints `12`. The body infers the success type `Int`; `text.to-int try` can fail with `ParseError`, so callers see `parse-count(raw: String) -> Result<Int, ParseError>` and must use `try` or `catch`. If a body does not determine one concrete success type—for example, an unconstrained recursive cycle or an empty list result—add a return annotation.
+This prints `12`. The body infers the success type `Int`; `text.to-int try` can fail with `Error`, so callers see `parse-count(raw: String) -> Result<Int, Error>` and must use `try` or `catch`. If a body does not determine one concrete success type—for example, an unconstrained recursive cycle or an empty list result—add a return annotation.
 
-The supported built-in error families are `InputError`, `ParseError`, `FileError`, `BufferError`, and the common `Error` family. User-defined error types are not part of the language. Input and parsing built-ins keep their explicit `Result<T, E>` signatures; selected collection operations offer checked forms.
+The supported built-in error families are `Error`, `Error`, `Error`, `Error`, and the common `Error` family. User-defined error types are not part of the language. Input and parsing built-ins keep their explicit `Result<T, E>` signatures; selected collection operations offer checked forms.
 
 The built-ins that return results include `read-line`, `text.to-int`, `console.arg`, file and buffer operations, `error.cause`, and checked list/array operations. See [console](console.html), [files](files.html), [buffers](buffers.html), and [lists and arrays](collections.html) for their success types and failure cases.
 
@@ -35,7 +35,7 @@ word load-count(raw: String) -> Int
 print(load-count("12") try)
 ```
 
-Using `parse-count` from the example above, `load-count` also has effective signature `Result<Int, ParseError>`. At the program boundary, a top-level `try` keeps the existing behavior: an unhandled error prints the source-located diagnostic and the run exits nonzero.
+Using `parse-count` from the example above, `load-count` also has effective signature `Result<Int, Error>`. At the program boundary, a top-level `try` keeps the existing behavior: an unhandled error prints the source-located diagnostic and the run exits nonzero.
 
 Forward calls, recursion, and imported words contribute their escaping effects to the effective signature. If uncaught `try` expressions can propagate more than one error family from a word, the checker rejects it; handle a failure with `catch` or convert it explicitly with `error.wrap` to the common `Error` family. Error families never widen implicitly. Runtime faults such as division by zero are not inferred as Result effects.
 
@@ -50,12 +50,12 @@ flow read-or-default("bad")
     print
 ```
 
-A word that lets both `read-line` and `text.to-int` fail through `try` is rejected because they can propagate `InputError` and `ParseError`. In `read-or-default`, the `catch` handles the parse failure, so the word remains a plain `Int` operation. If a handler itself contains an escaping `try`, that error family can still be inferred.
+A word that lets both `read-line` and `text.to-int` fail through `try` is rejected because they can propagate `Error` and `Error`. In `read-or-default`, the `catch` handles the parse failure, so the word remains a plain `Int` operation. If a handler itself contains an escaping `try`, that error family can still be inferred.
 
 An explicit `Result<T, E>` result type remains available when code needs to construct a result directly. `ok(value)` and `err(error)` construct that explicit result; the success is not wrapped a second time:
 
 ```zhex
-word parse-explicit(raw: String) -> Result<Int, ParseError>
+word parse-explicit(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 ```
 
@@ -131,7 +131,7 @@ print(count)
 
 The Result binding is immutable and cannot be aliased, assigned to a mutable variable, passed to another word, or handled conditionally or in a later block. The next statement must be exactly `pending try` or `pending catch ...`, either as a standalone expression or as the entire right-hand side of a new `let`. For example, `print(pending try)` is rejected. For shorter code, put `try` or `catch` directly on the call. A REPL entry follows the same rule.
 
-Error families do not widen implicitly. A caught concrete-family error cannot be passed to a user-defined word that accepts `Error`, returned as the `Error` payload of `Result<T, Error>`, stored in an `Error` field/collection, or returned through an aggregate helper. Use `error.wrap(code, message, cause)` to convert it while preserving the cause. Pass the wrapped value directly in a named call; a flow cannot pass an Error value through a user-defined step, even when wrapped. Built-in `error.*` accessors, `error.report`, and `error.wrap` accept the caught error directly. Error bindings are immutable.
+A caught error is an ordinary `Error` value: pass it to user-defined words, return it as the payload of `Result<T, Error>`, store it in `Error` fields and collections, and use it as a choice payload. `error.wrap(code, message, cause)` still converts one error into a fresh one while preserving the cause — context, never a requirement. Built-in `error.*` accessors, `error.report`, and `error.wrap` accept the caught error directly. Error bindings are immutable.
 
 The [error guide](diagnostics.html) documents error inspection, causes, and the optional reporter.
 
@@ -141,15 +141,15 @@ These built-in operations return a `Result` directly:
 
 | Operation | Result type | Example failure |
 | --- | --- | --- |
-| `read-line(prompt)` | `Result<String, InputError>` | End of input (reason detail `end-of-file`), invalid UTF-8, or input error (`read-failed`). |
-| `text.to-int(text)` | `Result<Int, ParseError>` | Input is not a signed 128-bit decimal integer. |
-| `console.arg(i)` | `Result<String, InputError>` | Argument index is outside the supplied arguments. |
-| `file.read(path)` | `Result<String, FileError>` | File cannot be opened or is invalid UTF-8. |
-| `file.open(path)` | `Result<File, FileError>` | File cannot be opened. |
-| `file.read-line(file)` | `Result<String, FileError>` | End of file, closed file, or read failure. |
-| `file.write(contents, path, append = false)` | `Result<Unit, FileError>` | The path cannot be opened for writing, the write fails, or closing fails; a partial or truncated file may remain. |
-| `buffer.line(buffer, i)` | `Result<String, BufferError>` | Index is outside the buffer's lines. |
-| `buffer.set-line(buffer, i, line)` | `Result<Buffer, BufferError>` | Index is outside the buffer's lines; success returns the buffer. |
+| `read-line(prompt)` | `Result<String, Error>` | End of input (reason detail `end-of-file`), invalid UTF-8, or input error (`read-failed`). |
+| `text.to-int(text)` | `Result<Int, Error>` | Input is not a signed 128-bit decimal integer. |
+| `console.arg(i)` | `Result<String, Error>` | Argument index is outside the supplied arguments. |
+| `file.read(path)` | `Result<String, Error>` | File cannot be opened or is invalid UTF-8. |
+| `file.open(path)` | `Result<File, Error>` | File cannot be opened. |
+| `file.read-line(file)` | `Result<String, Error>` | End of file, closed file, or read failure. |
+| `file.write(contents, path, append = false)` | `Result<Unit, Error>` | The path cannot be opened for writing, the write fails, or closing fails; a partial or truncated file may remain. |
+| `buffer.line(buffer, i)` | `Result<String, Error>` | Index is outside the buffer's lines. |
+| `buffer.set-line(buffer, i, line)` | `Result<Buffer, Error>` | Index is outside the buffer's lines; success returns the buffer. |
 | `error.cause(error)` | `Result<Error, Error>` | The error has no cause (`error-no-cause`). |
 
 List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type:

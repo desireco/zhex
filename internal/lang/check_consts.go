@@ -32,7 +32,7 @@ func (c *checker) registerConsts(consts []*constDecl) error {
 
 func isReservedTypeName(name string) bool {
 	switch name {
-	case "Map", "Set", "Option", "List", "Stack", "Array", "Result", "InputError", "ParseError", "FileError", "BufferError":
+	case "Map", "Set", "Option", "List", "Stack", "Array", "Result", "Error":
 		return true
 	}
 	return false

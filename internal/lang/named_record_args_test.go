@@ -88,8 +88,13 @@ print(list.length(b.flags))
 	if out.String() != "0\n" {
 		t.Fatal(out.String())
 	}
-	bad := "type Box = record\n    n: Int\n    problem: Error\nlet n = text.to-int(\"bad\") catch problem\n    let box = Box(problem: problem, n: 1)\n    0\n"
-	if _, err := Compile("test.zhex", bad); err == nil {
-		t.Fatal("named fields laundered a concrete Error")
+	// A caught error is an ordinary Error value: named fields take it.
+	good := "type Box = record\n    n: Int\n    problem: Error\nlet n = text.to-int(\"bad\") catch problem\n    let box = Box(problem: problem, n: 1)\n    print(error.code(box.problem))\n    0\n"
+	var errOut bytes.Buffer
+	if err := Run("test.zhex", good, strings.NewReader(""), &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if errOut.String() != "text-to-int\n" {
+		t.Fatalf("got %q", errOut.String())
 	}
 }

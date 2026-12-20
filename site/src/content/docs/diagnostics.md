@@ -12,7 +12,7 @@ The checker validates names, types, and word connections across the whole progra
 Text diagnostics start with `file:line:column: message`. The source line follows, with a caret under the failing expression. When the checker knows a concrete fix, it adds a `hint:` line. Diagnostics for built-in catalog codes end with a `learn:` line pointing at that code's section on the [errors page](../errors.html).
 
 ```text
-bad.zhex:1:1: print does not support type Result<String, InputError>
+bad.zhex:1:1: print does not support type Result<String, Error>
     print(read-line("Name: "))
           ^^^^^^^^^^^^^^^^^^^
 hint: this value is a Result; add postfix try to unwrap it, as in text.to-int("N: ") try
@@ -83,7 +83,7 @@ print(value)
 
 Use `error.detail` for structured fields such as a failed file path and normalized reason (`path`, `reason`), a bad buffer index (`index`, `length`), an array coordinate (`axis`, `index`, `extent`), a wrong array rank (`rank`, `expected_rank`), a bad shape (`axis`, `extent`), an element limit (`limit`), or an out-of-range argument (`index`, `argument-count`). File open reasons are `not-found`, `permission-denied`, or `other`; read reasons are `invalid-utf8`, `closed`, `read-failed`, or `end-of-file`. Missing detail keys return the empty string. `error.new(code, message)` creates a cause-less application error at that call site. `error.wrap(code, message, cause)` converts an existing error to the common `Error` family while preserving its origin and cause. Use `error.cause(problem) try` when a cause is required, or catch `error-no-cause` when it is optional.
 
-`Error` is the common built-in error type, not a user-defined record. Result error families remain `InputError`, `ParseError`, `FileError`, `BufferError`, and `Error`; when a word changes a concrete family to `Error`, the conversion through `error.wrap` is explicit.
+`Error` is the common built-in error type, not a user-defined record. Result error families remain `Error`, `Error`, `Error`, `Error`, and `Error`; when a word changes a concrete family to `Error`, the conversion through `error.wrap` is explicit.
 
 ## Report handled and unhandled failures
 

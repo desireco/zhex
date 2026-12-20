@@ -287,7 +287,7 @@ func TestListSortRejectsWrongTypes(t *testing.T) {
 }
 
 func TestListSortByRejectsResultAndMismatchedKeys(t *testing.T) {
-	parse := "word parse(raw: String) -> Result<Int, ParseError>\n    ok(text.to-int(raw) try)\n"
+	parse := "word parse(raw: String) -> Result<Int, Error>\n    ok(text.to-int(raw) try)\n"
 	cases := []struct {
 		source  string
 		message string

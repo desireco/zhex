@@ -71,7 +71,7 @@ print(list.length(names))
 
 Aliases work in annotations and signatures, can refer forward to other types, and follow module privacy rules. Cycles and generic alias declarations are rejected. An alias cannot hide a Result obligation.
 
-Collections can be fields, and a record stores their shared reference. A `let` name cannot be rebound, but a collection referenced by that name can still be changed through its collection operations. See [lists and arrays](collections.html) and [maps](maps.html). Records and supported nested collection values can be encoded as JSON; see [JSON](json.html). Record fields cannot contain `Result` values, and concrete error families cannot be hidden in an `Error` field without explicit `error.wrap`.
+Collections can be fields, and a record stores their shared reference. A `let` name cannot be rebound, but a collection referenced by that name can still be changed through its collection operations. See [lists and arrays](collections.html) and [maps](maps.html). Records and supported nested collection values can be encoded as JSON; see [JSON](json.html). Record fields cannot contain `Result` values; a caught error is an ordinary `Error` value and stores in an `Error` field directly.
 
 An underscore-prefixed type is private to its module. An imported module's public word signatures and public record fields cannot expose a private type, including inside `List`, `Array`, `Map`, or `Result` types. Public types are qualified at the import site; types declared in the module use their local name:
 

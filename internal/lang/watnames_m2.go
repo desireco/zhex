@@ -17,7 +17,7 @@ const (
 )
 
 // The err value (DESIGN-M2 §2b): $zhex_err{family, message}. Family 1 is
-// ParseError — the only family M2 mints (constants grow later milestones).
+// Error — the only family M2 mints (constants grow later milestones).
 const (
 	watTypeErr         = "$zhex_err"
 	watErrFamilyParse  = 1

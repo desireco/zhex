@@ -15,3 +15,4 @@
 /site/.engine-hash
 /.pi/
 /aoc/*/data/
+.operator/

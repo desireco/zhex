@@ -107,7 +107,7 @@ func TestFileWriteBytesFailures(t *testing.T) {
 }
 
 // TestFileWriteBytesContract pins the family contract: the Result must be
-// handled, arguments are typed, a propagating word infers the FileError
+// handled, arguments are typed, a propagating word infers the Error
 // family, and a partial with a hole stays callable.
 func TestFileWriteBytesContract(t *testing.T) {
 	dir := t.TempDir()
@@ -125,13 +125,13 @@ func TestFileWriteBytesContract(t *testing.T) {
 		}
 	}
 
-	// A word whose write escapes infers Result<Unit, FileError>.
+	// A word whose write escapes infers Result<Unit, Error>.
 	var session strings.Builder
 	s := NewSession(strings.NewReader(""), &session, nil, nil)
 	if _, err := s.Enter("word save(path: String)\n    file.write-bytes(path, [104, 105]) try\n\n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Words(), "\n"), "save(path: String) -> Result<Unit, FileError>") {
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "save(path: String) -> Result<Unit, Error>") {
 		t.Fatalf("words %v", s.Words())
 	}
 

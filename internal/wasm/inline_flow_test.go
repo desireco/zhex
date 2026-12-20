@@ -26,7 +26,7 @@ word dec(n: Int) -> Int
 word add(a: Int, b: Int) -> Int
     a + b
 
-word compute(x: Int) -> Result<Int, ParseError>
+word compute(x: Int) -> Result<Int, Error>
     if x > 0
         return x |> double |> inc |> ok
     let bad = text.to-int("bad") try

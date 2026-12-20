@@ -106,8 +106,8 @@ const (
 // Results. Never renumber.
 //
 // The Result payload $zhex_err (DESIGN-M3 §8) carries a family number the
-// prelude writes as a literal: 2 InputError (read-line), 3 FileError
-// (file.*), 4 BufferError (buffer.line/set-line bounds), 5 the common
+// prelude writes as a literal: 2 Error (read-line), 3 Error
+// (file.*), 4 Error (buffer.line/set-line bounds), 5 the common
 // Error (json.*, env.load, duration.parse); 1 is M2's (watnames_m2.go).
 const (
 	watFailUnhandledResult = 16 // unhandled-result, message staged (§8)
@@ -179,7 +179,7 @@ const (
 // read slot) over a module-side pending byte array until "\n" or EOF;
 // chomp strips one "\n" then one "\r" only when the newline was present.
 const (
-	watReadLine = "$zhex_read_line" // (prompt) -> Result<String, InputError>
+	watReadLine = "$zhex_read_line" // (prompt) -> Result<String, Error>
 )
 
 // error.* inspection (#135): readers over the M2 err value, taking the
@@ -194,8 +194,8 @@ const (
 	watBufferNew       = "$zhex_buffer_new"
 	watBufferAddLine   = "$zhex_buffer_add_line"
 	watBufferLineCount = "$zhex_buffer_line_count"
-	watBufferLine      = "$zhex_buffer_line"     // (b, i) -> Result<String, BufferError>
-	watBufferSetLine   = "$zhex_buffer_set_line" // (b, i, s) -> Result<Buffer, BufferError>
+	watBufferLine      = "$zhex_buffer_line"     // (b, i) -> Result<String, Error>
+	watBufferSetLine   = "$zhex_buffer_set_line" // (b, i, s) -> Result<Buffer, Error>
 	watBufferToText    = "$zhex_buffer_to_text"
 )
 
@@ -204,18 +204,18 @@ const (
 // handles are the struct above. The stream helpers back
 // `for line in file.stream` with hard fail code 17.
 const (
-	watFileRead         = "$zhex_file_read"          // (path) -> Result<String, FileError>
-	watFileOpen         = "$zhex_file_open"          // (path) -> Result<File, FileError>
-	watFileReadLine     = "$zhex_file_read_line"     // (file) -> Result<String, FileError>
+	watFileRead         = "$zhex_file_read"          // (path) -> Result<String, Error>
+	watFileOpen         = "$zhex_file_open"          // (path) -> Result<File, Error>
+	watFileReadLine     = "$zhex_file_read_line"     // (file) -> Result<String, Error>
 	watFileClose        = "$zhex_file_close"         // (file) -> Unit
-	watFileWrite        = "$zhex_file_write"         // (contents, path, append) -> Result<Unit, FileError>
-	watFileList         = "$zhex_file_list"          // (path) -> Result<List<String>, FileError>
+	watFileWrite        = "$zhex_file_write"         // (contents, path, append) -> Result<Unit, Error>
+	watFileList         = "$zhex_file_list"          // (path) -> Result<List<String>, Error>
 	watFileExists       = "$zhex_file_exists"        // (path) -> Bool (hard fail 18 on stat errors)
-	watFileSize         = "$zhex_file_size"          // (path) -> Result<Int, FileError>
-	watFileMakeFolder   = "$zhex_file_make_folder"   // (path, parents) -> Result<Unit, FileError>
-	watFileDelete       = "$zhex_file_delete"        // (path) -> Result<Unit, FileError>
-	watFileDeleteFolder = "$zhex_file_delete_folder" // (path, recursive) -> Result<Unit, FileError>
-	watFileMove         = "$zhex_file_move"          // (src, dst, overwrite) -> Result<Unit, FileError>
+	watFileSize         = "$zhex_file_size"          // (path) -> Result<Int, Error>
+	watFileMakeFolder   = "$zhex_file_make_folder"   // (path, parents) -> Result<Unit, Error>
+	watFileDelete       = "$zhex_file_delete"        // (path) -> Result<Unit, Error>
+	watFileDeleteFolder = "$zhex_file_delete_folder" // (path, recursive) -> Result<Unit, Error>
+	watFileMove         = "$zhex_file_move"          // (src, dst, overwrite) -> Result<Unit, Error>
 	watStreamOpen       = "$zhex_stream_open"        // (path) -> i32 handle, fail_msg 17 on open
 	watStreamLine       = "$zhex_stream_line"        // (handle) -> Result: ok-null = clean EOF, ok-string = chomped line; fail_msg 17 on read/UTF-8
 	watStreamClose      = "$zhex_stream_close"       // (handle) -> Unit, always closes

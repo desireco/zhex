@@ -146,9 +146,9 @@ func TestFileExplicitLayer(t *testing.T) {
 	// File in word signatures; try unwraps file.open to File and
 	// file.read-line to String. The close also keeps this test from
 	// abandoning an fd that would blur TestFileStreamGuaranteedClose.
-	out, err = runFile(t, "word opener(p: String) -> Result<File, FileError>\n"+
+	out, err = runFile(t, "word opener(p: String) -> Result<File, Error>\n"+
 		"    ok(file.open(p) try)\n"+
-		"word first-line(f: File) -> Result<String, FileError>\n"+
+		"word first-line(f: File) -> Result<String, Error>\n"+
 		"    ok(file.read-line(f) try)\n"+
 		"let f = opener(\""+path+"\") try\n"+
 		"print(first-line(f) try)\n"+
@@ -459,18 +459,10 @@ func TestFileWritePartialKeepsDefaultDeferred(t *testing.T) {
 	}
 }
 
-func TestFileWriteErrorFamilyComposition(t *testing.T) {
-	// An escaping InputError and FileError in one word need unification.
-	source := "word save-arg(i: Int) -> Unit\n" +
-		"    let a = console.arg(i) try\n" +
-		"    file.write(a, \"out.txt\") try\n"
-	if _, err := Compile("test.zhex", source); err == nil || !strings.Contains(err.Error(), "multiple error families") {
-		t.Fatalf("wanted mixed family rejection, got %v", err)
-	}
-
+func TestFileWriteWrappedFailuresKeepOriginCodes(t *testing.T) {
 	// Wrapping each failure into Error compiles and keeps the origin code.
 	dir := t.TempDir()
-	source = "word save-arg(i: Int) -> Result<Unit, Error>\n" +
+	source := "word save-arg(i: Int) -> Result<Unit, Error>\n" +
 		"    let a = console.arg(i) catch problem\n" +
 		"        return err(error.wrap(\"missing-arg\", \"no program argument\", problem))\n" +
 		"    let done = file.write(a, \"" + filepath.Join(dir, "no", "out.txt") + "\") catch problem\n" +
@@ -508,7 +500,7 @@ func TestFileWriteInfersResultWord(t *testing.T) {
 	if _, err := s.Enter("word save(text: String, path: String)\n    file.write(text, path) try\n\n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Words(), "\n"), "save(text: String, path: String) -> Result<Unit, FileError>") {
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "save(text: String, path: String) -> Result<Unit, Error>") {
 		t.Fatalf("words %v", s.Words())
 	}
 }

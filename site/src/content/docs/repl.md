@@ -97,7 +97,7 @@ zhex> word parse(s: String)
 ....>
 zhex> words
 bye() -> Unit
-parse(s: String) -> Result<Int, ParseError>
+parse(s: String) -> Result<Int, Error>
 zhex> parse("9") try
 9
 zhex> word identity(value)
@@ -108,7 +108,7 @@ zhex> word identity(value)
 zhex> words
 bye() -> Unit
 identity(value: Int) -> Int
-parse(s: String) -> Result<Int, ParseError>
+parse(s: String) -> Result<Int, Error>
 ```
 
 Defaults appear as `= ...` in a word's effective signature. Calls stay positional and can omit trailing defaulted parameters:

@@ -196,7 +196,7 @@ func TestFileExistsCheckedVersusPlain(t *testing.T) {
 	path := filepath.Join(dir, "locked")
 
 	// Any stat failure beyond not-found is a runtime diagnostic in the plain
-	// form, and a caught FileError in the checked form.
+	// form, and a caught Error in the checked form.
 	origStat := osStat
 	osStat = func(string) (fs.FileInfo, error) { return nil, statDenied(path) }
 	defer func() { osStat = origStat }()
@@ -221,7 +221,7 @@ func TestFileExistsCheckedVersusPlain(t *testing.T) {
 		t.Fatalf("checked form: got %q", out)
 	}
 
-	// try propagates the FileError family to the enclosing word.
+	// try propagates the Error family to the enclosing word.
 	_, err = runFile(t, "word has(p: String)\n    file.exists(p) try\nhas(\""+path+"\") try\n")
 	if code, _ := codeOf(t, err); code != "file-exists" {
 		t.Fatalf("propagation: wanted file-exists, got %s", code)
@@ -239,13 +239,13 @@ func TestFileExistsWordSignatures(t *testing.T) {
 		t.Fatalf("pure word: got %q", out)
 	}
 
-	// An escaping try infers the effective Result<Bool, FileError> signature.
+	// An escaping try infers the effective Result<Bool, Error> signature.
 	var session strings.Builder
 	s := NewSession(strings.NewReader(""), &session, nil, nil)
 	if _, err := s.Enter("word has(p: String)\n    file.exists(p) try\n\n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Words(), "\n"), "has(p: String) -> Result<Bool, FileError>") {
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "has(p: String) -> Result<Bool, Error>") {
 		t.Fatalf("words %v", s.Words())
 	}
 }
@@ -395,7 +395,7 @@ func TestFileListInfersResultWord(t *testing.T) {
 	if _, err := s.Enter("word names(folder: String)\n    file.list(folder) try\n\n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Words(), "\n"), "names(folder: String) -> Result<List<String>, FileError>") {
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "names(folder: String) -> Result<List<String>, Error>") {
 		t.Fatalf("words %v", s.Words())
 	}
 }

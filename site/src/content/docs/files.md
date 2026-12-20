@@ -11,7 +11,7 @@ File operations read UTF-8 text. Choose a whole-file operation when the full con
 
 | Signature | Result and behavior |
 | --- | --- |
-| `file.read(String) -> Result<String, FileError>` | On success, the file contents. |
+| `file.read(String) -> Result<String, Error>` | On success, the file contents. |
 
 The operation returns a result. Use postfix `try` to propagate a failure or `catch` to recover from one:
 
@@ -26,8 +26,8 @@ Run that program from the repository root so the sample path resolves.
 
 | Signature | Behavior |
 | --- | --- |
-| `file.open(String) -> Result<File, FileError>` | On success, open the file. |
-| `file.read-line(File) -> Result<String, FileError>` | On success, return the next line. End of file is a failure. |
+| `file.open(String) -> Result<File, Error>` | On success, open the file. |
+| `file.read-line(File) -> Result<String, Error>` | On success, return the next line. End of file is a failure. |
 | `file.close(File) -> Unit` | Close the file. Calling it more than once is safe. |
 
 These signatures show built-in return values. User words can omit a return annotation when the body determines one concrete success type; when a `try` can escape, the checker infers the word's effective `Result<T, E>` signature. Explicit return and Result signatures remain supported; see [results and error handling](results.html).
@@ -47,8 +47,8 @@ The `file.stream` form is available only as the source of a `for` loop.
 
 | Signature | Result and behavior |
 | --- | --- |
-| `file.write(String, String, Bool = false) -> Result<Unit, FileError>` | On success, `Unit`: the contents are written to the path. The optional third argument appends instead of truncating. |
-| `file.write-bytes(String, List<Int>) -> Result<Unit, FileError>` | On success, `Unit`: the bytes are written to the path. Values must be 0 through 255. |
+| `file.write(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the contents are written to the path. The optional third argument appends instead of truncating. |
+| `file.write-bytes(String, List<Int>) -> Result<Unit, Error>` | On success, `Unit`: the bytes are written to the path. Values must be 0 through 255. |
 
 `file.write(contents, path, append)` takes the contents first, then the path. Omitting `append` (or passing `false`) creates the file or truncates an existing one; `append = true` appends and creates the file if it is missing. The trailing `append` argument is a built-in constant default: calls may omit it, and a partial such as `file.write(_, "out.txt")` keeps it deferred, like a user-word default.
 
@@ -70,14 +70,14 @@ let saved = file.write(report, "/") catch problem
 
 | Signature | Result and behavior |
 | --- | --- |
-| `file.list(String) -> Result<List<String>, FileError>` | On success, the folder's entry names. |
+| `file.list(String) -> Result<List<String>, Error>` | On success, the folder's entry names. |
 | `file.exists(String) -> Bool` | `true` when the path exists; `false` when it does not. |
-| `file.size(String) -> Result<Int, FileError>` | On success, the size in bytes. |
-| `file.free-space(String) -> Result<Int, FileError>` | On success, the bytes available on the volume containing the path. |
+| `file.size(String) -> Result<Int, Error>` | On success, the size in bytes. |
+| `file.free-space(String) -> Result<Int, Error>` | On success, the bytes available on the volume containing the path. |
 
 `file.list(folder)` lists one level: bare entry names, not paths, in sorted order, dot entries included — filtering them is `list.filter` work — as a fresh list. A folder with more than one million entries fails `collection-limit` inside the result before the list is built.
 
-`file.exists(path)` is a plain `Bool`. A missing path is the answer `false`, not a failure; any other stat failure (a parent without permission, an invalid path) is a runtime diagnostic. Applying `try` or `catch` to the call selects the checked `Result<Bool, FileError>` form. The checked form exists only on the direct call: a deferred partial such as `let f = file.exists _` locks the plain form, and `f(path) try` is rejected.
+`file.exists(path)` is a plain `Bool`. A missing path is the answer `false`, not a failure; any other stat failure (a parent without permission, an invalid path) is a runtime diagnostic. Applying `try` or `catch` to the call selects the checked `Result<Bool, Error>` form. The checked form exists only on the direct call: a deferred partial such as `let f = file.exists _` locks the plain form, and `f(path) try` is rejected.
 
 `file.size(path)` returns a regular file's size in bytes; a directory reports `0`, and nothing is summed recursively. `file.free-space(path)` accepts any existing path, file or folder, and reports the bytes available to the process on the volume containing it; it works on Unix and Windows, and other platforms fail `file-free-space` inside the result.
 
@@ -118,10 +118,10 @@ See the [paths example](../examples/paths.html), which composes report paths and
 
 | Signature | Result and behavior |
 | --- | --- |
-| `file.make-folder(String, Bool = false) -> Result<Unit, FileError>` | On success, `Unit`: the folder exists. The optional second argument creates missing ancestors. |
-| `file.delete(String) -> Result<Unit, FileError>` | On success, `Unit`: a file or an empty folder was removed. |
-| `file.delete-folder(String, Bool = false) -> Result<Unit, FileError>` | On success, `Unit`: an empty folder was removed; the optional second argument removes the whole tree, and a missing path is then nothing to remove. |
-| `file.move(String, String, Bool = false) -> Result<Unit, FileError>` | On success, `Unit`: the source was renamed to the target, file or folder. The optional third argument replaces an existing target file. |
+| `file.make-folder(String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the folder exists. The optional second argument creates missing ancestors. |
+| `file.delete(String) -> Result<Unit, Error>` | On success, `Unit`: a file or an empty folder was removed. |
+| `file.delete-folder(String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: an empty folder was removed; the optional second argument removes the whole tree, and a missing path is then nothing to remove. |
+| `file.move(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the source was renamed to the target, file or folder. The optional third argument replaces an existing target file. |
 
 `file.make-folder(path, parents)` creates one level and fails on an existing target; `parents = true` creates every missing ancestor and tolerates a folder that already exists. The trailing mode arguments are built-in constant defaults, like `file.write`'s `append`: calls may omit them, and partials keep them deferred.
 

@@ -31,13 +31,6 @@ func TestInferredEffectsThroughForwardRecursionAndFlow(t *testing.T) {
 	}
 }
 
-func TestInferredMixedFamiliesMustBeHandled(t *testing.T) {
-	source := "word read() -> Int\n    let line = read-line(\"N: \") try\n    text.to-int(line) try\n"
-	if _, err := Compile("test.zhex", source); err == nil || !strings.Contains(err.Error(), "multiple error families") {
-		t.Fatalf("wanted mixed family rejection, got %v", err)
-	}
-}
-
 func TestCatchRemovesOnlyHandledFailure(t *testing.T) {
 	source := "word number(raw: String) -> Int\n    let n = text.to-int(raw) catch problem\n        3\n    n\nprint(number(\"bad\"))\n"
 	var out bytes.Buffer
@@ -146,7 +139,7 @@ func TestInferredHandlerMayPropagateDifferentFamily(t *testing.T) {
 }
 
 func TestInferredChoiceSuccessAndExplicitResultCompatibility(t *testing.T) {
-	source := "type Status = choice\n    Ready(value: Int)\nword parse(raw: String) -> Status\n    Status.Ready(text.to-int(raw) try)\nword explicit(raw: String) -> Result<Int, ParseError>\n    ok(text.to-int(raw) try)\nmatch parse(\"4\") try\n    case Status.Ready(value)\n        print(value)\nprint(explicit(\"5\") try)\n"
+	source := "type Status = choice\n    Ready(value: Int)\nword parse(raw: String) -> Status\n    Status.Ready(text.to-int(raw) try)\nword explicit(raw: String) -> Result<Int, Error>\n    ok(text.to-int(raw) try)\nmatch parse(\"4\") try\n    case Status.Ready(value)\n        print(value)\nprint(explicit(\"5\") try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -184,7 +177,7 @@ func TestREPLShowsInferredSignatureAndRejectsFailedEntry(t *testing.T) {
 	if _, err := s.Enter("word parse(s: String) -> Int\n    text.to-int(s) try\n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Words(), "\n"), "parse(s: String) -> Result<Int, ParseError>") {
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "parse(s: String) -> Result<Int, Error>") {
 		t.Fatalf("words %v", s.Words())
 	}
 	if _, err := s.Enter("word parse(s: String) -> Int\n    5\nword helper() -> Int\n    1\n"); err == nil {

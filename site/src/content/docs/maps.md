@@ -49,7 +49,7 @@ Bracket assignment sets a value and returns `Unit`; it does not produce a `Resul
 | `map.keys(map)` | `List<K>` | Fresh list of the keys in insertion order. |
 | `map.values(map)` | `List<V>` | Fresh list of the values in insertion order. |
 
-Maps cannot be printed or compared directly. Their values cannot contain `Result`; a caught concrete-family error also cannot be stored as an `Error` value without first converting it with `error.wrap`. See [results and error handling](results.html) for the error-family rule.
+Maps cannot be printed or compared directly. Their values cannot contain `Result`; a caught error is an ordinary `Error` value and stores as an `Error` value directly. See [results and error handling](results.html) for the error rule.
 
 ## Compose map operations in a flow
 

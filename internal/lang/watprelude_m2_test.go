@@ -1144,7 +1144,7 @@ for (const [s, msg] of [
     const len = enc.encode(s).length;
     put(0, s);
     eq(exports.t_to_int_tag(len), 1, 'tag');
-    eq(exports.t_err_family(len), 1, 'ParseError family');
+    eq(exports.t_err_family(len), 1, 'Error family');
     eq(outStr(exports.t_to_int_msg(len)), msg, 'message');
   });
 }

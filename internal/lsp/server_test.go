@@ -444,7 +444,7 @@ func TestLSPServerUTF16Positions(t *testing.T) {
 	}
 }
 
-func TestLSPServerParseErrorRepliesAndSurvives(t *testing.T) {
+func TestLSPServerErrorRepliesAndSurvives(t *testing.T) {
 	// A body that is not a JSON-RPC message earns one -32700 parse-error
 	// response and the message loop keeps serving.
 	inR, inW := io.Pipe()

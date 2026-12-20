@@ -178,7 +178,7 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 	}
 	if inner, ok := resultInner(typ); ok {
 		switch resultFamily(typ) {
-		case "InputError", "ParseError", "FileError", "BufferError", "Error":
+		case "Error":
 		default:
 			return "", false
 		}
@@ -281,7 +281,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 		}
 	}
 	for _, record := range records {
-		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Stack" || record.name == "Array" || record.name == "Result" || record.name == "InputError" || record.name == "ParseError" || record.name == "FileError" || record.name == "BufferError" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.consts[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
+		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Stack" || record.name == "Array" || record.name == "Result" || record.name == "Error" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.consts[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
 			return errorAt(record.pos, CodeDuplicateName, "type %q is invalid or already defined", record.name)
 		}
 		c.types.visible[record.name], c.types.visible[record.id()], c.types.all[record.id()] = record, record, record
@@ -300,7 +300,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 		}
 	}
 	for _, record := range records {
-		if record.typeParam != "" && (record.typeParam == "_" || strings.Contains(record.typeParam, ".") || record.typeParam == record.name || c.types.visible[record.typeParam] != nil || c.validType(valueType(record.typeParam)) || record.typeParam == "Map" || record.typeParam == "Set" || record.typeParam == "List" || record.typeParam == "Stack" || record.typeParam == "Array" || record.typeParam == "Result" || record.typeParam == "InputError" || record.typeParam == "ParseError" || record.typeParam == "FileError" || record.typeParam == "BufferError") {
+		if record.typeParam != "" && (record.typeParam == "_" || strings.Contains(record.typeParam, ".") || record.typeParam == record.name || c.types.visible[record.typeParam] != nil || c.validType(valueType(record.typeParam)) || record.typeParam == "Map" || record.typeParam == "Set" || record.typeParam == "List" || record.typeParam == "Stack" || record.typeParam == "Array" || record.typeParam == "Result" || record.typeParam == "Error") {
 			return errorAt(record.pos, CodeDuplicateName, "invalid type parameter %q", record.typeParam)
 		}
 		variants := make(map[string]bool)
@@ -558,7 +558,7 @@ func (c *checker) normalizeTemplate(typ valueType, param string) (valueType, boo
 	}
 	if base == "Result" && len(args) == 2 {
 		switch args[1] {
-		case "InputError", "ParseError", "FileError", "BufferError", "Error":
+		case "Error":
 		default:
 			return "", false
 		}

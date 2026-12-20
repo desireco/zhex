@@ -383,8 +383,8 @@ func TestSelectRejectsWrongTypesBeforeEffects(t *testing.T) {
 		{grid + "let x = array.select(g, 2)\n", "argument 2 of array.select requires type (List<Int>) -> Bool, found Int"},
 		{grid + "let x = array.select(g, even-rows(_))\n" + "word even-rows(n: Int) -> Bool\n    n % 2 == 0\n", "incompatible inferred types"},
 		{"word double(n: Int) -> Int\n    n + n\nlet x = list.select([1], double(_))\n", "incompatible inferred types"},
-		{"word parse(raw: String) -> Result<Int, ParseError>\n    ok(text.to-int(raw) try)\nlet x = list.select([\"1\"], parse(_))\n", "incompatible inferred types"},
-		{"word parse(raw: String) -> Result<Int, ParseError>\n    ok(text.to-int(raw) try)\nlet s = array.new([1, 2], \"x\")\nlet x = array.select(s, parse(_))\n", "incompatible inferred types"},
+		{"word parse(raw: String) -> Result<Int, Error>\n    ok(text.to-int(raw) try)\nlet x = list.select([\"1\"], parse(_))\n", "incompatible inferred types"},
+		{"word parse(raw: String) -> Result<Int, Error>\n    ok(text.to-int(raw) try)\nlet s = array.new([1, 2], \"x\")\nlet x = array.select(s, parse(_))\n", "incompatible inferred types"},
 	}
 	for _, tc := range cases {
 		var out bytes.Buffer

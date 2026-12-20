@@ -161,7 +161,7 @@ print(change("ADA"))
 }
 
 func TestFalliblePartialEffectOccursOnInvocation(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word call-later(raw: String)
     let later = parse _
@@ -209,7 +209,7 @@ apply(9)
 }
 
 func TestFalliblePartialThroughInferredFactoryAndCaller(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word factory()
     parse _
@@ -230,9 +230,9 @@ print(outer("7") try)
 }
 
 func TestFallibleCallableParameterInfersEffect(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
-word invoke(f: (String) -> Result<Int, ParseError>, raw: String)
+word invoke(f: (String) -> Result<Int, Error>, raw: String)
     f(raw) try
 let parse-later = parse _
 print(invoke(parse-later, "8") try)
@@ -247,7 +247,7 @@ print(invoke(parse-later, "8") try)
 }
 
 func TestInferredCallableParameterPropagatesEffect(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word invoke(f, raw: String)
     f(raw) try
@@ -265,7 +265,7 @@ print(outer("8") try)
 }
 
 func TestFalliblePartialThroughFlowParameter(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word invoke(f, raw: String)
     f(raw) try
@@ -284,7 +284,7 @@ print(outer("6") try)
 }
 
 func TestFalliblePartialThroughConditionalBinding(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word call-later(raw: String)
     let f = if true
@@ -306,7 +306,7 @@ print(outer("5") try)
 }
 
 func TestNestedPartialRetainsLatentFailure(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word factory(n: Int)
     parse _
@@ -328,7 +328,7 @@ print(top("7") try)
 }
 
 func TestDefaultedCallableParameterInfersInvocationEffect(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word invoke(raw: String, op = parse(_))
     op(raw) try
@@ -347,10 +347,10 @@ print(outer("9") try)
 
 func TestFallibleFunctionsThroughAggregates(t *testing.T) {
 	source := `type Handler = record
-    action: (String) -> Result<Int, ParseError>
+    action: (String) -> Result<Int, Error>
 type Holder = choice
-    Ready(action: (String) -> Result<Int, ParseError>)
-word parse(raw: String) -> Result<Int, ParseError>
+    Ready(action: (String) -> Result<Int, Error>)
+word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word from-list(raw: String)
     let functions = [parse(_)]
@@ -420,19 +420,20 @@ print(n(2))
 	}
 }
 
-func TestPartialCannotCaptureConcreteErrorWithoutWrapping(t *testing.T) {
-	for _, source := range []string{
-		"word inspect(problem: Error, n: Int) -> String\n    error.code(problem)\nlet n = text.to-int(\"bad\") catch problem\n    let f = inspect(problem, _)\n    0\n",
-		"let n = text.to-int(\"bad\") catch problem\n    let code: (Error) -> String = error.code _\n    code(problem)\n    0\n",
-	} {
-		if _, err := Compile("test.zhex", source); err == nil {
-			t.Errorf("accepted concrete error laundering: %s", source)
-		}
+func TestPartialCanCaptureCaughtError(t *testing.T) {
+	// A caught error is an ordinary Error value: partials capture it.
+	var out bytes.Buffer
+	source := "word inspect(problem: Error, n: Int) -> String\n    error.code(problem)\nlet n = text.to-int(\"bad\") catch problem\n    let f = inspect(problem, _)\n    print(f(0))\n    0\n"
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "text-to-int\n" {
+		t.Fatalf("got %q", out.String())
 	}
 }
 
 func TestRecursivePartialFactoryRequiresFiniteType(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 word factory(n: Int)
     if n == 0
@@ -446,9 +447,9 @@ word factory(n: Int)
 }
 
 func TestCallableFailureCanBeRethrownWithoutChangingFamily(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
+	source := `word parse(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
-word call-later(f: (String) -> Result<Int, ParseError>, raw: String)
+word call-later(f: (String) -> Result<Int, Error>, raw: String)
     f(raw) catch problem
         let alias = problem
         return err(alias)
@@ -465,24 +466,6 @@ print n
 	}
 	if out.String() != "text-to-int\n3\n" {
 		t.Fatal(out.String())
-	}
-}
-
-func TestCallableEffectsRejectMultipleFamilies(t *testing.T) {
-	source := `word parse(raw: String) -> Result<Int, ParseError>
-    ok(text.to-int(raw) try)
-word load(path: String) -> Result<String, FileError>
-    ok(file.read(path) try)
-word run(raw: String)
-    let parse-later = parse _
-    let load-later = load _
-    let n = parse-later(raw) try
-    let text = load-later(raw) try
-    n
-`
-	_, err := Compile("test.zhex", source)
-	if d, ok := err.(*diagnostic); !ok || d.code != CodeTryInput {
-		t.Fatalf("expected incompatible error families, got %v", err)
 	}
 }
 

@@ -154,11 +154,19 @@ func TestMapIntoInfersEitherEmptyOperandFromContext(t *testing.T) {
 	}
 }
 
-func TestMapCannotStoreConcreteErrorsOrResults(t *testing.T) {
-	for _, src := range []string{"let n = text.to-int(\"bad\") catch problem\n    let x = {\"problem\": problem}\n    0\n", "let x = {\"n\": text.to-int(\"bad\")}\n", "let values: Map<String, Error> = {}\nlet n = text.to-int(\"bad\") catch problem\n    values[\"e\"] = problem\n    0\n"} {
-		if _, err := Compile("test.zhex", src); err == nil {
-			t.Errorf("accepted unsafe map:\n%s", src)
-		}
+func TestMapCannotStoreResults(t *testing.T) {
+	// A caught error is an ordinary Error value and stores fine; an
+	// uncaught Result still cannot hide in a map.
+	if _, err := Compile("test.zhex", "let x = {\"n\": text.to-int(\"bad\")}\n"); err == nil {
+		t.Error("accepted a Result in a map literal")
+	}
+	var out bytes.Buffer
+	stored := "let values: Map<String, Error> = {}\nlet n = text.to-int(\"bad\") catch problem\n    values[\"e\"] = problem\n    0\nlet code = match values[\"e\"]\n    case Option.Some(problem)\n        error.code(problem)\n    case Option.None\n        \"none\"\nprint(code)\n"
+	if err := Run("test.zhex", stored, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "text-to-int\n" {
+		t.Fatalf("got %q", out.String())
 	}
 }
 

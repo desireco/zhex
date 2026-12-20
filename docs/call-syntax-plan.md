@@ -112,7 +112,7 @@ The opt-in checked collection intrinsics keep their narrow direct-call semantics
 
 ## Function types and safety
 
-Use a monomorphic arrow type with an explicit parameter tuple: `(String) -> Int`, `(String, Int) -> String`, or `(String) -> Result<Int, ParseError>`. Function values normally infer this type, so annotations are not mandatory. Different calls to one function value must satisfy the same type. No rank polymorphism, generic function definitions, variance conversion, lambdas or automatic currying is implied.
+Use a monomorphic arrow type with an explicit parameter tuple: `(String) -> Int`, `(String, Int) -> String`, or `(String) -> Result<Int, Error>`. Function values normally infer this type, so annotations are not mandatory. Different calls to one function value must satisfy the same type. No rank polymorphism, generic function definitions, variance conversion, lambdas or automatic currying is implied.
 
 A Result in the function's *return signature* is a checked effect contract, not a stored unhandled Result value. Type containment checks distinguish it from an actual Result parameter/capture. Function parameters cannot smuggle Results, and capture arguments must satisfy the immediate handling rules. The function type may appear in ordinary supported annotation/collection/record positions when these checks are preserved.
 

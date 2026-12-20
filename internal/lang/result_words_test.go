@@ -7,7 +7,7 @@ import (
 )
 
 func TestResultWordReturnsExplicitSuccess(t *testing.T) {
-	source := "word answer() -> Result<Int, ParseError>\n    ok(42)\n\nprint(answer() try)\n"
+	source := "word answer() -> Result<Int, Error>\n    ok(42)\n\nprint(answer() try)\n"
 	var output bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &output); err != nil {
 		t.Fatal(err)
@@ -18,14 +18,14 @@ func TestResultWordReturnsExplicitSuccess(t *testing.T) {
 }
 
 func TestResultWordRejectsIncorrectSuccessType(t *testing.T) {
-	source := "word answer() -> Result<Int, ParseError>\n    ok(\"wrong\")\n"
+	source := "word answer() -> Result<Int, Error>\n    ok(\"wrong\")\n"
 	if _, err := Compile("test.zhex", source); err == nil {
 		t.Fatal("accepted wrong ok value type")
 	}
 }
 
 func TestResultWordTraceRendersSuccess(t *testing.T) {
-	source := "word answer() -> Result<Int, ParseError>\n    ok(42)\n\nprint(answer() try)\n"
+	source := "word answer() -> Result<Int, Error>\n    ok(42)\n\nprint(answer() try)\n"
 	var output, trace bytes.Buffer
 	if err := RunWithTrace("test.zhex", source, strings.NewReader(""), &output, &trace); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestResultWordRejectsUnknownErrorFamily(t *testing.T) {
 }
 
 func TestTryReturnsFailureAtWordBoundary(t *testing.T) {
-	source := "word parse(s: String) -> Result<Int, ParseError>\n    let n = text.to-int(s) try\n    ok(n)\n\nparse(\"bad\") try\n"
+	source := "word parse(s: String) -> Result<Int, Error>\n    let n = text.to-int(s) try\n    ok(n)\n\nparse(\"bad\") try\n"
 	var output, trace bytes.Buffer
 	err := RunWithTrace("test.zhex", source, strings.NewReader(""), &output, &trace)
 	if err == nil || !strings.Contains(err.Error(), "not a signed 128-bit decimal integer") {
@@ -53,19 +53,18 @@ func TestTryReturnsFailureAtWordBoundary(t *testing.T) {
 	}
 }
 
-func TestTryRequiresCompatibleFallibleWord(t *testing.T) {
-	cases := []string{
-		"word parse(s: String) -> Result<Int, InputError>\n    let n = text.to-int(s) try\n    ok(n)\n",
-	}
-	for _, source := range cases {
-		if _, err := Compile("test.zhex", source); err == nil {
-			t.Fatalf("accepted incompatible try in %q", source)
-		}
+func TestTryPropagatesInsideDeclaredResultWord(t *testing.T) {
+	// With one error family, a propagated try always matches the word's
+	// declared Result.
+	var out bytes.Buffer
+	source := "word parse(s: String) -> Result<Int, Error>\n    let n = text.to-int(s) try\n    ok(n)\nprint(parse(\"bad\") try)\n"
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err == nil {
+		t.Fatal("expected the propagating run to fail with its diagnostic")
 	}
 }
 
 func TestTryPropagatesThroughMultipleWordsWithoutChangingOrigin(t *testing.T) {
-	source := "word inner(s: String) -> Result<Int, ParseError>\n    ok(text.to-int(s) try)\nword outer(s: String) -> Result<Int, ParseError>\n    ok(inner(s) try)\nprint(outer(\"bad\") try)\n"
+	source := "word inner(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nword outer(s: String) -> Result<Int, Error>\n    ok(inner(s) try)\nprint(outer(\"bad\") try)\n"
 	var output bytes.Buffer
 	err := Run("test.zhex", source, strings.NewReader(""), &output)
 	if err == nil || !strings.HasPrefix(err.Error(), "test.zhex:2:") {
@@ -184,7 +183,7 @@ func TestCatchInGroupedExpressionEvaluates(t *testing.T) {
 // The compat rule: a trailing ungrouped catch on the last argument of a
 // short-form call lifts to guard the whole call, exactly as trailing try does.
 func TestShortFormTrailingCatchGuardsWholeCall(t *testing.T) {
-	source := "word parse(s: String) -> Result<Int, ParseError>\n    ok(text.to-int(s) try)\nvar n = 0\nn = parse \"x\" catch 8\nprint(n)\nn = parse \"10\" catch 8\nprint(n)\n"
+	source := "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nvar n = 0\nn = parse \"x\" catch 8\nprint(n)\nn = parse \"10\" catch 8\nprint(n)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -289,7 +288,7 @@ func TestCatchBindingIsLocal(t *testing.T) {
 }
 
 func TestCatchRecoversFailureReturnedByWord(t *testing.T) {
-	source := "word parse(s: String) -> Result<Int, ParseError>\n    ok(text.to-int(s) try)\nlet n = parse(\"bad\") catch problem\n    7\nprint(n)\n"
+	source := "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nlet n = parse(\"bad\") catch problem\n    7\nprint(n)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -310,7 +309,7 @@ func TestCatchInspectsErrorOriginAndCode(t *testing.T) {
 	}
 }
 
-func TestFileErrorExposesNormalizedDetails(t *testing.T) {
+func TestErrorExposesNormalizedDetails(t *testing.T) {
 	source := "let n = file.read(\"/nonexistent-zhex-file\") catch problem\n    print(error.detail(problem, \"reason\"))\n    print(error.detail(problem, \"path\"))\n    \"\"\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
@@ -377,38 +376,21 @@ func TestErrorCauseIsPreservedAndAbsentCauseFails(t *testing.T) {
 }
 
 func TestErrRequiresMatchingFamilyAndFallibleWord(t *testing.T) {
-	cases := []string{
-		"word bad() -> Result<Int, ParseError>\n    let text = file.read(\"missing\") catch problem\n        return err(problem)\n    ok(1)\n",
-		"return err(error.new(\"bad\", \"bad\"))\n",
-	}
-	for _, source := range cases {
-		if _, err := Compile("test.zhex", source); err == nil {
-			t.Fatalf("accepted invalid return: %q", source)
-		}
-	}
-}
-
-func TestErrorAliasPreservesFamily(t *testing.T) {
-	bad := "word parse() -> Result<Int, Error>\n    let n = text.to-int(\"bad\") catch problem\n        let alias = problem\n        return err(alias)\n    ok(n)\n"
-	if _, err := Compile("test.zhex", bad); err == nil {
-		t.Fatal("alias widened ParseError to Error")
-	}
-	good := "word parse() -> Result<Int, ParseError>\n    let n = text.to-int(\"bad\") catch problem\n        let alias = problem\n        return err(alias)\n    ok(n)\nparse() try\n"
+	// A caught error is an Error; err(problem) inside the word needs no wrap.
 	var out bytes.Buffer
-	if err := Run("test.zhex", good, strings.NewReader(""), &out); err == nil || !strings.Contains(err.Error(), "not a signed 128-bit") {
-		t.Fatalf("same-family alias: %v", err)
+	if err := Run("test.zhex", "word bad() -> Result<Int, Error>\n    let text = file.read(\"missing\") catch problem\n        return err(problem)\n    ok(1)\nlet v = bad() catch problem\n    print(error.code(problem))\n    0\nprint(v)\n", strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestErrorIdentityWordCannotWidenConcreteFamily(t *testing.T) {
-	source := "word identity(problem: Error) -> Error\n    problem\nword parse() -> Result<Int, Error>\n    let n = text.to-int(\"bad\") catch problem\n        return err(identity(problem))\n    ok(n)\n"
-	if _, err := Compile("test.zhex", source); err == nil {
-		t.Fatal("identity word widened concrete error family")
+	if out.String() != "file-open\n0\n" {
+		t.Fatalf("got %q", out.String())
+	}
+	if _, err := Compile("test.zhex", "return err(error.new(\"bad\", \"bad\"))\n"); err == nil {
+		t.Fatal("accepted top-level return")
 	}
 }
 
 func TestFallibleFlowRequiresTryAndPropagates(t *testing.T) {
-	source := "word parse(s: String) -> Result<Int, ParseError>\n    ok(text.to-int(s) try)\nflow \"42\"\n    parse try\n    print\n"
+	source := "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nflow \"42\"\n    parse try\n    print\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -428,27 +410,13 @@ func TestFallibleFlowRequiresTryAndPropagates(t *testing.T) {
 }
 
 func TestFallibleFlowInsideFallibleWord(t *testing.T) {
-	source := "word parse(s: String) -> Result<Int, ParseError>\n    ok(text.to-int(s) try)\nword pipeline(s: String) -> Result<Int, ParseError>\n    flow s\n        parse try\n        ok\nprint(pipeline(\"12\") try)\n"
+	source := "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nword pipeline(s: String) -> Result<Int, Error>\n    flow s\n        parse try\n        ok\nprint(pipeline(\"12\") try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != "12\n" {
 		t.Fatalf("output = %q", out.String())
-	}
-}
-
-func TestOkCannotWidenConcreteErrorFamily(t *testing.T) {
-	source := "word extract() -> Result<Error, Error>\n    let n = text.to-int(\"bad\") catch problem\n        return ok(problem)\n    ok(error.new(\"unused\", \"unused\"))\n"
-	if _, err := Compile("test.zhex", source); err == nil {
-		t.Fatal("ok widened ParseError to Error")
-	}
-}
-
-func TestCatchFallbackCannotWidenConcreteError(t *testing.T) {
-	source := "word fail() -> Result<Error, Error>\n    let n = text.to-int(\"bad\") catch problem\n        let x = error.cause(error.new(\"e\", \"e\")) catch missing\n            problem\n        return ok(x)\n    ok(error.new(\"e\", \"e\"))\n"
-	if _, err := Compile("test.zhex", source); err == nil {
-		t.Fatal("catch fallback widened ParseError to Error")
 	}
 }
 
@@ -463,8 +431,8 @@ func TestResultsMustBeHandledImmediately(t *testing.T) {
 		"let p = text.to-int(\"1\")\nif true\n    p try\n",
 		"let p = text.to-int(\"1\")\nlet n = p try\nlet m = p try\n",
 		"let p = text.to-int(\"bad\")\np catch\n    p try\n",
-		"word bad() -> Result<Int, ParseError>\n    text.to-int(\"1\")\n",
-		"word bad() -> Result<Int, ParseError>\n    return text.to-int(\"1\")\n",
+		"word bad() -> Result<Int, Error>\n    text.to-int(\"1\")\n",
+		"word bad() -> Result<Int, Error>\n    return text.to-int(\"1\")\n",
 	}
 	for _, source := range invalid {
 		if _, err := Compile("test.zhex", source); err == nil {

@@ -91,7 +91,7 @@ func TestExamples(t *testing.T) {
 		{name: "text-stats", args: []string{"../../examples/no-such-file.txt"}, wantErr: "file-open"},
 		// filter is the line-filter tool: literal case-sensitive substring
 		// match, matching lines verbatim, usage on wrong arg count, and the
-		// natural FileError for a missing file.
+		// natural Error for a missing file.
 		{name: "filter", tempFixture: "alpha one\nBeta two\ngamma alpha\nplain\nALPHA three\n", args: []string{"alpha"}, want: "alpha one\ngamma alpha\n"},
 		{name: "filter", tempFixture: "alpha one\nBeta two\ngamma alpha\nplain\nALPHA three\n", args: []string{"ALPHA"}, want: "ALPHA three\n"},
 		{name: "filter", tempFixture: "alpha one\n", args: []string{"zzz"}, want: ""},

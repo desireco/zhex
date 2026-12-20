@@ -52,7 +52,7 @@ func TestWhileRuntimeErrorPropagates(t *testing.T) {
 func TestWhileRejected(t *testing.T) {
 	cases := []struct{ name, source, message string }{
 		{"condition", "while 1\n    print(1)\n", "condition must have type Bool, found Int"},
-		{"result condition", "while read-line(\"\")\n    print(1)\n", "condition must have type Bool, found Result<String, InputError>"},
+		{"result condition", "while read-line(\"\")\n    print(1)\n", "condition must have type Bool, found Result<String, Error>"},
 		{"let rhs", "let x = while true\n    print(1)\n", `expected an expression, found "while"`},
 		{"var rhs", "var x = while true\n    print(1)\n", `expected an expression, found "while"`},
 		{"assign rhs", "var x = 1\nx = while true\n    print(1)\n", `expected an expression, found "while"`},

@@ -285,6 +285,6 @@ flow "42"
     print
 ```
 
-The body infers success type `Int`; because parsing can fail, `parse` is displayed to callers as `Result<Int, ParseError>`. The flow trims the input, parses it, then prints the successful integer. A bare `parse` step is rejected because it would discard a possible failure. See [results and error handling](results.html) for inferred return types and effects, explicit `Result` signatures, propagation, and recovery.
+The body infers success type `Int`; because parsing can fail, `parse` is displayed to callers as `Result<Int, Error>`. The flow trims the input, parses it, then prints the successful integer. A bare `parse` step is rejected because it would discard a possible failure. See [results and error handling](results.html) for inferred return types and effects, explicit `Result` signatures, propagation, and recovery.
 
 See [modules](modules.html) for qualified word calls and [control flow](control-flow.html) for using flows inside loops.

@@ -500,7 +500,7 @@ func TestFileMoveFailureTaxonomy(t *testing.T) {
 }
 
 // TestFileOpsWordSignatures pins the inferred effective signature and the
-// propagation of the FileError family through try, like file.write's.
+// propagation of the Error family through try, like file.write's.
 func TestFileOpsWordSignatures(t *testing.T) {
 	dir := t.TempDir()
 	source := "word ensure(folder: String)\n" +
@@ -520,17 +520,10 @@ func TestFileOpsWordSignatures(t *testing.T) {
 	if _, err := s.Enter("word ensure(folder: String)\n    file.make-folder(folder, true) try\n\n"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Words(), "\n"), "ensure(folder: String) -> Result<Unit, FileError>") {
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "ensure(folder: String) -> Result<Unit, Error>") {
 		t.Fatalf("words %v", s.Words())
 	}
 
-	// A word mixing a destructive file family with InputError is rejected.
-	mixed := "word prepare(i: Int) -> Unit\n" +
-		"    let a = console.arg(i) try\n" +
-		"    file.delete(a) try\n"
-	if _, err := Compile("test.zhex", mixed); err == nil || !strings.Contains(err.Error(), "multiple error families") {
-		t.Fatalf("wanted mixed family rejection, got %v", err)
-	}
 }
 
 func TestFileOpsDefaultsAndPartials(t *testing.T) {

@@ -40,12 +40,12 @@ them (pinned by test).
 - `repl.diagnose(source: String) -> String` — the probe's rendered
   diagnostic, "" when clean; the piped EOF unclosed-delimiter path prints
   exactly this text.
-- `repl.save(path: String) -> Result<Unit, FileError>` — writes
+- `repl.save(path: String) -> Result<Unit, Error>` — writes
   `Session.Export()`.
-- `repl.load(path: String) -> Result<Unit, FileError>` — reads a file
+- `repl.load(path: String) -> Result<Unit, Error>` — reads a file
   and Enters it as one transactional entry. A read failure carries a
-  FileError; an entry failure keeps its own diagnostic inside the Result
-  (the type-level family is FileError; `error.code` reports the entry's
+  Error; an entry failure keeps its own diagnostic inside the Result
+  (the type-level family is Error; `error.code` reports the entry's
   real code); an exit requested by the loaded file propagates as an exit.
 
 While the seam is registered the session rejects `use repl` and a user

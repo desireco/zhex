@@ -30,7 +30,7 @@ func TestAliasForwardReferencesAndCycles(t *testing.T) {
 	}
 }
 func TestAliasCannotHideResultObligation(t *testing.T) {
-	source := "type Pending = Result<Int, ParseError>\nword discard(p: Pending) -> Unit\n    print(1)\ndiscard(text.to-int(\"bad\"))\n"
+	source := "type Pending = Result<Int, Error>\nword discard(p: Pending) -> Unit\n    print(1)\ndiscard(text.to-int(\"bad\"))\n"
 	if _, err := Compile("test.zhex", source); err == nil {
 		t.Fatal("alias hid Result parameter")
 	}
@@ -85,7 +85,7 @@ func TestForwardPublicAliasCannotErasePrivateAlias(t *testing.T) {
 }
 
 func TestAliasResultReturnAndREPL(t *testing.T) {
-	source := "type Parsed = Result<Int, ParseError>\nword parse(raw: String) -> Parsed\n    ok(text.to-int(raw) try)\nprint(parse(\"7\") try)\n"
+	source := "type Parsed = Result<Int, Error>\nword parse(raw: String) -> Parsed\n    ok(text.to-int(raw) try)\nprint(parse(\"7\") try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)

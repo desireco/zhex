@@ -95,7 +95,7 @@ print(list.length(xs))
 
 This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the list from `list.append` and the other with `print`.
 
-Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, storing a caught concrete-family error as an `Error` payload requires explicit `error.wrap`. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values.
+Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values.
 
 Imported choices use the module-qualified type and alternative names, for example `model.Status.Pending` and `model.Status.Failed("offline")`. All alternatives share their parent type's module visibility. A module's public signatures cannot expose a private choice type.
 

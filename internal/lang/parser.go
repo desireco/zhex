@@ -499,7 +499,7 @@ func (p *parser) parseWord() *word {
 		p.require(",")
 		family := p.require("name")
 		switch family.text {
-		case "InputError", "ParseError", "FileError", "BufferError", "Error":
+		case "Error":
 		default:
 			panic(errorAt(family.pos, CodeUnknownType, "unknown error type %q", family.text))
 		}

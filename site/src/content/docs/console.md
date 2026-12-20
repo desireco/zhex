@@ -7,7 +7,7 @@ order: 100
 
 `print(Int | Bool | String) -> Unit` writes one value followed by a newline; booleans print as `true` or `false`. This signature notation lists the supported overloads; `|` is not Zhex syntax.
 
-`read-line(String) -> Result<String, InputError>` writes and flushes its prompt, then reads one line from standard input. Use `try` to propagate failure or `catch` to choose a fallback:
+`read-line(String) -> Result<String, Error>` writes and flushes its prompt, then reads one line from standard input. Use `try` to propagate failure or `catch` to choose a fallback:
 
 ```zhex
 let name = read-line("Name: ") try
@@ -24,7 +24,7 @@ Arguments are the words after the source filename in the `run` command:
 zhex run examples/text-stats.zhex examples/text-stats-sample.txt
 ```
 
-In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(0) -> Result<String, InputError>` returns a result containing the sample file path. Use `try` with `console.arg`; a negative or out-of-range index fails with `argument-missing`.
+In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(0) -> Result<String, Error>` returns a result containing the sample file path. Use `try` with `console.arg`; a negative or out-of-range index fails with `argument-missing`.
 
 These signatures show built-in return values. User words can omit a return annotation when the body determines one concrete success type; an escaping `try` also makes the checker infer the effective Result signature. Explicit return and `Result<T, E>` signatures remain supported; see [Results and error handling](results.html).
 

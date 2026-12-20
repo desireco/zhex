@@ -180,7 +180,7 @@ What writing it showed:
 - **Reading a stream to its end costs a dozen lines and four rules:** one failure family per word; a caught read failure cannot be passed to a user word; an early `return` in a fallible word needs `ok()`; and the end of input is read with `error.detail`. The same idiom is in `aoc/2026/input.zhex`. The framework should provide it once.
 - **Audio is a stream of text by the time the agent sees it.** Zhex has no audio words; a transcriber pipes text in.
 - **WebAssembly refused this program cleanly on 2026-12-08**: it could not branch on the end of input (#135) and had no `console.fail`. Re-measured on 2026-12-11: it compiles the same reading of a stream to its end and runs it under wasmtime. `console.fail` is still refused there, so such a program reports a read failure another way.
-- **A third compiler defect, native only.** An early `return ok(value)` in a word whose Result signature is inferred emits Go that does not compile: `cannot use ... zhexrt.Result[zhexrt.Int] as zhexrt.Int value in return statement`. The same word with an explicit `-> Result<Int, ParseError>` signature builds, and so does the word without the early return. Filed as #277 and fixed.
+- **A third compiler defect, native only.** An early `return ok(value)` in a word whose Result signature is inferred emits Go that does not compile: `cannot use ... zhexrt.Result[zhexrt.Int] as zhexrt.Int value in return statement`. The same word with an explicit `-> Result<Int, Error>` signature builds, and so does the word without the early return. Filed as #277 and fixed.
 
 ## What an agent needs from the language
 

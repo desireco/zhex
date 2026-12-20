@@ -89,11 +89,11 @@ func TestBufferRejectedByPrintAndEquality(t *testing.T) {
 // TestBufferTypePositions covers Buffer in word signatures and try unwrapping
 // buffer.line to String and buffer.set-line to its Buffer receiver.
 func TestBufferTypePositions(t *testing.T) {
-	source := "word first(b: Buffer) -> Result<String, BufferError>\n" +
+	source := "word first(b: Buffer) -> Result<String, Error>\n" +
 		"    ok(buffer.line(b, 0) try)\n" +
 		"word fresh() -> Buffer\n" +
 		"    buffer.new()\n" +
-		"word seed(b: Buffer) -> Result<Buffer, BufferError>\n" +
+		"word seed(b: Buffer) -> Result<Buffer, Error>\n" +
 		"    ok(buffer.set-line(b, 0, \"set\") try)\n" +
 		"let b = fresh()\n" +
 		"buffer.add-line(b, \"line\")\n" +
