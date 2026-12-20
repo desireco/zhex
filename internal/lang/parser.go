@@ -761,11 +761,6 @@ func (p *parser) flowStep(allowBareComma bool) *expression {
 		} else {
 			x.args = []*expression{p.argument()}
 		}
-		last, guard := trailingBareTry(x.args[len(x.args)-1])
-		if guard != nil {
-			x.args[len(x.args)-1] = last
-			x.propagate = true
-		}
 	}
 	x.propagate = p.accept("try") || x.propagate
 	return x
@@ -827,45 +822,6 @@ func (p *parser) bareArgumentStart() bool {
 	return t.kind == "number" || t.kind == "string" || t.kind == "name" && (!Reserved(t.text) || t.text == "true" || t.text == "false" || t.text == "not")
 }
 
-// trailingBareTry extracts an ungrouped postfix try at the far right of the
-// final argument. Parentheses preserve an intentionally guarded argument.
-func trailingBareTry(x *expression) (*expression, *expression) {
-	if x == nil || x.grouped {
-		return x, nil
-	}
-	if x.kind == "try" {
-		return x.left, x
-	}
-	if x.kind == "unary" {
-		left, guard := trailingBareTry(x.left)
-		if guard != nil {
-			x.left = left
-			x.end = left.end
-			return x, guard
-		}
-	}
-	if x.kind == "binary" {
-		right, guard := trailingBareTry(x.right)
-		if guard != nil {
-			x.right = right
-			x.end = right.end
-			return x, guard
-		}
-	}
-	return x, nil
-}
-
-// trailingBareCatch extracts an ungrouped one-line catch at the far right of
-// the final argument of a short-form call, so a trailing catch guards the
-// whole call exactly as a trailing try does. Parentheses preserve an
-// intentionally guarded argument.
-func trailingBareCatch(x *expression) (*expression, *expression) {
-	if x != nil && !x.grouped && x.kind == "catch" {
-		return x.left, x
-	}
-	return x, nil
-}
-
 // oneLineCatch wraps x in a catch whose fallback is the rest of the enclosing
 // boundary's expression (next comma, closing paren, or statement newline).
 // The statement-level block forms — a catch directly before the newline, or
@@ -911,14 +867,10 @@ func (p *parser) wholeExpression() *expression {
 		x.kind = "call"
 		x.args = p.bareArguments()
 		var caught *expression
-		if last, guard := trailingBareCatch(x.args[len(x.args)-1]); guard != nil {
-			x.args[len(x.args)-1] = last
-			caught = guard
-		}
-		last, guard := trailingBareTry(x.args[len(x.args)-1])
-		x.args[len(x.args)-1] = last
+		last := x.args[len(x.args)-1]
 		x.end = last.end
-		if guard == nil && p.at("try") {
+		guard := (*expression)(nil)
+		if p.at("try") {
 			t := p.take()
 			guard = &expression{pos: t.pos, end: t.end}
 		}

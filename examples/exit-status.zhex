@@ -1,6 +1,6 @@
 # Use console.exit to choose a portable process status.
 
-let line = read-line "Exit status (0..255): " try
+let line = read-line("Exit status (0..255): ") try
 let status = text.to-int line catch problem
     print("Invalid status: " + error.code(problem))
     console.exit(2)

@@ -57,9 +57,9 @@ func TestSimpleCallsPropagateAtCallBoundary(t *testing.T) {
 	source := `word parse raw: String
     text.to-int(raw) try
 word outer raw: String
-    parse raw try
-let n = outer "7" try
-print n
+    parse(raw) try
+let n = outer("7") try
+print(n)
 `
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
@@ -128,8 +128,8 @@ func TestSimpleCallsWorkAcrossModulesAndFlowSeeds(t *testing.T) {
 func TestBareCallTrailingTryGuardsWholeBinaryArgument(t *testing.T) {
 	source := `word parse raw: String
     text.to-int(raw) try
-let n = parse "1" + "2" try
-print n
+let n = parse("1" + "2") try
+print(n)
 flow "3"
     text.replace "3", "4" + "5"
     parse try
@@ -164,10 +164,10 @@ func TestBareCallTrailingTryAcrossUnaryExpression(t *testing.T) {
     ok(flag)
 word choose(text: String, flag: Bool) -> Result<Bool, Error>
     ok(flag)
-let yes = invert not false try
+let yes = invert(not false) try
 print yes
 flow "ignored"
-    choose not false try
+    choose(not false) try
     print
 `
 	var out bytes.Buffer

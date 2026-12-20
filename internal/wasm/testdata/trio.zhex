@@ -7,7 +7,7 @@ word scale(factor: Int, value: Int) -> Int
     factor * value
 
 word parse(raw: String) -> Int
-    text.to-int raw try
+    text.to-int(raw) try
 
 let base: (Int, Int) -> Int = scale(_, _)
 let hole-then: (Int) -> Int = base(_, 3)
@@ -24,7 +24,7 @@ let show: (Int) -> Unit = print _
 show 99
 
 let parse-later = parse _
-let parsed = parse-later "42" try
+let parsed = parse-later("42") try
 print int.to-string(parsed)
 
 flow 5

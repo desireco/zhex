@@ -36,10 +36,10 @@ append-one(values)
 print(list.length(values))
 
 word parse raw: String
-    text.to-int raw try
+    text.to-int(raw) try
 
 let parse-later = parse _
-let parsed = parse-later "8" try
+let parsed = parse-later("8") try
 print parsed
 let fallback = parse-later "bad" catch problem
     print(error.code(problem))

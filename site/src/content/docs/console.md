@@ -29,7 +29,7 @@ In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(
 These signatures show built-in return values. User words can omit a return annotation when the body determines one concrete success type; an escaping `try` also makes the checker infer the effective Result signature. Explicit return and `Result<T, E>` signatures remain supported; see [Results and error handling](results.html).
 
 ```zhex
-let path = console.arg 0 try
+let path = console.arg(0) try
 print path
 ```
 

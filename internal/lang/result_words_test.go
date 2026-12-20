@@ -180,11 +180,15 @@ func TestCatchInGroupedExpressionEvaluates(t *testing.T) {
 	}
 }
 
-// The compat rule: a trailing ungrouped catch on the last argument of a
-// short-form call lifts to guard the whole call, exactly as trailing try does.
-func TestShortFormTrailingCatchGuardsWholeCall(t *testing.T) {
-	source := "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nvar n = 0\nn = parse \"x\" catch 8\nprint(n)\nn = parse \"10\" catch 8\nprint(n)\n"
+// Guards bind where written: an ungrouped trailing catch after a bare
+// call's last argument binds that argument (a String here — rejected), so
+// guarding the call means parenthesizing it or postfixing the catch.
+func TestShortFormTrailingCatchBindsTheArgument(t *testing.T) {
+	if _, err := Compile("test.zhex", "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nvar n = 0\nn = parse \"x\" catch 8\n"); err == nil {
+		t.Fatal("accepted an ungrouped trailing catch on a String argument")
+	}
 	var out bytes.Buffer
+	source := "word parse(s: String) -> Result<Int, Error>\n    ok(text.to-int(s) try)\nvar n = 0\nn = parse(\"x\") catch 8\nprint(n)\nn = parse(\"10\") catch 8\nprint(n)\n"
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}

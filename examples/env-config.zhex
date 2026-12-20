@@ -11,7 +11,7 @@ file.make-folder(base, true) try
 # "Weekly status". An empty value after = is set, not missing.
 file.write("ZHEX_REPORT_TITLE=Weekly status\nZHEX_REPORT_TITLE=Daily drudgery\nZHEX_REPORT_MODE=\n", env-path) try
 
-env.load env-path try
+env.load(env-path) try
 
 match env.get("ZHEX_REPORT_TITLE")
     case Option.Some(title)
@@ -34,5 +34,5 @@ match env.get("ZHEX_REPORT_LIMIT")
     case Option.None
         print("limit: not in the file")
 
-file.delete env-path try
+file.delete(env-path) try
 print("report configured")

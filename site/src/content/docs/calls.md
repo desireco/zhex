@@ -138,23 +138,23 @@ Function types are monomorphic arrows with a fixed argument tuple, such as `(Int
 
 ## Handling a fallible call
 
-A trailing `try` or `catch` at a complete bare-call boundary handles that call's result. To handle a fallible argument separately, keep the outer call parenthesized and put `try` or `catch` on the argument:
+A `try` or `catch` binds where written: postfix on a call, it guards that call; written on an argument inside a bare call, it guards that argument. Guard a whole bare call by parenthesizing it and postfixing the guard:
 
 ```zhex
 word add(left: Int, right: Int) -> Int
     left + right
 
-let parsed = text.to-int "4" try
+let parsed = text.to-int("4") try
 let total = add(1, text.to-int("2") try)
-let fallback = text.to-int "bad" catch problem
+let fallback = text.to-int("bad") catch problem
     3
 
-print parsed
-print total
-print fallback
+print(parsed)
+print(total)
+print(fallback)
 ```
 
-This prints `4`, `3`, and `3`. In the first binding, `try` guards the whole bare `text.to-int` call. In the second, it guards only the parenthesized call argument. A `catch` block can also supply a fallback for a bare call.
+This prints `4`, `3`, and `3`. In the first binding, `try` guards the whole `text.to-int` call. In the second, it guards only that argument. A `catch` block can also supply a fallback for a parenthesized call.
 
 A partial of a fallible word does not run that word when the partial is created. Its function result type carries the `Result`, so handle the failure at invocation:
 
@@ -163,7 +163,7 @@ word parse(raw: String)
     text.to-int(raw) try
 
 let parse-later = parse _
-let value = parse-later "8" try
+let value = parse-later("8") try
 let fallback = parse-later "bad" catch problem
     print(error.code(problem))
     3

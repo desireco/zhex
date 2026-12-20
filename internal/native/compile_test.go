@@ -101,7 +101,7 @@ func diffCase(t *testing.T, name, source, stdin string) {
 // with go build, and matches the interpreter byte-for-byte.
 func TestNativeSmokeHello(t *testing.T) {
 	diffCase(t, "hello",
-		"word greet(name: String) -> String\n    \"Hello, \" + name + \"!\"\n\nlet name = read-line \"Your name: \" try\n\nflow name\n    greet\n    print\n", "Ada\n")
+		"word greet(name: String) -> String\n    \"Hello, \" + name + \"!\"\n\nlet name = read-line(\"Your name: \") try\n\nflow name\n    greet\n    print\n", "Ada\n")
 }
 
 // TestNativeArithmeticAndWords covers the M1 expression surface:

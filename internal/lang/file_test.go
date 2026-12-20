@@ -289,7 +289,7 @@ func TestFileWriteCreatesTruncatesAppends(t *testing.T) {
 	}
 
 	// The short-call form writes the same contents, path last.
-	if _, err := runFile(t, "file.write \"short\", \""+appended+"\" try\n"); err != nil {
+	if _, err := runFile(t, "file.write(\"short\", \""+appended+"\") try\n"); err != nil {
 		t.Fatal(err)
 	}
 	if readDisk(t, appended) != "short" {

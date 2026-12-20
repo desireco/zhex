@@ -94,7 +94,7 @@ print(count)
 print(ys[1])
 ```
 
-This prints `0` twice: the assignment recovers with `0`, and the `catch` guards the second argument of the append. A trailing ungrouped `catch` on the last argument of a short-form call instead guards the whole call, exactly as a trailing `try` does; parentheses keep it on the argument. The indented-block handler and its lone-name error binding remain statement forms, and a `catch` on a flow-step argument guards that argument while whole steps keep `try`.
+This prints `0` twice: the assignment recovers with `0`, and the `catch` guards the second argument of the append. Guards bind where written: a `catch` on an argument guards that argument; guard a whole bare call by parenthesizing it and postfixing the guard. The indented-block handler and its lone-name error binding remain statement forms, and a `catch` on a flow-step argument guards that argument while whole steps keep `try`.
 
 Inside a word, a final `catch` expression can supply the word's success value directly:
 

@@ -3,10 +3,10 @@
 
 use math
 
-let a-line = read-line "First number: " try
-let a = text.to-int a-line try
-let b-line = read-line "Second number: " try
-let b = text.to-int b-line try
+let a-line = read-line("First number: ") try
+let a = text.to-int(a-line) try
+let b-line = read-line("Second number: ") try
+let b = text.to-int(b-line) try
 
 if a < math.min-input or b < math.min-input
     print "Enter two positive integers."
