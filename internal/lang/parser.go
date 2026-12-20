@@ -385,16 +385,21 @@ func (p *parser) parseRecord() *recordType {
 	}
 	p.require("=")
 	if p.accept("alias") {
+		d := errorAt(name.pos, CodeUnknownType, "the alias keyword is not part of type declarations")
+		panic(withHint(d, "write the target type directly: type "+name.text+" = List<String>"))
+	}
+	choice := p.accept("choice")
+	if param != "" && !choice {
+		panic(errorAt(name.pos, CodeUnknownType, "type parameters require a choice declaration"))
+	}
+	if !choice && !p.at("record") {
+		// A transparent alias names its target type directly.
 		if param != "" {
 			panic(errorAt(name.pos, CodeUnknownType, "generic aliases are not supported"))
 		}
 		target := p.parseType()
 		p.require("newline")
 		return &recordType{name: name.text, pos: name.pos, alias: true, aliasTarget: target, aliasSource: target, source: p.definitionSource(start.pos, p.lastEnd())}
-	}
-	choice := p.accept("choice")
-	if param != "" && !choice {
-		panic(errorAt(name.pos, CodeUnknownType, "type parameters require a choice declaration"))
 	}
 	if !choice {
 		p.require("record")

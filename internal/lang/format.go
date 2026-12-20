@@ -298,8 +298,12 @@ func isTypePreceder(toks []fmtToken, typeNameIdx int) bool {
 	switch prev.kind {
 	case ":", "->", "<", "type<", ",", "(":
 		return true
+	case "=":
+		// A transparent alias: type Names = List<String>. The type
+		// keyword sits two tokens back, the declared name between.
+		return typeNameIdx >= 3 && toks[typeNameIdx-3].kind == "name" && toks[typeNameIdx-3].text == "type" && toks[typeNameIdx-2].kind == "name"
 	case "name":
-		return prev.text == "type" || prev.text == "alias"
+		return prev.text == "type"
 	}
 	return false
 }

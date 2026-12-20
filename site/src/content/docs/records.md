@@ -64,7 +64,7 @@ Required fields must precede defaulted fields. Named fields may be listed in any
 An alias gives an existing type another name without creating a new type or constructor:
 
 ```zhex
-type Names = alias List<String>
+type Names = List<String>
 let names: Names = ["Ada"]
 print(list.length(names))
 ```

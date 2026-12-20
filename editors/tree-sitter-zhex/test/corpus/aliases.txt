@@ -1,7 +1,7 @@
 ==================
 Transparent alias and alias binding
 ==================
-type Names = alias List<String>
+type Names = List<String>
 let alias: Names = ["Ada"]
 
 ---

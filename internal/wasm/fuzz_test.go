@@ -965,7 +965,7 @@ func fuzzGenerate(i int) string {
 	g.emit("    Circle(radius: Int)")
 	g.emit("    Square(side: Int)")
 	g.emit("    Label(text: String)")
-	g.emit("type Names = alias List<String>")
+	g.emit("type Names = List<String>")
 	g.emit("word fuzz-double(n: Int) -> Int")
 	g.emit("    n * 2")
 	g.emit("word fuzz-up(s: String) -> String")

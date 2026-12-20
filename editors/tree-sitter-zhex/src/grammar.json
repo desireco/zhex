@@ -365,10 +365,6 @@
           "value": "="
         },
         {
-          "type": "STRING",
-          "value": "alias"
-        },
-        {
           "type": "FIELD",
           "name": "target",
           "content": {

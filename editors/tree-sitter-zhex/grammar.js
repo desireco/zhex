@@ -15,7 +15,7 @@ module.exports = grammar({
     ),
     word_definition: $ => seq('word', field('name', $.identifier), choice(group($, '(', ')', alias($.word_parameter, $.parameter)), optional(seq(alias($.word_parameter, $.parameter), repeat(seq(',', alias($.word_parameter, $.parameter)))))), optional(seq('->', field('result', choice($.type, $.result_type))))),
     record_definition: $ => seq('type', field('name', $.identifier), '=', 'record'),
-    alias_definition: $ => seq('type', field('name', $.identifier), '=', 'alias', field('target', $.type)),
+    alias_definition: $ => seq('type', field('name', $.identifier), '=', field('target', $.type)),
     choice_definition: $ => seq('type', field('name', $.identifier), optional(seq('<', $.identifier, '>')), '=', 'choice'),
     variant_definition: $ => seq(field('name', $.identifier), group($, '(', ')', $.parameter)),
     field_definition: $ => seq(field('name', $.identifier), ':', field('type', $.type), optional(seq('=', field('default', $._expression)))),

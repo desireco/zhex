@@ -293,7 +293,7 @@ var indentRuleCases = []struct {
 	{"match-x()", false, false},
 	{"case-x()", false, false},
 	{"    case-x()", false, false},
-	{"type Names = alias List<String>", false, false},
+	{"type Names = List<String>", false, false},
 	{"", false, false},
 	// Closers of multiline delimiters outdent, trailing comment included.
 	{"]", false, true},

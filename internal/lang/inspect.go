@@ -1489,7 +1489,7 @@ func formatRecordHover(r *recordType) string {
 		if target == "" {
 			target = r.aliasTarget
 		}
-		return fmt.Sprintf("```zhex\ntype %s = alias %s\n```", name, target)
+		return fmt.Sprintf("```zhex\ntype %s = %s\n```", name, target)
 	}
 	var b strings.Builder
 	b.WriteString("```zhex\ntype ")

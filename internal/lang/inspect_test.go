@@ -79,7 +79,7 @@ func TestInspectSymbolsHoverDefinitionCompletions(t *testing.T) {
 		"    Circle(radius: Int)",
 		"    None",
 		"",
-		"type Names = alias List<String>",
+		"type Names = List<String>",
 		"",
 		"## Doubles a number.",
 		"word double(n: Int) -> Int",

@@ -136,7 +136,7 @@ func TestInferredParametersRejectStoredResults(t *testing.T) {
 
 func TestInferredParametersWithImportedRecordAndAliases(t *testing.T) {
 	files := mapResolver(map[string]string{
-		"model.zhex": "type Age = alias Int\ntype Person = record\n    age: Age = 3\nword make(value)\n    Person(age: value)\n",
+		"model.zhex": "type Age = Int\ntype Person = record\n    age: Age = 3\nword make(value)\n    Person(age: value)\n",
 	})
 	program, err := CompileModules("main.zhex", "use model\nlet person = model.make(7)\nprint(person.age)\n", files)
 	if err != nil {

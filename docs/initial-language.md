@@ -115,7 +115,7 @@ The `text` words operate on `String` values, Unicode-safe by code point. `text.l
 
 ## Type aliases and field defaults
 
-`type Names = alias List<String>` creates a transparent alternate name, with no constructor or new identity. Aliases follow module privacy and cannot hide Result obligations; generic alias declarations and cycles are rejected.
+`type Names = List<String>` creates a transparent alternate name, with no constructor or new identity. Aliases follow module privacy and cannot hide Result obligations; generic alias declarations and cycles are rejected.
 
 Record fields can have defaults, such as `retries: Int = 3`. Required fields precede defaulted fields, and constructors may omit trailing defaults. Constructors accept either positional arguments in field order or named arguments in any field order; a call cannot mix the forms. Named constructor arguments are specific to records, not words, built-ins, or choice alternatives. Supplied arguments run once in source order, then omitted defaults evaluate in field order in the declaring module, afresh for every construction. Defaults cannot access caller bindings or fields and cannot propagate Result failures. Explicitly supplied collections retain their sharing.
 
