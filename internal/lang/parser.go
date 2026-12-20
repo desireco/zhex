@@ -274,6 +274,10 @@ func (p *parser) parseType() valueType {
 				if !p.accept(",") {
 					break
 				}
+				// A trailing comma before the closer is allowed. #311
+				if p.at(")") {
+					break
+				}
 			}
 		}
 		p.require(")")
@@ -284,6 +288,10 @@ func (p *parser) parseType() valueType {
 	if p.accept("<") {
 		args := []string{string(p.parseType())}
 		for p.accept(",") {
+			// A trailing comma before the closer is allowed. #311
+			if p.at(">") {
+				break
+			}
 			args = append(args, string(p.parseType()))
 		}
 		p.require(">")
@@ -410,6 +418,10 @@ func (p *parser) parseRecord() *recordType {
 						if !p.accept(",") {
 							break
 						}
+						// A trailing comma before the closer is allowed. #311
+						if p.at(")") {
+							break
+						}
 					}
 				}
 				p.require(")")
@@ -455,6 +467,11 @@ func (p *parser) parseWord() *word {
 			}
 			w.params = append(w.params, param)
 			if !p.accept(",") {
+				break
+			}
+			// A trailing comma before the closer (or, in the short form,
+			// before the newline) is allowed. #311
+			if p.at(")") || p.current().kind == "newline" {
 				break
 			}
 		}
@@ -1160,6 +1177,10 @@ func (p *parser) primary() *expression {
 				if !p.accept(",") {
 					break
 				}
+				// A trailing comma before the closer is allowed. #311
+				if p.at("}") {
+					break
+				}
 			}
 		}
 		x.end = p.require("}").end
@@ -1171,6 +1192,10 @@ func (p *parser) primary() *expression {
 			for {
 				x.args = append(x.args, p.expression(0))
 				if !p.accept(",") {
+					break
+				}
+				// A trailing comma before the closer is allowed. #311
+				if p.at("]") {
 					break
 				}
 			}
@@ -1246,6 +1271,10 @@ func (p *parser) callArguments(x *expression) {
 			}
 			x.args = append(x.args, arg)
 			if !p.accept(",") {
+				break
+			}
+			// A trailing comma before the closer is allowed. #311
+			if p.at(")") {
 				break
 			}
 		}

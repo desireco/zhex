@@ -40,7 +40,7 @@ print(values[
 }
 
 func TestMultilineDelimiterErrorsAndLocations(t *testing.T) {
-	for _, source := range []string{"let xs = [\n 1,\n", "let xs = [\n 1)\n", "let xs = [\n\t1\n]\n", "let xs = [\n 1,\n]\n"} {
+	for _, source := range []string{"let xs = [\n 1,\n", "let xs = [\n 1)\n", "let xs = [\n\t1\n]\n"} {
 		if _, err := Compile("test.zhex", source); err == nil {
 			t.Errorf("accepted invalid multiline source: %q", source)
 		}

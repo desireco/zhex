@@ -28,7 +28,7 @@ print(list.length(
 print(map.length(scores))
 ```
 
-This prints `2` and `2`. The delimiter may wrap call arguments, collection elements, and indexed expressions. A blank or comment line inside an open delimiter is still part of the expression. Do not add a trailing comma after the final item; trailing commas are not accepted. Angle brackets in a type such as `List<Int>` do not open a multiline expression.
+This prints `2` and `2`. The delimiter may wrap call arguments, collection elements, and indexed expressions. A blank or comment line inside an open delimiter is still part of the expression. A trailing comma after the final item is allowed, so multiline lists and arguments diff cleanly. Angle brackets in a type such as `List<Int>` do not open a multiline expression.
 
 Blank lines are ignored. A `#` starts a comment through the end of that line:
 
