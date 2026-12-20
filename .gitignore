@@ -14,5 +14,6 @@
 /site/public/zhex-engine*
 /site/.engine-hash
 /.pi/
+/.opencode/
 /aoc/*/data/
 .operator/
