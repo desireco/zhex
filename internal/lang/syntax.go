@@ -351,7 +351,6 @@ type expression struct {
 	typeArg           valueType
 	handler           []*statement
 	propagate         bool
-	plainWrite        bool
 	checkedIndex      bool
 	checkedCollection bool
 	bare              bool

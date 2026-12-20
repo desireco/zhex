@@ -965,7 +965,7 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		}
 		right := p.expression(0)
 		p.require("newline")
-		return p.checkDepth(&expression{kind: "index-write", pos: x.pos, end: right.end, left: x, right: right, plainWrite: true})
+		return p.checkDepth(&expression{kind: "index-write", pos: x.pos, end: right.end, left: x, right: right})
 	}
 	if p.at("catch") {
 		t := p.take()
@@ -1214,15 +1214,10 @@ func (p *parser) primary() *expression {
 			x = p.inlinePipeFlow(x, true)
 		}
 		if p.accept("=") {
-			if x.kind == "slice" {
-				panic(errorAt(x.pos, CodeExpectedExpression, "cannot assign to a slice"))
-			}
-			if x.kind != "index" {
-				panic(errorAt(x.pos, CodeExpectedExpression, "indexed assignment requires a collection index"))
-			}
-			right := p.expression(0)
-			end := p.require(")")
-			return p.checkDepth(&expression{kind: "index-write", pos: x.pos, end: end.end, left: x, right: right})
+			// The parenthesized checked write is gone (#312): an indexed
+			// assignment is a statement, never an expression.
+			d := errorAt(x.pos, CodeExpectedExpression, "indexed assignment is a statement, not an expression")
+			panic(withHint(d, "write the assignment as its own line: values[i] = v"))
 		}
 		p.require(")")
 		x.grouped = true

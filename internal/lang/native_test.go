@@ -44,7 +44,6 @@ func TestNativeFenceNamesTheConstruct(t *testing.T) {
 		{"temporal words", "let t = date.new(2026, 1, 1)\n", "date.new"},
 		{"free space", "let free = file.free-space(\".\") try\n", "file.free-space"},
 		{"generic choices", "type Maybe<T> = choice\n    None\n    Some(value: T)\nlet m = Maybe.Some(1)\n", "generic choice"},
-		{"checked writes", "let xs: List<Int> = []\n(xs[0] = 1) try\n", "checked indexed writes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := compileNative(t, tc.source)

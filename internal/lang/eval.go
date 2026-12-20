@@ -526,10 +526,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if receiver.list != nil {
 			if x.kind == "index-write" {
 				result := listWrite(x.pos, receiver.list, indices[0], item)
-				if x.plainWrite {
-					return plainWriteResult(result)
-				}
-				return result, nil
+				return plainWriteResult(result)
 			}
 			result := listRead(x.pos, receiver.list, indices[0])
 			if !x.checkedIndex {
@@ -538,7 +535,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			return result, nil
 		}
 		result := arrayIndex(x.pos, receiver.array, indices, item, x.kind == "index-write")
-		if x.kind == "index-write" && x.plainWrite {
+		if x.kind == "index-write" {
 			return plainWriteResult(result)
 		}
 		if x.kind == "index" && !x.checkedIndex {

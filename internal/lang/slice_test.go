@@ -234,7 +234,7 @@ func TestListSliceErrors(t *testing.T) {
 		{"list.slice too few args", "let xs = [1, 2, 3]\nlet b = list.slice(xs)\n", "list.slice requires 2 or 3 arguments"},
 		{"list.slice too many args", "let xs = [1, 2, 3]\nlet b = list.slice(xs, 0, 1, 2)\n", "list.slice requires 2 or 3 arguments"},
 		{"slice assignment", "let xs = [1, 2, 3]\nxs[0:2] = [4, 5]\n", "cannot assign to a slice"},
-		{"parenthesized slice assignment", "let xs = [1, 2, 3]\n(xs[0:2] = [4, 5])\n", "cannot assign to a slice"},
+		{"parenthesized slice assignment", "let xs = [1, 2, 3]\n(xs[0:2] = [4, 5])\n", "indexed assignment is a statement, not an expression"},
 		{"multi-axis slice", "let xs = [1, 2, 3]\nlet b = xs[0:2, 1]\n", "expected ]"},
 		{"multi-colon slice", "let xs = [1, 2, 3]\nlet b = xs[0:2:1]\n", "expected ]"},
 		{"try on bracket slice", "let xs = [1, 2, 3]\nlet b = xs[0:2] try\n", "try requires a Result"},

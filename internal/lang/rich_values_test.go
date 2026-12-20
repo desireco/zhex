@@ -257,7 +257,7 @@ func TestRecordConstructorTypoGetsSuggestion(t *testing.T) {
 }
 
 func TestListAppendIndexAndAliasing(t *testing.T) {
-	source := "let items: List<Int> = [1, 2]\nlet alias = items\nlist.append(alias, 3) try\n(items[1] = 9) try\nprint(list.length(items))\nprint(alias[1] try)\nprint(items[2] try)\n"
+	source := "let items: List<Int> = [1, 2]\nlet alias = items\nlist.append(alias, 3) try\nitems[1] = 9\nprint(list.length(items))\nprint(alias[1] try)\nprint(items[2] try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -268,15 +268,15 @@ func TestListAppendIndexAndAliasing(t *testing.T) {
 }
 
 func TestListFailuresAreCheckedAndAtomic(t *testing.T) {
-	source := "let items = [1, 2]\n(items[5] = 9) catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"index\"))\nlet n = items[-3] catch problem\n    print(error.code(problem))\n    0\nprint(items[1] try)\n"
+	source := "let items = [1, 2]\nlet n = items[-3] catch problem\n    print(error.code(problem))\n    0\nprint(items[1] try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "list-range\n5\nlist-range\n2\n" {
+	if out.String() != "list-range\n2\n" {
 		t.Fatalf("output %q", out.String())
 	}
-	for _, bad := range []string{"let x = [1]\n(x[0] = \"bad\") try\n", "let x = [1]\nlist.append(x, \"bad\") try\n", "let x = [1]\nprint(x[true] try)\n"} {
+	for _, bad := range []string{"let x = [1]\nlist.append(x, \"bad\") try\n", "let x = [1]\nprint(x[true] try)\n"} {
 		if _, err := Compile("test.zhex", bad); err == nil {
 			t.Errorf("accepted invalid list operation %q", bad)
 		}
@@ -329,7 +329,7 @@ func TestListLimitsAndActiveGuardLeaveDataUnchanged(t *testing.T) {
 }
 
 func TestArrayResizePreservesCoordinates(t *testing.T) {
-	source := "let grid = array.new([2, 3], 0) try\n(grid[0, 0] = 1) try\n(grid[0, 1] = 2) try\n(grid[1, 0] = 4) try\n(grid[1, 1] = 5) try\narray.resize(grid, [3, 2], 9) try\nprint(grid[0, 0] try)\nprint(grid[0, 1] try)\nprint(grid[1, 0] try)\nprint(grid[1, 1] try)\nprint(grid[2, 0] try)\nprint(array.rank(grid))\nprint(array.length(grid))\n"
+	source := "let grid = array.new([2, 3], 0) try\ngrid[0, 0] = 1\ngrid[0, 1] = 2\ngrid[1, 0] = 4\ngrid[1, 1] = 5\narray.resize(grid, [3, 2], 9) try\nprint(grid[0, 0] try)\nprint(grid[0, 1] try)\nprint(grid[1, 0] try)\nprint(grid[1, 1] try)\nprint(grid[2, 0] try)\nprint(array.rank(grid))\nprint(array.length(grid))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestArrayResizePreservesCoordinates(t *testing.T) {
 }
 
 func TestArrayFailuresAndZeroShapes(t *testing.T) {
-	source := "let grid = array.new([2, 2], 7) try\n(grid[9, 0] = 1) catch problem\n    print(error.code(problem))\nlet bad = array.resize(grid, [3], 0) catch problem\n    print(error.code(problem))\n    grid\nprint(grid[0, 0] try)\nlet empty = array.new([9223372036854775807, 0], 1) try\nprint(array.length(empty))\n"
+	source := "let grid = array.new([2, 2], 7) try\nlet w = grid[9, 0] catch problem\n    print(error.code(problem))\n    0\nlet bad = array.resize(grid, [3], 0) catch problem\n    print(error.code(problem))\n    grid\nprint(grid[0, 0] try)\nlet empty = array.new([9223372036854775807, 0], 1) try\nprint(array.length(empty))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func TestArrayFailuresAndZeroShapes(t *testing.T) {
 }
 
 func TestArrayThreeDimensionalResizeAndFreshShape(t *testing.T) {
-	source := "let grid = array.new([2, 2, 2], 0) try\n(grid[1, 0, 1] = 8) try\narray.resize(grid, [2, 3, 3], 9) try\nprint(grid[1, 0, 1] try)\nprint(grid[1, 1, 2] try)\nlet shape = array.shape(grid)\n(shape[0] = 7) try\nprint(array.rank(grid))\nlet actual = array.shape(grid)\nprint(actual[0] try)\n"
+	source := "let grid = array.new([2, 2, 2], 0) try\ngrid[1, 0, 1] = 8\narray.resize(grid, [2, 3, 3], 9) try\nprint(grid[1, 0, 1] try)\nprint(grid[1, 1, 2] try)\nlet shape = array.shape(grid)\nshape[0] = 7\nprint(array.rank(grid))\nlet actual = array.shape(grid)\nprint(actual[0] try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ func TestArrayThreeDimensionalResizeAndFreshShape(t *testing.T) {
 }
 
 func TestArrayRejectsBadTypes(t *testing.T) {
-	for _, src := range []string{"let a = array.new([2, 2], 0) try\n(a[0, 0] = true) try\n", "let a = array.new([2, 2], 0) try\nprint(a[true, 0] try)\n", "let a = array.new([2, 2], 0) try\narray.resize(a, [2, 2], true) try\n"} {
+	for _, src := range []string{"let a = array.new([2, 2], 0) try\na[0, 0] = true\n", "let a = array.new([2, 2], 0) try\nprint(a[true, 0] try)\n", "let a = array.new([2, 2], 0) try\narray.resize(a, [2, 2], true) try\n"} {
 		if _, err := Compile("test.zhex", src); err == nil {
 			t.Errorf("accepted %q", src)
 		}
@@ -370,18 +370,18 @@ func TestArrayRejectsBadTypes(t *testing.T) {
 }
 
 func TestCollectionLoopsPositionsAndMutationGuard(t *testing.T) {
-	source := "let items = [3, 4]\nlet alias = items\nfor index, item in items\n    print(index)\n    print(item)\n    let blocked = list.append(alias, 9) catch problem\n        print(error.code(problem))\n        alias\nlist.append(items, 5) try\nlet grid = array.new([2, 2], 7) try\nfor coords, item in grid\n    print(coords[0] try)\n    print(coords[1] try)\n    print(item)\n    (grid[0, 0] = 8) catch problem\n        print(error.code(problem))\nprint(list.length(items))\n"
+	source := "let items = [3, 4]\nlet alias = items\nfor index, item in items\n    print(index)\n    print(item)\n    let blocked = list.append(alias, 9) catch problem\n        print(error.code(problem))\n        alias\nlist.append(items, 5) try\nlet grid = array.new([2, 2], 7) try\nfor coords, item in grid\n    print(coords[0] try)\n    print(coords[1] try)\n    print(item)\nprint(list.length(items))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "0\n3\ncollection-iterating\n1\n4\ncollection-iterating\n0\n0\n7\ncollection-iterating\n0\n1\n7\ncollection-iterating\n1\n0\n7\ncollection-iterating\n1\n1\n7\ncollection-iterating\n3\n" {
+	if out.String() != "0\n3\ncollection-iterating\n1\n4\ncollection-iterating\n0\n0\n7\n0\n1\n7\n1\n0\n7\n1\n1\n7\n3\n" {
 		t.Fatalf("output %q", out.String())
 	}
 }
 
 func TestCollectionLoopCoordinatesAreFreshAndGuardReleases(t *testing.T) {
-	source := "let grid = array.new([1, 2], 3) try\nlet saved: List<List<Int>> = []\nfor coords, item in grid\n    list.append(saved, coords) try\nlet first = saved[0] try\n(first[1] = 8) try\nlet second = saved[1] try\nprint(second[1] try)\n(grid[0, 0] = 4) try\nprint(grid[0, 0] try)\nlet empty = array.new([0, 2], 1) try\nfor item in empty\n    print(item)\n"
+	source := "let grid = array.new([1, 2], 3) try\nlet saved: List<List<Int>> = []\nfor coords, item in grid\n    list.append(saved, coords) try\nlet first = saved[0] try\nfirst[1] = 8\nlet second = saved[1] try\nprint(second[1] try)\ngrid[0, 0] = 4\nprint(grid[0, 0] try)\nlet empty = array.new([0, 2], 1) try\nfor item in empty\n    print(item)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -542,7 +542,7 @@ func TestChoicePayloadAndMatchRestrictions(t *testing.T) {
 }
 
 func TestMatchEvaluatesSubjectOnceAndSupportsNever(t *testing.T) {
-	source := "type Status = choice\n    Good(value: Int)\n    Missing\nlet calls = [0]\nword next(calls: List<Int>) -> Status\n    let count = calls[0] try\n    (calls[0] = count + 1) try\n    Status.Good(7)\nlet value = match next(calls)\n    case Status.Good(value)\n        value\n    case Status.Missing\n        console.exit(4)\nprint(value)\nprint(calls[0] try)\n"
+	source := "type Status = choice\n    Good(value: Int)\n    Missing\nlet calls = [0]\nword next(calls: List<Int>) -> Status\n    let count = calls[0] try\n    calls[0] = count + 1\n    Status.Good(7)\nlet value = match next(calls)\n    case Status.Good(value)\n        value\n    case Status.Missing\n        console.exit(4)\nprint(value)\nprint(calls[0] try)\n"
 	// next needs a fallible signature for checked collection access.
 	source = strings.Replace(source, "word next(calls: List<Int>) -> Status", "word next(calls: List<Int>) -> Result<Status, Error>", 1)
 	source = strings.Replace(source, "    Status.Good(7)\n", "    ok(Status.Good(7))\n", 1)

@@ -19,7 +19,7 @@ xs[-3] = 11
 print(xs[0])
 print(xs[2])
 
-(xs[-2] = 22) try
+xs[-2] = 22
 print(xs[1])
 
 let oob = xs[-4] catch problem
@@ -28,10 +28,6 @@ let oob = xs[-4] catch problem
     print(error.detail(problem, "length"))
     0
 print(oob)
-
-(xs[-4] = 0) catch problem
-    print(error.code(problem))
-    print(error.detail(problem, "index"))
 
 let empty: List<Int> = []
 let e1 = empty[-1] catch problem
@@ -46,11 +42,6 @@ let huge = xs[-100000000000000000000] catch problem
     print(error.detail(problem, "index"))
     0
 print(huge)
-
-for v in xs
-    (xs[-1] = v) catch problem
-        print(error.code(problem))
-    let _ = v
 
 let m = {-1: "neg", 0: "zero"}
 match m[-1]
@@ -68,10 +59,8 @@ match m[-1]
 		"11", "99",
 		"22",
 		"list-range", "-4", "3", "0",
-		"list-range", "-4",
 		"list-range", "-1", "0", "-9",
 		"list-range", "-100000000000000000000", "0",
-		"collection-iterating", "collection-iterating", "collection-iterating",
 		"neg",
 	}, "\n") + "\n"
 	if out.String() != want {
@@ -98,7 +87,7 @@ grid[-2, -3] = 10
 print(grid[1, 2])
 print(grid[0, 0])
 
-(grid[-1, -2] = 50) try
+grid[-1, -2] = 50
 print(grid[1, 1])
 
 let oob = grid[-3, 0] catch problem
@@ -109,11 +98,9 @@ let oob = grid[-3, 0] catch problem
     -1
 print(oob)
 
-(grid[0, -4] = 9) catch problem
+let w = grid[0, -4] catch problem
     print(error.code(problem))
-    print(error.detail(problem, "axis"))
-    print(error.detail(problem, "index"))
-    print(error.detail(problem, "extent"))
+    0
 
 let zero = array.new([0, 2], 0) try
 let z = zero[-1, 0] catch problem
@@ -124,10 +111,6 @@ let z = zero[-1, 0] catch problem
     -2
 print(z)
 
-for cell in grid
-    (grid[-1, -1] = cell) catch problem
-        print(error.code(problem))
-    let _ = cell
 `
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
@@ -138,10 +121,8 @@ for cell in grid
 		"60", "10",
 		"50",
 		"array-range", "0", "-3", "2", "-1",
-		"array-range", "1", "-4", "3",
+		"array-range",
 		"array-range", "0", "-1", "0", "-2",
-		"collection-iterating", "collection-iterating", "collection-iterating",
-		"collection-iterating", "collection-iterating", "collection-iterating",
 	}, "\n") + "\n"
 	if out.String() != want {
 		t.Fatalf("stdout:\n%s\nwant:\n%s", out.String(), want)
@@ -208,5 +189,13 @@ match m[-1]
 	got := assembleAndRun(t, watOf(t, source))
 	if got != want {
 		t.Fatalf("wasm stdout:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestPlainWriteDuringIterationIsRuntimeDiagnostic(t *testing.T) {
+	source := "let xs = [10, 20, 30]\nfor v in xs\n    xs[-1] = v\n"
+	err := Run("test.zhex", source, strings.NewReader(""), &bytes.Buffer{})
+	if d, ok := err.(*diagnostic); !ok || d.code != CodeCollectionIterating {
+		t.Fatalf("wanted collection-iterating, got %v", err)
 	}
 }

@@ -1586,12 +1586,8 @@ func (e *nativeEmitter) sliceExpr(x *expression) string {
 	}
 }
 
-// indexWrite emits the plain indexed write (checked writes fence: the
-// parenthesized form is the checked collection contract).
+// indexWrite emits the plain indexed write.
 func (e *nativeEmitter) indexWrite(x *expression) string {
-	if !x.plainWrite {
-		nativeFence(x.pos, "checked indexed writes")
-	}
 	idx := x.left
 	operands := append([]*expression{idx.left}, idx.args...)
 	values := e.exprs(append(operands, x.right))

@@ -57,7 +57,7 @@ for name in names
         print(error.code(problem))
 ```
 
-A plain indexed assignment during an active traversal raises a runtime `collection-iterating` diagnostic. Use the parenthesized checked form when the loop should recover instead of ending at that diagnostic.
+An indexed assignment during an active traversal raises the runtime `collection-iterating` diagnostic and ends the run. To recover, collect during the loop and write after it — an indexed assignment is a statement, never an expression, so no guard form exists.
 
 A different output collection can be built inside the loop. The traversal guard is released on every exit path, including word returns, `try` propagation, runtime faults, `console.exit`, and `console.fail`.
 

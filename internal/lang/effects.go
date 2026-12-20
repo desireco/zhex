@@ -64,7 +64,7 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 			call.kind = "call"
 			return c.effectResult(&call, env, effects)
 		}
-	case "index", "index-write":
+	case "index":
 		return []string{"Error"}
 	case "call":
 		switch x.text {

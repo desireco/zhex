@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-func TestPlainIndexedWritesAndCheckedRecovery(t *testing.T) {
-	source := "let values = [1, 2]\nvalues[0] = 9\nlet grid = array.new([2, 2], 0) try\ngrid[1, 1] = 7\n(values[9] = 4) catch problem\n    print(error.code(problem))\nprint(values[0] try)\nprint(grid[1, 1] try)\n"
+func TestPlainIndexedWrites(t *testing.T) {
+	source := "let values = [1, 2]\nvalues[0] = 9\nlet grid = array.new([2, 2], 0) try\ngrid[1, 1] = 7\nprint(values[0] try)\nprint(grid[1, 1] try)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "list-range\n9\n7\n" {
+	if out.String() != "9\n7\n" {
 		t.Fatal(out.String())
 	}
 }
@@ -60,14 +60,16 @@ func TestPlainIndexedGuardFailureIsAtomicAndReleases(t *testing.T) {
 	}
 }
 
-func TestPlainAndCheckedWritesInferOnlyExplicitEffects(t *testing.T) {
-	source := "word index(raw: String) -> Int\n    text.to-int(raw) try\nword update(values: List<Int>) -> Unit\n    values[index(\"0\") try] = 4\nword checked(values: List<Int>) -> Unit\n    (values[9] = 4) try\nlet values = [1]\nupdate(values) try\nchecked(values) catch problem\n    print(error.code(problem))\nprint(values[0] try)\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "list-range\n4\n" {
-		t.Fatal(out.String())
+func TestParenthesizedIndexedWriteIsRejected(t *testing.T) {
+	for _, source := range []string{
+		"let values = [1]\n(values[0] = 4)\n",
+		"word update(values: List<Int>) -> Unit\n    (values[9] = 4) try\n",
+		"word update(values: List<Int>) -> Unit\n    (values[9] = 4) catch problem\n        print(error.code(problem))\n",
+	} {
+		_, err := Compile("test.zhex", source)
+		if err == nil || !strings.Contains(err.Error(), "indexed assignment is a statement") {
+			t.Errorf("wanted the statement-form rejection, got %v", err)
+		}
 	}
 }
 
@@ -78,17 +80,6 @@ func TestPlainIndexedWriteEvaluatesOperandsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.String() != "index\nvalue\n4\n" {
-		t.Fatal(out.String())
-	}
-}
-
-func TestCheckedIndexedWriteCanRecoverFromIterationGuard(t *testing.T) {
-	source := "let values = [1]\nfor value in values\n    (values[0] = 9) catch problem\n        print(error.code(problem))\nprint(values[0] try)\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "collection-iterating\n1\n" {
 		t.Fatal(out.String())
 	}
 }

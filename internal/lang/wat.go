@@ -2720,12 +2720,8 @@ func (e *watEmitter) indexExpr(x *expression) {
 	}
 }
 
-// indexWrite emits a plain indexed write (`xs[i] = v` or `m[k] = v`); the
-// parenthesized checked form is fenced (§6c).
+// indexWrite emits a plain indexed write (`xs[i] = v` or `m[k] = v`).
 func (e *watEmitter) indexWrite(x *expression) {
-	if !x.plainWrite {
-		watFence(x.pos, "checked index writes")
-	}
 	idx := x.left
 	if keyType, valType, isMap := mapTypes(idx.left.typ); isMap {
 		// = put with operation map.set: the helper guards, then overwrites

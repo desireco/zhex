@@ -84,18 +84,15 @@ print(outer("7") try)
 func TestInferredReturnWithMapWrites(t *testing.T) {
 	source := `word update(scores: Map<String, Int>)
     scores["a"] = 1
-word update-parenthesized(scores: Map<String, Int>)
-    (scores["b"] = 2)
 let scores = {"a": 0}
 update(scores)
-update-parenthesized(scores)
 print(map.length(scores))
 `
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "2\n" {
+	if out.String() != "1\n" {
 		t.Fatal(out.String())
 	}
 }

@@ -601,11 +601,7 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			if root.name == "" {
 				return false
 			}
-			if x.plainWrite || root.name == "Map" {
-				s.equal(result, namedType("Unit"), x.pos)
-			} else {
-				s.equal(result, namedType("Result", namedType("Unit"), namedType("Error")), x.pos)
-			}
+			s.equal(result, namedType("Unit"), x.pos)
 			return true
 		}
 		if !resolve() {

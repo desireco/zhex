@@ -152,7 +152,7 @@ These built-in operations return a `Result` directly:
 | `buffer.set-line(buffer, i, line)` | `Result<Buffer, BufferError>` | Index is outside the buffer's lines; success returns the buffer. |
 | `error.cause(error)` | `Result<Error, Error>` | The error has no cause (`error-no-cause`). |
 
-List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type, and assignments must be parenthesized before the guard:
+List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type:
 
 | Guarded operation | Result type when guarded | Example failure |
 | --- | --- | --- |
