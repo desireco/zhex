@@ -160,7 +160,7 @@ const gettingStarted = await read('docs/getting-started.html');
 assert(gettingStarted.includes('docs-nav-mobile') && gettingStarted.includes('<details'), 'mobile documentation disclosure');
 assert(gettingStarted.includes('aria-current="page"'), 'current documentation topic');
 for (const id of ['build-and-run', 'read-the-program', 'try-the-repl', 'where-to-go-next']) assert(gettingStarted.includes(`id="${id}"`), `${id} legacy tutorial anchor`);
-for (const filename of ['index.html', 'roadmap.html', 'changelog.html', 'manifesto.html', 'demos.html', 'advent-of-code.html', 'playground.html', 'llms.txt', 'design/design-system.html']) assert(await read(filename));
+for (const filename of ['index.html', 'roadmap.html', 'changelog.html', 'manifesto.html', 'demos.html', 'advent-of-code.html', 'playground.html', 'llms.txt', 'llms-index.txt', 'design/design-system.html']) assert(await read(filename));
 for (const file of ['index.html', 'roadmap.html', 'manifesto.html', 'examples.html', 'demos.html', 'advent-of-code.html', 'playground.html', 'errors.html', ...sections.map(s => `examples/${s.page}.html`), ...data.Examples.map(e => `examples/${e.ID}.html`)]) assert((await read(file)).includes('class="accent-rule"'), `${file} header accent rule`);
 // #115: the demos page carries the demo players, and the examples hub
 // points to it from its Demos block instead of holding the section itself.
@@ -184,6 +184,28 @@ for (const file of await (await import('node:fs/promises')).readdir('../_site/do
   assert(!page.includes('examples.html#'), `${file} has no link to a former card anchor`);
   assert.equal((page.match(/<h1(?:\s|>)/g) || []).length, 1, `${file} must have one page heading`);
   assert(page.includes('class="accent-rule"'), `${file} header accent rule`);
+}
+// #304: every docs page is also served verbatim as markdown beside its HTML
+// page, and the generated index-only LLMS variant lists every page with its
+// title, one-line description, and markdown link.
+const llmsIndex = await read('llms-index.txt');
+const frontmatter = source => {
+  const match = source.match(/^---\n([\s\S]*?)\n---\n/);
+  assert(match, 'docs page carries frontmatter');
+  const field = name => {
+    const line = match[1].split('\n').find(l => l.startsWith(`${name}:`));
+    assert(line, `docs page frontmatter has ${name}`);
+    return line.slice(name.length + 1).trim().replace(/^"([\s\S]*)"$/, '$1');
+  };
+  return { title: field('title'), description: field('description') };
+};
+for (const file of (await readdir('../_site/docs')).filter(f => f.endsWith('.html'))) {
+  const slug = file.slice(0, -5);
+  const source = await readFile(`../site/src/content/docs/${slug}.md`, 'utf8');
+  assert.equal(await read(`docs/${slug}.md`), source, `docs/${slug}.md is the markdown source`);
+  const { title, description } = frontmatter(source);
+  const line = `- [${title}](https://desireco.github.io${BASE}/docs/${slug}.md): ${description}`;
+  assert(llmsIndex.includes(line), `llms-index.txt lists ${slug} with its title, description, and markdown link`);
 }
 const search = JSON.parse(await read('search-index.json'));
 const docPages = (await readdir('../_site/docs')).filter(f => f.endsWith('.html'));
