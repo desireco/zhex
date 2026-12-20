@@ -15,10 +15,10 @@ import (
 
 // Int is Zhex Int's width (#167): a signed 128-bit two's-complement value
 // carried as an inline lo/hi limb pair so ordinary values stay
-// allocation-free on the hot paths. Division and decimal rendering of wide
-// values fall back to math/big; add, subtract, multiply, compare, and the
-// int64 fast paths never allocate. Moved unchanged from the interpreter's
-// i128 (internal/lang/i128.go).
+// allocation-free on the hot paths. Division by a 64-bit divisor and the
+// int64 fast paths never allocate; division by a wider divisor and decimal
+// rendering of wide values fall back to math/big. Moved unchanged from the
+// interpreter's i128 (internal/lang/i128.go).
 type Int struct {
 	Lo uint64
 	Hi int64
@@ -194,8 +194,31 @@ func shr(a Int, n uint) Int {
 }
 
 // DivMod truncates toward zero, matching / and %. The divisor is nonzero
-// and the Min/-1 overflow case is the caller's to reject.
+// and the Min/-1 overflow case is the caller's to reject. When the divisor's
+// magnitude fits in one 64-bit limb, divide the high limb then the low with
+// bits.Div64 and no allocation; a wider divisor keeps the math/big path.
 func DivMod(a, b Int) (Int, Int) {
+	negA, negB := a.Negative(), b.Negative()
+	am, bm := mag(a), mag(b)
+	if uint64(bm.Hi) == 0 {
+		d := bm.Lo
+		var qHi, qLo, rem uint64
+		if uint64(am.Hi) == 0 {
+			qLo, rem = bits.Div64(0, am.Lo, d)
+		} else {
+			qHi, rem = bits.Div64(0, uint64(am.Hi), d)
+			qLo, rem = bits.Div64(rem, am.Lo, d)
+		}
+		q := Int{Lo: qLo, Hi: int64(qHi)}
+		if negA != negB {
+			q = twos(q)
+		}
+		r := Int{Lo: rem}
+		if negA {
+			r = twos(r)
+		}
+		return q, r
+	}
 	q, r := new(big.Int), new(big.Int)
 	q.QuoRem(ToBig(a), ToBig(b), r)
 	return FromBig(q), FromBig(r)

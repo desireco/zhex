@@ -190,3 +190,24 @@ The first program optimized with the tools above. `zhex bench aoc/2026/day03.zhe
 \* benched in a different session than the other two rows; the first pass's `--profile` self time for `count-diagonals` fell 32%, the key-space form another 34%.
 
 What the tools said, in order: `--profile` put 95% of the run in `count-diagonals`' own body (3.31 s of 3.49 s self) with `set.contains` at only 0.18 s for 768k calls — the arithmetic, not the lookups, was the cost; `--cost` flagged the two `list.slice`-in-loop allocations and the `text.slice`-per-read; the call count stayed at 935,689 throughout, so the whole gain is per-pair interpreter steps (~45 → ~22). Part one is now ~0.27 s of the 1.3 s run. Off-map corners keep the stride-twice-the-map argument from the first version: the key-space formulas produce exactly `cy·stride + cx`, so a corner outside the map can never share a tree's key.
+
+## Int division fast path (#289)
+
+Measured on 2026-12-20 on the #278 machine (Intel Xeon W-2140B, go1.27.5 linux/amd64, 16 logical CPUs), median of five runs, 5,000,000 passes of:
+
+```zhex
+var sum = 0
+for i in range(0, 5000000)
+    sum = sum + i % 97 + i / 7
+print(sum)
+```
+
+`DivMod` now divides through `bits.Div64` without allocating when the divisor's magnitude fits in one 64-bit limb; a wider divisor keeps `math/big`. The before column is the #278 measurement (2026-12-11); the neighbor loops were re-measured in the same session as the after run.
+
+| one pass | native before | native after | interpreted before | interpreted after |
+|---|---:|---:|---:|---:|
+| `sum = sum + i` | 4 ns | 5.2 ns | 210 ns | 283 ns |
+| `sum = sum + i * 3 - 1` | 14 ns | 14.5 ns | 383 ns | 393 ns |
+| `sum = sum + i % 97 + i / 7` | 604 ns | **31.9 ns** | 1,114 ns | **469 ns** |
+
+Division and remainder fall from 43× an addition pass to about 6× compiled (near a multiplication pass) and from 5.3× to 1.7× interpreted. `internal/zhexrt/int_test.go` pins `DivMod` against a `math/big` oracle over the limb edges, powers of two, and 3,000,000 seeded random 128-bit pairs, plus a zero-allocation pin for the 64-bit divisor path.
