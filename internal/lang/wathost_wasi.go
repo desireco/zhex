@@ -847,10 +847,10 @@ const watWasiCore = `
 `
 
 // watWasiFailTextsMap is the WASI skin's fixed fail-code text table (M1
-// §6a + M2 §2c + the #236a1 stack-range), held in lockstep with the browser
-// runner's failMessages table in internal/wasm/testdata/run.mjs by
-// TestWasiFailTextsMatchRunner; codes 12, 15, 16, 17, and 18 stage dynamic
-// messages via $zhex_fail_msg and stay out of both tables.
+// §6a + M2 §2c), held in lockstep with the browser runner's failMessages
+// table in internal/wasm/testdata/run.mjs by TestWasiFailTextsMatchRunner;
+// codes 12, 15, 16, 17, and 18 stage dynamic messages via $zhex_fail_msg
+// and stay out of both tables.
 var watWasiFailTextsMap = map[int]string{
 	1:  "integer overflow",
 	2:  "word call depth limit of 256 exceeded",
@@ -868,7 +868,6 @@ var watWasiFailTextsMap = map[int]string{
 	19: "division or remainder by zero",
 	20: "shift count is negative",
 	21: "shift count of 64 or more exceeds this build's 64-bit Int width",
-	22: "stack index is out of range",
 }
 
 // watWasiFailTexts renders the runner's fixed fail strings (M1 §6a + M2 §2c)

@@ -14,9 +14,9 @@ import (
 // the WASI skin's fixed map (watWasiFailTextsMap) and the browser runner's
 // failMessages table in internal/wasm/testdata/run.mjs must carry the same
 // code → text rows, so one skin cannot drift into printing "unhandled
-// failure" for a fixed code the other skin names (the code-22 stack-range
-// gap this test guards against). Codes 12, 15, 16, 17, and 18 stage
-// dynamic messages through $zhex_fail_msg and appear in neither table.
+// failure" for a fixed code the other skin names. Codes 12, 15, 16, 17,
+// and 18 stage dynamic messages through $zhex_fail_msg and appear in
+// neither table.
 func TestWasiFailTextsMatchRunner(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", "run.mjs"))
 	if err != nil {

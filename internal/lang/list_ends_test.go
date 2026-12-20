@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// The #159 list-end words after #236's move: list.first and list.last
-// read the ends without changing the list, and every empty-list failure
-// is the family's list-range diagnostic with try/catch selecting the
-// checked Result. list.pop itself moved to Stack<T> (stack.pop) — lists
-// are grow-only again, and the old name fails the unknown-word check.
+// The #159 list-end words: list.first and list.last read the ends
+// without changing the list, and every empty-list failure is the
+// family's list-range diagnostic with try/catch selecting the checked
+// Result. Lists are grow-only — there is no list.pop, and the old name
+// fails the unknown-word check.
 
 func TestListFirstAndLastReadTheEndsWithoutChanging(t *testing.T) {
 	source := `let xs = [4, 5, 6, 7]
@@ -30,7 +30,7 @@ print(list.last(one))
 	}
 }
 
-func TestListPopIsRemovedForStacks(t *testing.T) {
+func TestListPopIsRemoved(t *testing.T) {
 	source := `let xs = [1, 2]
 let top = list.pop(xs)
 print(top)

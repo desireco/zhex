@@ -224,9 +224,6 @@ func allocValueBytes(v value) int64 {
 	if v.set != nil {
 		return int64(len(v.set.entries)) * slotBytes
 	}
-	if v.stack != nil {
-		return int64(len(v.stack.items)) * slotBytes
-	}
 	if v.record != nil {
 		return int64(len(v.record.fields)) * slotBytes
 	}
@@ -273,7 +270,6 @@ var allocatingBuiltins = map[string]bool{
 	"list.sort-by":          true,
 	"set.new":               true,
 	"set.values":            true,
-	"stack.new":             true,
 	"map.keys":              true,
 	"map.values":            true,
 	"array.new":             true,

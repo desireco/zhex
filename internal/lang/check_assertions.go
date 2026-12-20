@@ -23,7 +23,7 @@ func needsExpectedType(x *expression) bool {
 	case "name":
 		return x.text == "none" || x.text == "Option.None"
 	case "call":
-		return x.text == "list.new" || x.text == "set.new" || x.text == "stack.new"
+		return x.text == "list.new" || x.text == "set.new"
 	}
 	return false
 }
@@ -51,7 +51,7 @@ func (c *checker) checkComparable(pos position, span *expression, op string, typ
 	if kind, inner, ok := collectionInner(typ); ok && (kind == "List" || kind == "Array") {
 		return c.checkComparable(pos, span, op, inner, seen)
 	}
-	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 && (base == "Stack" || base == "Set") {
+	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 && base == "Set" {
 		return c.checkComparable(pos, span, op, typeArgs[0], seen)
 	}
 	if key, val, ok := mapTypes(typ); ok {
@@ -222,8 +222,6 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 	}
 	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 {
 		switch base {
-		case "Stack":
-			return diffSequence(a.stack.items, b.stack.items, typeArgs[0], records, path)
 		case "Set":
 			return diffSet(a.set, b.set, typeArgs[0], path)
 		}
@@ -435,8 +433,6 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 	}
 	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 {
 		switch base {
-		case "Stack":
-			return renderSequence(v.stack.items, typeArgs[0], records, maxLen)
 		case "Set":
 			var b strings.Builder
 			b.WriteByte('{')

@@ -42,19 +42,21 @@ word part-one(histories: List<List<Int>>) -> Int
     total
 
 ## The sum over all histories of the previous value: each level's first
-## number pushed on the way down, then folded popping back up as first
-## minus the value below it.
+## number collected on the way down, then folded from the deepest level
+## back up as first minus the value below it.
 word part-two(histories: List<List<Int>>) -> Int
     var total = 0
     for history in histories
-        let firsts: Stack<Int> = stack.new()
+        let firsts: List<Int> = []
         var level = history
         while list.any(level, _nonzero(_))
-            stack.push(firsts, level[0])
+            list.append(firsts, level[0])
             level = _differences(level)
         var previous = 0
-        while stack.length(firsts) > 0
-            previous = stack.pop(firsts) - previous
+        var index = list.length(firsts) - 1
+        while index >= 0
+            previous = firsts[index] - previous
+            index = index - 1
         total = total + previous
     total
 

@@ -8,9 +8,6 @@ and `hint:` line are additive detail. Machine readers use
 ## list-range
 The list index is outside `-length .. length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element. Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
 
-## stack-range
-The stack is empty where `stack.pop`, `stack.peek`, `stack.dup`, or `stack.drop` needs the top element, or has fewer than two elements where `stack.swap` needs the top pair. Check `stack.length` first, or handle the empty case with `catch`.
-
 ## collection-limit
 A list or array would exceed the runtime limit of 1,000,000 elements. Reduce its size.
 

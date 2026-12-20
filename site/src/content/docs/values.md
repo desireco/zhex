@@ -55,7 +55,7 @@ const banner: String = "Retries: " + max-retries
 
 `const` is allowed only at file top level; placing it inside a word or block is a `const-location` error. Assigning to a constant is an `immutable-name` error, and word parameters, `let`/`var` bindings, loop bindings, `match` arm bindings, and `catch` bindings cannot shadow a module constant (`duplicate-name`).
 
-A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
+A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
 
 Constant initializers are checked and folded at compile time from pure constant expressions: literals, unary and binary operators (including string-context `Int` `+`), grouping parentheses, references to other constants (local or imported `mod.name`) and record field reads on them, and value-only record or choice constructors with constant field defaults. Word calls, built-in calls, partials, collection literals, `if`, `match`, `flow`, `with`, `try`, `catch`, and runtime bindings are rejected (`const-expr`). Cyclic references between constants fail `const-cycle`, and division or remainder by zero and integer overflow fail at check time. See [modules](modules.html) for cross-module constants and privacy.
 

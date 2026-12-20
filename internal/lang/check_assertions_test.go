@@ -25,12 +25,6 @@ check.equal([1, 2, 3], [1, 2, 3])
 check.equal([[1, 2], [3]], [[1, 2], [3]])
 check.equal(array.new([2, 2], 7), array.new([2, 2], 7))
 
-let emptyStack: Stack<Int> = stack.new()
-let s1 = stack.push(stack.push(emptyStack, 1), 2)
-let emptyStack2: Stack<Int> = stack.new()
-let s2 = stack.push(stack.push(emptyStack2, 1), 2)
-check.equal(s1, s2)
-
 # Map equality ignores insertion order.
 let m1 = {"a": 1, "b": 2}
 let m2 = {"b": 2, "a": 1}
@@ -135,12 +129,6 @@ func TestCheckAssertionsFailuresAndDiffs(t *testing.T) {
 			source:   "check.equal(array.new([2, 3], 0), array.new([3, 2], 0))\n",
 			wantCode: CodeCheckEqual,
 			wantSubs: []string{"shape"},
-		},
-		{
-			name:     "stack element diff",
-			source:   "let s1: Stack<Int> = stack.new()\nlet a = stack.push(s1, 1)\nlet s2: Stack<Int> = stack.new()\nlet b = stack.push(s2, 2)\ncheck.equal(a, b)\n",
-			wantCode: CodeCheckEqual,
-			wantSubs: []string{"index 0", "1", "2"},
 		},
 		{
 			name:     "map value diff",

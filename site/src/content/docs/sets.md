@@ -49,7 +49,7 @@ The flow prints `true`: `seen` is passed as the first argument to `set.add`, and
 
 Sets are shared mutable values. Assigning or passing one to another name refers to the same storage, so changes made through any alias are visible through the others.
 
-`set` is a reserved module name, like `stack` and `check`: a sibling `set.zhex` cannot be imported, because it would shadow every set word at each call site.
+`set` is a reserved module name, like `check`: a sibling `set.zhex` cannot be imported, because it would shadow every set word at each call site.
 
 `==` and `!=` are rejected (`cannot compare type Set<Int>`); `check.equal` compares sets by membership regardless of order. Set words hold no `Result`, so `try` and `catch` on them are rejected (`try requires a Result, found Set<Int>`). A set cannot be traversed by a `for` loop (`collection loop requires a List, Array, or Map`) or read by index (`indexing requires a List, Array, or Map`); extract `set.values` first. `print` shows the members in insertion order inside set braces, with string members quoted: `{3, 1}`, `{"Ada", "Bo"}`, `{}` for the empty set. `json.encode` emits an array in insertion order, while `json.decode` has no set target (`json.decode does not support type Set<Int>`). Set-to-set operations such as union and intersection do not exist; compose them from `set.add`, `set.remove`, and `set.contains`.
 

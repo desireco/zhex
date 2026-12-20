@@ -637,7 +637,6 @@ func TestDifferential(t *testing.T) {
 		"branch-statement", "unit-tail", "return-result",
 		"list-ends",
 		"int-shifts",
-		"stack",
 		"result-wrap-generics", "result-fn-success",
 		"try-traversal",
 	} {
@@ -1048,7 +1047,6 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "json-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
-		{name: "stack-fail"},
 	}
 }
 
@@ -1078,8 +1076,6 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: line 3 of \"bad.env\" is not a KEY=VALUE assignment: \"BAD LINE\"\n"
 	case "env-fail-missing":
 		return "runtime error: cannot read \".env\": open .env: no such file or directory\n"
-	case "stack-fail":
-		return "runtime error: stack index is out of range\n"
 	}
 	panic("unknown diagnostics fixture " + name)
 }

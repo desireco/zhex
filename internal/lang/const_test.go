@@ -275,7 +275,6 @@ func TestConstTypeErrors(t *testing.T) {
 		{"array", "const xs: Array<Int> = [1]\nprint(1)\n"},
 		{"map", "const m: Map<String, Int> = {\"a\": 1}\nprint(1)\n"},
 		{"set", "const s: Set<Int> = set.new()\nprint(1)\n"},
-		{"stack", "const s: Stack<Int> = stack.new()\nprint(1)\n"},
 		{"buffer", "const b: Buffer = buffer.new()\nprint(1)\n"},
 		{"file", "const f: File = file.open(\"a\") try\nprint(1)\n"},
 		{"unit", "const u: Unit = 1\nprint(1)\n"},

@@ -271,8 +271,7 @@ func TestNativeTextSentences(t *testing.T) {
 // TestNativeListEnds pins #159's surviving end words on the native
 // target: list.first/list.last read the ends without changing the list,
 // and an empty end fails list-range with the family diagnostic — every
-// row differential against the interpreter. (#236 moved popping to
-// stack.pop; TestNativeStackWords carries that coverage.)
+// row differential against the interpreter.
 func TestNativeListEnds(t *testing.T) {
 	diffCase(t, "list-ends",
 		"let xs = [1, 2, 3]\nprint(list.first(xs))\nprint(list.last(xs))\nprint(list.length(xs))\n"+

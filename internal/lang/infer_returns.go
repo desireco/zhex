@@ -924,8 +924,6 @@ var inferenceArities = map[string][2]int{
 	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.into": {2, 2}, "map.put": {3, 3},
 	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
 	"set.length": {1, 1}, "set.values": {1, 1},
-	"stack.push": {2, 2}, "stack.pop": {1, 1}, "stack.peek": {1, 1}, "stack.length": {1, 1},
-	"stack.dup": {1, 1}, "stack.swap": {1, 1}, "stack.drop": {1, 1},
 	"json.parse": {1, 1}, "json.encode": {1, 1}, "json.decode": {2, 2}, "xml.decode": {2, 2},
 }
 
@@ -1140,7 +1138,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 	case "print":
 		// The checking pass owns print's rejection (printAccepts and the
 		// print-type diagnostic in call); constraining the argument here would
-		// preempt it and drift from the Set and Stack shapes it accepts.
+		// preempt it and drift from the Set shapes it accepts.
 		return namedType("Unit")
 	case "ok", "err":
 		if s.current == nil {
@@ -1380,31 +1378,6 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("List", elem)
 		default:
 			return namedType("Unit")
-		}
-	case "stack.new":
-		return namedType("Stack", freshType())
-	case "stack.push", "stack.pop", "stack.peek", "stack.length", "stack.dup", "stack.swap", "stack.drop":
-		elem := freshType()
-		collection := namedType("Stack", elem)
-		if len(args) > 0 {
-			s.equal(args[0], collection, x.pos)
-		}
-		if x.text == "stack.push" && len(args) > 1 {
-			s.equal(args[1], elem, x.pos)
-		}
-		switch x.text {
-		case "stack.pop", "stack.peek":
-			if checked {
-				return namedType("Result", elem, namedType("Error"))
-			}
-			return elem
-		case "stack.length":
-			return namedType("Int")
-		default:
-			if checked {
-				return namedType("Result", collection, namedType("Error"))
-			}
-			return collection
 		}
 	case "json.decode":
 		if len(args) > 0 {

@@ -93,28 +93,31 @@ word _draw-border(cells: List<Int>, cols: Int, tiles: List<Spot>, xs: List<Int>,
                 for r in range(lo-row, hi-row + 1)
                     cells[r * cols + a-col] = 1
 
-# Flood-fill the outside from the margin corner; the frontier is a
-# Stack<Int> pushed by stack.push and drained by stack.pop.
+# Flood-fill the outside from the margin corner; the frontier is a list
+# walked by a read cursor — marking cells before enqueueing means every
+# reachable cell is visited exactly once, whatever the visit order.
 word _flood-outside(cells: List<Int>, rows: Int, cols: Int)
-    let stack: Stack<Int> = stack.new()
+    let frontier: List<Int> = []
+    var read = 0
     cells[0] = 2
-    stack.push(stack, 0)
-    while stack.length(stack) > 0
-        let at = stack.pop(stack)
+    list.append(frontier, 0)
+    while read < list.length(frontier)
+        let at = frontier[read]
+        read = read + 1
         let r = at / cols
         let c = at % cols
         if c + 1 < cols and cells[at + 1] == 0
             cells[at + 1] = 2
-            stack.push(stack, at + 1)
+            list.append(frontier, at + 1)
         if c > 0 and cells[at - 1] == 0
             cells[at - 1] = 2
-            stack.push(stack, at - 1)
+            list.append(frontier, at - 1)
         if r + 1 < rows and cells[at + cols] == 0
             cells[at + cols] = 2
-            stack.push(stack, at + cols)
+            list.append(frontier, at + cols)
         if r > 0 and cells[at - cols] == 0
             cells[at - cols] = 2
-            stack.push(stack, at - cols)
+            list.append(frontier, at - cols)
 
 # Whether any cell of the inclusive compressed rectangle is outside; the
 # two corners may come in either order, so scan low..high per axis.

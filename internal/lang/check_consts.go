@@ -32,7 +32,7 @@ func (c *checker) registerConsts(consts []*constDecl) error {
 
 func isReservedTypeName(name string) bool {
 	switch name {
-	case "Map", "Set", "Option", "List", "Stack", "Array", "Result", "Error":
+	case "Map", "Set", "Option", "List", "Array", "Result", "Error":
 		return true
 	}
 	return false
@@ -122,9 +122,6 @@ func (c *checker) isConstTypeSeen(typ valueType, seen map[valueType]bool) bool {
 		return false
 	}
 	if _, ok := setTypes(typ); ok {
-		return false
-	}
-	if _, ok := stackTypes(typ); ok {
 		return false
 	}
 	if seen[typ] {

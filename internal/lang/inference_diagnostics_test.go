@@ -29,23 +29,20 @@ func compareDiagnostics(t *testing.T, base, probe string) {
 	}
 }
 
-func TestInferenceAcceptsPrintableSetsAndStacks(t *testing.T) {
+func TestInferenceAcceptsPrintableSets(t *testing.T) {
 	source := `word probe(v)
     v + 1
 word main() -> Unit
     let s: Set<Int> = set.new()
     set.add(s, 2)
     print(s)
-    let st: Stack<Int> = stack.new()
-    stack.push(st, 3)
-    print(st)
     print(probe(1))
 `
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "{2}\n[3]\n2\n" {
+	if out.String() != "{2}\n2\n" {
 		t.Fatal(out.String())
 	}
 }

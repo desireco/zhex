@@ -65,6 +65,18 @@ func TestDiagnosticsSuggestCloseNamesAndWords(t *testing.T) {
 	}
 }
 
+// The #316 retirement: the stack vocabulary fails the ordinary unknown
+// checks with stable first lines — there is no replacement word, so no
+// did-you-mean names one.
+func TestDiagnosticsForRetiredStackVocabulary(t *testing.T) {
+	if got := runError(t, "let xs = [1]\nprint(stack.pop(xs))\n"); !strings.HasPrefix(got, `bad.zhex:2:7: unknown word "stack.pop"`) {
+		t.Fatalf("first line changed: %q", got)
+	}
+	if got := runError(t, "let s: Stack<Int> = [1]\nprint(1)\n"); !strings.HasPrefix(got, `bad.zhex:1:1: unknown type "Stack<Int>"`) {
+		t.Fatalf("first line changed: %q", got)
+	}
+}
+
 // Newline, indent, dedent, and end-of-file tokens carry empty text, so the
 // found side of an expected-message names them plainly instead of printing
 // found "".

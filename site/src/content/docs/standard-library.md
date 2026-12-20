@@ -9,7 +9,7 @@ Zhex ships a small host library for text, typed collections, JSON, files, buffer
 
 A dot identifies an operation's owner or domain: `text.trim`, `list.length`, `file.read`. Compound names use hyphens. Flows pass their value as the first argument. Conversions are explicit, as in `int.to-string`.
 
-Text positions count Unicode code points. Collections have shared identity and guard active traversal against mutation. Ordinary computations return ordinary values; external input and parsing failures use explicit Results. See the [text](text.html), [collections](collections.html), [sets](sets.html), [stacks](stacks.html), [files](files.html), [assertions](check.html), [results](results.html), and [temporal](temporal.html) references for implemented behavior.
+Text positions count Unicode code points. Collections have shared identity and guard active traversal against mutation. Ordinary computations return ordinary values; external input and parsing failures use explicit Results. See the [text](text.html), [collections](collections.html), [sets](sets.html), [files](files.html), [assertions](check.html), [results](results.html), and [temporal](temporal.html) references for implemented behavior.
 
 ## Proposed next work
 

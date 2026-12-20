@@ -30,7 +30,7 @@ check.false(1 > 2)
 `check.equal` and `check.not-equal` compare values structurally across:
 
 - Scalars: `Int`, `Bool`, `String`.
-- Ordered sequences: `List<T>`, `Array<T>` (shape and elements), and `Stack<T>`.
+- Ordered sequences: `List<T>`, `Array<T>` (shape and elements).
 - Unordered collections: `Map<K, V>` (key-value mapping, ignoring insertion order) and `Set<T>` (membership, ignoring insertion order).
 - Algebraic and structured data: `Option<T>`, `Json`, nominal records (field by field), and nominal choices (variant and payload).
 - Temporal value types: `Date`, `Time`, `Duration`, `Instant`, `TimeZone`, and `ZonedDateTime`.
