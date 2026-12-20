@@ -64,7 +64,30 @@ print(list.length(empty))
 
 This prints `3`, `40`, and `0`. The result is a fresh outer list with shared elements; sources passed to a splice are unchanged, and appending to the result does not change them.
 
-An empty block needs an expected `List<T>` type; without one it fails `argument-type` with `collect requires an expected List type`. Otherwise the first contributing entry fixes `T`, and later entries, splices, and branches must match (`argument-type`). Before an append or splice would exceed the 1,000,000-element limit, the block fails `collection-limit` with `collect exceeds element limit`, discards the hidden builder, and keeps earlier effects. `for` entries reuse collection-loop traversal guards: mutating an actively traversed source through any alias fails `collection-iterating` before the change, and guards release on every exit. In the REPL and playground, a blank line submits an empty `collect` header so it compiles as the empty block. The block is not a checked operation, so `collect try` is rejected (`try requires a Result, found List<...>`).
+An empty block needs an expected `List<T>` type; without one it fails `argument-type` with `collect requires an expected List type`. Otherwise the first contributing entry fixes `T`, and later entries, splices, and branches must match (`argument-type`). Before an append or splice would exceed the 1,000,000-element limit, the block fails `collection-limit` with `collect exceeds element limit`, discards the hidden builder, and keeps earlier effects. `for` entries reuse collection-loop traversal guards: mutating an actively traversed source through any alias fails `collection-iterating` before the change, and guards release on every exit. In the REPL and playground, a blank line submits an empty `collect` header so it compiles as the empty block. The block is not a checked operation, so `collect try` is rejected (`try requires a Result, found List<...>`). Comprehension syntax is a general expression that lowers to the same `collect` semantics — see [Comprehensions](#comprehensions).
+
+## Comprehensions
+
+List comprehension syntax `[element for x in xs if p]` is a general expression in list-literal position that builds a fresh `List<T>` and lowers to the same semantics as a `collect` block. The element is an expression or a `...expr` splice; one or more `for` clauses follow, each with optional `if` filters. Clauses may interleave and nest left to right, so inner sources, filters, and the element see every enclosing binding:
+
+```zhex
+let numbers = [1, 2, 3, 4]
+let evens = [n * 10 for n in numbers if n % 2 == 0]
+let pairs = [int.to-string(n) + ":" + s for n in [1, 2] for s in ["a", "b"]]
+let flat = [...row for row in [[1, 2], [3]]]
+print(list.length(evens))
+print(evens[0])
+print(pairs[3])
+print(list.length(flat))
+```
+
+This prints `2`, `20`, `2:b`, and `3`. Sources and bindings match `collect` `for` entries: `List`, `Array`, or `Map` in its usual order with single or dual bindings; `range` and `file.stream` are rejected with `range-type`. Filters must be `Bool` (`condition-type`), and multiple filters after a `for` evaluate in source order, stopping the current combination at the first false. Nested comprehensions are allowed wherever an element or source expression can stand, such as `[[x * 2 for x in row] for row in rows]`. An empty `[]` remains the list literal and still needs an expected `List<T>`; `[...xs]` without a `for` clause remains a syntax error (`expected an expression, found "..."`). A bare `Result` element or splice fails `unhandled-result` with `a Result cannot be an entry in collect`, while a `try` or `catch` inside a source, filter, or element is allowed and propagates effects. The comprehension is a plain `List<T>`, not a `Result`, so `try` or `catch` directly on it fails `try-input`.
+
+Because a comprehension is an ordinary expression, it can appear wherever a list literal can: binding and assignment right-hand sides, word tails, `return` expressions, call arguments, operators, indexes, flow seeds and step arguments, `collect` entries, and nested inside another comprehension or list literal. The result is a fresh outer list with shared elements and unchanged sources. Before an append or splice would exceed the 1,000,000-element limit, it fails `collection-limit` with `collect exceeds element limit`, discards the hidden builder, and keeps earlier effects. `for` clauses reuse collection-loop traversal guards: mutating an actively traversed source through any alias fails `collection-iterating` before the change, and guards release on every exit, including `try` propagation. Clause nesting past the 256 syntax nesting limit fails `nesting-limit`.
+
+Comprehension syntax adds no keywords (`for` and `if` are already reserved and `...` is already the splice token), no host words, no diagnostic codes, and no build fences. All forms compile to WebAssembly and native targets, and the browser engine inherits the interpreter; Laws rejects a comprehension as it rejects any `collect`. The formatter preserves comprehension form with canonical spacing and multiline layout, LSP hover, go-to-definition, and completions include same-line and multiline comprehension bindings, and the REPL keeps an open `[` incomplete while a complete comprehension runs and echoes its list value.
+
+## List operations
 
 Plain operations return ordinary values and raise runtime diagnostics when validation fails. Mutation words return their receiver, so a `flow` can thread one collection through successive mutations. Apply `try` or `catch` directly to a supported operation to handle its own failure as a Result. Lists are grow-only except `list.remove-at`, which removes one element by index (the owner-approved Phase A exception to the #236 ruling). `list.select` is retired (#318): it fails as an unknown word with a did-you-mean hint naming `list.filter`; `array.select` stays unchanged. The list API is:
 

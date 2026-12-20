@@ -321,3 +321,17 @@ let count = stats(doc).words
 (source_file
   (binding (identifier) (type) (integer))
   (binding (identifier) (field_expression (call_expression (identifier) (identifier)) (identifier))))
+
+==================
+Comprehensions lower to list literals with clauses
+==================
+let doubled = [n * 2 for n in numbers if n > 0]
+let flat = [...row for row in rows]
+let pairs = [x + y for x in xs for y in ys if x > 0 if y > 0]
+
+---
+
+(source_file
+  (binding (identifier) (list_literal (binary_expression (identifier) (integer)) (comprehension_for (identifier) (identifier)) (comprehension_if (binary_expression (identifier) (integer)))))
+  (binding (identifier) (list_literal (splice_expression (identifier)) (comprehension_for (identifier) (identifier))))
+  (binding (identifier) (list_literal (binary_expression (identifier) (identifier)) (comprehension_for (identifier) (identifier)) (comprehension_for (identifier) (identifier)) (comprehension_if (binary_expression (identifier) (integer))) (comprehension_if (binary_expression (identifier) (integer))))))

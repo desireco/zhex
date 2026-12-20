@@ -362,6 +362,7 @@ type expression struct {
 	fields            []int
 	arms              []matchArm
 	entries           []*collectEntry
+	comprehension     bool // source form was [expr for ...], lowered to collect
 	variant           int
 	typeArg           valueType
 	handler           []*statement

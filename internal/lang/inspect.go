@@ -1211,6 +1211,13 @@ func (f *FileInfo) collectStmtBindings(stmts []*statement, line int, out *[]*bin
 			*out = append(*out, s.secondBinding)
 		}
 		if !inside {
+			if s.pos.line == line {
+				f.collectExprBindings(s.expr, s.pos, line, out)
+				f.collectExprBindings(s.end, s.pos, line, out)
+				for _, step := range s.steps {
+					f.collectExprBindings(step, s.pos, line, out)
+				}
+			}
 			continue
 		}
 		if next := i + 1; next < len(stmts) && stmts[next] != nil && line >= stmts[next].pos.line {
@@ -1258,16 +1265,16 @@ func (f *FileInfo) collectExprBindings(x *expression, gate position, line int, o
 	for _, arg := range x.args {
 		f.collectExprBindings(arg, gate, line, out)
 	}
-	f.collectCollectEntryBindings(x.entries, line, out)
+	f.collectCollectEntryBindings(x.entries, line, out, x.comprehension)
 }
 
-func (f *FileInfo) collectCollectEntryBindings(entries []*collectEntry, line int, out *[]*binding) {
+func (f *FileInfo) collectCollectEntryBindings(entries []*collectEntry, line int, out *[]*binding, comprehension bool) {
 	for _, e := range entries {
 		f.collectExprBindings(e.expr, e.pos, line, out)
 		if e.kind != "if" && e.kind != "for" {
 			continue
 		}
-		if !f.lineInsideBlock(line, e.pos) {
+		if !comprehension && !f.lineInsideBlock(line, e.pos) {
 			continue
 		}
 		if e.binding != nil {
@@ -1276,8 +1283,8 @@ func (f *FileInfo) collectCollectEntryBindings(entries []*collectEntry, line int
 		if e.secondBinding != nil {
 			*out = append(*out, e.secondBinding)
 		}
-		f.collectCollectEntryBindings(e.body, line, out)
-		f.collectCollectEntryBindings(e.otherwise, line, out)
+		f.collectCollectEntryBindings(e.body, line, out, comprehension)
+		f.collectCollectEntryBindings(e.otherwise, line, out, comprehension)
 	}
 }
 

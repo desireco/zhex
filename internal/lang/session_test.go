@@ -26,6 +26,8 @@ func TestIsIncomplete(t *testing.T) {
 		{"dangling operator", "let x = 1 +", false},
 		{"open parenthesis", "let x = (1", true},
 		{"open bracket", "let x = [1", true},
+		{"comprehension unclosed", "let ys = [x for x in xs", true},
+		{"comprehension complete", "let ys = [x for x in [1, 2]]", false},
 		{"open brace", "let x = {\"a\": 1", true},
 		{"missing name", "let = 1", false},
 		{"unterminated string", "let x = \"oops", false},
@@ -54,6 +56,7 @@ func TestSessionEnterEchoes(t *testing.T) {
 		{"word definition", "word id(n: Int) -> Int\n    n\n", "", ""},
 		// Multi-statement entries echo the LAST statement's value only.
 		{"last statement wins", "let a = 2\na * 3", "6", ""},
+		{"comprehension", "[x * 2 for x in [1, 2]]", "list(2 elements)", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer

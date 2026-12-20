@@ -21,7 +21,7 @@ Every expression has a checked type. Local binding types are inferred from their
 | Result values | Input and parsing operations return `Result<T, E>`; selected collection operations also offer checked forms. User word success types may be inferred from the body or declared with a return annotation; an escaping `try` makes the checker infer the effective Result signature. Explicit `Result<T, E>` signatures remain supported, but Results cannot be word parameters, ordinary values, or discarded; handle them immediately with `try` or `catch`. User-defined error types are not supported. See [results](results.html). |
 | Records | Nominal named types with typed, immutable fields. They cannot be compared or printed directly. See [records](records.html). |
 | Choices | Nominal named types with a fixed set of alternatives and optional typed payloads; a choice can declare one type parameter. Use exhaustive `match` to select a case; choices cannot be compared or printed directly. See [choices and matching](choices.html). |
-| `List<T>` / `Array<T>` | Homogeneous, shared mutable collections. They cannot be compared or printed directly. See [lists and arrays](collections.html). |
+| `List<T>` / `Array<T>` | Homogeneous, shared mutable collections; lists build from literals, `collect` blocks, and comprehension expressions. They cannot be compared or printed directly. See [lists and arrays](collections.html). |
 | `Map<K, V>` | Shared mutable key/value collection with insertion-ordered iteration. Keys are `String`, `Int`, or `Bool`; lookup returns built-in `Option<V>`. Maps cannot be printed or compared directly. See [maps](maps.html). |
 
 `Buffer` and `File` are resource values. They are not copied when a name is bound, cannot be compared with `==` or `!=`, and are not accepted by `print`.
@@ -41,7 +41,7 @@ print(greeting + " " + int.to-string(count))
 
 Bindings live in lexical block scope. A nested block may shadow an outer name; two bindings with the same name in one scope are an error. Word parameters are immutable. A word does not capture top-level local bindings; pass values through parameters instead.
 
-An `if`, `match`, or `flow` block may supply the entire right-hand side of a `let`, `var`, or assignment; a `collect` block is the same whole-right-hand-side form (also a word tail and REPL entry) and builds a fresh `List<T>` from its entries. See [words and flows](words-and-flows.html) and [lists and arrays](collections.html#construct-with-collect).
+An `if`, `match`, or `flow` block may supply the entire right-hand side of a `let`, `var`, or assignment; a `collect` block is the same whole-right-hand-side form (also a word tail and REPL entry) and builds a fresh `List<T>` from its entries. A comprehension `[element for x in xs if p]` is an ordinary expression rather than a block, so it can appear wherever a list literal can — including binding and assignment right-hand sides, call arguments, and nested expressions — and lowers to the same `collect` semantics. See [words and flows](words-and-flows.html), [lists and arrays](collections.html#construct-with-collect), and [comprehensions](collections.html#comprehensions).
 
 ## Module constants
 

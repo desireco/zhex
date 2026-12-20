@@ -5,7 +5,7 @@ section: Language
 order: 45
 ---
 
-The existing `for` statement traverses lists, arrays, and maps. The collection expression is evaluated once. An empty collection runs zero iterations, and each loop binding exists only inside the loop body. Traversal does not snapshot or copy the collection; element references keep their usual shared-reference behavior. A `collect` block's `for` entry uses the same bindings, order, and guards to append entries instead of yielding `Unit`; `range` and `file.stream` are not collect sources. See [lists and arrays](collections.html#construct-with-collect).
+The existing `for` statement traverses lists, arrays, and maps. The collection expression is evaluated once. An empty collection runs zero iterations, and each loop binding exists only inside the loop body. Traversal does not snapshot or copy the collection; element references keep their usual shared-reference behavior. A `collect` block's `for` entry and a comprehension's `for` clauses use the same bindings, order, and guards to append entries instead of yielding `Unit`; `range` and `file.stream` are not collect or comprehension sources. See [lists and arrays](collections.html#construct-with-collect) and [comprehensions](collections.html#comprehensions).
 
 For a list, bind each value or both its zero-based index and value:
 
@@ -61,8 +61,8 @@ An indexed assignment during an active traversal raises the runtime `collection-
 
 Callback words hold the same guard while their callbacks run: `list.map`, `list.filter`, `list.fold`, `list.find`, `list.any`, `list.all`, `list.map-indexed`, `list.sort-by`, `list.sort-with`, and `list.try-map` hold the source list's guard (including on `list.try-map`'s failing path), and `list.zip-with` holds both source lists' guards while `combine` runs. Mutating a guarded source through an alias raises `collection-iterating` before the change; the read-only words `list.reverse`, `list.unique`, and `list.slice` are safe during active traversal.
 
-A different output collection can be built inside the loop. The traversal guard is released on every exit path, including word returns, `try` propagation (including from an entry inside a `collect` block's `for` entry), runtime faults, `console.exit`, and `console.fail`.
+A different output collection can be built inside the loop. The traversal guard is released on every exit path, including word returns, `try` propagation (including from an entry inside a `collect` block's `for` entry or a comprehension's `for` clause), runtime faults, `console.exit`, and `console.fail`.
 
 An actively traversed map also rejects mutation through any alias, including a no-op removal or merge. Map mutation raises a runtime `collection-iterating` diagnostic before changing storage; it is not a `Result` and cannot be caught. Mutating a different map inside the loop is allowed.
 
-These loops yield `Unit`; use collection operations or a `collect` block's `for` entry to keep results. See [lists and arrays](collections.html) for construction, indexing, resizing, and shared storage, [maps](maps.html) for key lookup and insertion order, and [control flow](control-flow.html) for ranges and file-line loops.
+These loops yield `Unit`; use collection operations, a `collect` block's `for` entry, or a comprehension `[element for ...]` to keep results. See [lists and arrays](collections.html) for construction, comprehensions, indexing, resizing, and shared storage, [maps](maps.html) for key lookup and insertion order, and [control flow](control-flow.html) for ranges and file-line loops.

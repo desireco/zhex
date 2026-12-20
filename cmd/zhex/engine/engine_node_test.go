@@ -757,6 +757,8 @@ func TestEngineProbes(t *testing.T) {
 		"let xs: List<Int> = collect\n",
 		"let xs: List<Int> = collect\n\n",
 		"let xs = collect\n    1\n",
+		"let ys = [x for x in xs\n",
+		"let ys = [x for x in [1, 2]]\n",
 	}
 	want := make([]map[string]any, 0, len(sources))
 	for _, source := range sources {
@@ -909,5 +911,34 @@ func TestEngineListEnds(t *testing.T) {
 				t.Fatalf("engine exit %d, want %d", result.Exit, wantCode)
 			}
 		})
+	}
+}
+
+func TestEngineComprehensions(t *testing.T) {
+	engineModule(t)
+	source := `let ys = [x * 10 + y for x in [1, 2, 3] if x > 1 for y in [4, 5] if y > 4]
+print(list.length(ys))
+print(ys[0])
+print(ys[1])
+let flat = [...row for row in [[1, 2], [3]]]
+print(list.length(flat))
+print(flat[2])
+let m: Map<Int, String> = {2: "b", 1: "a"}
+let labels = [int.to-string(k) + ":" + v for k, v in m if k > 0]
+print(labels[0])
+print(labels[1])
+let doubled = [[x * 2 for x in row] for row in [[1, 2], [3]]]
+print(doubled[0][1])
+`
+	var interpreted bytes.Buffer
+	if err := lang.Run("probe.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatalf("interpreter run: %v", err)
+	}
+	result := runProbe(t, source, "")
+	if result.Output != interpreted.String() {
+		t.Fatalf("engine output %q, want %q", result.Output, interpreted.String())
+	}
+	if result.Exit != 0 {
+		t.Fatalf("engine exit %d; diagnostics %q", result.Exit, result.Diagnostics)
 	}
 }

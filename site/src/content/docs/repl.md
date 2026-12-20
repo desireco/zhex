@@ -84,11 +84,20 @@ zhex> list.length(xs)
 
 Without an expected `List<Int>` type, an empty `collect` fails with `collect requires an expected List type`. Piped entries need the blank line after the header too (`let xs: List<Int> = collect` followed by a blank line); the playground REPL follows the same blank-line submission rule.
 
+A comprehension is an ordinary expression rather than a block, so it runs and echoes as soon as its closing `]` arrives, and an open `[` keeps the entry incomplete across lines until it closes:
+
+```text
+zhex> [x * 2 for x in [1, 2]]
+list(2 elements)
+```
+
+The echoed value is the fresh list the comprehension built; see [comprehensions](collections.html#comprehensions).
+
 While editing, Ctrl-C cancels the current entry and returns to the top-level prompt. Ctrl-D on an empty top-level prompt exits with status 0; in a pending entry, Ctrl-D on an empty or spaces-only continuation line discards it and exits. Bracketed paste keeps the pasted source indentation, including literal tabs; tabs and non-ASCII whitespace outside strings or comments remain source errors. These editing conveniences apply only when both input and output are interactive terminals. Piped entries keep the existing line-based behavior and must include their own four-space indentation.
 
 When a program uses `read-line`, the terminal reader also supplies its input. It reads the typed line as data, without source auto-indentation or Tab expansion.
 
-An open `()`, `[]`, or `{}` keeps an entry open across lines, including blank and comment-only lines. Closing the delimiter submits a completed top-level expression immediately. If the expression is inside a pending indented block, the block still needs a blank line to submit. The same delimiter rules apply to piped source; an unclosed delimiter at piped EOF is an error. Angle brackets in types do not continue an entry.
+An open `()`, `[]`, or `{}` keeps an entry open across lines, including blank and comment-only lines; an open `[` in a comprehension continues until its `]`. Closing the delimiter submits a completed top-level expression immediately. If the expression is inside a pending indented block, the block still needs a blank line to submit. The same delimiter rules apply to piped source; an unclosed delimiter at piped EOF is an error. Angle brackets in types do not continue an entry.
 
 A comment-only line never completes an entry: it joins the next line's entry, so a `##` doc block shares its entry with the word it documents. `words` typed right after a comment line still runs the command.
 

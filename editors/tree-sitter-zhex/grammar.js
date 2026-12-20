@@ -5,7 +5,7 @@ module.exports = grammar({
   name: 'zhex',
   extras: $ => [/[ \t\r]/, $.comment],
   word: $ => $.identifier,
-  conflicts: $ => [[$.type, $._expression], [$._expression, $.index_assignment], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow]],
+  conflicts: $ => [[$.type, $._expression], [$._expression, $.index_assignment], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow], [$.list_literal]],
   rules: {
     source_file: $ => seq(repeat(seq(optional($._statement), $._newline)), optional($._statement)),
     _newline: _ => '\n',
@@ -54,7 +54,16 @@ module.exports = grammar({
     collect_expression: _ => 'collect',
     splice_expression: $ => prec(10, seq('...', $._expression)),
     map_literal: $ => group($, '{', '}', seq($._expression, soft($), ':', soft($), $._expression)),
-    list_literal: $ => group($, '[', ']', $._expression),
+    list_literal: $ => seq(
+      '[', soft($),
+      optional(choice(
+        seq($._expression, repeat1(seq(soft($), $.comprehension_for, repeat(seq(soft($), $.comprehension_if)))), soft($)),
+        seq($._expression, repeat(seq(soft($), ',', soft($), $._expression)), optional(seq(soft($), ',')), soft($)),
+      )),
+      ']',
+    ),
+    comprehension_for: $ => seq('for', field('name', $.identifier), optional(seq(',', field('value', $.identifier))), 'in', $._expression),
+    comprehension_if: $ => seq('if', $._expression),
     index_expression: $ => prec.left(9, seq($._expression, group($, '[', ']', $._expression))),
     slice_expression: $ => prec.left(9, seq($._expression, '[', soft($), optional(field('start', $._expression)), soft($), ':', soft($), optional(field('end', $._expression)), soft($), ']')),
     field_expression: $ => prec.left(9, seq($._expression, '.', field('field', $.identifier))),

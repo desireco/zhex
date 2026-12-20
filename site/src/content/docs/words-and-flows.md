@@ -33,7 +33,7 @@ print(character-count("hello"))
 print(identity(7))
 ```
 
-This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)). An `if`, `match`, or `flow` can produce a value, and a `collect` block builds a list as a word's final expression. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
+This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)). An `if`, `match`, or `flow` can produce a value, and a `collect` block or comprehension `[element for ...]` builds a list as a word's final expression. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
 
 A contiguous block of `##` comments directly above a `word` or `const` declaration attaches as its doc (see [syntax](syntax.html)); for words, `words` prints it indented four spaces beneath the signature:
 
@@ -107,7 +107,7 @@ print(normalized)
 print(selection)
 ```
 
-This prints `ada` and `updated`. These are whole right-hand-side blocks; they do not become general nested expressions or arguments to calls. `collect` follows the same rule: it cannot be nested in a call or another expression, and a `collect` inside a collect entry is rejected.
+This prints `ada` and `updated`. These are whole right-hand-side blocks; they do not become general nested expressions or arguments to calls. `collect` follows the same rule: it cannot be nested in a call or another expression, and a `collect` inside a collect entry is rejected. A comprehension `[element for x in xs if p]` is an ordinary expression instead — it can be a binding right-hand side, call argument, word tail, operator operand, or nested inside another comprehension or list literal — and lowers to the same `collect` semantics; see [comprehensions](collections.html#comprehensions).
 
 Definitions are top-level. Words may call later definitions in the same file, and a word may call itself recursively. Recursive execution has a depth limit of 256. Words do not capture top-level local values, so values a word needs must be passed as parameters.
 

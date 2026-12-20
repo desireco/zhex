@@ -53,6 +53,22 @@ print(list.length(out))
 	}
 }
 
+func TestWatComprehensionLowersToCollectOps(t *testing.T) {
+	wat := watOf(t, `
+let rows = [[1, 2], [3]]
+let out = [...row for row in rows if list.length(row) > 0]
+print(list.length(out))
+`)
+	for _, want := range []string{
+		"call $zhex_list_new_i64",
+		"call $zhex_list_splice_i64",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 // ---------------------------------------------------------------- literals
 
 func TestWatLiteralsAndArithmetic(t *testing.T) {

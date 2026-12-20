@@ -1047,23 +1047,86 @@ func (p *parser) parseCollectIfFrom(t token) *collectEntry {
 	return entry
 }
 
-func (p *parser) parseCollectFor() *collectEntry {
+type forHeader struct {
+	pos        position
+	name       string
+	secondName string
+	expr       *expression
+}
+
+func (p *parser) parseForHeader() forHeader {
 	t := p.require("for")
-	entry := &collectEntry{kind: "for", pos: t.pos}
-	entry.name = p.name().text
+	h := forHeader{pos: t.pos}
+	h.name = p.name().text
 	if p.accept(",") {
-		entry.secondName = p.name().text
+		h.secondName = p.name().text
 	}
 	p.require("in")
-	if entry.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
+	if h.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
 		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
 	}
-	if entry.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
+	if h.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
 		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
 	}
-	entry.expr = p.expression(0)
-	entry.body = p.collectIndentedBlock(t.pos)
+	h.expr = p.expression(0)
+	return h
+}
+
+func (p *parser) parseCollectFor() *collectEntry {
+	h := p.parseForHeader()
+	entry := &collectEntry{
+		kind: "for", pos: h.pos, name: h.name,
+		secondName: h.secondName, expr: h.expr,
+	}
+	entry.body = p.collectIndentedBlock(h.pos)
 	return entry
+}
+
+func (p *parser) parseComprehension(start position, first *expression, splice bool) *expression {
+	type clause struct {
+		kind             string
+		pos              position
+		name, secondName string
+		expr             *expression
+	}
+	var clauses []clause
+	for p.at("for") {
+		h := p.parseForHeader()
+		clauses = append(clauses, clause{
+			kind: "for", pos: h.pos, name: h.name,
+			secondName: h.secondName, expr: h.expr,
+		})
+		if p.depth+len(clauses) > 256 {
+			panic(errorAt(start, CodeNestingLimit, "syntax nesting limit exceeded"))
+		}
+		for p.at("if") {
+			it := p.require("if")
+			clauses = append(clauses, clause{kind: "if", pos: it.pos, expr: p.expression(0)})
+			if p.depth+len(clauses) > 256 {
+				panic(errorAt(start, CodeNestingLimit, "syntax nesting limit exceeded"))
+			}
+		}
+	}
+	x := &expression{kind: "collect", pos: start, comprehension: true}
+	x.end = p.require("]").end
+	kind := "expression"
+	if splice {
+		kind = "splice"
+	}
+	body := []*collectEntry{{kind: kind, pos: first.pos, expr: first}}
+	for i := len(clauses) - 1; i >= 0; i-- {
+		c := clauses[i]
+		if c.kind == "if" {
+			body = []*collectEntry{{kind: "if", pos: c.pos, expr: c.expr, body: body}}
+			continue
+		}
+		body = []*collectEntry{{
+			kind: "for", pos: c.pos, name: c.name,
+			secondName: c.secondName, expr: c.expr, body: body,
+		}}
+	}
+	x.entries = body
+	return p.checkDepth(x)
 }
 
 // parseCollectValue parses one entry expression and reports whether it
@@ -1298,18 +1361,35 @@ func (p *parser) primary() *expression {
 		return p.checkDepth(x)
 	}
 	if p.accept("[") {
-		x := &expression{kind: "list", pos: t.pos}
-		if !p.at("]") {
-			for {
-				x.args = append(x.args, p.expression(0))
-				if !p.accept(",") {
-					break
-				}
-				// A trailing comma before the closer is allowed. #311
-				if p.at("]") {
-					break
-				}
+		if p.at("]") {
+			end := p.take()
+			return &expression{kind: "list", pos: t.pos, end: end.end}
+		}
+		var first *expression
+		splice := false
+		if p.at("...") {
+			dots := p.take()
+			if p.at("]") || p.at("for") {
+				panic(errorAt(dots.pos, CodeExpectedExpression, `expected an expression, found "..."`))
 			}
+			first = p.expression(0)
+			if !p.at("for") {
+				panic(errorAt(dots.pos, CodeExpectedExpression, `expected an expression, found "..."`))
+			}
+			splice = true
+		} else {
+			first = p.expression(0)
+		}
+		if p.at("for") {
+			return p.parseComprehension(t.pos, first, splice)
+		}
+		x := &expression{kind: "list", pos: t.pos, args: []*expression{first}}
+		for p.accept(",") {
+			// A trailing comma before the closer is allowed. #311
+			if p.at("]") {
+				break
+			}
+			x.args = append(x.args, p.expression(0))
 		}
 		x.end = p.require("]").end
 		return x

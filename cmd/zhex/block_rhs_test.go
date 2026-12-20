@@ -24,3 +24,12 @@ func TestReplBlockValuesAndMatchContinuation(t *testing.T) {
 		t.Fatalf("exit %d stdout %q stderr %q", status, out.String(), diagnostics.String())
 	}
 }
+
+func TestReplComprehensionEntry(t *testing.T) {
+	source := "let ys = [x * 2 for x in [1, 2, 3]]\nprint(list.length(ys))\n"
+	var out, diagnostics bytes.Buffer
+	if status := run([]string{"repl"}, strings.NewReader(source), &out, &diagnostics); status != 0 ||
+		diagnostics.Len() != 0 || !strings.Contains(out.String(), "3\n") {
+		t.Fatalf("exit %d stdout %q stderr %q", status, out.String(), diagnostics.String())
+	}
+}

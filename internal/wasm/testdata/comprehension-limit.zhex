@@ -1,0 +1,6 @@
+let big: List<Int> = list.new()
+for n in range(0, 500001)
+    list.append(big, n)
+print("before")
+let out = [...big for x in [1, 2]]
+print("after")

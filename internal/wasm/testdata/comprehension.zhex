@@ -1,0 +1,31 @@
+let ys = [x * 10 + y for x in [1, 2, 3] if x > 1 for y in [4, 5] if y > 4]
+print(list.length(ys))
+print(ys[0])
+print(ys[1])
+let rows = [[1, 2], [3]]
+let flat = [...row for row in rows]
+print(list.length(flat))
+print(flat[0])
+print(flat[2])
+let grid: Array<Int> = array.new([2, 2], 0)
+grid[0, 1] = 5
+grid[1, 0] = 7
+let coords = [c[0] * 10 + c[1] for c, v in grid if v > 0]
+print(coords[0])
+print(coords[1])
+let m: Map<Int, String> = {2: "b", 1: "a"}
+let labels = [int.to-string(k) + ":" + v for k, v in m if k > 0]
+print(labels[0])
+print(labels[1])
+let doubled = [[x * 2 for x in row] for row in [[1, 2], [3]]]
+print(doubled[0][1])
+print(doubled[1][0])
+word parse-all(raw: List<String>)
+    [text.to-int(s) try for s in raw]
+let nums = parse-all(["1", "2"]) try
+print(nums[1])
+let failed = parse-all(["1", "x"])
+let fallback = failed catch problem
+    let empty: List<Int> = list.new()
+    empty
+print(list.length(fallback))

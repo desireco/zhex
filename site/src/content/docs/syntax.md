@@ -28,7 +28,7 @@ print(list.length(
 print(map.length(scores))
 ```
 
-This prints `2` and `2`. The delimiter may wrap call arguments, collection elements, and indexed expressions. A blank or comment line inside an open delimiter is still part of the expression. A trailing comma after the final item is allowed, so multiline lists and arguments diff cleanly. Angle brackets in a type such as `List<Int>` do not open a multiline expression.
+This prints `2` and `2`. The delimiter may wrap call arguments, collection elements, comprehension clauses, and indexed expressions. A blank or comment line inside an open delimiter is still part of the expression. A trailing comma after the final item is allowed, so multiline lists and arguments diff cleanly. Angle brackets in a type such as `List<Int>` do not open a multiline expression.
 
 Blank lines are ignored. A `#` starts a comment through the end of that line:
 
@@ -39,7 +39,7 @@ let line = read-line("Count: ") try
 
 A `##` comment block directly above a `word` or `const` declaration is that declaration's doc (for words, shown by `words` beneath the signature). The `##` lines must start at column 1 and be contiguous; one optional space after `##` is stripped from each line. A blank line or a plain `#` comment between the block and the declaration leaves them plain comments, and `##` anywhere else — including indented inside a word body — stays a plain comment too. `###` reads as `##` plus the text `#…`. See [words and flows](words-and-flows.html) and [values and operators](values.html#module-constants).
 
-The parser limits syntax nesting and expression-tree depth to 256 so excessively deep source becomes a language diagnostic.
+The parser limits syntax nesting and expression-tree depth to 256 so excessively deep source becomes a language diagnostic; comprehension clause nesting counts against the same limit and fails `nesting-limit`.
 
 ## Names
 
@@ -49,7 +49,7 @@ That means spacing can change how a line is read: `a-b` is a name, while `a - b`
 
 A dot qualifies an operation or constant by its owner, as in `text.reverse`, `math.gcd`, or `math.pi`. The dot is not general punctuation for other names. A leading underscore on a module word, type, or constant makes it private to its module; see [modules](modules.html).
 
-Keywords such as `word`, `let`, `var`, `const`, `if`, `for`, `flow`, `with`, `try`, `and`, `or`, `not`, and `collect` cannot be used as binding or word names. `use` is also reserved and only allowed at file top level.
+Keywords such as `word`, `let`, `var`, `const`, `if`, `for`, `flow`, `with`, `try`, `and`, `or`, `not`, and `collect` cannot be used as binding or word names. `use` is also reserved and only allowed at file top level. Comprehension syntax uses those existing `for`/`if` keywords and the existing `...` splice token; it adds no keywords.
 
 ## Strings
 
@@ -64,7 +64,7 @@ Zhex does not join arbitrary adjacent source lines into one expression. Only an 
 
 ## Expression shape
 
-Expressions include literals, names, calls, unary operators, and binary operators. `if`, `match`, and `flow` are block forms; each can be used as the entire right-hand side of a `let`, `var`, or assignment, with its final value supplying the result, and a `with` continuation under the seed line composes the same way. They are not general nested expressions or call arguments. `collect` is also a whole right-hand-side block (and a word tail or REPL entry) that builds a fresh list from indented entries, including `...expr` splices; `...` is a collect entry prefix, not a general operator, and nested `collect` is rejected. See [lists and arrays](collections.html#construct-with-collect). A flow may also be written on one line with `|>` separators, standing in the same places as well as after `return`, as a parenthesized call or record argument, inside grouping parentheses `(x |> step)`, and on step lines inside a `flow` or `with` block; see [words and flows](words-and-flows.html). `while condition` is a statement of type `Unit` and never a value; see [control flow](control-flow.html). Word calls may use parentheses (`greet("Ada")`) or the comma-separated short form (`greet "Ada"`) at complete expression boundaries; nested calls and ambiguous arguments keep parentheses. `try` is postfix: `read-line("Name: ") try`. See [calls and defaults](calls.html) for the call rules.
+Expressions include literals, names, calls, unary operators, and binary operators. List comprehensions `[element for x in xs if p]` are general expressions in list-literal position — an expression or `...expr` splice element with one or more `for` clauses and optional `if` filters, allowed to nest and to appear anywhere a list literal can, including nested comprehensions, call arguments, and `collect` entries. They lower to `collect` semantics; `[]` remains the empty list literal needing an expected `List<T>`, and `[...xs]` without a `for` clause is a syntax error. See [comprehensions](collections.html#comprehensions). `if`, `match`, and `flow` are block forms; each can be used as the entire right-hand side of a `let`, `var`, or assignment, with its final value supplying the result, and a `with` continuation under the seed line composes the same way. They are not general nested expressions or call arguments. `collect` is also a whole right-hand-side block (and a word tail or REPL entry) that builds a fresh list from indented entries, including `...expr` splices; `...` is a collect entry prefix or comprehension element prefix, not a general operator, and nested `collect` is rejected. See [lists and arrays](collections.html#construct-with-collect). A flow may also be written on one line with `|>` separators, standing in the same places as well as after `return`, as a parenthesized call or record argument, inside grouping parentheses `(x |> step)`, and on step lines inside a `flow` or `with` block; see [words and flows](words-and-flows.html). `while condition` is a statement of type `Unit` and never a value; see [control flow](control-flow.html). Word calls may use parentheses (`greet("Ada")`) or the comma-separated short form (`greet "Ada"`) at complete expression boundaries; nested calls and ambiguous arguments keep parentheses. `try` is postfix: `read-line("Name: ") try`. See [calls and defaults](calls.html) for the call rules.
 
 Here is the operator precedence from lowest to highest:
 
