@@ -149,6 +149,6 @@ These are directions to explore. Their order and implementation remain open, and
 - Language design: compare a block-local operand stack with named bindings using the Markdown table-of-contents example (#265).
 - Rich values: generic records and words, and user-defined error types with readable operations and formatting.
 - Application libraries: grow through small CLI, HTML-processing, web-server, game, and database experiments.
-- Development tools: published editor packages as the syntax settles (#9).
+- Development tools: published editor packages as the syntax settles (#9) — the manual, owner-dispatched publish workflow and the `just editors-version` bump helper are in place; the stores go live when the owner first runs it.
 - Development insight: record-and-replay runs, debug-adapter support, and agent tools, so people and AI agents can see and debug what a program is doing (see docs/diagnostics-plan.md).
 - Module growth: exposure lists, import renames, subfolder paths, and computed module constants calling words, composing on the simple use-and-underscore design when each earns its place.
