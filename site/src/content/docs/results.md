@@ -145,8 +145,12 @@ These built-in operations return a `Result` directly:
 | `text.to-int(text)` | `Result<Int, Error>` | Input is not a signed 128-bit decimal integer. |
 | `console.arg(i)` | `Result<String, Error>` | Argument index is outside the supplied arguments. |
 | `file.read(path)` | `Result<String, Error>` | File cannot be opened or is invalid UTF-8. |
+| `file.read-bytes(path, max-bytes = 67_108_864)` | `Result<Bytes, Error>` | File cannot be opened, a `max-bytes` outside `0..67_108_864` or a file over the bound (`file-read` reasons `invalid-argument`/`too-large`), or the read fails (`read-failed`); never invalid UTF-8. |
+| `file.read-lossy(path)` | `Result<String, Error>` | File cannot be opened or the read fails; never invalid UTF-8 — invalid sequences become U+FFFD. |
 | `file.open(path)` | `Result<File, Error>` | File cannot be opened. |
-| `file.read-line(file)` | `Result<String, Error>` | End of file, closed file, or read failure. |
+| `file.open-bytes(path)` | `Result<File, Error>` | File cannot be opened. |
+| `file.read-line(file)` | `Result<String, Error>` | End of file, closed file, wrong mode (a byte-mode handle), or read failure. |
+| `file.read-chunk(file, max-bytes = 65_536)` | `Result<Option<Bytes>, Error>` | A `max-bytes` outside `1..16_777_216` (`file-read` `invalid-argument`), a closed file, a wrong-mode (line-mode) handle, or a read failure; end of file is `Option.None`, not a failure. |
 | `file.write(contents, path, append = false)` | `Result<Unit, Error>` | The path cannot be opened for writing, the write fails, or closing fails; a partial or truncated file may remain. |
 | `file.set-mode(path, mode)` | `Result<Unit, Error>` | Mode outside `0..0o777` (`file-mode` `invalid-argument`, rejected before the syscall), or the chmod fails (`not-found`, `permission-denied`, or `other`). |
 | `file.write-private(contents, path)` | `Result<Unit, Error>` | The path cannot be opened for writing (`file-write`, phase `open`), the write fails, or closing fails; the file is created at `0o600` and chmodded `0o600`. |

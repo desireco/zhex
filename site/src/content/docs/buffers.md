@@ -95,3 +95,5 @@ Names refer to the same buffer value; binding it with `let` does not make a copy
 Every growing operation (`append`, `append-bytes`, `add-line`, `set-line`) checks the resulting byte length against the 64 MiB safety cap before allocating and fails with `bytes-limit` (`buffer exceeds 64 MiB limit`) without changing the buffer; `set-line` reports it inside its `Result`. `to-bytes` and `to-text-lossy` are never capped on their output.
 
 For whole-file input as text, see [file operations](files.html). For line and word counts over a string, see [text operations](text.html).
+
+To stream a large binary file in bounded memory, open it in byte mode with `file.open-bytes` and append each `file.read-chunk` result into a buffer with `buffer.append-bytes`, snapshotting once with `buffer.to-bytes`; see [chunked byte reads](files.html#chunked-byte-reads).
