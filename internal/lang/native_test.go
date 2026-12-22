@@ -401,3 +401,32 @@ defer buffer.append(b, "last")
 		t.Errorf("BufferAppend emissions = %d, want 3 (call, partial, defer)", strings.Count(goSource, "zhexrt.BufferAppend("))
 	}
 }
+
+// TestNativeProcessEmission pins the #333 process seam's Go surface: env.all
+// snapshots through zhexrt.EnvAll, proc.open-url and proc.run route to the
+// shared runtime with the active cancellation, and both Results carry the
+// operation name.
+func TestNativeProcessEmission(t *testing.T) {
+	src := `let m = env.all()
+let u = proc.open-url("https://example.com") try
+let r = proc.run(["true"], ".", 1000, "", 1000, false, true, m) try
+print(int.to-string(map.length(m)))
+`
+	goSrc, err := compileNative(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.EnvAll()",
+		"zhexrt.ProcOpenURL(",
+		"zhexrt.ProcRunActive(",
+		`zhexrt.WithOperation(`,
+	} {
+		if !strings.Contains(goSrc, want) {
+			t.Fatalf("emission lacks %q:\n%s", want, goSrc)
+		}
+	}
+	if n := strings.Count(goSrc, "zhexrt.WithOperation("); n != 2 {
+		t.Fatalf("emission wraps %d Results, want the two proc words:\n%s", n, goSrc)
+	}
+}

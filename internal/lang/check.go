@@ -87,7 +87,8 @@ var hostWords = []string{
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
 	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
-	"env.get", "env.load",
+	"env.get", "env.load", "env.all",
+	"proc.run", "proc.open-url",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 
@@ -191,7 +192,7 @@ func (c *checker) unknownNameHint(name string, names []string) string {
 	}
 	if HostWord(name) && name != "print" && name != "range" && name != "file.stream" {
 		args := "..."
-		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "instant.now" || name == "random.uuid" {
+		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "env.all" || name == "instant.now" || name == "random.uuid" {
 			args = ""
 		}
 		return fmt.Sprintf("call %s(%s)", name, args)
@@ -229,7 +230,7 @@ func (m *module) key() string {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "encoding", "hash", "random", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "encoding", "hash", "random", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal", "proc"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
@@ -3303,6 +3304,14 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "env.load":
 			params = []valueType{stringType}
 			result = valueTypeResultUnitError
+		case "env.all":
+			result = valueType("Map<String, String>")
+		case "proc.open-url":
+			params = []valueType{stringType}
+			result = valueTypeResultUnitError
+		case "proc.run":
+			params = []valueType{valueType("List<String>"), stringType, intType, stringType, intType, boolType, boolType, valueType("Map<String, String>")}
+			result = valueType("Result<Json, Error>")
 		case "check.equal", "check.not-equal":
 			if len(args) < 2 || len(args) > 3 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 to 3 arguments, found %d", x.text, len(args)), x)

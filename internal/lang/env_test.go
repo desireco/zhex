@@ -210,3 +210,56 @@ func TestEnvPartials(t *testing.T) {
 		t.Fatalf("got %q, want %q", out, want)
 	}
 }
+
+// TestEnvAllReturnsFreshSnapshotAndSeesEnvLoad pins env.all (#333): a fresh
+// insertion-ordered Map snapshot of the process environment, sorted by key,
+// with set-but-empty present and unset absent, mutation isolation from the
+// environment, visibility of env.load changes, and totality (no Result).
+func TestEnvAllReturnsFreshSnapshotAndSeesEnvLoad(t *testing.T) {
+	t.Setenv("ZHEX_TEST_ENV_ALL_Z", "z")
+	t.Setenv("ZHEX_TEST_ENV_ALL_A", "")
+	show := `word show(name: String) -> String
+    match env.all()[name]
+        case Option.Some(value)
+            name + "=" + value
+        case Option.None
+            name + "=<none>"
+
+`
+	out, err := runFile(t, show+
+		"print(show(\"ZHEX_TEST_ENV_ALL_Z\"))\n"+
+		"print(show(\"ZHEX_TEST_ENV_ALL_A\"))\n"+
+		"print(show(\"ZHEX_TEST_ENV_ALL_MISSING_7C31\"))\n"+
+		"let keys = map.keys(env.all())\n"+
+		"print(text.join(keys, \",\") == text.join(list.sort(keys), \",\"))\n"+
+		"let snapshot = env.all()\n"+
+		"let mutated = map.put(snapshot, \"ZHEX_TEST_ENV_ALL_A\", \"changed\")\n"+
+		"print(show(\"ZHEX_TEST_ENV_ALL_A\"))\n")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ZHEX_TEST_ENV_ALL_Z=z\n" +
+		"ZHEX_TEST_ENV_ALL_A=\n" +
+		"ZHEX_TEST_ENV_ALL_MISSING_7C31=<none>\n" +
+		"true\n" +
+		"ZHEX_TEST_ENV_ALL_A=\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	// env.load writes the process environment, and a later env.all sees it
+	trackEnv(t, "ZHEX_TEST_ENV_ALL_LOADED")
+	path := envFixture(t, "ZHEX_TEST_ENV_ALL_LOADED=from-file\n")
+	out, err = runFile(t, "env.load(\""+path+"\") try\n"+show+
+		"print(show(\"ZHEX_TEST_ENV_ALL_LOADED\"))\n")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := "ZHEX_TEST_ENV_ALL_LOADED=from-file\n"; out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	// env.all is total: it has no Result form
+	_, err = runFile(t, "print(env.all() try)\n")
+	if err == nil || !strings.Contains(err.Error(), "try requires a Result, found Map<String, String>") {
+		t.Fatalf("try on env.all = %v", err)
+	}
+}

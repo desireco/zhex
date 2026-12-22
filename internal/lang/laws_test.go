@@ -576,3 +576,44 @@ word grabs(n: Int) -> Int
 		t.Fatalf("good export = %q, error = %v", good, err)
 	}
 }
+
+// TestLawsRejectsProcessAndEnvAllHostWords (#333) pins the Laws fence
+// classification: the process seam and the environment snapshot are pure
+// runtime/host surface, so a law that reaches one refuses export with a
+// positioned unsupported-code diagnostic — the value type has no model.
+func TestLawsRejectsProcessAndEnvAllHostWords(t *testing.T) {
+	const entry = `use dependency
+
+word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    n >= 0
+`
+	for _, tc := range []struct {
+		name, dependency, want string
+	}{
+		{"env.all", "word target(n: Int) -> Int\n    let snapshot = env.all()\n    1\n", "laws: expression type Map<String, String>"},
+		{"proc.open-url", "word target(n: Int) -> Int\n    proc.open-url(\"https://example.com\") try\n    n\n", "laws: expression type Unit"},
+		{"proc.run", "word target(n: Int) -> Int\n    let r = proc.run([\"true\"], \".\", 1000, \"\", 1000, false, true, {\"A\": \"1\"}) try\n    n\n", "laws: expression type Json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := CompileModules("law.zhex", entry, func(name string) (ModuleSource, bool) {
+				return ModuleSource{Path: "dependency.zhex", Source: tc.dependency}, name == "dependency"
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "dependency.target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil {
+				t.Fatalf("export = %q, error = %v, want a fence", out, err)
+			}
+			if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "dependency.zhex:2:") {
+				t.Fatalf("fence error = %v, want %q positioned in the dependency", err, tc.want)
+			}
+			if code, _ := codeOf(t, err); code != "unsupported-code" {
+				t.Fatalf("code = %s, want unsupported-code", code)
+			}
+		})
+	}
+}

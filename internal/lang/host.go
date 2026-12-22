@@ -1010,6 +1010,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
 	case "console.args-count":
 		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
+	case "env.all", "proc.open-url", "proc.run":
+		return r.processBuiltin(x, args)
 	case "env.get":
 		if text, ok := os.LookupEnv(args[0].text); ok {
 			return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: text}}}}, nil
