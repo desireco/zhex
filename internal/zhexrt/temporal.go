@@ -202,6 +202,65 @@ func DurationToMilliseconds(d Duration) Int {
 	return I64(time.Duration(d).Milliseconds())
 }
 
+// The widest whole milliseconds a Duration can hold: the signed 64-bit
+// nanosecond range divided by 1_000_000, truncated toward zero.
+const (
+	minDurationMillis int64 = math.MinInt64 / 1_000_000
+	maxDurationMillis int64 = math.MaxInt64 / 1_000_000
+)
+
+// DurationFromMilliseconds is duration.from-milliseconds: ms * 1_000_000
+// nanoseconds. The range is checked before the multiplication, so the
+// product can never overflow; an ms outside
+// [-9223372036854, 9223372036854] (or beyond int64) fails temporal-range
+// with the duration.new message.
+func DurationFromMilliseconds(pos Pos, ms Int) Duration {
+	if !ms.Fits64() || ms.AsInt64() < minDurationMillis || ms.AsInt64() > maxDurationMillis {
+		panic(temporalError(pos, "temporal-range", "duration.from-milliseconds", "duration is outside the supported range", nil))
+	}
+	return Duration(ms.AsInt64() * 1_000_000)
+}
+
+// DurationSleep is duration.sleep. A pending cancellation is consumed first,
+// for every d, and fails with the cataloged cancelled error for
+// duration.sleep. A non-positive d then returns Ok(Unit) at once. A positive
+// d blocks on a timer until it fires (Ok) or the cancellation wakes it
+// (Err); the timer is stopped on early exit, and the wake consumes the
+// cancellation so a later turn can be cancelled again. A timer that fires
+// leaves a late signal pending for the next interruptible call. A nil cancel
+// blocks plainly with time.Sleep. Both waits use Go's monotonic clock.
+func DurationSleep(pos Pos, d Duration, cancel *Cancel) Result[Unit] {
+	if cancel.Pending() {
+		cancel.Consume()
+		return CancelledResult[Unit](pos, "duration.sleep")
+	}
+	if d <= 0 {
+		return Ok(Unit{})
+	}
+	if cancel == nil {
+		time.Sleep(time.Duration(d))
+		return Ok(Unit{})
+	}
+	wait := cancel.Wait()
+	timer := time.NewTimer(time.Duration(d))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return Ok(Unit{})
+	case <-wait:
+		if cancel.Consume() {
+			return CancelledResult[Unit](pos, "duration.sleep")
+		}
+		return Ok(Unit{})
+	}
+}
+
+// DurationSleepActive is DurationSleep against the cancellation installed by
+// Run for compiled native programs; with none installed it sleeps plainly.
+func DurationSleepActive(pos Pos, d Duration) Result[Unit] {
+	return DurationSleep(pos, d, activeCancel)
+}
+
 // InstantNow is instant.now: the only impure temporal word.
 func InstantNow() Instant { return Instant(time.Now().UTC()) }
 

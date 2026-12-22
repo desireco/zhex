@@ -466,4 +466,93 @@ func TestTemporalErrorsCarryOperationCodeMessageDetails(t *testing.T) {
 	checkTemporalResultError(t, DurationParse(temporalPos, "bad"), "duration-parse", "duration.parse", "invalid duration")
 	checkTemporalResultError(t, InstantParse(temporalPos, "bad"), "instant-parse", "instant.parse", "invalid instant")
 	checkTemporalResultError(t, TimeZoneLoad(temporalPos, ""), "timezone-load", "timezone.load", "invalid time zone")
+	checkTemporalError(t, temporalPanic(func() { DurationFromMilliseconds(temporalPos, Max) }), "temporal-range", "duration.from-milliseconds", "duration is outside the supported range", nil)
+}
+
+// durationFromMs builds an Int from a signed 128-bit (high, low) pair.
+func durationFromMs(hi int64, lo uint64) Int { return Int{Lo: lo, Hi: hi} }
+
+func TestTemporalDurationFromMillisecondsBoundsAndRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		ms   int64
+		want string
+	}{
+		{0, "0s"},
+		{1, "1ms"},
+		{-1, "-1ms"},
+		{250, "250ms"},
+		{1500, "1.5s"},
+		{math.MinInt64 / 1_000_000, "-2562047h47m16.854s"},
+		{math.MaxInt64 / 1_000_000, "2562047h47m16.854s"},
+	} {
+		d := DurationFromMilliseconds(temporalPos, I64(tc.ms))
+		if int64(d) != tc.ms*1_000_000 {
+			t.Errorf("duration.from-milliseconds(%d) = %d ns, want %d", tc.ms, int64(d), tc.ms*1_000_000)
+		}
+		if got := DurationToString(d); got != tc.want {
+			t.Errorf("duration.from-milliseconds(%d) renders %q, want %q", tc.ms, got, tc.want)
+		}
+		// the round-trip law: to-milliseconds(from-milliseconds(ms)) == ms
+		if got := DurationToMilliseconds(d); got != I64(tc.ms) {
+			t.Errorf("to-milliseconds(from-milliseconds(%d)) = %s, want %d", tc.ms, Str(got), tc.ms)
+		}
+		// equivalence with duration.new over the same nanosecond count
+		if DurationNew(temporalPos, I64(tc.ms*1_000_000)) != d {
+			t.Errorf("duration.from-milliseconds(%d) differs from duration.new(%d)", tc.ms, tc.ms*1_000_000)
+		}
+	}
+	if minDurationMillis != math.MinInt64/1_000_000 || maxDurationMillis != math.MaxInt64/1_000_000 {
+		t.Fatalf("millisecond bounds = %d..%d, want %d..%d", minDurationMillis, maxDurationMillis, math.MinInt64/1_000_000, math.MaxInt64/1_000_000)
+	}
+	if minDurationMillis != -9223372036854 || maxDurationMillis != 9223372036854 {
+		t.Fatalf("millisecond bounds = %d..%d, want -9223372036854..9223372036854", minDurationMillis, maxDurationMillis)
+	}
+	// the boundary products fit int64 exactly
+	if int64(DurationFromMilliseconds(temporalPos, I64(maxDurationMillis))) != math.MaxInt64-775807 {
+		t.Fatalf("max product = %d, want %d", int64(DurationFromMilliseconds(temporalPos, I64(maxDurationMillis))), math.MaxInt64-775807)
+	}
+	if int64(DurationFromMilliseconds(temporalPos, I64(minDurationMillis))) != math.MinInt64+775808 {
+		t.Fatalf("min product = %d, want %d", int64(DurationFromMilliseconds(temporalPos, I64(minDurationMillis))), math.MinInt64+775808)
+	}
+	// a whole-millisecond Duration round-trips back through the constructor
+	for _, ns := range []int64{0, 1_000_000, -1_000_000, 250_000_000, math.MaxInt64 / 1_000_000 * 1_000_000} {
+		back := DurationFromMilliseconds(temporalPos, DurationToMilliseconds(Duration(ns)))
+		if back != Duration(ns) {
+			t.Errorf("from-milliseconds(to-milliseconds(%d)) = %d, want %d", ns, int64(back), ns)
+		}
+	}
+	// a Duration with sub-millisecond precision truncates toward zero first:
+	// -1.5 ms reads back as -1 ms, and from-milliseconds(-1) is -1 ms
+	if got := DurationToMilliseconds(Duration(-1_500_000)); got != I64(-1) {
+		t.Errorf("negative truncation = %s, want -1", Str(got))
+	}
+	if got := DurationFromMilliseconds(temporalPos, DurationToMilliseconds(Duration(-1_500_000))); got != Duration(-1_000_000) {
+		t.Errorf("from-milliseconds of a truncated value = %d ns, want -1000000", int64(got))
+	}
+}
+
+func TestTemporalDurationFromMillisecondsFailureShape(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ms   Int
+	}{
+		{"one past max", I64(9223372036855)},
+		{"one past min", I64(-9223372036855)},
+		{"int64 max", I64(math.MaxInt64)},
+		{"int64 min", I64(math.MinInt64)},
+		{"wide positive", durationFromMs(0, uint64(1)<<63)},
+		{"wide negative", Max},
+		{"wide max", Int{Lo: ^uint64(0), Hi: math.MaxInt64}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := temporalPanic(func() { DurationFromMilliseconds(temporalPos, tc.ms) })
+			checkTemporalError(t, err, "temporal-range", "duration.from-milliseconds", "duration is outside the supported range", nil)
+		})
+	}
+	// the boundaries themselves are accepted on both sides
+	for _, ms := range []int64{-9223372036854, 9223372036854} {
+		if d := DurationFromMilliseconds(temporalPos, I64(ms)); d != Duration(ms*1_000_000) {
+			t.Errorf("boundary %d rejected or wrong: %d", ms, int64(d))
+		}
+	}
 }
