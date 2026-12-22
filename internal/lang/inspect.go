@@ -468,6 +468,36 @@ func (f *FileInfo) hoverInStmt(s *statement, line, col int) (HoverInfo, bool) {
 	if s == nil {
 		return HoverInfo{}, false
 	}
+	if s.kind == "let-pattern" {
+		for i := range s.pattern {
+			entry := &s.pattern[i]
+			if entry.binding == nil {
+				continue
+			}
+			if entry.bindingPos.line == line {
+				if start, end, ok := f.findNameOnLine(line, entry.bindingPos.column, entry.name); ok && col >= start && col < end {
+					return HoverInfo{
+						Contents:    formatBindingHover(entry.binding),
+						StartLine:   line,
+						StartColumn: start,
+						EndLine:     line,
+						EndColumn:   end,
+					}, true
+				}
+			}
+			if entry.fieldPos.line == line && entry.name != entry.field {
+				if start, end, ok := f.findNameOnLine(line, entry.fieldPos.column, entry.field); ok && col >= start && col < end {
+					return HoverInfo{
+						Contents:    fmt.Sprintf("```zhex\n%s: %s\n```", entry.field, entry.binding.typ),
+						StartLine:   line,
+						StartColumn: start,
+						EndLine:     line,
+						EndColumn:   end,
+					}, true
+				}
+			}
+		}
+	}
 	// Check binding name on let/var/assign/for statements.
 	if s.binding != nil && s.pos.line == line && s.name != "" {
 		if start, end, ok := f.findNameOnLine(line, s.pos.column, s.name); ok && col >= start && col < end {
@@ -584,8 +614,27 @@ func (f *FileInfo) hoverInExpr(x *expression, line, col int) (HoverInfo, bool) {
 				}, true
 			}
 		}
+	case "inline-record":
+		if posContains(x.pos, x.end, line, col) && x.typ != "" {
+			return HoverInfo{
+				Contents:    fmt.Sprintf("```zhex\n%s\n```", x.typ),
+				StartLine:   x.pos.line,
+				StartColumn: x.pos.column,
+				EndLine:     x.end.line,
+				EndColumn:   x.end.column,
+			}, true
+		}
 	case "name":
 		if posContains(x.pos, x.end, line, col) {
+			if len(x.fields) > 0 && x.typ != "" {
+				return HoverInfo{
+					Contents:    fmt.Sprintf("```zhex\n%s: %s\n```", x.text, x.typ),
+					StartLine:   x.pos.line,
+					StartColumn: x.pos.column,
+					EndLine:     x.end.line,
+					EndColumn:   x.end.column,
+				}, true
+			}
 			if content, ok := f.hoverForExpr(x); ok {
 				return HoverInfo{
 					Contents:    content,
@@ -805,6 +854,16 @@ func (f *FileInfo) defInStmt(s *statement, line, col int) (LocationInfo, bool) {
 			return locOf(s.binding.pos, s.binding.name), true
 		}
 	}
+	if s.kind == "let-pattern" {
+		for i := range s.pattern {
+			entry := &s.pattern[i]
+			if entry.binding != nil && entry.bindingPos.line == line {
+				if start, end, ok := f.findNameOnLine(line, entry.bindingPos.column, entry.name); ok && col >= start && col < end {
+					return locOf(entry.bindingPos, entry.name), true
+				}
+			}
+		}
+	}
 	if s.expr != nil {
 		if loc, ok := f.defInExpr(s.expr, line, col); ok {
 			return loc, true
@@ -990,7 +1049,7 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 		return nil
 	}
 	if ns, part, hasDot := strings.Cut(prefix, "."); hasDot {
-		return f.dotCompletions(ns, part)
+		return f.dotCompletions(ns, part, line)
 	}
 	seen := make(map[string]bool)
 	var items []CompletionItemInfo
@@ -1075,7 +1134,7 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 	return items
 }
 
-func (f *FileInfo) dotCompletions(ns, part string) []CompletionItemInfo {
+func (f *FileInfo) dotCompletions(ns, part string, line int) []CompletionItemInfo {
 	seen := make(map[string]bool)
 	var items []CompletionItemInfo
 	add := func(item CompletionItemInfo) {
@@ -1161,10 +1220,89 @@ func (f *FileInfo) dotCompletions(ns, part string) []CompletionItemInfo {
 		})
 	}
 
+	// 3. Fields of a local binding receiver (inline named record or nominal
+	// record), including nested paths like outer.inner.
+	if fields, ok := f.receiverFieldsAt(ns, line); ok {
+		for _, field := range fields {
+			add(CompletionItemInfo{
+				Label:  field.name,
+				Kind:   "field",
+				Detail: string(field.typ),
+			})
+		}
+	}
+
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].Label < items[j].Label
 	})
 	return items
+}
+
+// receiverFieldsAt resolves a dotted receiver expression rooted at a local
+// binding in scope at line to the record fields it exposes.
+func (f *FileInfo) receiverFieldsAt(ns string, line int) ([]parameter, bool) {
+	parts := strings.Split(ns, ".")
+	if len(parts) == 0 {
+		return nil, false
+	}
+	var typ valueType
+	found := false
+	for _, b := range f.localBindingsAt(line) {
+		if b.name == parts[0] && b.typ != "" {
+			typ, found = b.typ, true
+			break
+		}
+	}
+	if !found {
+		return nil, false
+	}
+	for _, part := range parts[1:] {
+		fields, ok := f.recordFieldsForType(typ)
+		if !ok {
+			return nil, false
+		}
+		next := valueType("")
+		for _, field := range fields {
+			if field.name == part {
+				next = field.typ
+				break
+			}
+		}
+		if next == "" {
+			return nil, false
+		}
+		typ = next
+	}
+	return f.recordFieldsForType(typ)
+}
+
+func (f *FileInfo) recordFieldsForType(typ valueType) ([]parameter, bool) {
+	if fields, ok := inlineRecordFields(typ); ok {
+		return fields, true
+	}
+	if f.program == nil {
+		return nil, false
+	}
+	records := programRecords(f.program)
+	lookup := string(typ)
+	var typeArgs []valueType
+	if base, args, ok := typeApplication(typ); ok {
+		lookup = base
+		typeArgs = args
+	}
+	rec := records[lookup]
+	if rec == nil || rec.choice || rec.alias {
+		return nil, false
+	}
+	if rec.typeParam != "" && len(typeArgs) == 1 {
+		fields := make([]parameter, len(rec.fields))
+		for i, field := range rec.fields {
+			fields[i] = field
+			fields[i].typ = substituteType(field.typ, rec.typeParam, typeArgs[0])
+		}
+		return fields, true
+	}
+	return rec.fields, true
 }
 
 func (f *FileInfo) localBindingsAt(line int) []*binding {
@@ -1206,6 +1344,15 @@ func (f *FileInfo) collectStmtBindings(stmts []*statement, line int, out *[]*bin
 			*out = append(*out, s.binding)
 		} else if (s.kind == "let" || s.kind == "var") && s.name != "" {
 			*out = append(*out, &binding{name: s.name, typ: s.annotation, pos: s.pos})
+		} else if s.kind == "let-pattern" {
+			for i := range s.pattern {
+				entry := &s.pattern[i]
+				if entry.binding != nil {
+					*out = append(*out, entry.binding)
+				} else {
+					*out = append(*out, &binding{name: entry.name, pos: entry.bindingPos})
+				}
+			}
 		}
 		if s.secondBinding != nil && (s.kind != "for" || inside) {
 			*out = append(*out, s.secondBinding)

@@ -382,8 +382,8 @@ func matchTypeAngle(toks []fmtToken, start int) (int, bool) {
 				return 0, false
 			}
 			parenDepth--
-		case ",", "->", "eol-open":
-			// valid inside type syntax
+		case ",", ":", "->", "eol-open":
+			// valid inside type syntax (inline named record fields use `name: Type`)
 		case "name":
 			if Reserved(t.text) {
 				return 0, false

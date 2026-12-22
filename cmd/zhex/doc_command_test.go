@@ -196,3 +196,31 @@ func TestDocCommandOutputEndsWithNewline(t *testing.T) {
 		t.Fatalf("stdout %q, want title only", out)
 	}
 }
+
+func TestDocCommandRendersInlineRecordSignature(t *testing.T) {
+	dir := t.TempDir()
+	file := writeZhex(t, dir, "records.zhex", `## Window size.
+const size-c: (cols: Int, rows: Int) = (cols: 80, rows: 24)
+
+## Computes a size.
+word size() -> (rows: Int, cols: Int)
+    (cols: 80, rows: 24)
+
+## Area of a size.
+word area(s: (cols: Int, rows: Int)) -> Int
+    s.cols * s.rows
+`)
+	code, out, diagnostics := runZhexDoc(t, file)
+	if code != 0 || diagnostics != "" {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, diagnostics)
+	}
+	for _, want := range []string{
+		"## `const records.size-c: (cols: Int, rows: Int) = (cols: 80, rows: 24)`\n",
+		"## `records.size() -> (cols: Int, rows: Int)`\n",
+		"## `records.area(s: (cols: Int, rows: Int)) -> Int`\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("stdout misses %q:\n%s", want, out)
+		}
+	}
+}
