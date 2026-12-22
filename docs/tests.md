@@ -83,7 +83,7 @@ Where each shipped feature family is documented, and which tests pin it. The cat
 | Benchmarks | [AGENTS.md](../AGENTS.md), [measurements.md](measurements.md), this catalog | [bench_test.go](../internal/lang/bench_test.go) |
 | Test runner (`zhex test`) — `.test.zhex` files, the `test.check` module, joined doctests, `--report=json`, `--gaps` | [AGENTS.md](../AGENTS.md), [getting-started.md](getting-started.md), the [site words and flows guide](../site/src/content/docs/words-and-flows.md), the [site modules guide](../site/src/content/docs/modules.md), [llms.txt](../site/llms.txt) | `TestTestCommand*` in [test_command_test.go](../cmd/zhex/test_command_test.go), the `modules/math.test` row of `TestExamples` in [examples_test.go](../internal/lang/examples_test.go), and `PublicWords`/`TestFailure` in [testrunner.go](../internal/lang/testrunner.go) |
 
-The [standard-library inventory and proposed plan](standard-library-plan.md) maps all 208 host names to the references and test families. `TestTimezoneNamePreservesLoadedIdentity` adds direct named-zone/UTC identity and wrong-type coverage found during that inventory audit. Proposed APIs in that plan are not executable specifications yet.
+The [standard-library inventory and proposed plan](standard-library-plan.md) maps all 211 host names to the references and test families. `TestTimezoneNamePreservesLoadedIdentity` adds direct named-zone/UTC identity and wrong-type coverage found during that inventory audit. Proposed APIs in that plan are not executable specifications yet.
 
 ## Language behavior catalog
 
