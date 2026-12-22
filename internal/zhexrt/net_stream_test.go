@@ -552,7 +552,7 @@ func TestNetReadValidation(t *testing.T) {
 		}
 		wantNetReadReason(t, res.Err, "net.read-line", "invalid-argument")
 	})
-	t.Run("read-chunk cap boundary accepted", func(t *testing.T) {
+	t.Run("read-line cap at 16 MiB accepted", func(t *testing.T) {
 		resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 		stream := NetResponseStream(resp)
 		defer NetClose(stream)
