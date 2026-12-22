@@ -11,7 +11,7 @@ module.exports = grammar({
     _newline: _ => '\n',
     _statement: $ => choice(
       $.word_definition, $.record_definition, $.choice_definition, $.alias_definition, $.variant_definition, $.field_definition, $.use_statement, $.binding, $.indexed_assignment, $.assignment, $.if_header, $.elif_header,
-      $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.expression_statement, $.inline_flow,
+      $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.break_statement, $.continue_statement, $.expression_statement, $.inline_flow,
     ),
     word_definition: $ => seq('word', field('name', $.identifier), choice(group($, '(', ')', alias($.word_parameter, $.parameter)), optional(seq(alias($.word_parameter, $.parameter), repeat(seq(',', alias($.word_parameter, $.parameter)))))), optional(seq('->', field('result', choice($.type, $.result_type))))),
     record_definition: $ => seq('type', field('name', $.identifier), '=', 'record'),
@@ -47,6 +47,8 @@ module.exports = grammar({
     _arg_flow: $ => seq($._expression, repeat1(seq('|>', $._arg_flow_step))),
     with_header: $ => seq('with', field('namespace', $.identifier)),
     return_statement: $ => seq('return', choice($._expression, alias($._expression_flow, $.inline_flow))),
+    break_statement: $ => 'break',
+    continue_statement: $ => 'continue',
     expression_statement: $ => $._statement_value,
     _statement_value: $ => choice($._expression, $.bare_call),
     bare_call: $ => prec.dynamic(-1, seq(field('function', $.identifier), $._expression, repeat(seq(',', $._expression)))),

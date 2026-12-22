@@ -211,7 +211,7 @@ func (p *parser) startsLine(i int) bool {
 // Reserved reports whether name is a Zhex keyword.
 func Reserved(name string) bool {
 	switch name {
-	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "and", "or", "not", "true", "false", "collect":
+	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "and", "or", "not", "true", "false", "collect":
 		return true
 	}
 	return false
@@ -582,6 +582,12 @@ func (p *parser) parseStatement() *statement {
 		if p.at("|>") {
 			s.expr = p.inlinePipeFlow(s.expr, true)
 		}
+		p.require("newline")
+	case p.accept("break"):
+		s.kind = "break"
+		p.require("newline")
+	case p.accept("continue"):
+		s.kind = "continue"
 		p.require("newline")
 	case p.at("if"):
 		return p.parseIf()
@@ -1006,7 +1012,7 @@ func (p *parser) parseCollectEntry() *collectEntry {
 		panic(errorAt(t.pos, CodeArgumentType, "collect cannot be nested inside collect"))
 	}
 	if p.at("let") || p.at("var") || p.at("while") || p.at("return") ||
-		p.at("const") || p.at("use") || p.at("with") || p.at("flow") {
+		p.at("const") || p.at("use") || p.at("with") || p.at("flow") || p.at("break") || p.at("continue") {
 		panic(errorAt(t.pos, CodeExpectedExpression, "collect entries must be expressions, not statements"))
 	}
 	if p.at("if") {

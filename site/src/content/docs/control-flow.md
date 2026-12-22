@@ -84,6 +84,21 @@ The loop closes the file when it finishes, including when the body fails. An emp
 
 Lists and arrays can also be traversed with `for value in collection`; the same bindings and traversal guards apply to `for` entries inside a `collect` block and to `for` clauses in a comprehension. See [collection iteration](iteration.html) for index and coordinate bindings, traversal order, and mutation rules, and [lists and arrays](collections.html#construct-with-collect) for `collect` and [comprehensions](collections.html#comprehensions).
 
+## Exit early with break and continue
+
+`break` exits the innermost enclosing `while` or `for` loop; `continue` skips the rest of the current pass and moves to the next one. Both are reserved keywords written as their own line:
+
+```zhex
+var n = 0
+while true
+    n = n + 1
+    if n == 3
+        break
+print(int.to-string(n)) # 3
+```
+
+`continue` inside a `for` over a list or map keeps the traversal guard held for the next element, and `break` releases it (or closes the `file.stream`) before the line after the loop. Neither may appear outside a loop — the top level or a word body fails `loop-control` — and they carry no value, so `let x = break` is a syntax error. `collect` entries and comprehension clauses take expressions, so a `break` or `continue` there is rejected earlier as a syntax error (`expected-expression`).
+
 ## Repeat while a condition holds
 
 `while condition` repeats an indented body for as long as its condition holds. The condition must have type `Bool` and is evaluated before each pass, so a false condition runs no passes. A `var` updated in the body drives termination:
@@ -95,6 +110,6 @@ while n <= 4
     n = n + 1
 ```
 
-This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. There is no `break` or `continue` — change the condition, or the values it reads, to leave the loop. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations.
+This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. Use `break` to leave the loop early or `continue` to skip to the next pass. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations.
 
 Loops and branches can contain calls and flows. See [words and flows](words-and-flows.html) and [values](values.html) for the related type and scope rules.

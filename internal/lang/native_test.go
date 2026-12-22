@@ -94,6 +94,30 @@ func TestNativeInlineFlowEmitsTheBlockShapes(t *testing.T) {
 	}
 }
 
+// TestNativeLoopLabelsOnlyWhenNeeded: Go rejects unused labels, so loops with
+// no break/continue stay unlabeled, while a loop holding a match-arm
+// break/continue gets a label that the emitted control statement targets.
+func TestNativeLoopLabelsOnlyWhenNeeded(t *testing.T) {
+	plain := "var n = 0\nwhile n < 2\n    n = n + 1\nfor i in range(0, 2)\n    print(int.to-string(i))\nlet xs = [1]\nfor x in xs\n    print(int.to-string(x))\nfor line in file.stream(\"x\")\n    print(line)\n"
+	goSource, err := compileNative(t, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(goSource, "__zhexLoop") {
+		t.Fatalf("loops without break/continue must stay unlabeled:\n%s", goSource)
+	}
+	labeled := "var n = 0\nwhile n < 5\n    n = n + 1\n    match Option.Some(n)\n        case Option.Some(v)\n            if v == 3\n                break\n        case Option.None\n            print(\"none\")\nprint(int.to-string(n))\n"
+	goSource, err = compileNative(t, labeled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"__zhexLoop1:", "break __zhexLoop1"} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+}
+
 func TestNativeRecursiveDefaultsFence(t *testing.T) {
 	for _, source := range []string{
 		"word recur(n: Int = recur()) -> Int\n    n\nprint(recur())\n",

@@ -598,6 +598,14 @@ Fix: length - 1`, an insert index is outside `0 .. length`, or the list is empty
 
 Learn: https://desireco.github.io/zhex/errors.html#list-range
 
+## loop-control
+
+`break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop.
+
+Fix: Put it directly in a loop body; it targets the innermost enclosing loop. `collect` entries and comprehension clauses take expressions, so `break` or `continue` there is rejected earlier as `expected-expression`.
+
+Learn: https://desireco.github.io/zhex/errors.html#loop-control
+
 ## main-parameters
 
 A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments.

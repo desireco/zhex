@@ -82,6 +82,8 @@ type nativeEmitter struct {
 	posVars map[string]string
 
 	tempCount         int
+	loopCount         int
+	loopLabels        []string // Go labels of the enclosing Zhex loops, innermost last
 	flowFirst         string
 	defaultRoots      map[*expression]bool
 	expandingDefaults map[*expression]bool
@@ -820,6 +822,10 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 	switch s.kind {
 	case "expression":
 		e.emitExprStatement(s.expr, target)
+	case "break":
+		e.emitLoopControl("break", s.pos)
+	case "continue":
+		e.emitLoopControl("continue", s.pos)
 	case "return":
 		e.fn.pre = &strings.Builder{}
 		v := e.expr(s.expr)
@@ -1037,15 +1043,20 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 	cond := e.expr(s.expr)
 	pre := e.fn.pre.String()
 	e.fn.pre.Reset()
+	label := e.newLoopLabel(loopNeedsControl(s.body))
 	if pre == "" {
+		e.emitLoopLabel(label)
 		e.linef("for %s {", cond)
 		e.depth++
+		e.pushLoopLabel(label)
 		e.statements(s.body, "")
+		e.popLoopLabel()
 		e.depth--
 		e.line("}")
 		return
 	}
 	// the condition's preamble must re-run each pass
+	e.emitLoopLabel(label)
 	e.line("for {")
 	e.depth++
 	e.linef("%s", pre)
@@ -1054,7 +1065,9 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 	e.line("break")
 	e.depth--
 	e.line("}")
+	e.pushLoopLabel(label)
 	e.statements(s.body, "")
+	e.popLoopLabel()
 	e.depth--
 	e.line("}")
 }
@@ -1072,9 +1085,13 @@ func (e *nativeEmitter) emitForRange(s *statement) {
 	e.linef("%s := %s", endTemp, end)
 	start, end = startTemp, endTemp
 	name := e.localName(s.name)
+	label := e.newLoopLabel(loopNeedsControl(s.body))
+	e.emitLoopLabel(label)
 	e.linef("for %s := %s; zhexrt.Cmp(%s, %s) < 0; %s, _ = zhexrt.AddOvf(%s, zhexrt.I64(1)) {", name, start, name, end, name, name)
 	e.depth++
+	e.pushLoopLabel(label)
 	e.statements(s.body, "")
+	e.popLoopLabel()
 	e.depth--
 	e.line("}")
 }
@@ -1082,12 +1099,26 @@ func (e *nativeEmitter) emitForRange(s *statement) {
 // emitForCollection writes `for v in list|array|map` and the dual-binding
 // forms, with the interpreter's traversal guards as cleanups.
 func (e *nativeEmitter) emitForCollection(s *statement) {
-	e.emitCollectionLoop(s.expr, s.name, s.secondName, s.binding, s.secondBinding, func() {
+	label := e.newLoopLabel(loopNeedsControl(s.body))
+	e.emitCollectionLoop(s.expr, s.name, s.secondName, s.binding, s.secondBinding, label, false, func() {
 		e.statements(s.body, "")
 	})
 }
 
-func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName string, binding, secondBinding *binding, body func()) {
+// emitCollectionLoop emits one collection traversal. transparent is true for
+// a collect entry's for loop: it is a Go loop but not a Zhex loop target, so
+// break/continue inside it still reach the enclosing Zhex loop's label.
+func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName string, binding, secondBinding *binding, label string, transparent bool, body func()) {
+	enter := func() {
+		if !transparent {
+			e.pushLoopLabel(label)
+		}
+	}
+	leave := func() {
+		if !transparent {
+			e.popLoopLabel()
+		}
+	}
 	e.fn.pre = &strings.Builder{}
 	receiver := e.expr(expr)
 	e.flushPre()
@@ -1112,6 +1143,7 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 		} else if e.fn.refs[binding] {
 			item = local
 		}
+		e.emitLoopLabel(label)
 		if index == "_" && item == "_" {
 			e.linef("for range %s.Items {", temp)
 		} else {
@@ -1121,7 +1153,9 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 		if index != "_" {
 			e.linef("%s := zhexrt.I64(int64(%s))", local, index)
 		}
+		enter()
 		body()
+		leave()
 		e.depth--
 		e.line("}")
 		e.popCleanup()
@@ -1141,6 +1175,7 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 		} else if e.fn.refs[binding] {
 			item = local
 		}
+		e.emitLoopLabel(label)
 		if index == "_" && item == "_" {
 			e.linef("for range %s.Items {", temp)
 		} else {
@@ -1159,7 +1194,9 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 			e.line("}")
 			e.linef("%s := &zhexrt.List[zhexrt.Int]{Items: __coords}", local)
 		}
+		enter()
 		body()
+		leave()
 		e.depth--
 		e.line("}")
 		e.popCleanup()
@@ -1169,9 +1206,11 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 	e.linef("%s.Active++", temp)
 	e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 	if !e.fn.refs[binding] && (second == "" || !e.fn.refs[secondBinding]) {
+		e.emitLoopLabel(label)
 		e.linef("for range %s.Entries {", temp)
 		e.depth++
 	} else if second != "" {
+		e.emitLoopLabel(label)
 		e.linef("for _, __entry := range %s.Entries {", temp)
 		e.depth++
 		if e.fn.refs[binding] {
@@ -1181,13 +1220,16 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 			e.linef("%s := __entry.Value", second)
 		}
 	} else {
+		e.emitLoopLabel(label)
 		e.linef("for _, __entry := range %s.Entries {", temp)
 		e.depth++
 		if e.fn.refs[binding] {
 			e.linef("%s := __entry.Value", local)
 		}
 	}
+	enter()
 	body()
+	leave()
 	e.depth--
 	e.line("}")
 	e.popCleanup()
@@ -1204,6 +1246,8 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	e.pushCleanup(fmt.Sprintf("zhexrt.FileClose(%s)", file))
 	name := e.localName(s.name)
 	linePos := e.posVar(s.pos)
+	label := e.newLoopLabel(loopNeedsControl(s.body))
+	e.emitLoopLabel(label)
 	e.line("for {")
 	e.depth++
 	next := "_"
@@ -1219,10 +1263,155 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	if next != "_" {
 		e.linef("%s := %s", name, next)
 	}
+	e.pushLoopLabel(label)
 	e.statements(s.body, "")
+	e.popLoopLabel()
 	e.depth--
 	e.line("}")
 	e.popCleanup()
+}
+
+// newLoopLabel reserves a Go label for one Zhex loop when the loop body has
+// a break or continue targeting it. Go rejects unused labels, so a loop with
+// no loop-control statement stays unlabeled.
+func (e *nativeEmitter) newLoopLabel(needed bool) string {
+	if !needed {
+		return ""
+	}
+	e.loopCount++
+	return fmt.Sprintf("__zhexLoop%d", e.loopCount)
+}
+
+func (e *nativeEmitter) emitLoopLabel(label string) {
+	if label != "" {
+		e.linef("%s:", label)
+	}
+}
+
+func (e *nativeEmitter) pushLoopLabel(label string) {
+	e.loopLabels = append(e.loopLabels, label)
+}
+
+func (e *nativeEmitter) popLoopLabel() {
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+}
+
+// loopNeedsControl reports whether a loop body contains a break or continue
+// targeting that loop. It descends into branches, match arms, catch
+// handlers, flow steps, statement-value expressions, and nested loops'
+// header expressions, but not into nested loop bodies. A statement-bearing
+// AST field added later must extend this scan, the continue-only twin in
+// wat.go (loopBodyContinues), and the checker's loopDepth together: a miss
+// here means an unlabeled loop, and emitLoopControl fences loudly.
+func loopNeedsControl(body []*statement) bool {
+	return statementsHaveLoopControl(body)
+}
+
+func statementsHaveLoopControl(stmts []*statement) bool {
+	for _, s := range stmts {
+		if statementHasLoopControl(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func statementHasLoopControl(s *statement) bool {
+	if s == nil {
+		return false
+	}
+	switch s.kind {
+	case "break", "continue":
+		return true
+	case "while", "for", "for-collection", "for-lines":
+		// A nested loop owns its body's break/continue; its header still
+		// evaluates in this loop's body.
+		return exprHasLoopControl(s.expr) || exprHasLoopControl(s.end)
+	}
+	if exprHasLoopControl(s.expr) || exprHasLoopControl(s.end) {
+		return true
+	}
+	if statementsHaveLoopControl(s.body) || statementsHaveLoopControl(s.otherwise) {
+		return true
+	}
+	for _, step := range s.steps {
+		if exprHasLoopControl(step) {
+			return true
+		}
+	}
+	return false
+}
+
+func exprHasLoopControl(x *expression) bool {
+	if x == nil {
+		return false
+	}
+	if x.kind == "statement-value" && statementHasLoopControl(x.statement) {
+		return true
+	}
+	if exprHasLoopControl(x.left) || exprHasLoopControl(x.right) {
+		return true
+	}
+	for _, arg := range x.args {
+		if exprHasLoopControl(arg) {
+			return true
+		}
+	}
+	for _, arm := range x.arms {
+		if statementsHaveLoopControl(arm.body) {
+			return true
+		}
+	}
+	if statementsHaveLoopControl(x.handler) {
+		return true
+	}
+	for _, entry := range x.entries {
+		if collectEntryHasLoopControl(entry) {
+			return true
+		}
+	}
+	return false
+}
+
+func collectEntryHasLoopControl(entry *collectEntry) bool {
+	if entry == nil {
+		return false
+	}
+	if exprHasLoopControl(entry.expr) {
+		return true
+	}
+	for _, inner := range entry.body {
+		if collectEntryHasLoopControl(inner) {
+			return true
+		}
+	}
+	for _, inner := range entry.otherwise {
+		if collectEntryHasLoopControl(inner) {
+			return true
+		}
+	}
+	return false
+}
+
+// emitLoopControl emits break and continue (#347) targeting the innermost
+// Zhex loop by its Go label: a bare break inside a match arm would break the
+// Go switch instead of the loop. Each loop's cleanup (the traversal counter
+// drop or the stream close) is emitted after the loop's closing brace, so a
+// break falls through to it exactly like a normal exit — no drain needed.
+// An early return inside the body still drains through emitCleanups.
+func (e *nativeEmitter) emitLoopControl(kw string, pos position) {
+	label := ""
+	if n := len(e.loopLabels); n > 0 {
+		label = e.loopLabels[n-1]
+	}
+	if label == "" {
+		// Unreachable: the checker rejects loop control outside a loop and
+		// loopNeedsControl labels every loop its scan finds control in, so
+		// an empty label means the scan missed a carrier — fail loudly
+		// instead of emitting a bare Go break that would bind to a switch.
+		nativeFence(pos, kw+" statement")
+	}
+	e.linef("%s %s", kw, label)
 }
 
 // emitFlow writes a threaded flow or a with block as straight-line calls.
@@ -1341,7 +1530,7 @@ func (e *nativeEmitter) collectEntries(entries []*collectEntry, out string, inne
 			}
 			e.line("}")
 		case "for":
-			e.emitCollectionLoop(entry.expr, entry.name, entry.secondName, entry.binding, entry.secondBinding, func() {
+			e.emitCollectionLoop(entry.expr, entry.name, entry.secondName, entry.binding, entry.secondBinding, "", true, func() {
 				e.collectEntries(entry.body, out, inner)
 			})
 		}

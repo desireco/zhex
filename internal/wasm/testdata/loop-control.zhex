@@ -1,0 +1,68 @@
+var n = 0
+while true
+    n = n + 1
+    if n == 3
+        break
+print(int.to-string(n))
+
+var seen = 0
+for i in range(0, 6)
+    if i % 2 == 0
+        continue
+    seen = seen + 1
+print(int.to-string(seen))
+
+let xs = [1, 2, 3]
+var total = 0
+for x in xs
+    if x == 2
+        break
+    total = total + x
+list.append(xs, 4)
+print(int.to-string(total))
+print(int.to-string(list.length(xs)))
+
+let m = {"a": 1, "b": 2}
+for k, v in m
+    if k == "b"
+        break
+    print(k)
+
+## A break statement that never runs must still release the traversal guard
+## on normal loop completion.
+let ys = [1, 2, 3]
+var sum = 0
+for y in ys
+    if y == 99
+        break
+    sum = sum + y
+list.append(ys, 4)
+print(int.to-string(sum))
+print(int.to-string(list.length(ys)))
+
+## Map traversal guard releases after break so the map can be mutated after
+## the loop.
+let m2 = {"a": 1, "b": 2}
+var mc = 0
+for k, v in m2
+    if k == "a"
+        mc = mc + v
+        break
+let m3 = map.put(m2, "c", 3)
+print(int.to-string(mc))
+print(int.to-string(map.length(m3)))
+
+## Array traversal guard releases after break so the array can be written
+## after the loop.
+let grid = array.new([3], 0)
+grid[0] = 1
+grid[1] = 2
+grid[2] = 3
+var asum = 0
+for val in grid
+    if val == 2
+        break
+    asum = asum + val
+grid[0] = 9
+print(int.to-string(asum))
+print(int.to-string(grid[0]))
