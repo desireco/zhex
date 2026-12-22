@@ -138,9 +138,9 @@ func TestNativeBytesRuntimeDiagnostics(t *testing.T) {
 	diffCase(t, "bytes-to-list-limit", "var big = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nfor i in range(1, 16)\n    big = big + big\nlet b = bytes.from-utf8(big)\nprint(list.length(bytes.to-list(b)))\n", "")
 	diffCase(t, "bytes-from-utf8-cap", "let b = bytes.from-utf8(text.repeat(\"a\", 67108865))\nprint(b)\n", "")
 	diffCase(t, "bytes-concat-cap", "let huge = bytes.from-utf8(text.repeat(\"a\", 34603008))\nlet c = bytes.concat([huge, huge])\nprint(c)\n", "")
-	// file.write-bytes still works through the List<Int> bridge until the migration.
 	path := filepath.Join(t.TempDir(), "b.bin")
-	diffCase(t, "bytes-write-legacy",
-		"file.write-bytes(\""+path+"\", [0, 255, 65, 128]) try\n"+
+	diffCase(t, "bytes-write",
+		"let b = bytes.from-list([0, 255, 65, 128]) try\n"+
+			"file.write-bytes(\""+path+"\", b) try\n"+
 			"print(\"size: \" + file.size(\""+path+"\") try)\n", "")
 }

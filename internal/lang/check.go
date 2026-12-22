@@ -1865,7 +1865,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				expected = "List<Int>"
 			}
 			if x.text == "file.write-bytes" && i == 1 {
-				expected = "List<Int>"
+				expected = bytesType
 			}
 			if x.text == "bytes.from-list" && i == 0 {
 				expected = "List<Int>"
@@ -3027,7 +3027,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			params = []valueType{stringType, stringType, boolType}
 			result = unitFileResultType
 		case "file.write-bytes":
-			params = []valueType{stringType, "List<Int>"}
+			params = []valueType{stringType, bytesType}
 			result = unitFileResultType
 		case "file.list":
 			params = []valueType{stringType}

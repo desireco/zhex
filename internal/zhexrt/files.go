@@ -188,19 +188,6 @@ func FileWriteBytes(pos Pos, path string, data Bytes) Result[Unit] {
 	return Ok(Unit{})
 }
 
-// FileWriteBytesList is the temporary List<Int> bridge for the native
-// emitter until the #350 file.write-bytes migration lands in the same story.
-func FileWriteBytesList(pos Pos, path string, values *List[Int]) Result[Unit] {
-	data := make([]byte, len(values.Items))
-	for i, item := range values.Items {
-		if item.Negative() || !item.Fits64() || item.AsInt64() > 255 {
-			return Result[Unit]{Err: &Error{Pos: pos, Code: "file-bytes-range", Message: fmt.Sprintf("file.write-bytes byte %s is outside 0..255", Str(item))}}
-		}
-		data[i] = byte(item.AsInt64())
-	}
-	return FileWriteBytes(pos, path, Bytes{data: data})
-}
-
 // FileList lists bare entry names, sorted, dot entries included.
 func FileList(pos Pos, folder string) Result[*List[string]] {
 	entries, err := os.ReadDir(folder)

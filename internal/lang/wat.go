@@ -2763,7 +2763,8 @@ func watThunkableBuiltin(text string) bool {
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
 		"text.to-int", "int.to-string", "print", "list.slice",
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
-		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy":
+		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
+		"file.write-bytes":
 		return true
 	}
 	return false
@@ -2851,6 +2852,8 @@ func (e *watEmitter) builtinCore(x *expression) {
 			e.line("i32.const 0") // omitted append default: false
 		}
 		e.line("call " + watFileWrite)
+	case "file.write-bytes":
+		e.line("call " + watFileWriteBytes)
 	case "buffer.add-line":
 		e.line("call " + watBufferAddLine)
 	default:
@@ -3024,6 +3027,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 		}
 		e.pushBuiltinDefaults(x)
 		e.line("call " + watFileWrite)
+	case "file.write-bytes":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watFileWriteBytes)
 	case "file.list":
 		e.expr(x.args[0])
 		e.line("call " + watFileList)

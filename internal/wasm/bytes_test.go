@@ -33,6 +33,35 @@ func TestWasmBytes(t *testing.T) {
 	}
 }
 
+func TestWasmBytesFileWrite(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	source := `let b = bytes.from-list([0, 255, 65, 128]) try
+file.write-bytes("raw.bin", b) try
+print(file.size("raw.bin") try)
+let bad = file.read("raw.bin") catch p
+    print(error.message(p))
+    "bad"
+print(bad)
+file.write-bytes("raw.bin", bytes.empty()) try
+print(file.size("raw.bin") try)
+let put = file.write-bytes _, bytes.from-utf8("hi")
+put("text.bin") try
+print(file.read("text.bin") try)
+`
+	wasmPath := filepath.Join(t.TempDir(), "bytes-file.wasm")
+	if err := Compile("bytes-file.zhex", source, wasmPath, nil, lang.WatSkinBrowser); err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	out, stderr, code := runNode(t, wasmPath)
+	if code != 0 || stderr != "" {
+		t.Fatalf("wasm run failed: code=%d stderr=%q out=%q", code, stderr, out)
+	}
+	want := "4\nfile \"raw.bin\" is not valid UTF-8\nbad\n0\nhi\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
 func TestWasmBytesDiagnostics(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	cases := []struct{ name, source, stderr string }{
