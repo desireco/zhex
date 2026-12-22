@@ -1,12 +1,14 @@
 package lang
 
 // The defer stack (#348): a per-invocation frame of deferred thunk closures,
-// drained LIFO at word exit. The thunk type, the frame type, the push helper
-// (amortized doubling, floor 4, mirroring $zhex_buffer_push), and the run
-// helper (pop, clear the slot so the closure releases, call_ref the thunk
-// through the closure's $fn) are fixed per module and emitted ahead of every
-// program. The emitter references them by these pinned spellings; emitted
-// after the M4 prelude so $zhex_closure and $zhex_arr_ref are in scope.
+// drained LIFO at word exit. The frame is allocated lazily on the first
+// executed defer; $zhex_defer_run treats a null frame as nothing to drain.
+// The thunk type, the frame type, the push helper (amortized doubling, floor
+// 4, mirroring $zhex_buffer_push), and the run helper (pop, clear the slot so
+// the closure releases, call_ref the thunk through the closure's $fn) are
+// fixed per module and emitted ahead of every program. The emitter references
+// them by these pinned spellings; emitted after the M4 prelude so
+// $zhex_closure and $zhex_arr_ref are in scope.
 const (
 	watTypeDeferThunk = "$zhex_defer_thunk"
 	watTypeDeferFrame = "$zhex_defer_frame"
@@ -57,20 +59,25 @@ var watPreludeDefer = `
 
 ;; run drains the frame LIFO: each pop clears its slot (releasing the
 ;; closure) and call_refs the deferred thunk, which invokes the target and
-;; handles its catch. A trap inside a thunk aborts without unwinding — the
+;; handles its catch. A null frame (a hasDefer word that never executed a
+;; defer) is a no-op. A trap inside a thunk aborts without unwinding — the
 ;; documented wasm limitation.
-(func $zhex_defer_run (param $f (ref $zhex_defer_frame))
+(func $zhex_defer_run (param $f (ref null $zhex_defer_frame))
+  (local $g (ref $zhex_defer_frame))
   (local $n i32)
   (local $arr (ref null $zhex_arr_ref))
   (local $clo (ref null $zhex_closure))
   (local $fn (ref null $zhex_defer_thunk))
+  (if (ref.is_null (local.get $f))
+    (then (return)))
+  (local.set $g (ref.as_non_null (local.get $f)))
   (block $done
     (loop $drain
-      (local.set $n (struct.get $zhex_defer_frame $len (local.get $f)))
+      (local.set $n (struct.get $zhex_defer_frame $len (local.get $g)))
       (br_if $done (i32.eqz (local.get $n)))
       (local.set $n (i32.sub (local.get $n) (i32.const 1)))
-      (struct.set $zhex_defer_frame $len (local.get $f) (local.get $n))
-      (local.set $arr (struct.get $zhex_defer_frame $thunks (local.get $f)))
+      (struct.set $zhex_defer_frame $len (local.get $g) (local.get $n))
+      (local.set $arr (struct.get $zhex_defer_frame $thunks (local.get $g)))
       (local.set $clo (ref.cast (ref $zhex_closure)
         (array.get $zhex_arr_ref (ref.as_non_null (local.get $arr)) (local.get $n))))
       (array.set $zhex_arr_ref (ref.as_non_null (local.get $arr)) (local.get $n) (ref.null eq))

@@ -359,10 +359,9 @@ func (e *watEmitter) wordFunction(w *word) string {
 	}
 	e.line("call " + watEnter)
 	if w.hasDefer {
+		// Lazy: the frame local stays null until the first executed defer.
 		e.deferFrame = "$defers"
 		e.locals = append(e.locals, e.deferFrame+" "+nullableRef("(ref "+watTypeDeferFrame+")"))
-		e.line("call " + watDeferFrameNew)
-		e.line("local.set " + e.deferFrame)
 	}
 	e.line("block $zhex_ret")
 	e.depth++
@@ -414,10 +413,9 @@ func (e *watEmitter) mainFunction() string {
 	e.resetFunc("", false)
 	e.line("call " + watEnvInit) // seed the module-side env first (DESIGN-M3 §7)
 	if statementsHaveDefer(e.p.body) {
+		// Lazy: the frame local stays null until the first executed defer.
 		e.deferFrame = "$defers"
 		e.locals = append(e.locals, e.deferFrame+" "+nullableRef("(ref "+watTypeDeferFrame+")"))
-		e.line("call " + watDeferFrameNew)
-		e.line("local.set " + e.deferFrame)
 	}
 	e.line("block $zhex_ret")
 	e.depth++
@@ -1338,8 +1336,21 @@ func (e *watEmitter) emitDefers() {
 		return
 	}
 	e.line("local.get " + e.deferFrame)
-	e.line("ref.as_non_null")
 	e.line("call " + watDeferRun)
+}
+
+// ensureDeferFrame allocates this invocation's defer frame on the first
+// executed defer (#348): a hasDefer word whose defer sits in an untaken
+// branch or zero-iteration loop allocates nothing.
+func (e *watEmitter) ensureDeferFrame() {
+	e.line("local.get " + e.deferFrame)
+	e.line("ref.is_null")
+	e.line("if")
+	e.depth++
+	e.line("call " + watDeferFrameNew)
+	e.line("local.set " + e.deferFrame)
+	e.depth--
+	e.line("end")
 }
 
 // emitDeferStatement registers one executed defer (#348): the arguments
@@ -1397,6 +1408,7 @@ func (e *watEmitter) emitDeferStatement(s *statement) {
 	}
 	e.line("local.set " + env)
 	thunk := fmt.Sprintf("$zdthunk%s", id)
+	e.ensureDeferFrame()
 	e.line("local.get " + e.deferFrame)
 	e.line("ref.as_non_null")
 	e.line("ref.func " + thunk)
