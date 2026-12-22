@@ -20,6 +20,13 @@ func needsExpectedType(x *expression) bool {
 	switch x.kind {
 	case "list", "map":
 		return len(x.args) == 0
+	case "inline-record":
+		for _, arg := range x.args {
+			if needsExpectedType(arg) {
+				return true
+			}
+		}
+		return false
 	case "name":
 		return x.text == "none" || x.text == "Option.None"
 	case "call":

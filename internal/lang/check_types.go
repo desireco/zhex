@@ -68,6 +68,14 @@ func (c *checker) privateRecord(name string) (*recordType, *module) {
 func (c *checker) typeError(pos position, typ valueType) error {
 	var findPrivate func(valueType) (*recordType, *module)
 	findPrivate = func(t valueType) (*recordType, *module) {
+		if fields, ok := inlineRecordFields(t); ok {
+			for _, field := range fields {
+				if record, module := findPrivate(field.typ); record != nil {
+					return record, module
+				}
+			}
+			return nil, nil
+		}
 		base, args, ok := typeApplication(t)
 		if ok {
 			if record, module := c.privateRecord(base); record != nil {
@@ -81,6 +89,9 @@ func (c *checker) typeError(pos position, typ valueType) error {
 			return nil, nil
 		}
 		return c.privateRecord(string(t))
+	}
+	if c.typeHasResultInInline(typ, map[*recordType]bool{}) {
+		return errorAt(pos, CodeUnhandledResult, "a Result cannot be stored in an inline record")
 	}
 	if record, module := findPrivate(typ); record != nil {
 		return withHint(errorAt(pos, CodePrivateUse, "%q is private to module %q", record.name, module.name), fmt.Sprintf("remove the leading underscore in %s to export it", module.path))
@@ -127,6 +138,16 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 			return "", false
 		}
 		return functionType(params, result), true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for i := range fields {
+			normalized, valid := c.normalizeTypeSeen(fields[i].typ, seen)
+			if !valid || containsResultType(normalized) {
+				return "", false
+			}
+			fields[i].typ = normalized
+		}
+		return inlineRecordType(fields), true
 	}
 	if base, args, ok := typeApplication(typ); ok && base == "Map" {
 		if len(args) != 2 {
@@ -206,6 +227,14 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 func (c *checker) validType(typ valueType) bool { _, ok := c.normalizeType(typ); return ok }
 
 func privateInferredType(typ valueType, records map[string]*recordType) bool {
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if privateInferredType(field.typ, records) {
+				return true
+			}
+		}
+		return false
+	}
 	base, args, applied := typeApplication(typ)
 	name := string(typ)
 	if applied {
@@ -223,6 +252,14 @@ func privateInferredType(typ valueType, records map[string]*recordType) bool {
 }
 
 func privateTypeInModule(typ valueType, module string) bool {
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if privateTypeInModule(field.typ, module) {
+				return true
+			}
+		}
+		return false
+	}
 	if base, args, ok := typeApplication(typ); ok {
 		if module != "" && strings.HasPrefix(base, module+"._") {
 			return true
@@ -285,6 +322,9 @@ func (c *checker) registerRecords(records []*recordType) error {
 				return privateTypeLeak(record.pos, record.aliasSource)
 			}
 			if _, ok := c.normalizeType(valueType(record.id())); !ok {
+				if c.typeHasResultInInline(record.aliasSource, map[*recordType]bool{}) {
+					return errorAt(record.pos, CodeUnhandledResult, "a Result cannot be stored in an inline record")
+				}
 				return errorAt(record.pos, CodeUnknownType, "alias %q has an unknown or recursive target", record.name)
 			}
 		}
@@ -389,6 +429,20 @@ func (c *checker) registerRecords(records []*recordType) error {
 		}
 		var visitType func(valueType) error
 		visitType = func(typ valueType) error {
+			if fields, ok := inlineRecordFields(typ); ok {
+				if depth+1 > 256 {
+					return errorAt(record.pos, CodeNestingLimit, "type nesting limit exceeded")
+				}
+				if height < 2 {
+					height = 2
+				}
+				for _, field := range fields {
+					if err := visitType(field.typ); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
 			base, args, applied := typeApplication(typ)
 			name := string(typ)
 			if applied {
@@ -491,6 +545,12 @@ func substituteType(typ valueType, param string, arg valueType) valueType {
 	if string(typ) == param {
 		return arg
 	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for i := range fields {
+			fields[i].typ = substituteType(fields[i].typ, param, arg)
+		}
+		return inlineRecordType(fields)
+	}
 	base, args, ok := typeApplication(typ)
 	if !ok {
 		return typ
@@ -508,6 +568,21 @@ func inferTypeArgument(pattern, actual valueType, param string, found *valueType
 			return true
 		}
 		return *found == actual
+	}
+	if pfields, ok := inlineRecordFields(pattern); ok {
+		afields, aok := inlineRecordFields(actual)
+		if !aok || len(pfields) != len(afields) {
+			return false
+		}
+		for i := range pfields {
+			if pfields[i].name != afields[i].name {
+				return false
+			}
+			if !inferTypeArgument(pfields[i].typ, afields[i].typ, param, found) {
+				return false
+			}
+		}
+		return true
 	}
 	pbase, pargs, pok := typeApplication(pattern)
 	abase, aargs, aok := typeApplication(actual)
@@ -541,6 +616,16 @@ func (c *checker) normalizeTemplate(typ valueType, param string) (valueType, boo
 	}
 	if string(typ) == param && param != "" {
 		return typ, true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for i := range fields {
+			v, valid := c.normalizeTemplate(fields[i].typ, param)
+			if !valid || containsResultType(v) {
+				return "", false
+			}
+			fields[i].typ = v
+		}
+		return inlineRecordType(fields), true
 	}
 	base, args, ok := typeApplication(typ)
 	if !ok {
@@ -585,6 +670,14 @@ func typeContainsParam(typ valueType, param string) bool {
 	if string(typ) == param {
 		return true
 	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if typeContainsParam(field.typ, param) {
+				return true
+			}
+		}
+		return false
+	}
 	_, args, ok := typeApplication(typ)
 	if !ok {
 		return false
@@ -604,6 +697,78 @@ func choiceTypeArg(choice *recordType, typ valueType) valueType {
 	return ""
 }
 
+// containsResultResolved reports whether typ is a Result, contains one, or
+// resolves through a transparent alias to one.
+func (c *checker) containsResultResolved(typ valueType, seen map[*recordType]bool) bool {
+	if containsResultType(typ) {
+		return true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if c.containsResultResolved(field.typ, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	if base, args, ok := typeApplication(typ); ok {
+		_ = base
+		for _, arg := range args {
+			if c.containsResultResolved(arg, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	if rec := c.types.visible[string(typ)]; rec != nil && rec.alias && !seen[rec] {
+		seen[rec] = true
+		target := rec.aliasTarget
+		if target == "" {
+			target = rec.aliasSource
+		}
+		return c.containsResultResolved(target, seen)
+	}
+	return false
+}
+
+// typeHasResultInInline reports whether an inline named record reachable from
+// typ (resolving transparent aliases) stores a Result in any field.
+func (c *checker) typeHasResultInInline(typ valueType, seen map[*recordType]bool) bool {
+	if params, result, ok := functionTypeParts(typ); ok {
+		for _, p := range params {
+			if c.typeHasResultInInline(p, seen) {
+				return true
+			}
+		}
+		return c.typeHasResultInInline(result, seen)
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if c.containsResultResolved(field.typ, seen) || c.typeHasResultInInline(field.typ, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	if _, args, ok := typeApplication(typ); ok {
+		for _, arg := range args {
+			if c.typeHasResultInInline(arg, seen) {
+				return true
+			}
+		}
+		return false
+	}
+	if rec := c.types.visible[string(typ)]; rec != nil && rec.alias && !seen[rec] {
+		seen[rec] = true
+		target := rec.aliasTarget
+		if target == "" {
+			target = rec.aliasSource
+		}
+		return c.typeHasResultInInline(target, seen)
+	}
+	return false
+}
+
 func containsResultType(typ valueType) bool {
 	if params, _, ok := functionTypeParts(typ); ok {
 		for _, param := range params {
@@ -615,6 +780,14 @@ func containsResultType(typ valueType) bool {
 	}
 	if isResult(typ) {
 		return true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if containsResultType(field.typ) {
+				return true
+			}
+		}
+		return false
 	}
 	_, args, ok := typeApplication(typ)
 	if !ok {
@@ -646,6 +819,14 @@ func mapTypes(typ valueType) (valueType, valueType, bool) {
 
 // rawPrivateType catches private aliases before transparent normalization erases their names.
 func (c *checker) rawPrivateType(typ valueType, module string) bool {
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if c.rawPrivateType(field.typ, module) {
+				return true
+			}
+		}
+		return false
+	}
 	base, args, applied := typeApplication(typ)
 	name := string(typ)
 	if applied {
@@ -687,6 +868,17 @@ func (c *checker) validateAliases(records []*recordType) error {
 		walk = func(t valueType, nesting int) error {
 			if depth+nesting > 256 {
 				return errorAt(alias.pos, CodeNestingLimit, "type nesting limit exceeded")
+			}
+			if fields, ok := inlineRecordFields(t); ok {
+				if nesting+1 > height {
+					height = nesting + 1
+				}
+				for _, field := range fields {
+					if err := walk(field.typ, nesting+1); err != nil {
+						return err
+					}
+				}
+				return nil
 			}
 			base, args, applied := typeApplication(t)
 			name := string(t)

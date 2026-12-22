@@ -855,7 +855,7 @@ func expressionReturnsConcreteError(x *expression) bool {
 // end its arms with any type.
 func readsValue(body []*statement, i int, blockReads bool) bool {
 	switch body[i].kind {
-	case "let", "var", "assign", "return":
+	case "let", "let-pattern", "var", "assign", "return":
 		return true
 	}
 	return blockReads && i == len(body)-1
@@ -1117,6 +1117,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if expected == "" {
 		expected = c.expected
 	}
+	if s.kind == "let-pattern" {
+		expected = ""
+	}
 	if s.kind == "defer" {
 		return c.checkDefer(s, env)
 	}
@@ -1151,6 +1154,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return "", errorAt(s.pos, CodeWordResult, "return requires the enclosing word's declared Result type")
 		}
 		return neverType, nil
+	case "let-pattern":
+		if err := c.checkLetPattern(s, typ, env); err != nil {
+			return "", err
+		}
+		return unitType, nil
 	case "let", "var":
 		if s.annotation != "" && s.annotation != typ {
 			return "", withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
@@ -1573,20 +1581,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		// The postfix field chain resolves exactly like the dotted-name path:
 		// each part walks one record field, checked in declaration order.
 		for _, part := range strings.Split(x.text, ".") {
-			record := c.types.all[string(typ)]
-			index := -1
-			if record != nil {
-				for i, field := range record.fields {
-					if field.name == part {
-						index, typ = i, field.typ
-						break
-					}
-				}
-			}
-			if index < 0 {
-				return "", errorAt(x.pos, CodeUnknownName, "type %s has no field %q", typ, part)
+			index, fieldType, names, ok := c.lookupField(typ, part)
+			if !ok {
+				return "", unknownFieldError(x.pos, typ, part, names)
 			}
 			x.fields = append(x.fields, index)
+			typ = fieldType
 		}
 	case "index-write":
 		x.left.checkedIndex = true
@@ -1610,6 +1610,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			return "", errorAt(x.right.pos, CodeArgumentType, "convert concrete errors with error.wrap before storing them")
 		}
 		typ = unitType
+	case "inline-record":
+		inlineType, err := c.checkInlineRecordLiteral(x, env)
+		if err != nil {
+			return "", err
+		}
+		typ = inlineType
 	case "int":
 		typ = intType
 	case "bool":
@@ -1643,20 +1649,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				if x.binding != nil {
 					typ := x.binding.typ
 					for _, part := range parts[1:] {
-						record := c.types.all[string(typ)]
-						index := -1
-						if record != nil {
-							for i, field := range record.fields {
-								if field.name == part {
-									index, typ = i, field.typ
-									break
-								}
-							}
-						}
-						if index < 0 {
-							return "", errorAt(x.pos, CodeUnknownName, "type %s has no field %q", typ, part)
+						index, fieldType, names, ok := c.lookupField(typ, part)
+						if !ok {
+							return "", unknownFieldError(x.pos, typ, part, names)
 						}
 						x.fields = append(x.fields, index)
+						typ = fieldType
 					}
 					x.typ = typ
 					return typ, nil
@@ -1672,20 +1670,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				x.constDecl = cd
 				x.fields = nil
 				for _, part := range fields {
-					record := c.types.all[string(typ)]
-					index := -1
-					if record != nil && !record.choice && !record.alias {
-						for i, field := range record.fields {
-							if field.name == part {
-								index, typ = i, field.typ
-								break
-							}
-						}
-					}
-					if index < 0 {
-						return "", errorAt(x.pos, CodeUnknownName, "type %s has no field %q", typ, part)
+					index, fieldType, names, ok := c.lookupField(typ, part)
+					if !ok {
+						return "", unknownFieldError(x.pos, typ, part, names)
 					}
 					x.fields = append(x.fields, index)
+					typ = fieldType
 				}
 				x.typ = typ
 				return typ, nil
@@ -2083,7 +2073,14 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			}
 		case "==", "!=":
 			if left != intType && left != stringType && left != boolType {
-				return "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
+				if isInlineRecordType(left) {
+					if path, bad, ok := c.equalityCapable(left, ""); !ok {
+						hint := fmt.Sprintf("field %q has type %s, which is not equality-capable", path, bad)
+						return "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), hint, x.left, x.right)
+					}
+				} else {
+					return "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
+				}
 			}
 			typ = boolType
 		case "<", "<=", ">", ">=":
@@ -2853,12 +2850,16 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			if len(args) != 1 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "print requires 1 argument, found %d", len(args)), x)
 			}
-			if !printAccepts(args[0]) {
+			if path, bad, ok := c.printable(args[0], ""); !ok {
 				var span *expression
 				if len(x.args) > 0 {
 					span = x.args[0]
 				}
-				return "", valueError(x.pos, span, CodePrintType, fmt.Sprintf("print does not support type %s", args[0]), printHint(args[0]), x.args...)
+				hint := printHint(args[0])
+				if path != "" {
+					hint = fmt.Sprintf("field %q has type %s; convert it to text first", path, bad)
+				}
+				return "", valueError(x.pos, span, CodePrintType, fmt.Sprintf("print does not support type %s", args[0]), hint, x.args...)
 			}
 			params = args
 			result = unitType
@@ -3095,11 +3096,202 @@ func valueError(pos position, span *expression, code Code, msg, hint string, ope
 	return err
 }
 
-// printAccepts is the one printability rule: the scalar types and any Set.
-// The checking pass's print case owns it — the inference pass deliberately
-// imposes nothing on print's argument so it cannot preempt the print-type
-// diagnostic with argument-type.
+// lookupField resolves one field of an inline named record or nominal record,
+// returning its canonical/declaration index, field type, and the type's field
+// names for did-you-mean hints.
+func (c *checker) lookupField(typ valueType, name string) (int, valueType, []string, bool) {
+	if fields, ok := inlineRecordFields(typ); ok {
+		names := make([]string, len(fields))
+		for i, field := range fields {
+			names[i] = field.name
+			if field.name == name {
+				return i, field.typ, names, true
+			}
+		}
+		return -1, "", names, false
+	}
+	record := c.types.all[string(typ)]
+	if record != nil && !record.choice && !record.alias {
+		names := make([]string, len(record.fields))
+		for i, field := range record.fields {
+			names[i] = field.name
+			if field.name == name {
+				return i, field.typ, names, true
+			}
+		}
+		return -1, "", names, false
+	}
+	return -1, "", nil, false
+}
+
+func unknownFieldError(pos position, typ valueType, part string, names []string) error {
+	return withHint(errorAt(pos, CodeUnknownName, "type %s has no field %q", typ, part), suggestHint(part, names))
+}
+
+// equalityCapable reports whether == and != accept typ: Int, Bool, String, or
+// an inline named record whose fields are recursively equality-capable. On
+// failure it names the offending field path and type.
+func (c *checker) equalityCapable(typ valueType, path string) (string, valueType, bool) {
+	switch typ {
+	case intType, boolType, stringType:
+		return "", "", true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			next := field.name
+			if path != "" {
+				next = path + "." + field.name
+			}
+			if badPath, badType, ok := c.equalityCapable(field.typ, next); !ok {
+				if badPath != "" {
+					return badPath, badType, false
+				}
+				return next, field.typ, false
+			}
+		}
+		return "", "", true
+	}
+	return "", typ, false
+}
+
+// printable reports whether print accepts typ, recursively through inline
+// named record fields; on failure it names the field path and field type.
+func (c *checker) printable(typ valueType, path string) (string, valueType, bool) {
+	if _, isSet := setTypes(typ); typ == intType || typ == stringType || typ == boolType || isSet {
+		return "", "", true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			next := field.name
+			if path != "" {
+				next = path + "." + field.name
+			}
+			if badPath, badType, ok := c.printable(field.typ, next); !ok {
+				if badPath != "" {
+					return badPath, badType, false
+				}
+				return next, field.typ, false
+			}
+		}
+		return "", "", true
+	}
+	return "", typ, false
+}
+
+// printAccepts is the one printability rule: the scalar types, any Set, and
+// inline named records whose fields are all printable. The checking pass's
+// print case owns it — the inference pass deliberately imposes nothing on
+// print's argument so it cannot preempt the print-type diagnostic with
+// argument-type.
 func printAccepts(typ valueType) bool {
-	_, isSet := setTypes(typ)
-	return typ == intType || typ == stringType || typ == boolType || isSet
+	_, _, ok := (&checker{}).printable(typ, "")
+	return ok
+}
+
+// checkInlineRecordLiteral checks an inline named record literal against an
+// expected inline record type (when present), evaluates fields in source
+// order, and records the canonical field order and type on the expression.
+func (c *checker) checkInlineRecordLiteral(x *expression, env *scope) (valueType, error) {
+	seen := map[string]bool{}
+	for _, name := range x.argNames {
+		if seen[name] {
+			return "", errorAt(x.pos, CodeDuplicateName, "field %q is supplied more than once", name)
+		}
+		seen[name] = true
+	}
+	expectedFields := map[string]valueType{}
+	var expectedNames []string
+	if fields, ok := inlineRecordFields(c.expected); ok {
+		for _, field := range fields {
+			expectedFields[field.name] = field.typ
+			expectedNames = append(expectedNames, field.name)
+		}
+		for _, name := range x.argNames {
+			if _, ok := expectedFields[name]; !ok {
+				return "", withHint(errorAt(x.pos, CodeArgumentType, "inline record has no field %q", name), suggestHint(name, expectedNames))
+			}
+		}
+		for _, field := range fields {
+			if !seen[field.name] {
+				return "", withHint(errorAt(x.pos, CodeArgumentType, "inline record is missing field %q", field.name), fmt.Sprintf("inline record requires field %q", field.name))
+			}
+		}
+	}
+	fieldTypes := make(map[string]valueType, len(x.args))
+	for i, arg := range x.args {
+		name := x.argNames[i]
+		expected := expectedFields[name]
+		typ, err := c.expressionExpected(arg, env, expected)
+		if err != nil {
+			return "", err
+		}
+		if isResult(typ) || containsResultType(typ) {
+			return "", errorAt(arg.pos, CodeUnhandledResult, "a Result cannot be stored in an inline record")
+		}
+		if expected != "" && typ != expected {
+			msg := fmt.Sprintf("field %q requires type %s, found %s", name, expected, typ)
+			return "", valueError(arg.pos, arg, CodeArgumentType, msg, tryHint(typ), arg)
+		}
+		fieldTypes[name] = typ
+	}
+	fields := make([]parameter, 0, len(x.args))
+	for _, name := range x.argNames {
+		fields = append(fields, parameter{name: name, typ: fieldTypes[name]})
+	}
+	canonical := inlineRecordType(fields)
+	x.argFields = make([]int, len(x.argNames))
+	for i, name := range x.argNames {
+		index, _ := inlineRecordFieldIndex(canonical, name)
+		x.argFields[i] = index
+	}
+	x.typ = canonical
+	return canonical, nil
+}
+
+// checkLetPattern validates a let destructuring pattern against its RHS type
+// and defines the immutable bindings in env.
+func (c *checker) checkLetPattern(s *statement, rhs valueType, env *scope) error {
+	if isResult(rhs) {
+		return withHint(errorAt(s.pos, CodeUnhandledResult, "cannot destructure a Result"), "handle the Result with try or catch first")
+	}
+	fields, ok := inlineRecordFields(rhs)
+	if !ok {
+		return errorAt(s.pos, CodeArgumentType, "cannot destructure %s as an inline named record", rhs)
+	}
+	names := make([]string, 0, len(fields))
+	byName := make(map[string]valueType, len(fields))
+	for _, field := range fields {
+		names = append(names, field.name)
+		byName[field.name] = field.typ
+	}
+	seenField := map[string]bool{}
+	seenName := map[string]bool{}
+	for i := range s.pattern {
+		entry := &s.pattern[i]
+		if seenField[entry.field] {
+			return errorAt(entry.fieldPos, CodeDuplicateName, "field %q is defined more than once", entry.field)
+		}
+		seenField[entry.field] = true
+		if seenName[entry.name] {
+			return errorAt(entry.bindingPos, CodeDuplicateName, "name %q is bound more than once", entry.name)
+		}
+		seenName[entry.name] = true
+		if _, ok := byName[entry.field]; !ok {
+			return withHint(errorAt(entry.fieldPos, CodeArgumentType, "inline record has no field %q", entry.field), suggestHint(entry.field, names))
+		}
+	}
+	for _, field := range fields {
+		if !seenField[field.name] {
+			return withHint(errorAt(s.pos, CodeArgumentType, "destructuring is missing field %q", field.name), fmt.Sprintf("inline record requires field %q", field.name))
+		}
+	}
+	for i := range s.pattern {
+		entry := &s.pattern[i]
+		b, err := c.define(env, entry.bindingPos, entry.name, byName[entry.field], false)
+		if err != nil {
+			return err
+		}
+		entry.binding = b
+	}
+	return nil
 }
