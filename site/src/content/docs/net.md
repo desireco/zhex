@@ -1,11 +1,11 @@
 ---
 title: Network
-description: Send HTTP requests with net.fetch, read the response metadata, and close the body stream; serve HTTP with net.listen, net.accept, whole-Bytes net.respond, and flushed streaming responses.
+description: Send HTTP requests with net.fetch, read the response metadata, stream the body with net.read-line and net.read-chunk, and close the stream; serve HTTP with net.listen, net.accept, whole-Bytes net.respond, and flushed streaming responses.
 section: Standard library
 order: 102
 ---
 
-The reserved `net` namespace is the host seam for HTTP client transport: one word, `net.fetch`, over the existing types `String`, `Int`, `Bytes`, `Map<String, List<String>>`, `Result`, and `Error`, returning a distinct `NetResponse` resource with metadata accessors and a body-only `NetStream` handle. It works in the interpreter (`zhex run`) and the native target; compiled WebAssembly fences every `net.*` word with `not-available-in-build`, and the browser engine fences them the same way.
+The reserved `net` namespace is the host seam for HTTP client transport: `net.fetch` over the existing types `String`, `Int`, `Bytes`, `Map<String, List<String>>`, `Result`, and `Error`, returning a distinct `NetResponse` resource with metadata accessors and a body-only `NetStream` handle. It works in the interpreter (`zhex run`) and the native target; compiled WebAssembly fences every `net.*` word with `not-available-in-build`, and the browser engine fences them the same way.
 
 ```zhex
 let headers: Map<String, List<String>> = {}
@@ -17,7 +17,7 @@ print(net.status-text(response))
 print(net.url(response))
 ```
 
-The fetch-shaped model — `Headers`, `Request`, `Response`, `Body`, `http.fetch`, and whole-body reads — belongs to the pure-Zhex `std/http` standard module (#343, not shipped yet), and the body readers on `NetStream` are a later story (#332). `net` is a reserved module name: `use net` and `use std/net` fail `use-reserved`.
+The fetch-shaped model — `Headers`, `Request`, `Response`, `Body`, `http.fetch`, and whole-body reads — belongs to the pure-Zhex `std/http` standard module (#343, not shipped yet). The streaming body readers (#332) read the body as the server sends it. `net` is a reserved module name: `use net` and `use std/net` fail `use-reserved`.
 
 ## The surface
 
@@ -30,8 +30,12 @@ The fetch-shaped model — `Headers`, `Request`, `Response`, `Body`, `http.fetch
 | `net.headers(response)` | `Map<String, List<String>>` |
 | `net.response-stream(response)` | `NetStream` |
 | `net.close-response(response)` | `Unit` |
+| `net.read-line(stream, timeout-ms = 300_000, max-bytes = 1_048_576)` | `Result<Option<String, Error>>` |
+| `net.read-chunk(stream, max-bytes = 65_536, timeout-ms = 300_000)` | `Result<Option<Bytes, Error>>` |
+| `net.used(stream)` | `Bool` |
+| `net.close(stream)` | `Unit` |
 
-Every parameter and result type is spelled out in the contract; `headers` is `Map<String, List<String>>`, `body` is `Bytes`, and `timeout-ms` is `Int` with the built-in trailing constant default `300_000` (partials keep it deferred). `net.status`, `net.status-text`, `net.url`, `net.headers`, `net.response-stream`, and `net.close-response` accept only `NetResponse`; passing a `NetStream` is a compile-time `argument-type` error.
+Every parameter and result type is spelled out in the contract; `headers` is `Map<String, List<String>>`, `body` is `Bytes`, and the `Int` parameters carry built-in trailing constant defaults (partials keep them deferred, each word in its own parameter order). The response words accept only `NetResponse` and the streaming words only `NetStream`; passing the other resource is a compile-time `argument-type` error.
 
 ## Status is data
 
@@ -83,7 +87,7 @@ Cancellation ends an in-flight fetch promptly with the cataloged `cancelled` err
 
 `NetResponse` and `NetStream` are distinct resource types, shared by reference under `let`, `var`, and parameters, and allowed in records, choices, `Option`, collections, and `Result`. Both are rejected by `==`/`!=` (`compare-type`), `check.equal`/`check.not-equal` (`argument-type`), `print` (`print-type`), `const` (`const-type`), iteration (`range-type`), and the JSON and XML codecs (`argument-type`); their names are reserved type names (`type Resp = NetResponse` aliases work).
 
-`net.response-stream(response)` returns the response's one body stream handle — the same handle on repeated calls, so read position is shared — and `NetStream` carries no metadata and no readers in this surface. `net.close-response(response)` is idempotent, aborts the underlying response body and its stream, and cancels the fetch context without draining an unread body. The cached metadata stays readable after close:
+`net.response-stream(response)` returns the response's one body stream handle — the same handle on repeated calls, so read position is shared — and `NetStream` carries no metadata. `net.close-response(response)` is idempotent, aborts the underlying response body and its stream, and cancels the fetch context without draining an unread body. The cached metadata stays readable after close:
 
 ```zhex
 word probe(url: String) -> Int
@@ -95,9 +99,33 @@ word probe(url: String) -> Int
 
 Traces render the resources as `net-response(<status>)` and `net-stream(open)` or `net-stream(closed)` from cached state only — never the URL, headers, or body.
 
+## Streaming body reads
+
+The body readers return data as the server sends it — nothing waits for the body to end. `net.read-line(stream, timeout-ms = 300_000, max-bytes = 1_048_576)` returns one chomped line: the bytes up to the next `\n`, one trailing `\r` stripped, never split on the Unicode line separators U+2028/U+2029. The line is UTF-8 decoded across internal read boundaries with the pinned #350 maximal-subpart rule, so a rune delivered by separate flushes stays whole and invalid bytes become one U+FFFD per maximal subpart. A body that ends without a newline delivers its remainder as the final line.
+
+```zhex
+let response = net.fetch("GET", "https://example.com/events", headers, bytes.empty()) try
+let stream = net.response-stream(response)
+var more = true
+while more
+    match net.read-line(stream) try
+        case Option.None
+            more = false
+        case Option.Some(line)
+            print(line)
+```
+
+`net.read-chunk(stream, max-bytes = 65_536, timeout-ms = 300_000)` returns the next available `Bytes` — what has arrived, up to `max-bytes` (`1..16777216`), without waiting to fill. `Option.None` is end of file, and it is sticky: after the body ends, further reads return `Option.None`. Chunked and `Content-Length` bodies both work; lines and chunks return as soon as the server flushes.
+
+The reader goroutine is lazy: it starts on the first read attempt and never for an unconsumed stream. The idle timeout is a **stall watchdog** — time with no bytes; any byte resets the clock — with the same `300_000` default and positive validation as `timeout-ms`. A stall fails the read with `net-read` `reason=timeout`, leaving the stream open and the buffered partial bytes intact: when the server then completes the line, a retry returns the whole line. A line longer than `max-bytes` fails `reason=too-large` without buffering past the cap, and the failure is sticky — the stream's line channel cannot recover, so close it. The reader kind locks on the first read attempt (a timed-out attempt included): after a line read, `net.read-chunk` fails `reason=used`, and after a chunk read, `net.read-line` fails the same way.
+
+`net.used(stream)` is `true` after the first read that consumed data or reached end of file — never after a zero-byte timeout before any bytes. `net.close(stream)` is idempotent: it closes the body, exits the reader goroutine cleanly, and aborts a pending read with `reason=closed`; `defer net.close(stream)` is the cleanup idiom inside a word. Reading a closed stream fails `net-read` `reason=closed`.
+
+Streaming failures carry the cataloged `net-read` code (common `Error` family, operation `net.read-line` or `net.read-chunk`) with a `reason` detail readable with `error.detail`: `invalid-argument` (a non-positive `max-bytes` for `net.read-line`, an out-of-range `max-bytes` for `net.read-chunk`, or a non-positive `timeout-ms`), `timeout`, `too-large`, `used`, `closed`, or `other` (the body's transport failed mid-stream — sticky, since the stream cannot recover). Messages name only the operation, the rejected argument number, and fixed reason text — never a URL, header, or body byte. Cancellation wakes a blocked read with the cataloged `cancelled` error (operation `net.read-line` or `net.read-chunk`): a cancellation already pending is consumed at entry without touching the stream or locking the reader kind, and an in-flight cancellation ends the wait promptly, leaving the stream open for a retry.
+
 ## Targets
 
-The interpreter and the native target carry all seven words; native programs import only the Go standard library's `net/http` and `crypto/tls`, and the emitted `go.mod` gains no external requires. Compiled WebAssembly (browser and WASI) fences every `net.*` word and the `NetResponse`/`NetStream` types with `not-available-in-build`; the browser engine fences the seven words through its capability boundary. The Laws exporter fences the host surface as unsupported host code.
+The interpreter and the native target carry all twenty-four words — the eleven client words including the streaming readers (whose emitted defaults are the settled `300_000`/`1_048_576`/`65_536`) and the thirteen server words; native programs import only the Go standard library's `net/http`, `crypto/tls`, and `net`, and the emitted `go.mod` gains no external requires. Compiled WebAssembly (browser and WASI) fences every `net.*` word and the `NetResponse`/`NetStream` types with `not-available-in-build`; the browser engine fences the twenty-four words through its capability boundary, and the `NetListener`/`NetRequest`/`NetResponseWriter` types with them. The Laws exporter fences the host surface as unsupported host code.
 
 ## Serving HTTP
 
