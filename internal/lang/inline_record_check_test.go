@@ -89,6 +89,20 @@ func TestInlineRecordLiteralUnknownMissingAndDuplicateFields(t *testing.T) {
 	}
 }
 
+func TestInlineRecordShortFormCallNamedArgsHint(t *testing.T) {
+	code, msg := compileErr(t, "print (cols: 1, rows: 2)\n")
+	if code != "argument-type" || !strings.Contains(msg, "named arguments require a record constructor") {
+		t.Fatalf("code=%s msg=%s", code, msg)
+	}
+	if !strings.Contains(msg, "parenthesize an inline named record literal") {
+		t.Fatalf("hint missing: %s", msg)
+	}
+	code, msg = compileErr(t, "print(value: 1)\n")
+	if code != "argument-type" || strings.Contains(msg, "parenthesize an inline named record literal") {
+		t.Fatalf("single named arg got inline hint: code=%s msg=%s", code, msg)
+	}
+}
+
 func TestInlineRecordFieldTypeMismatchNarrates(t *testing.T) {
 	src := "word label() -> String\n    \"x\"\nlet name = label()\nlet s: (cols: Int, rows: Int) = (cols: name, rows: 1)\nprint(1)\n"
 	code, msg := compileErr(t, src)

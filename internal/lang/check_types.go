@@ -958,7 +958,20 @@ func (c *checker) prepareNamedRecordArguments(x *expression) error {
 	}
 	record := c.types.visible[x.text]
 	if record == nil || record.alias || record.choice {
-		return errorAt(x.pos, CodeArgumentType, "named arguments require a record constructor")
+		err := errorAt(x.pos, CodeArgumentType, "named arguments require a record constructor")
+		if record == nil && len(x.argNames) >= 2 {
+			allNamed := true
+			for _, name := range x.argNames {
+				if name == "" {
+					allNamed = false
+					break
+				}
+			}
+			if allNamed {
+				err = withHint(err, "parenthesize an inline named record literal: f((a: 1, b: 2))")
+			}
+		}
+		return err
 	}
 	used := make([]bool, len(record.fields))
 	x.argFields = make([]int, 0, len(x.argNames))

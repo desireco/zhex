@@ -149,13 +149,60 @@ func TestInlineRecordRejectsZeroAndOneFieldWithArityCode(t *testing.T) {
 		"word f(x: (cols: Int)) -> Int\n    0\n",
 		"word f(x: ()) -> Int\n    0\n",
 		"let x = (cols: 1)\n",
-		"let x = ()\n",
 		"let (cols) = x\n",
 		"let () = x\n",
 	} {
 		if code := parseCode(t, src); code != "inline-record-arity" {
 			t.Errorf("%q: code = %q, want inline-record-arity", src, code)
 		}
+	}
+}
+
+func TestInlineRecordEmptyParensIsExpectedExpression(t *testing.T) {
+	for _, src := range []string{
+		"print(())\n",
+		"let x = ()\n",
+		"let x = ()\nprint(x)\n",
+	} {
+		if code := parseCode(t, src); code != "expected-expression" {
+			t.Errorf("%q: code = %q, want expected-expression", src, code)
+		}
+	}
+}
+
+func TestInlineRecordPatternRenameRejectsBuiltinTypeNames(t *testing.T) {
+	for _, src := range []string{
+		"let (cols, rows: Int) = size\n",
+		"let (cols: Int, rows: Int) = size\n",
+		"let (cols: String, rows: h) = size\n",
+		"let (cols: Json, rows: h) = size\n",
+		"let (cols: Bytes, rows: h) = size\n",
+	} {
+		_, err := parse("test.zhex", src)
+		if err == nil {
+			t.Errorf("%q: expected a parse error", src)
+			continue
+		}
+		info, ok := UnwrapDiagnostic(err)
+		if !ok {
+			t.Errorf("%q: not a diagnostic: %v", src, err)
+			continue
+		}
+		if info.Code != "expected-name" {
+			t.Errorf("%q: code = %q, want expected-name", src, info.Code)
+		}
+		if !strings.Contains(info.Hint, "field: newName") || !strings.Contains(info.Hint, "field: Type") {
+			t.Errorf("%q: hint = %q", src, info.Hint)
+		}
+	}
+	if _, err := parse("test.zhex", "let Int = 5\nprint(Int)\n"); err != nil {
+		t.Fatalf("ordinary binding of a type-like name changed: %v", err)
+	}
+}
+
+func TestInlineRecordFieldsRejectsOneFieldType(t *testing.T) {
+	if _, ok := inlineRecordFields("(cols: Int)"); ok {
+		t.Fatal("inlineRecordFields accepted a one-field type")
 	}
 }
 

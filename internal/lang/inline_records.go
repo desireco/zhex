@@ -16,7 +16,7 @@ func inlineRecordFields(typ valueType) ([]parameter, bool) {
 		return nil, false
 	}
 	parts, ok := splitTypeList(text[1 : len(text)-1])
-	if !ok || len(parts) == 0 {
+	if !ok || len(parts) < 2 {
 		return nil, false
 	}
 	fields := make([]parameter, 0, len(parts))

@@ -281,6 +281,18 @@ func inlineRecordArityError(pos position) error {
 		"write grouping (x) for a value, or add a second named field such as (cols: Int, rows: Int)")
 }
 
+// builtinTypeNames are the predeclared type names, including the generic
+// collection and result types. A destructuring rename cannot bind one
+// because `field: Name` would be indistinguishable from a type annotation.
+var builtinTypeNames = map[string]bool{
+	"Int": true, "Bool": true, "String": true, "Unit": true,
+	"Buffer": true, "File": true, "Error": true, "Json": true,
+	"Date": true, "Time": true, "Duration": true, "Instant": true,
+	"TimeZone": true, "ZonedDateTime": true,
+	"List": true, "Array": true, "Map": true, "Set": true,
+	"Option": true, "Result": true, "Bytes": true,
+}
+
 func (p *parser) parseType() valueType {
 	p.depth++
 	defer func() { p.depth-- }()
@@ -644,6 +656,11 @@ func (p *parser) parseStatement() *statement {
 				bindingTok := fieldTok
 				if p.accept(":") {
 					bindingTok = p.name()
+					if builtinTypeNames[bindingTok.text] {
+						panic(withHint(
+							errorAt(bindingTok.pos, CodeExpectedName, "pattern binding %q cannot be a built-in type name", bindingTok.text),
+							"rename with field: newName, not field: Type — for example let (cols: w, rows: h) = size"))
+					}
 				}
 				if seenField[fieldTok.text] {
 					panic(errorAt(fieldTok.pos, CodeDuplicateName, "field %q is defined more than once", fieldTok.text))
@@ -1559,9 +1576,6 @@ func (p *parser) primary() *expression {
 		return x
 	}
 	if p.accept("(") {
-		if p.at(")") {
-			panic(inlineRecordArityError(t.pos))
-		}
 		if p.atInlineRecordField() {
 			x := &expression{kind: "inline-record", pos: t.pos}
 			var names []string
