@@ -31,7 +31,10 @@ func TestWatNamesM7PinnedNames(t *testing.T) {
 		"(func " + watBytesToUTF8 + " ",
 		"(func " + watBytesToUTF8Lossy + " ",
 		"(func " + watUTF8Lead + " ",
-		"(func " + watUTF8Lossy + " ",
+		"(func " + watUTF8Lossy + " (param $b (ref " + watTypeBytes + ")) (param $from i32) (param $to i32) (result (ref $zhex_string))",
+		"(func " + watUTF8Valid + " ",
+		"(func " + watUTF8Measure + " ",
+		"(func " + watUTF8Store + " ",
 		"(func " + watBytesUTF8Valid + " ",
 		"(func " + watStageBytesAt + " ",
 		"(func " + watFileWriteBytes + " ",
@@ -147,7 +150,7 @@ const watPreludeM7TestExports = `
 
 (func (export "t_lossy") (param $len i32) (result i32)
   (call $zhex_stage_utf8_at
-    (call $zhex_utf8_lossy (call $t_read (i32.const 0) (local.get $len)))
+    (call $zhex_utf8_lossy (call $t_read (i32.const 0) (local.get $len)) (i32.const 0) (local.get $len))
     (i32.const 4096)))
 
 (func (export "t_to_utf8") (param $len i32) (result i32)

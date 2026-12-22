@@ -22,7 +22,10 @@ const (
 	watBytesToUTF8        = "$zhex_bytes_to_utf8"
 	watBytesToUTF8Lossy   = "$zhex_bytes_to_utf8_lossy"
 	watUTF8Lead           = "$zhex_utf8_lead"
-	watUTF8Lossy          = "$zhex_utf8_lossy"
+	watUTF8Lossy          = "$zhex_utf8_lossy"   // (b, from, to) range-bounded (#342)
+	watUTF8Valid          = "$zhex_utf8_valid"   // (b, from, to) range-bounded (#342)
+	watUTF8Measure        = "$zhex_utf8_measure" // (s) -> UTF-8 byte length (#342)
+	watUTF8Store          = "$zhex_utf8_store"   // (s, out, at) -> bytes written (#342)
 	watBytesUTF8Valid     = "$zhex_bytes_utf8_valid"
 	watStageBytesAt       = "$zhex_stage_bytes_at"
 	watFileWriteBytes     = "$zhex_file_write_bytes"

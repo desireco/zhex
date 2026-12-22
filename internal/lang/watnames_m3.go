@@ -3,8 +3,9 @@ package lang
 // Milestone-3 names shared between the WAT emitter (wat.go), the M3 runtime
 // prelude (watprelude_m3.go), and the two host skin layers
 // (wathost_browser.go / wathost_wasi.go), pinned in internal/wasm/DESIGN-M3.md
-// §1 (imports, scratch protocol, errno/fail tables), §3-§7 (file/buffer/
+// §1 (imports, scratch protocol, errno/fail tables), §3-§7 (file/
 // duration/json/env helpers), §8 (fail codes 16-18, families 2-5), and §10.
+// The user Buffer left M3 for M8's byte-backed suite (watnames_m8.go).
 // The prelude and skin layers define these symbols in WAT; the emitter
 // references them by these exact spellings.
 //
@@ -107,22 +108,23 @@ const (
 //
 // The Result payload $zhex_err (DESIGN-M3 §8) carries a family number the
 // prelude writes as a literal: 2 Error (read-line), 3 Error
-// (file.*), 4 Error (buffer.line/set-line bounds), 5 the common
-// Error (json.*, env.load, duration.parse); 1 is M2's (watnames_m2.go).
+// (file.*), 4 Error (buffer.line/set-line/to-text and the prelude's
+// buffer-range/utf8/limit failures, written by M8), 5 the common Error
+// (json.*, env.load, duration.parse); 1 is M2's (watnames_m2.go).
 const (
 	watFailUnhandledResult = 16 // unhandled-result, message staged (§8)
 	watFailStreamFile      = 17 // file-open/file-read/file-utf8 in file.stream
 	watFailFileExists      = 18 // file-exists stat failure other than not-found
 )
 
-// M3 value types (DESIGN-M3 §3/§4/§6). The File and Buffer structs are the
-// emitter's representation for fileType/bufferType values (reference
-// semantics — two names observe one file/buffer); the Json variants follow
-// the M1 padded-variant scheme (variant i gets i i64 pads + trailing i32
-// discriminant) with ordinals Null 0 … Object 5.
+// M3 value types (DESIGN-M3 §3/§4/§6). The File struct is the emitter's
+// representation for fileType values (reference semantics — two names
+// observe one file); the Buffer type is M8's byte-backed $zhex_buffer
+// (watnames_m8.go); the Json variants follow the M1 padded-variant scheme
+// (variant i gets i i64 pads + trailing i32 discriminant) with ordinals
+// Null 0 … Object 5.
 const (
-	watTypeFile   = "$zhex_file"   // {path: (ref $zhex_string), handle: i32, closed: (mut i32)}
-	watTypeBuffer = "$zhex_buffer" // {lines: (mut (ref null $zhex_arr_str))}
+	watTypeFile = "$zhex_file" // {path: (ref $zhex_string), handle: i32, closed: (mut i32)}
 )
 
 // Internal json types (DESIGN-M3 §6), declared in one rec group by the
@@ -187,16 +189,6 @@ const (
 const (
 	watErrorMessage = "$zhex_error_message" // (err) -> String
 	watErrorDetail  = "$zhex_error_detail"  // (err, key) -> String
-)
-
-// buffer.* (§4): pure runtime, no imports, no element limit.
-const (
-	watBufferNew       = "$zhex_buffer_new"
-	watBufferAddLine   = "$zhex_buffer_add_line"
-	watBufferLineCount = "$zhex_buffer_line_count"
-	watBufferLine      = "$zhex_buffer_line"     // (b, i) -> Result<String, Error>
-	watBufferSetLine   = "$zhex_buffer_set_line" // (b, i, s) -> Result<Buffer, Error>
-	watBufferToText    = "$zhex_buffer_to_text"
 )
 
 // file.* over the import surface (§3). Messages quote paths with

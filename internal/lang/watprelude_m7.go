@@ -6,9 +6,11 @@ import (
 )
 
 // watPreludeM7: the Bytes value type and bytes.* runtime (packed i8 array,
-// UTF-8 strict validation + pinned maximal-subpart lossy decoding, and the
-// file.write-bytes staging helper). Appended after the defer prelude in
-// wat.go emit().
+// UTF-8 strict validation + pinned maximal-subpart lossy decoding over a
+// byte range, the UTF-8 measure/store pair, and the file.write-bytes
+// staging helper). Appended after the defer prelude in wat.go emit(). The
+// range-bounded UTF-8 helpers serve M8's byte-backed Buffer, whose backing
+// array carries capacity slack (#342).
 var watPreludeM7 = strings.Join([]string{
 	watM7Types,
 	watM7Literals(),
@@ -237,67 +239,80 @@ const watM7Concat = `
 `
 
 const watM7FromUTF8 = `
-(func $zhex_bytes_from_utf8 (param $s (ref $zhex_string)) (result (ref $zhex_bytes))
-  (local $n i32) (local $i i32) (local $cp i32) (local $len i64)
-  (local $out (ref null $zhex_bytes)) (local $w i32)
+;; utf8_measure returns the UTF-8 byte length of a code-point string.
+(func $zhex_utf8_measure (param $s (ref $zhex_string)) (result i32)
+  (local $n i32) (local $i i32) (local $cp i32) (local $len i32)
   (local.set $n (array.len (local.get $s)))
   (block $scanned
     (loop $scan
       (br_if $scanned (i32.ge_u (local.get $i) (local.get $n)))
       (local.set $cp (array.get $zhex_string (local.get $s) (local.get $i)))
-      (local.set $len (i64.add (local.get $len)
-        (if (result i64)
+      (local.set $len (i32.add (local.get $len)
+        (if (result i32)
           (i32.lt_u (local.get $cp) (i32.const 128))
-          (then (i64.const 1))
-          (else (if (result i64)
+          (then (i32.const 1))
+          (else (if (result i32)
             (i32.lt_u (local.get $cp) (i32.const 2048))
-            (then (i64.const 2))
-            (else (if (result i64)
+            (then (i32.const 2))
+            (else (if (result i32)
               (i32.lt_u (local.get $cp) (i32.const 65536))
-              (then (i64.const 3))
-              (else (i64.const 4)))))))))
+              (then (i32.const 3))
+              (else (i32.const 4)))))))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $scan)))
-  (if (i64.gt_s (local.get $len) (i64.const 67108864))
-    (then (call $zhex_fail (i32.const 24))))
-  (local.set $out (array.new_default $zhex_bytes (i32.wrap_i64 (local.get $len))))
-  (local.set $i (i32.const 0))
+  (local.get $len))
+
+;; utf8_store writes the UTF-8 encoding of s into out at byte offset $at
+;; (the caller reserved room) and returns the number of bytes written.
+(func $zhex_utf8_store (param $s (ref $zhex_string)) (param $out (ref $zhex_bytes)) (param $at i32) (result i32)
+  (local $n i32) (local $i i32) (local $cp i32) (local $w i32)
+  (local.set $n (array.len (local.get $s)))
+  (local.set $w (local.get $at))
   (block $written
     (loop $write
       (br_if $written (i32.ge_u (local.get $i) (local.get $n)))
       (local.set $cp (array.get $zhex_string (local.get $s) (local.get $i)))
       (if (i32.lt_u (local.get $cp) (i32.const 128))
         (then
-          (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (local.get $w) (local.get $cp))
+          (array.set $zhex_bytes (local.get $out) (local.get $w) (local.get $cp))
           (local.set $w (i32.add (local.get $w) (i32.const 1))))
         (else (if (i32.lt_u (local.get $cp) (i32.const 2048))
           (then
-            (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (local.get $w)
+            (array.set $zhex_bytes (local.get $out) (local.get $w)
               (i32.or (i32.const 192) (i32.shr_u (local.get $cp) (i32.const 6))))
-            (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (i32.add (local.get $w) (i32.const 1))
+            (array.set $zhex_bytes (local.get $out) (i32.add (local.get $w) (i32.const 1))
               (i32.or (i32.const 128) (i32.and (local.get $cp) (i32.const 63))))
             (local.set $w (i32.add (local.get $w) (i32.const 2))))
           (else (if (i32.lt_u (local.get $cp) (i32.const 65536))
             (then
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (local.get $w)
+              (array.set $zhex_bytes (local.get $out) (local.get $w)
                 (i32.or (i32.const 224) (i32.shr_u (local.get $cp) (i32.const 12))))
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (i32.add (local.get $w) (i32.const 1))
+              (array.set $zhex_bytes (local.get $out) (i32.add (local.get $w) (i32.const 1))
                 (i32.or (i32.const 128) (i32.and (i32.shr_u (local.get $cp) (i32.const 6)) (i32.const 63))))
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (i32.add (local.get $w) (i32.const 2))
+              (array.set $zhex_bytes (local.get $out) (i32.add (local.get $w) (i32.const 2))
                 (i32.or (i32.const 128) (i32.and (local.get $cp) (i32.const 63))))
               (local.set $w (i32.add (local.get $w) (i32.const 3))))
             (else
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (local.get $w)
+              (array.set $zhex_bytes (local.get $out) (local.get $w)
                 (i32.or (i32.const 240) (i32.shr_u (local.get $cp) (i32.const 18))))
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (i32.add (local.get $w) (i32.const 1))
+              (array.set $zhex_bytes (local.get $out) (i32.add (local.get $w) (i32.const 1))
                 (i32.or (i32.const 128) (i32.and (i32.shr_u (local.get $cp) (i32.const 12)) (i32.const 63))))
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (i32.add (local.get $w) (i32.const 2))
+              (array.set $zhex_bytes (local.get $out) (i32.add (local.get $w) (i32.const 2))
                 (i32.or (i32.const 128) (i32.and (i32.shr_u (local.get $cp) (i32.const 6)) (i32.const 63))))
-              (array.set $zhex_bytes (ref.as_non_null (local.get $out)) (i32.add (local.get $w) (i32.const 3))
+              (array.set $zhex_bytes (local.get $out) (i32.add (local.get $w) (i32.const 3))
                 (i32.or (i32.const 128) (i32.and (local.get $cp) (i32.const 63))))
               (local.set $w (i32.add (local.get $w) (i32.const 4)))))))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $write)))
+  (i32.sub (local.get $w) (local.get $at)))
+
+(func $zhex_bytes_from_utf8 (param $s (ref $zhex_string)) (result (ref $zhex_bytes))
+  (local $len i32) (local $out (ref null $zhex_bytes))
+  (local.set $len (call $zhex_utf8_measure (local.get $s)))
+  (if (i32.gt_u (local.get $len) (i32.const 67108864))
+    (then (call $zhex_fail (i32.const 24))))
+  (local.set $out (array.new_default $zhex_bytes (local.get $len)))
+  (drop (call $zhex_utf8_store (local.get $s) (ref.as_non_null (local.get $out)) (i32.const 0)))
   (ref.as_non_null (local.get $out)))
 `
 
@@ -329,15 +344,16 @@ const watM7UTF8Lead = `
             (i32.shl (local.get $lo) (i32.const 8)))
     (local.get $hi)))
 
-(func $zhex_bytes_utf8_valid (param $b (ref $zhex_bytes)) (result i32)
+;; utf8_valid reports whether bytes [from, to) of b are well-formed UTF-8.
+(func $zhex_utf8_valid (param $b (ref $zhex_bytes)) (param $from i32) (param $to i32) (result i32)
   (local $n i32) (local $i i32) (local $c i32) (local $packed i32)
   (local $need i32) (local $lo i32) (local $hi i32)
   (local $k i32) (local $x i32)
-  (local.set $n (array.len (local.get $b)))
+  (local.set $n (i32.sub (local.get $to) (local.get $from)))
   (block $done
     (loop $scan
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $c (array.get_u $zhex_bytes (local.get $b) (local.get $i)))
+      (local.set $c (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $from) (local.get $i))))
       (if (i32.lt_u (local.get $c) (i32.const 128))
         (then
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
@@ -350,14 +366,14 @@ const watM7UTF8Lead = `
       (local.set $hi (i32.and (local.get $packed) (i32.const 255)))
       (if (i32.gt_u (i32.add (local.get $i) (local.get $need)) (local.get $n))
         (then (return (i32.const 0))))
-      (local.set $x (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 1))))
+      (local.set $x (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $from) (i32.add (local.get $i) (i32.const 1)))))
       (if (i32.or (i32.lt_u (local.get $x) (local.get $lo)) (i32.gt_u (local.get $x) (local.get $hi)))
         (then (return (i32.const 0))))
       (local.set $k (i32.const 2))
       (block $checked
         (loop $cont
           (br_if $checked (i32.ge_u (local.get $k) (local.get $need)))
-          (local.set $x (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (local.get $k))))
+          (local.set $x (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $from) (i32.add (local.get $i) (local.get $k)))))
           (if (i32.or (i32.lt_u (local.get $x) (i32.const 128)) (i32.gt_u (local.get $x) (i32.const 191)))
             (then (return (i32.const 0))))
           (local.set $k (i32.add (local.get $k) (i32.const 1)))
@@ -365,13 +381,19 @@ const watM7UTF8Lead = `
       (local.set $i (i32.add (local.get $i) (local.get $need)))
       (br $scan)))
   (i32.const 1))
+
+(func $zhex_bytes_utf8_valid (param $b (ref $zhex_bytes)) (result i32)
+  (call $zhex_utf8_valid (local.get $b) (i32.const 0) (array.len (local.get $b))))
 `
 
 const watM7UTF8Lossy = `
-(func $zhex_utf8_seq (param $b (ref $zhex_bytes)) (param $i i32) (param $need i32) (param $lo i32) (param $hi i32) (result i32)
+;; utf8_seq scans the continuation bytes after a lead at relative offset
+;; $i inside [from, to): it returns the consumed length of a well-formed
+;; sequence, or the negated length of the maximal valid subpart.
+(func $zhex_utf8_seq (param $b (ref $zhex_bytes)) (param $from i32) (param $to i32) (param $i i32) (param $need i32) (param $lo i32) (param $hi i32) (result i32)
   (local $n i32) (local $j i32) (local $k i32) (local $x i32)
   (local $valid i32) (local $ok i32)
-  (local.set $n (array.len (local.get $b)))
+  (local.set $n (i32.sub (local.get $to) (local.get $from)))
   (local.set $j (i32.add (local.get $i) (i32.const 1)))
   (local.set $k (i32.const 1))
   (local.set $valid (i32.const 1))
@@ -381,7 +403,7 @@ const watM7UTF8Lossy = `
       (br_if $done (i32.ge_u (local.get $k) (local.get $need)))
       (if (i32.ge_u (local.get $j) (local.get $n))
         (then (local.set $ok (i32.const 0)) (br $done)))
-      (local.set $x (array.get_u $zhex_bytes (local.get $b) (local.get $j)))
+      (local.set $x (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $from) (local.get $j))))
       (if (i32.eq (local.get $k) (i32.const 1))
         (then
           (if (i32.or (i32.lt_u (local.get $x) (local.get $lo)) (i32.gt_u (local.get $x) (local.get $hi)))
@@ -398,15 +420,19 @@ const watM7UTF8Lossy = `
     (else (return (i32.sub (i32.const 0) (local.get $valid)))))
   (unreachable))
 
-(func $zhex_utf8_lossy (param $b (ref $zhex_bytes)) (result (ref $zhex_string))
+;; utf8_lossy decodes bytes [from, to) of b under the pinned maximal-subpart
+;; rule (one U+FFFD per maximal valid subpart, reprocessing the offending
+;; byte); a two-pass count-then-fill keeps it linear.
+(func $zhex_utf8_lossy (param $b (ref $zhex_bytes)) (param $from i32) (param $to i32) (result (ref $zhex_string))
   (local $n i32) (local $i i32) (local $count i32) (local $o i32)
   (local $c i32) (local $packed i32) (local $need i32) (local $lo i32) (local $hi i32)
   (local $consumed i32) (local $cp i32) (local $out (ref null $zhex_string))
-  (local.set $n (array.len (local.get $b)))
+  (local $base i32)
+  (local.set $n (i32.sub (local.get $to) (local.get $from)))
   (block $counted
     (loop $countloop
       (br_if $counted (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $c (array.get_u $zhex_bytes (local.get $b) (local.get $i)))
+      (local.set $c (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $from) (local.get $i))))
       (if (i32.lt_u (local.get $c) (i32.const 128))
         (then
           (local.set $count (i32.add (local.get $count) (i32.const 1)))
@@ -421,8 +447,8 @@ const watM7UTF8Lossy = `
       (local.set $need (i32.shr_u (local.get $packed) (i32.const 16)))
       (local.set $lo (i32.and (i32.shr_u (local.get $packed) (i32.const 8)) (i32.const 255)))
       (local.set $hi (i32.and (local.get $packed) (i32.const 255)))
-      (local.set $consumed (call $zhex_utf8_seq (local.get $b) (local.get $i)
-        (local.get $need) (local.get $lo) (local.get $hi)))
+      (local.set $consumed (call $zhex_utf8_seq (local.get $b) (local.get $from) (local.get $to)
+        (local.get $i) (local.get $need) (local.get $lo) (local.get $hi)))
       (local.set $count (i32.add (local.get $count) (i32.const 1)))
       (if (i32.gt_s (local.get $consumed) (i32.const 0))
         (then (local.set $i (i32.add (local.get $i) (local.get $consumed))))
@@ -433,7 +459,8 @@ const watM7UTF8Lossy = `
   (block $filled
     (loop $fillloop
       (br_if $filled (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $c (array.get_u $zhex_bytes (local.get $b) (local.get $i)))
+      (local.set $base (i32.add (local.get $from) (local.get $i)))
+      (local.set $c (array.get_u $zhex_bytes (local.get $b) (local.get $base)))
       (if (i32.lt_u (local.get $c) (i32.const 128))
         (then
           (array.set $zhex_string (ref.as_non_null (local.get $out)) (local.get $o) (local.get $c))
@@ -450,30 +477,30 @@ const watM7UTF8Lossy = `
       (local.set $need (i32.shr_u (local.get $packed) (i32.const 16)))
       (local.set $lo (i32.and (i32.shr_u (local.get $packed) (i32.const 8)) (i32.const 255)))
       (local.set $hi (i32.and (local.get $packed) (i32.const 255)))
-      (local.set $consumed (call $zhex_utf8_seq (local.get $b) (local.get $i)
-        (local.get $need) (local.get $lo) (local.get $hi)))
+      (local.set $consumed (call $zhex_utf8_seq (local.get $b) (local.get $from) (local.get $to)
+        (local.get $i) (local.get $need) (local.get $lo) (local.get $hi)))
       (if (i32.gt_s (local.get $consumed) (i32.const 0))
         (then
           (if (i32.eq (local.get $need) (i32.const 2))
             (then
               (local.set $cp (i32.or
                 (i32.shl (i32.and (local.get $c) (i32.const 31)) (i32.const 6))
-                (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 1))) (i32.const 63)))))
+                (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $base) (i32.const 1))) (i32.const 63)))))
             (else (if (i32.eq (local.get $need) (i32.const 3))
               (then
                 (local.set $cp (i32.or
                   (i32.or
                     (i32.shl (i32.and (local.get $c) (i32.const 15)) (i32.const 12))
-                    (i32.shl (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 1))) (i32.const 63)) (i32.const 6)))
-                  (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 2))) (i32.const 63)))))
+                    (i32.shl (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $base) (i32.const 1))) (i32.const 63)) (i32.const 6)))
+                  (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $base) (i32.const 2))) (i32.const 63)))))
               (else
                 (local.set $cp (i32.or
                   (i32.or
                     (i32.or
                       (i32.shl (i32.and (local.get $c) (i32.const 7)) (i32.const 18))
-                      (i32.shl (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 1))) (i32.const 63)) (i32.const 12)))
-                    (i32.shl (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 2))) (i32.const 63)) (i32.const 6)))
-                  (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $i) (i32.const 3))) (i32.const 63))))))))
+                      (i32.shl (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $base) (i32.const 1))) (i32.const 63)) (i32.const 12)))
+                    (i32.shl (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $base) (i32.const 2))) (i32.const 63)) (i32.const 6)))
+                  (i32.and (array.get_u $zhex_bytes (local.get $b) (i32.add (local.get $base) (i32.const 3))) (i32.const 63))))))))
           (local.set $i (i32.add (local.get $i) (local.get $consumed))))
         (else
           (local.set $cp (i32.const 65533))
@@ -487,10 +514,11 @@ const watM7UTF8Lossy = `
   (if (i32.eqz (call $zhex_bytes_utf8_valid (local.get $b)))
     (then (return (struct.new $zhex_result (i32.const 1)
       (call $zhex_errv (i32.const 5) (call $m7_utf8_invalid))))))
-  (struct.new $zhex_result (i32.const 0) (call $zhex_utf8_lossy (local.get $b))))
+  (struct.new $zhex_result (i32.const 0)
+    (call $zhex_utf8_lossy (local.get $b) (i32.const 0) (array.len (local.get $b)))))
 
 (func $zhex_bytes_to_utf8_lossy (param $b (ref $zhex_bytes)) (result (ref $zhex_string))
-  (call $zhex_utf8_lossy (local.get $b)))
+  (call $zhex_utf8_lossy (local.get $b) (i32.const 0) (array.len (local.get $b))))
 `
 
 const watM7File = `
