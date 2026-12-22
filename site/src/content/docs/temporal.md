@@ -44,7 +44,9 @@ The first result is noon the next day; the second is 1 p.m. because the daylight
 | `zoned.add-days(value, days)` | `ZonedDateTime` | Move by local calendar days. |
 | `zoned.add-duration(value, duration)` | `ZonedDateTime` | Move by elapsed time. |
 
-When clocks repeat a local time, construction selects the earlier instant. When a local time falls in a gap, it shifts forward by the actual gap, including non-hour transitions. Adding zero calendar days preserves the original instant, including the later occurrence of a repeated time. Named-zone data is bundled as a fallback when system zone data is unavailable.
+When clocks repeat a local time, construction selects the earlier instant. When a local time falls in a gap, it shifts forward by the actual gap, including non-hour transitions. Adding zero calendar days preserves the original instant, including the later occurrence of a repeated time. Named-zone data is bundled as a fallback when system zone data is unavailable; native programs link that fallback only when they call `timezone.load`.
+
+**Targets.** The interpreter, browser engine, and native target carry every temporal word. WebAssembly carries `duration.new`, `duration.parse`, and `duration.to-string` and fences `date.*`, `time.*`, `instant.*`, `timezone.*`, and `zoned.*` with `not-available-in-build`. `instant.now` is a non-deterministic wall-clock read, so tests should check a relation rather than an exact value.
 
 Ordinary numeric construction and arithmetic validate their inputs and raise source-located runtime diagnostics for invalid components or out-of-range results. Parsing and zone lookup are recoverable Results: use `try` or `catch`. Time and instant parsing reject leap seconds and excess fractional precision. Instant inputs need an explicit offset; output uses UTC. The supported range is years 1 through 9999 for both local and UTC representations. `duration.between` and `duration.to-milliseconds` also measure elapsed time inside a program beside `instant.now()`; see the [performance guide](performance.html).
 
