@@ -431,6 +431,45 @@ print(int.to-string(map.length(m)))
 	}
 }
 
+// TestNativeProcSpawnEmission pins the native Go emitted for the #352
+// streaming words: each word routes to its zhexrt function through the
+// Active cancellation adapters, an omitted proc.read-line timeout/max-bytes
+// becomes the declared Int constants (300000 and 1048576) and an omitted
+// proc.wait timeout the zero, and no word fences.
+func TestNativeProcSpawnEmission(t *testing.T) {
+	src := `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
+proc.write-line(child, "x") try
+proc.write-bytes(child, bytes.from-list([1]) try) try
+proc.close-stdin(child)
+let a = proc.read-line(child) try
+let b = proc.read-line(child, 100) try
+let c = proc.read-line(child, 100, 4096) try
+let d = proc.wait(child) try
+let e = proc.wait(child, 500) try
+proc.kill(child)
+`
+	goSrc, err := compileNative(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.ProcSpawnActive(",
+		"zhexrt.ProcWriteLineActive(",
+		"zhexrt.ProcWriteBytesActive(",
+		"zhexrt.ProcCloseStdin(",
+		"zhexrt.ProcReadLineActive(",
+		"zhexrt.ProcWaitActive(",
+		"zhexrt.ProcKill(",
+		"zhexrt.I64(300000), zhexrt.I64(1048576)",
+		"zhexrt.I64(1048576)",
+		"zhexrt.I64(0)",
+	} {
+		if !strings.Contains(goSrc, want) {
+			t.Fatalf("emission lacks %q:\n%s", want, goSrc)
+		}
+	}
+}
+
 // TestNativeFileBytesReadEmission pins the native Go emitted for the #335
 // file byte reads: each word routes to its zhexrt function, an omitted
 // max-bytes becomes the declared Int constant (67_108_864 for

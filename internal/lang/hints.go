@@ -130,6 +130,9 @@ func tryHint(types ...valueType) string {
 
 // printHint names the concrete conversion for a printable-but-opaque type.
 func printHint(typ valueType) string {
+	if typ == procType {
+		return "a Proc is a running child process, not text; finish it with proc.wait or stop it with proc.kill"
+	}
 	if typ == bufferType {
 		return "a Buffer holds bytes; convert it with buffer.to-text first, as in print(buffer.to-text(b) try)"
 	}

@@ -272,9 +272,18 @@ func (p *Proc) ensureReader() {
 // keeps the partial line bounded by the active max-bytes, and delivers one
 // event at a time (sending blocks until a read-line call consumes it).
 func (p *Proc) runReader() {
+	// Capture the read end once: terminate() nils the field under the lock
+	// while this goroutine reads it unlocked, and the captured handle is
+	// closed by terminate to unblock the loop.
+	p.mu.Lock()
+	out := p.stdout
+	p.mu.Unlock()
+	if out == nil {
+		return
+	}
 	chunk := make([]byte, procChunkSize)
 	for {
-		n, err := p.stdout.Read(chunk)
+		n, err := out.Read(chunk)
 		if n > 0 {
 			p.noteProgress()
 			p.consume(chunk[:n])

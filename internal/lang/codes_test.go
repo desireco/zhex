@@ -138,6 +138,8 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"console-exit-status", "console.exit(256)\n", "", nil, nil},
 		{"process-run", "proc.run([\"true\"], \"/nonexistent-zhex-dir-58\", 1000, \"\", 1000, false, true, env.all()) try\n", "", nil, nil},
 		{"process-open-url", "proc.open-url(\"file:///etc/passwd\") try\n", "", nil, nil},
+		{"process-spawn", "let none: List<String> = []\nproc.spawn(none, \".\", true, {\"A\": \"1\"}, \"inherit\") try\n", "", nil, nil},
+		{"process-io", "let child = proc.spawn([\"true\"], \".\", true, {\"A\": \"1\"}, \"discard\") try\nproc.wait(child, -1) try\n", "", nil, nil},
 		{"list-range", "let items = [1]\nitems[3] try\n", "", nil, nil},
 		{"source-utf8", "\xff print(1)\n", "", nil, nil},
 		{"tab-character", "\tprint(1)\n", "", nil, nil},

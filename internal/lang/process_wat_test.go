@@ -14,6 +14,17 @@ func TestWatFencesProcWordsAndEnvAll(t *testing.T) {
 		{"env.all", "let m = env.all()\nprint(map.length(m))\n"},
 		{"proc.open-url", "let u = proc.open-url(\"https://example.com\") try\nprint(\"x\")\n"},
 		{"proc.run", "let m: Map<String, String> = {}\nlet r = proc.run([\"true\"], \".\", 1000, \"\", 1000, false, true, m) try\nprint(\"x\")\n"},
+		// #352: the streaming child-process words fence on both skins too;
+		// no Proc value can exist in this build, so the words that take one
+		// are pinned through a word's Proc-typed parameter (the annotation
+		// alone validates, sharing the File ref repr).
+		{"proc.spawn", "let child = proc.spawn([\"true\"], \".\", true, {\"A\": \"1\"}, \"discard\") try\nprint(\"x\")\n"},
+		{"proc.write-line", "word send(child: Proc) -> Unit\n    proc.write-line(child, \"x\") try\n\nlet n = 1\nprint(\"x\")\n"},
+		{"proc.write-bytes", "word send(child: Proc) -> Unit\n    proc.write-bytes(child, bytes.from-list([1]) try) try\n\nlet n = 1\nprint(\"x\")\n"},
+		{"proc.close-stdin", "word finish(child: Proc) -> Unit\n    proc.close-stdin(child)\n\nlet n = 1\nprint(\"x\")\n"},
+		{"proc.read-line", "word read(child: Proc) -> Int\n    let v = proc.read-line(child) try\n    1\n\nprint(\"x\")\n"},
+		{"proc.wait", "word join(child: Proc) -> Int\n    let v = proc.wait(child) try\n    1\n\nprint(\"x\")\n"},
+		{"proc.kill", "word stop(child: Proc) -> Unit\n    proc.kill(child)\n\nlet n = 1\nprint(\"x\")\n"},
 	}
 	for _, skin := range []struct {
 		name string
@@ -43,6 +54,10 @@ func TestWatFencesProcWordsAndEnvAll(t *testing.T) {
 			{"env.all", "let f = env.all _\nprint(\"x\")\n"},
 			{"proc.open-url", "let f = proc.open-url _\nprint(\"x\")\n"},
 			{"proc.run", "let f = proc.run _, _, _, _, _, _, _, _\nprint(\"x\")\n"},
+			{"proc.spawn", "let f = proc.spawn _, _, _, _, _\nprint(\"x\")\n"},
+			{"proc.read-line", "let f = proc.read-line _, 100\nprint(\"x\")\n"},
+			{"proc.wait", "let f = proc.wait _, 100\nprint(\"x\")\n"},
+			{"proc.kill", "let f = proc.kill _\nprint(\"x\")\n"},
 		} {
 			_, err := CompileWat("main.zhex", tc.source, nil, WatSkinBrowser)
 			if err == nil || !strings.Contains(err.Error(), tc.word) {

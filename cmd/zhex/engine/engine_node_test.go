@@ -557,6 +557,19 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"env.all":       `let v = env.all()`,
 		"proc.open-url": `let v = proc.open-url("https://example.com") try`,
 		"proc.run":      "let m: Map<String, String> = {}\nlet v = proc.run([\"true\"], \".\", 1000, \"\", 1000, false, true, m) try",
+		// #352 streaming child processes: no process host subset in the
+		// engine build, so no Proc value can exist here either —
+		// proc.close-stdin and proc.kill stay in the pinned boundary list
+		// without a reachable runtime row.
+		"proc.spawn": `let v = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try`,
+		"proc.write-line": `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
+let v = proc.write-line(child, "x") try`,
+		"proc.write-bytes": `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
+let v = proc.write-bytes(child, bytes.from-list([1]) try) try`,
+		"proc.read-line": `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
+let v = proc.read-line(child) try`,
+		"proc.wait": `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
+let v = proc.wait(child) try`,
 		// #335 byte reads: no byte-read host subset in the engine build. A
 		// File can only come from a fenced opener, so the read-chunk row
 		// opens through one; the pinned boundary list proves each name.
@@ -581,7 +594,7 @@ let v = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try`,
 		t.Run(word, func(t *testing.T) {
 			_, report, _ := run(t, statement+"\n", "")
 			if code := reportCode(t, report); code != "not-available-in-build" {
-				t.Fatalf("report code = %q, want not-available-in-build", code)
+				t.Fatalf("report code = %q, want not-available-in-build: %s", code, report)
 			}
 		})
 	}
@@ -604,6 +617,12 @@ let v = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try`,
 		}
 		if code := reportCode(t, report); code != "not-available-in-build" {
 			t.Fatalf("report code = %q, want not-available-in-build", code)
+		}
+	})
+	t.Run("proc.spawn fence is catchable", func(t *testing.T) {
+		output, _, exit := run(t, "word start()\n    let child = proc.spawn([\"true\"], \".\", true, {\"A\": \"1\"}, \"discard\") try\n    proc.kill(child)\nstart() catch problem\n    print(\"fenced:\" + error.code(problem))\n", "")
+		if output != "fenced:not-available-in-build\n" || exit != 0 {
+			t.Fatalf("caught proc.spawn fence gave output %q exit %d", output, exit)
 		}
 	})
 	t.Run("proc.open-url fence is catchable", func(t *testing.T) {

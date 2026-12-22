@@ -91,6 +91,7 @@ var hostWords = []string{
 	"env.get", "env.load", "env.all",
 	"proc.run", "proc.open-url",
 	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
+	"proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.kill",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 
@@ -125,6 +126,10 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"net.fetch": {arity: 5, values: []value{{number: zhexrt.I64(300000)}}, kind: intType},
 	// #341: net.accept's wait timeout in milliseconds.
 	"net.accept": {arity: 2, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
+	// #352: proc.read-line's idle timeout and byte cap, proc.wait's
+	// wait-forever zero.
+	"proc.read-line": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
+	"proc.wait":      {arity: 2, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 }
 
 type builtinDefault struct {
@@ -3397,6 +3402,24 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "net.close-listener":
 			params = []valueType{netListenerType}
 			result = unitType
+		case "proc.spawn":
+			params = []valueType{valueType("List<String>"), stringType, boolType, valueType("Map<String, String>"), stringType}
+			result = procResultType
+		case "proc.write-line":
+			params = []valueType{procType, stringType}
+			result = valueTypeResultUnitError
+		case "proc.write-bytes":
+			params = []valueType{procType, bytesType}
+			result = valueTypeResultUnitError
+		case "proc.close-stdin", "proc.kill":
+			params = []valueType{procType}
+			result = unitType
+		case "proc.read-line":
+			params = []valueType{procType, intType, intType}
+			result = terminalReadKeyResultType
+		case "proc.wait":
+			params = []valueType{procType, intType}
+			result = intResultType
 		case "check.equal", "check.not-equal":
 			if len(args) < 2 || len(args) > 3 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 to 3 arguments, found %d", x.text, len(args)), x)

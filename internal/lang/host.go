@@ -1110,7 +1110,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
 	case "console.args-count":
 		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
-	case "env.all", "proc.open-url", "proc.run":
+	case "env.all", "proc.open-url", "proc.run", "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.kill":
 		return r.processBuiltin(x, args)
 	case "env.get":
 		if text, ok := os.LookupEnv(args[0].text); ok {
@@ -1183,6 +1183,8 @@ func formatValue(v value, typ valueType) string {
 		return "net-request(" + zhexrt.NetMethod(v.net.request) + ")"
 	case netResponseWriterType:
 		return "net-response-writer(" + zhexrt.NetWriterState(v.net.writer) + ")"
+	case procType:
+		return zhexrt.ProcSummary(v.proc)
 	case dateType:
 		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:
