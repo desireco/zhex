@@ -596,6 +596,7 @@ word expects(n: Int, result: Int) -> Bool
 		{"env.all", "word target(n: Int) -> Int\n    let snapshot = env.all()\n    1\n", "laws: expression type Map<String, String>"},
 		{"proc.open-url", "word target(n: Int) -> Int\n    proc.open-url(\"https://example.com\") try\n    n\n", "laws: expression type Unit"},
 		{"proc.run", "word target(n: Int) -> Int\n    let r = proc.run([\"true\"], \".\", 1000, \"\", 1000, false, true, {\"A\": \"1\"}) try\n    n\n", "laws: expression type Json"},
+		{"proc.spawn", "word target(n: Int) -> Int\n    let child = proc.spawn([\"true\"], \".\", true, {\"A\": \"1\"}, \"discard\") try\n    proc.kill(child)\n    n\n", "laws: expression type Proc"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := CompileModules("law.zhex", entry, func(name string) (ModuleSource, bool) {

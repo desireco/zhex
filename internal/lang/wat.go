@@ -835,6 +835,11 @@ func (e *watEmitter) watValueType(t valueType) string {
 		// before any of these values exists, so the reprs share the File
 		// ref struct type and a source that merely annotates them validates.
 		return "(ref " + watTypeFile + ")"
+	case procType:
+		// Never constructed in this build: the proc words fence before any
+		// Proc value exists, so the Proc repr shares the File ref struct
+		// type and a source that merely annotates Proc still validates.
+		return "(ref " + watTypeFile + ")"
 	case errorType:
 		// Errors are the caught Result payload, an opaque eq reference in
 		// this build (DESIGN-M2 §2d); nothing compiles can read one yet.
@@ -934,6 +939,8 @@ func (e *watEmitter) refTarget(t valueType) string {
 		return "(ref " + watTypeFile + ")"
 	case lockType:
 		return "(ref " + watTypeFile + ")" // Lock shares the File ref repr; never constructed (see watValueType)
+	case procType:
+		return "(ref " + watTypeFile + ")" // Proc shares the File ref repr; never constructed (see watValueType)
 	}
 	if isResult(t) {
 		return "(ref " + watTypeResult + ")"
@@ -3192,6 +3199,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 		// Deliberate browser/WASI fence (#340): permission bits and advisory
 		// locking ship on the interpreter and native targets only — no
 		// fs_chmod/fs_lock host imports are added to this build.
+		watFence(x.pos, x.text)
+	case "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.kill":
+		// Deliberate browser/WASI fence (#352): child processes ship on the
+		// interpreter and native targets only — no process host imports are
+		// added to this build, and no Proc value can exist here.
 		watFence(x.pos, x.text)
 	case "bytes.empty":
 		e.line("call " + watBytesEmpty)

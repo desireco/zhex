@@ -1,9 +1,11 @@
 package lang
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
@@ -92,6 +94,125 @@ func TestProcessHelper(t *testing.T) {
 		os.Exit(0)
 	case "create-marker":
 		_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("launched"), 0o600)
+		os.Exit(0)
+	// #352 streaming modes: interactive stdio exchanges for proc.spawn.
+	case "echo-lines":
+		// Echo each stdin line back with a prefix until stdin ends.
+		buf := make([]byte, 8192)
+		var pending []byte
+		for {
+			n, err := os.Stdin.Read(buf)
+			pending = append(pending, buf[:n]...)
+			for {
+				i := bytes.IndexByte(pending, '\n')
+				if i < 0 {
+					break
+				}
+				_, _ = os.Stdout.Write([]byte("echo:"))
+				_, _ = os.Stdout.Write(pending[:i])
+				_, _ = os.Stdout.Write([]byte("\n"))
+				pending = pending[i+1:]
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	case "stream-lines":
+		// Emit the \x1f-joined payloads as strict LF lines; the last payload
+		// stays unterminated. Sleeps afterwards so tests control EOF.
+		for i, payload := range strings.Split(os.Getenv("ZHEX_PROC_LINES"), "\x1f") {
+			if i == strings.Count(os.Getenv("ZHEX_PROC_LINES"), "\x1f") {
+				_, _ = os.Stdout.WriteString(payload)
+			} else {
+				_, _ = os.Stdout.WriteString(payload + "\n")
+			}
+		}
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "slow-stream":
+		_, _ = os.Stdout.WriteString("part")
+		time.Sleep(400 * time.Millisecond)
+		_, _ = os.Stdout.WriteString("ial\nnext\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "trickle-stream":
+		// One partial byte every 50 ms, then the line — exercises idle resets.
+		for i := 0; i < 6; i++ {
+			_, _ = os.Stdout.Write([]byte("t"))
+			time.Sleep(50 * time.Millisecond)
+		}
+		_, _ = os.Stdout.WriteString("done\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "stderr-huge":
+		_, _ = os.Stderr.WriteString(strings.Repeat("e", 200<<10))
+		_, _ = os.Stdout.WriteString("ok\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "line-huge":
+		_, _ = os.Stdout.WriteString(strings.Repeat("A", 1<<20) + "tail\nafter\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "exact-line":
+		n := 0
+		for _, r := range os.Getenv("ZHEX_PROC_N") {
+			n = n*10 + int(r-'0')
+		}
+		_, _ = os.Stdout.WriteString(strings.Repeat("A", n) + "\nafter\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "count-stdin":
+		// Drain stdin to EOF, then report the byte count and byte sum.
+		buf := make([]byte, 8192)
+		total, sum := 0, int64(0)
+		for {
+			n, err := os.Stdin.Read(buf)
+			total += n
+			for _, b := range buf[:n] {
+				sum += int64(b)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stdout, "count=%d sum=%d\n", total, sum)
+				os.Exit(0)
+			}
+		}
+	case "shutdown":
+		// Interactive shutdown handshake: echo lines, and on "shutdown"
+		// prove liveness with a marker file, ack, and exit 0.
+		buf := make([]byte, 8192)
+		var pending []byte
+		for {
+			n, err := os.Stdin.Read(buf)
+			pending = append(pending, buf[:n]...)
+			for {
+				i := bytes.IndexByte(pending, '\n')
+				if i < 0 {
+					break
+				}
+				line := string(pending[:i])
+				pending = pending[i+1:]
+				if line == "shutdown" {
+					_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("alive"), 0o600)
+					_, _ = os.Stdout.WriteString("ack\n")
+					os.Exit(0)
+				}
+				_, _ = os.Stdout.WriteString("echo:" + line + "\n")
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	case "stream-grandchild":
+		// Stay alive with a sleeping grandchild in the group; the pid file
+		// lets tests verify the whole tree died.
+		cmd := exec.Command("sh", "-c", "sleep 30 & echo $! > "+os.Getenv("ZHEX_PROC_PIDFILE")+"; cat > /dev/null")
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			os.Exit(4)
+		}
+		_ = cmd.Wait()
 		os.Exit(0)
 	}
 	os.Exit(2)

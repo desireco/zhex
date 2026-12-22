@@ -211,11 +211,13 @@ const (
 	unitFileResultType        valueType = "Result<Unit, Error>"
 	fileResultType            valueType = "Result<File, Error>"
 	lockType                  valueType = "Lock"
+	procType                  valueType = "Proc"
 	lockFileResultType        valueType = "Result<Lock, Error>"
 	boolFileResultType        valueType = "Result<Bool, Error>"
 	intFileResultType         valueType = "Result<Int, Error>"
 	stringListFileResultType  valueType = "Result<List<String>, Error>"
 	terminalReadKeyResultType valueType = "Result<Option<String>, Error>"
+	procResultType            valueType = "Result<Proc, Error>"
 	terminalSizeResultType    valueType = "Result<(cols: Int, rows: Int), Error>"
 	// optionBytesFileResultType is file.read-chunk: Option.None at end of file.
 	optionBytesFileResultType valueType = "Result<Option<Bytes>, Error>"

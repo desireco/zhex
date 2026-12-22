@@ -21,6 +21,7 @@ type value struct {
 	file     *fileValue
 	lock     *lockValue
 	net      *netValue
+	proc     *zhexrt.Proc
 	record   *recordValue
 	list     *listValue
 	array    *arrayValue

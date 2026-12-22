@@ -20,6 +20,49 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
 		return value{result: &inputResult{}}, nil
+	case "proc.spawn":
+		argv := make([]string, len(args[0].list.items))
+		for i, item := range args[0].list.items {
+			argv[i] = item.text
+		}
+		env := zhexrt.NewMap[string, string]()
+		if args[3].mapping != nil {
+			for _, entry := range args[3].mapping.entries {
+				zhexrt.MapPut(env, entry.key.text, entry.value.text)
+			}
+		}
+		res := zhexrt.ProcSpawn(rtPos(x.pos), &zhexrt.List[string]{Items: argv}, args[1].text, args[2].boolean, env, args[4].text, r.cancel)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{proc: res.Value}}}, nil
+	case "proc.write-line":
+		res := zhexrt.ProcWriteLine(rtPos(x.pos), args[0].proc, args[1].text, r.cancel)
+		return procUnitResult(res), nil
+	case "proc.write-bytes":
+		res := zhexrt.ProcWriteBytes(rtPos(x.pos), args[0].proc, zhexrt.BytesFromBytes(args[1].data), r.cancel)
+		return procUnitResult(res), nil
+	case "proc.close-stdin":
+		zhexrt.ProcCloseStdin(args[0].proc)
+		return value{}, nil
+	case "proc.kill":
+		zhexrt.ProcKill(args[0].proc)
+		return value{}, nil
+	case "proc.read-line":
+		res := zhexrt.ProcReadLine(rtPos(x.pos), args[0].proc, args[1].number, args[2].number, r.cancel)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		if res.Value.Some {
+			return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: res.Value.Value}}}}}}, nil
+		}
+		return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}, nil
+	case "proc.wait":
+		res := zhexrt.ProcWait(rtPos(x.pos), args[0].proc, args[1].number, r.cancel)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{number: res.Value}}}, nil
 	case "proc.run":
 		argv := make([]string, len(args[0].list.items))
 		for i, item := range args[0].list.items {
@@ -39,6 +82,15 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: jsonRTValue(res.Value)}}, nil
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
+}
+
+// procUnitResult wraps a Result[Unit] from the proc seam in the
+// interpreter's inputResult.
+func procUnitResult(res zhexrt.Result[zhexrt.Unit]) value {
+	if res.Err != nil {
+		return value{result: &inputResult{err: fromRT(res.Err)}}
+	}
+	return value{result: &inputResult{}}
 }
 
 // jsonRTValue converts one runtime Json tree into the interpreter's Json

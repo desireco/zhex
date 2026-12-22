@@ -67,6 +67,29 @@ A timeout kills the whole process group — Unix `setsid` plus `Kill(-pid, SIGKI
 
 `proc.open-url` accepts only `http://` and `https://` URLs (ASCII case-insensitive) with a non-empty host. Control characters anywhere, `file://`, `ftp://`, `javascript:`, `data:`, flag-like arguments such as `-flag`, bare paths, `http:foo`, and `http:///path` all fail `process-open-url` with reason `invalid-argument` — the message never echoes control characters. The URL then goes verbatim to the platform handler (`xdg-open` on Linux and the other Unixes, `open` on macOS, `rundll32 url.dll,FileProtocolHandler` on Windows); a missing, unstartable, or failing opener is reason `launch`, so the caller can print the URL for manual opening.
 
+## Streaming child processes
+
+`proc.spawn(argv: List<String>, workdir: String, inherit-env: Bool, env: Map<String, String>, stderr-mode: String) -> Result<Proc, Error>` starts a long-lived child in its own process group with open `stdin` and `stdout` pipes — the seam every newline-delimited JSON protocol (ACP, Pi RPC, Claude `stream-json`, Codex app-server, MCP stdio) builds on. All five arguments are explicit: there is no shell string and no options record — pass `["bash", "-lc", command]` yourself when a shell is wanted.
+
+```zhex
+let child = proc.spawn(["agent", "--mode", "rpc"], ".", true, {}, "discard") try
+proc.write-line(child, json.encode(request) try) try
+let reply = proc.read-line(child) try
+proc.close-stdin(child)
+let code = proc.wait(child) try
+proc.kill(child)
+```
+
+`stderr-mode` routes the child's stderr at spawn time — `"inherit"` forwards it to the parent's stderr, `"discard"` throws it away, and `"file:<path>"` appends to a log opened relative to the parent's working directory. Stderr is never a pipe the program would have to drain, so a child that logs megabytes cannot deadlock an unread buffer. Spawn failures carry `process-spawn` with a `reason` detail: `invalid-argument` (bad argv, env, or mode), `workdir` (missing or not a folder — never created), `launch`, or `other`.
+
+`Proc` is a resource type like `File` and `Lock`: two names observe one child, `print` rejects it (traces render `proc(<pid>)`), and `defer proc.kill(child)` is the cleanup idiom. `proc.write-line(proc, line)` writes the UTF-8 line plus exactly one `\n` as one direct OS write; `proc.write-bytes(proc, data)` writes raw `Bytes` the same way; `proc.close-stdin(proc)` signals end of input so a protocol child can exit cleanly (idempotent). Writes after close or kill fail `process-io` with `reason` `closed`; an OS write failure (the child exited without reading) is `reason` `write-failed` and never closes anything on its own.
+
+`proc.read-line(proc, timeout-ms = 300_000, max-bytes = 1_048_576)` returns the next line as `Result<Option<String>, Error>`. Framing is strict: lines split only on byte `\n` (one preceding `\r` stripped), so the Unicode separators `U+2028` and `U+2029` stay inside a line, which JSONL payloads require. Each completed line decodes lossily — invalid bytes become U+FFFD; `json.parse` remains the strict validator for protocol payloads. `Option.None` is the sticky end of file. `timeout-ms > 0` is an idle watchdog — any arriving byte restarts it — and a timeout fails with `reason` `timeout` while leaving the stream open and any partial line buffered for the retry that completes it; `0` waits forever. `max-bytes` counts raw bytes before the terminator (exactly the limit is accepted); a longer line fails with `reason` `too-large` and the reader discards its remainder in constant memory, so the next read resynchronizes to the following line.
+
+Cancellation composes with the protocol, not against it: Ctrl-C wakes a blocked `proc.read-line` with `cancelled` and never kills the child or touches the pipes — catch it, send your shutdown or abort message over stdin, drain the reply, then close and wait. `proc.wait(proc, timeout-ms = 0)` returns the exit status as `Ok` data (`0..255`, `-1` when the child ended by a signal), sticky across repeated calls; a background wait reaps every child as soon as it exits, so no zombies accumulate while the program runs. A `timeout-ms > 0` bound kills the whole process group on expiry and fails with `reason` `timeout`; a mid-wait Ctrl-C kills the group too and returns `cancelled`, while a cancellation already pending before the call is consumed without waiting or killing. `proc.kill(proc)` terminates the child's whole descendant tree and releases the pipes, idempotently — after it, reads answer `Option.None`, writes fail `closed`, and `proc.wait` reports the recorded status.
+
+One documented caveat: Zhex drives one child at a time, so a write larger than the OS pipe buffer to a child that replies without draining can deadlock both sides — keep protocol messages small or have the child drain before replying.
+
 ## Targets
 
-The interpreter and the native target carry all three words through one shared runtime. Compiled WebAssembly (browser and WASI) and the browser engine fence `proc.run`, `proc.open-url`, and `env.all` with `not-available-in-build` — in the engine the two Result words fail catchably inside their own Results while `env.all`, a total word, is a hard diagnostic. See [compiling](compiling.html).
+The interpreter and the native target carry the whole `proc` vocabulary through one shared runtime. Compiled WebAssembly (browser and WASI) and the browser engine fence `proc.run`, `proc.open-url`, `env.all`, and every streaming word with `not-available-in-build` — in the engine the Result words fail catchably inside their own Results while the total `env.all` and the `proc.close-stdin`/`proc.kill` pair are hard diagnostics. See [compiling](compiling.html).

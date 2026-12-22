@@ -754,7 +754,7 @@ Learn: https://desireco.github.io/zhex/errors.html#net-respond
 
 The build that ran the program does not provide this construct.
 
-Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation), and compiled WebAssembly (browser and WASI) does not carry the `encoding.*`, `hash.*`, and `random.*` words, nor the process and environment snapshot words `proc.run`, `proc.open-url`, and `env.all`, nor the `net.*` HTTP client words and the `NetResponse`/`NetStream` resource types (there is no networking path in either WebAssembly skin); the browser engine build has no filesystem, console arguments, terminal access, process launching, full environment snapshot, networking, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `env.all`, `proc.run`, `proc.open-url`, `duration.sleep`, the `terminal.*` words, and the `net.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation), and compiled WebAssembly (browser and WASI) does not carry the `encoding.*`, `hash.*`, and `random.*` words, nor the process and environment snapshot words `proc.run`, `proc.open-url`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.close-stdin`, `proc.read-line`, `proc.wait`, `proc.kill`, and `env.all`, nor the `net.*` HTTP client words and the `NetResponse`/`NetStream` resource types (there is no networking path in either WebAssembly skin); the browser engine build has no filesystem, console arguments, terminal access, process launching, full environment snapshot, networking, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `env.all`, `proc.run`, `proc.open-url`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.close-stdin`, `proc.read-line`, `proc.wait`, `proc.kill`, `duration.sleep`, the `terminal.*` words, and the `net.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
 
 Learn: https://desireco.github.io/zhex/errors.html#not-available-in-build
 
@@ -798,6 +798,14 @@ Fix: Public declarations cannot expose a private record type, including inside i
 
 Learn: https://desireco.github.io/zhex/errors.html#private-use
 
+## process-io
+
+A `proc.spawn` child's stream or wait failed: `proc.write-line`, `proc.write-bytes`, `proc.read-line`, or `proc.wait`.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `invalid-argument` (a non-positive `max-bytes`, or a negative or out-of-range `timeout-ms`), `timeout` (`proc.read-line` received no line within the idle timeout — the stream stays open with any partial line preserved for retry; `proc.wait` hit its bound and killed the process group), `too-large` (`proc.read-line` saw a line longer than `max-bytes`; the oversized line is discarded and the next read resynchronizes), `closed` (the child's stdin was closed by `proc.close-stdin` or released by `proc.kill`), `write-failed` (the operating system refused the write, usually because the child exited without reading), `read-failed` (an unexpected stdout read failure), or `other` (a wait failure reading the exit status). A nonzero exit status is data, not this error: `proc.wait` returns it as `Ok`. Handle the Result with `try` or `catch`.
+
+Learn: https://desireco.github.io/zhex/errors.html#process-io
+
 ## process-open-url
 
 `proc.open-url` rejected the URL or could not launch the platform opener.
@@ -813,6 +821,14 @@ Learn: https://desireco.github.io/zhex/errors.html#process-open-url
 Fix: The `reason` detail names which case, read it with `error.detail`: `invalid-argument` (an empty `argv` or empty `argv[0]`, a NUL byte in an argv element, a non-positive or out-of-range `timeout-ms`, a negative `max-bytes`, or an invalid `env` key or value), `workdir` (the working directory is missing or not a folder — `proc.run` never creates it), `launch` (the executable could not be started), `capture` (a capture file could not be created or read), or `other` (an unexpected wait or setup failure). A nonzero exit is data, not this error: `proc.run` returns `Ok` with `exit-code` set, so check `exit-code` instead of catching. Fix the arguments or the path, or handle the Result with `try` or `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#process-run
+
+## process-spawn
+
+`proc.spawn` could not validate its arguments, use the working directory, or launch the executable.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `invalid-argument` (an empty `argv`, an empty `argv[0]`, a NUL byte in an argv element, an invalid `env` key or value, or a `stderr-mode` that is not `inherit`, `discard`, or `file:<path>`), `workdir` (the working directory is missing or not a folder — `proc.spawn` never creates it), `launch` (the executable could not be started), or `other` (a pipe or stderr-log setup failure; the message names the log path when one could not be opened). Fix the arguments or the path, or handle the Result with `try` or `catch`.
+
+Learn: https://desireco.github.io/zhex/errors.html#process-spawn
 
 ## random-error
 

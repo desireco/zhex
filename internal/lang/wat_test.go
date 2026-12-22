@@ -676,6 +676,31 @@ print(1)
 		{"net-close-listener", `word stop(l: NetListener) -> Unit
     net.close-listener(l)
 `, "net.close-listener is not available in this build"},
+		// #352: the streaming process words fence by name on both skins,
+		// partials too, and a Proc annotation alone still validates (the
+		// Proc repr shares the File ref type and is never constructed)
+		{"proc-spawn", `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try`, "proc.spawn is not available in this build"},
+		{"proc-spawn-partial", `let start = proc.spawn _, _, _, _, _`, "proc.spawn is not available in this build"},
+		{"proc-write-line", `word send(child: Proc) -> Unit
+    proc.write-line(child, "x") try
+`, "proc.write-line is not available in this build"},
+		{"proc-write-bytes", `word send(child: Proc) -> Unit
+    proc.write-bytes(child, bytes.from-list([1]) try) try
+`, "proc.write-bytes is not available in this build"},
+		{"proc-close-stdin", `word finish(child: Proc) -> Unit
+    proc.close-stdin(child)
+`, "proc.close-stdin is not available in this build"},
+		{"proc-read-line", `word read(child: Proc) -> Int
+    let v = proc.read-line(child) try
+    1
+`, "proc.read-line is not available in this build"},
+		{"proc-read-line-partial", `let read = proc.read-line _, 100`, "proc.read-line is not available in this build"},
+		{"proc-wait", `word join(child: Proc) -> Int
+    proc.wait(child) try
+`, "proc.wait is not available in this build"},
+		{"proc-kill", `word stop(child: Proc) -> Unit
+    proc.kill(child)
+`, "proc.kill is not available in this build"},
 	}
 	// A Lock annotation alone validates: the Lock repr shares the File ref
 	// type and is never constructed (#340).
@@ -685,6 +710,10 @@ print(1)
 	// A NetListener annotation alone validates for the same reason (#341).
 	if _, err := CompileWat("repl", "word peek(l: NetListener) -> Unit\n    let n = 1\n", nil, WatSkinBrowser); err != nil {
 		t.Fatalf("NetListener annotation did not validate: %v", err)
+	}
+	// A Proc annotation alone validates the same way (#352).
+	if _, err := CompileWat("repl", "word drive(p: Proc) -> Unit\n    let n = 1\n", nil, WatSkinBrowser); err != nil {
+		t.Fatalf("Proc annotation did not validate: %v", err)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

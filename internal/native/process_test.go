@@ -1,9 +1,11 @@
 package native
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
@@ -91,6 +93,113 @@ func TestNativeProcHelper(t *testing.T) {
 		os.Exit(0)
 	case "create-marker":
 		_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("launched"), 0o600)
+		os.Exit(0)
+	// #352 streaming modes: the same interactive stdio exchanges the
+	// interpreter tests drive through proc.spawn.
+	case "echo-lines":
+		buf := make([]byte, 8192)
+		var pending []byte
+		for {
+			n, err := os.Stdin.Read(buf)
+			pending = append(pending, buf[:n]...)
+			for {
+				i := bytes.IndexByte(pending, '\n')
+				if i < 0 {
+					break
+				}
+				_, _ = os.Stdout.Write([]byte("echo:"))
+				_, _ = os.Stdout.Write(pending[:i])
+				_, _ = os.Stdout.Write([]byte("\n"))
+				pending = pending[i+1:]
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	case "stream-lines":
+		for i, payload := range strings.Split(os.Getenv("ZHEX_PROC_LINES"), "\x1f") {
+			if i == strings.Count(os.Getenv("ZHEX_PROC_LINES"), "\x1f") {
+				_, _ = os.Stdout.WriteString(payload)
+			} else {
+				_, _ = os.Stdout.WriteString(payload + "\n")
+			}
+		}
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "slow-stream":
+		_, _ = os.Stdout.WriteString("part")
+		time.Sleep(400 * time.Millisecond)
+		_, _ = os.Stdout.WriteString("ial\nnext\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "trickle-stream":
+		for i := 0; i < 6; i++ {
+			_, _ = os.Stdout.Write([]byte("t"))
+			time.Sleep(50 * time.Millisecond)
+		}
+		_, _ = os.Stdout.WriteString("done\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "stderr-huge":
+		_, _ = os.Stderr.WriteString(strings.Repeat("e", 200<<10))
+		_, _ = os.Stdout.WriteString("ok\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "exact-line":
+		n := 0
+		for _, r := range os.Getenv("ZHEX_PROC_N") {
+			n = n*10 + int(r-'0')
+		}
+		_, _ = os.Stdout.WriteString(strings.Repeat("A", n) + "\nafter\n")
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	case "count-stdin":
+		buf := make([]byte, 8192)
+		total, sum := 0, int64(0)
+		for {
+			n, err := os.Stdin.Read(buf)
+			total += n
+			for _, b := range buf[:n] {
+				sum += int64(b)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stdout, "count=%d sum=%d\n", total, sum)
+				os.Exit(0)
+			}
+		}
+	case "shutdown":
+		buf := make([]byte, 8192)
+		var pending []byte
+		for {
+			n, err := os.Stdin.Read(buf)
+			pending = append(pending, buf[:n]...)
+			for {
+				i := bytes.IndexByte(pending, '\n')
+				if i < 0 {
+					break
+				}
+				line := string(pending[:i])
+				pending = pending[i+1:]
+				if line == "shutdown" {
+					_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("alive"), 0o600)
+					_, _ = os.Stdout.WriteString("ack\n")
+					os.Exit(0)
+				}
+				_, _ = os.Stdout.WriteString("echo:" + line + "\n")
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	case "stream-grandchild":
+		cmd := exec.Command("sh", "-c", "sleep 30 & echo $! > "+os.Getenv("ZHEX_PROC_PIDFILE")+"; cat > /dev/null")
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			os.Exit(4)
+		}
+		_ = cmd.Wait()
 		os.Exit(0)
 	}
 	os.Exit(2)
@@ -419,7 +528,7 @@ func TestNativeProcRunTimeoutKillsGrandchild(t *testing.T) {
 	}
 	dir := t.TempDir()
 	pidfile := filepath.Join(dir, "pid")
-	source := nativeProcJSONHelpers + "let result = " + nativeProcRunExpr(dir, 1000, "", 1000, false, false, nativeProcEnvExpr("timeout", "ZHEX_PROC_PIDFILE", pidfile)) + ` try
+	source := nativeProcJSONHelpers + "let result = " + nativeProcRunExpr(dir, 2000, "", 1000, false, false, nativeProcEnvExpr("timeout", "ZHEX_PROC_PIDFILE", pidfile)) + ` try
 match result
     case Json.Object(fields)
         print(bool-field(fields, "timed-out"))
@@ -429,6 +538,8 @@ match result
         print("not-object")
 `
 	binary := compileAndBuild(t, "proc-timeout", source)
+	// 2000 ms: a -race-instrumented helper child can take over a second to
+	// boot, and the group kill must not land before it writes "partial".
 	start := time.Now()
 	out, stderr, code := runBinary(t, binary, "")
 	if code != 0 || stderr != "" || out != "true\n-1\ntrue\n" {

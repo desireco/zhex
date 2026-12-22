@@ -294,6 +294,8 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		return "*zhexrt.NetResponseWriter"
 	case netStreamType:
 		return "*zhexrt.NetStream"
+	case procType:
+		return "*zhexrt.Proc"
 	case jsonType:
 		return "*zhexrt.Json"
 	case errorType:
@@ -3027,6 +3029,38 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "proc.open-url":
 		need(1)
 		return fmt.Sprintf("zhexrt.ProcOpenURL(%s, %s)", pos, args[0])
+	case "proc.spawn":
+		need(5)
+		return fmt.Sprintf("zhexrt.ProcSpawnActive(%s, %s, %s, %s, %s, %s)", pos, args[0], args[1], args[2], args[3], args[4])
+	case "proc.write-line":
+		need(2)
+		return fmt.Sprintf("zhexrt.ProcWriteLineActive(%s, %s, %s)", pos, args[0], args[1])
+	case "proc.write-bytes":
+		need(2)
+		return fmt.Sprintf("zhexrt.ProcWriteBytesActive(%s, %s, %s)", pos, args[0], args[1])
+	case "proc.close-stdin":
+		need(1)
+		return fmt.Sprintf("zhexrt.ProcCloseStdin(%s)", args[0])
+	case "proc.read-line":
+		// timeout-ms defaults to five idle minutes, max-bytes to one mebibyte.
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.ProcReadLineActive(%s, %s, zhexrt.I64(300000), zhexrt.I64(1048576))", pos, args[0])
+		}
+		if len(args) == 2 {
+			return fmt.Sprintf("zhexrt.ProcReadLineActive(%s, %s, %s, zhexrt.I64(1048576))", pos, args[0], args[1])
+		}
+		return fmt.Sprintf("zhexrt.ProcReadLineActive(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+	case "proc.wait":
+		// timeout-ms defaults to zero: wait forever.
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.ProcWaitActive(%s, %s, zhexrt.I64(0))", pos, args[0])
+		}
+		return fmt.Sprintf("zhexrt.ProcWaitActive(%s, %s, %s)", pos, args[0], args[1])
+	case "proc.kill":
+		need(1)
+		return fmt.Sprintf("zhexrt.ProcKill(%s)", args[0])
 	case "proc.run":
 		need(8)
 		return fmt.Sprintf("zhexrt.ProcRunActive(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
