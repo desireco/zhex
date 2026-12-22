@@ -661,7 +661,9 @@ func TestLSPServerStdModule(t *testing.T) {
 		t.Fatalf("math. completions missing min: %+v", items)
 	}
 
-	// Completion at use std/ offers shipped standard modules.
+	// Completion at use std/ offers shipped standard modules with a text edit
+	// replacing the whole std/ prefix so clients with word boundaries that
+	// exclude / do not produce use std/std/math.
 	client.notify("textDocument/didChange", didChangeParams{
 		TextDocument:   textDocumentIdentifier{URI: mainURI},
 		ContentChanges: []contentChangeEvent{{Text: "use std/"}},
@@ -669,7 +671,7 @@ func TestLSPServerStdModule(t *testing.T) {
 	_ = client.read()
 	client.request("textDocument/completion", completionParams{
 		TextDocument: textDocumentIdentifier{URI: mainURI},
-		Position:     lspPosition{Line: 0, Character: 7},
+		Position:     lspPosition{Line: 0, Character: 8},
 	})
 	resp = client.read()
 	items = nil
@@ -678,6 +680,33 @@ func TestLSPServerStdModule(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].Label != "std/math" || items[0].Detail != "standard module" {
 		t.Fatalf("std/ completions = %+v", items)
+	}
+	if items[0].TextEdit == nil || items[0].TextEdit.NewText != "std/math" ||
+		items[0].TextEdit.Range.Start != (lspPosition{Line: 0, Character: 4}) ||
+		items[0].TextEdit.Range.End != (lspPosition{Line: 0, Character: 8}) {
+		t.Fatalf("std/ completion text edit = %+v, want range 4..8 newText std/math", items[0].TextEdit)
+	}
+
+	// Partial use std/ma replaces only the typed prefix.
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: "use std/ma"}},
+	})
+	_ = client.read()
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 0, Character: 10},
+	})
+	resp = client.read()
+	items = nil
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal partial std completions: %v", err)
+	}
+	if len(items) != 1 || items[0].Label != "std/math" || items[0].TextEdit == nil ||
+		items[0].TextEdit.NewText != "std/math" ||
+		items[0].TextEdit.Range.Start != (lspPosition{Line: 0, Character: 4}) ||
+		items[0].TextEdit.Range.End != (lspPosition{Line: 0, Character: 10}) {
+		t.Fatalf("std/ma completions = %+v, want text edit 4..10", items)
 	}
 
 	// Missing std module publishes use-missing with a learn URL.
@@ -725,5 +754,29 @@ func TestLSPServerStdModule(t *testing.T) {
 	res := <-done
 	if res.err != nil || res.exitWithoutShutdown {
 		t.Fatalf("Serve result: %+v", res)
+	}
+}
+
+func TestFindUseLineStdAndMissing(t *testing.T) {
+	if got := findUseLine("use std/math\nprint(1)\n", "std/math"); got != 0 {
+		t.Fatalf("std use line = %d, want 0", got)
+	}
+	if got := findUseLine("print(1)\nuse std / math\n", "std/math"); got != 1 {
+		t.Fatalf("spaced std use line = %d, want 1", got)
+	}
+	if got := findUseLine("use math\nprint(1)\n", "math"); got != 0 {
+		t.Fatalf("sibling use line = %d, want 0", got)
+	}
+	if got := findUseLine("use math\n", "std/math"); got != -1 {
+		t.Fatalf("absent std use line = %d, want -1", got)
+	}
+	if got := findUseLine("print(1)\n", "math"); got != -1 {
+		t.Fatalf("absent use line = %d, want -1", got)
+	}
+	if got := useModuleName("std/math.zhex"); got != "std/math" {
+		t.Fatalf("useModuleName(std/math.zhex) = %q, want std/math", got)
+	}
+	if got := useModuleName("/proj/math.zhex"); got != "math" {
+		t.Fatalf("useModuleName(/proj/math.zhex) = %q, want math", got)
 	}
 }
