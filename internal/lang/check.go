@@ -49,7 +49,8 @@ type checker struct {
 	words          map[string]*word
 	consts         map[string]*constDecl
 	types          namedTypeRegistry
-	modules        map[string]*module
+	modules        map[string]*module // every loaded module, keyed by import origin
+	moduleScope    map[string]*module // this file's bound name -> module
 	uses           []string
 	module         string // the module being checked; "" for the entry file and the REPL
 	wordResult     valueType
@@ -119,6 +120,30 @@ func HostWord(name string) bool {
 	return false
 }
 
+// module returns the module this file's use list binds under name. Each file
+// resolves its own imports, so two files may bind the same local name to
+// different origins (std/math and a sibling math).
+func (c *checker) usedModule(name string) *module {
+	if c.moduleScope != nil {
+		return c.moduleScope[name]
+	}
+	return c.modules[name]
+}
+
+// moduleOfRecord finds the loaded module that declares record. A record's
+// module field is its bound local name, which can repeat across origins, so
+// identity comes from the declaration pointer.
+func (c *checker) moduleOfRecord(record *recordType) *module {
+	for _, m := range c.modules {
+		for _, candidate := range m.recordOrder {
+			if candidate == record {
+				return m
+			}
+		}
+	}
+	return nil
+}
+
 // wordNames lists the words visible in the current file: the host words,
 // its own words, and its used modules' importable words qualified. The
 // suggestion hints draw from this list.
@@ -133,7 +158,7 @@ func (c *checker) wordNames() []string {
 		}
 	}
 	for _, use := range c.uses {
-		if m := c.modules[use]; m != nil {
+		if m := c.usedModule(use); m != nil {
 			for _, w := range m.order {
 				if !strings.HasPrefix(w.name, "_") {
 					names = append(names, m.name+"."+w.name)
@@ -176,12 +201,21 @@ type ModuleSource struct {
 type module struct {
 	name        string
 	path        string
+	std         bool
 	words       map[string]*word
 	order       []*word // source order, so the first broken body reports first
 	consts      map[string]*constDecl
 	constOrder  []*constDecl
 	recordOrder []*recordType
-	uses        []string
+	uses        []use
+}
+
+// key identifies a loaded module's import origin, matching use.key.
+func (m *module) key() string {
+	if m.std {
+		return "std/" + m.name
+	}
+	return m.name
 }
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
@@ -226,8 +260,9 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 	c := &checker{words: make(map[string]*word), modules: modules, types: namedTypeRegistry{all: allRecords}}
 	// Modules check in load order — dependencies first — and the entry last.
 	for _, m := range order {
-		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), m.uses
-		c.types.visible = c.importedRecords(m.uses)
+		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), useNames(m.uses)
+		c.moduleScope = moduleScope(modules, m.uses)
+		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
@@ -247,7 +282,8 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 			return nil, annotateSource(err, sources)
 		}
 	}
-	c.module, c.words, c.consts, c.uses = "", make(map[string]*word), make(map[string]*constDecl), useNames(p)
+	c.module, c.words, c.consts, c.uses = "", make(map[string]*word), make(map[string]*constDecl), useNames(p.uses)
+	c.moduleScope = moduleScope(modules, p.uses)
 	c.types.visible = c.importedRecords(c.uses)
 	if err = c.registerRecords(p.records); err != nil {
 		return nil, annotateSource(err, sources)
@@ -303,56 +339,114 @@ func checkEntryMain(words []*word) error {
 	return nil
 }
 
-func useNames(p *Program) []string {
-	names := make([]string, len(p.uses))
-	for i, u := range p.uses {
+func useNames(uses []use) []string {
+	names := make([]string, len(uses))
+	for i, u := range uses {
 		names[i] = u.name
 	}
 	return names
 }
 
+// moduleScope maps a file's bound local names to the modules its own use
+// directives select. Modules are stored by import origin (use.key), so each
+// file resolves its own origin when two files share a bound name.
+func moduleScope(modules map[string]*module, uses []use) map[string]*module {
+	scope := make(map[string]*module, len(uses))
+	for _, u := range uses {
+		if m := modules[u.key()]; m != nil {
+			scope[u.name] = m
+		}
+	}
+	return scope
+}
+
+// moduleNamed returns the module the entry file binds under bound, falling
+// back to a unique loaded module with that bound name for qualified names
+// outside the entry's own imports.
+func (p *Program) moduleNamed(bound string) *module {
+	for _, u := range p.uses {
+		if u.name == bound {
+			return p.modules[u.key()]
+		}
+	}
+	var found *module
+	for _, m := range p.modules {
+		if m.name == bound {
+			if found != nil {
+				return nil
+			}
+			found = m
+		}
+	}
+	return found
+}
+
+// duplicateModuleError reports two origins bound to the same local name in
+// one file (or REPL session).
+func duplicateModuleError(u use, boundBy string) error {
+	return withSpanRange(withHint(errorAt(u.pos, CodeDuplicateName,
+		"module name %q is already bound by use %s", u.name, boundBy),
+		fmt.Sprintf("import it once — use std/<name> and use <name> both bind the name %s", u.name)), u.pos, u.end)
+}
+
 // loadModules resolves the use graph depth-first, dependencies before the
 // files that use them, and returns the modules in that order — the order
-// they check in. known seeds already-loaded modules, so a repeat use is a
-// no-op; missing builds the use-missing diagnostic for the importing
-// context. sources collects every loaded file's text so a diagnostic can be
-// annotated against the file it points into.
+// they check in, keyed by import origin (use.key). known seeds already-loaded
+// modules, so a repeat use is a no-op; missing builds the use-missing
+// diagnostic for the importing context. sources collects every loaded file's
+// text so a diagnostic can be annotated against the file it points into.
 func loadModules(uses []use, known map[string]*module, importingPath string, resolve func(name string) (ModuleSource, bool), missing func(u use, importingPath string) error, sources map[string]string) (map[string]*module, []*module, error) {
-	byName := make(map[string]*module, len(known))
-	for name, m := range known {
-		byName[name] = m
+	byKey := make(map[string]*module, len(known))
+	for key, m := range known {
+		byKey[key] = m
 	}
 	var order []*module
-	var stack []string // use names being loaded, for cycle chains
+	var stack []string // import origins being loaded, for cycle chains
 	var paths []string
 	if importingPath != "" {
 		paths = append(paths, importingPath)
 	}
-	var load func(uses []use, path string) error
-	load = func(uses []use, path string) error {
+	var load func(uses []use, path string, importingStd bool, importingKey string) error
+	load = func(uses []use, path string, importingStd bool, importingKey string) error {
+		seen := make(map[string]use, len(uses))
 		for _, u := range uses {
-			for i, name := range stack {
-				if name != u.name {
-					continue
-				}
-				chain := make([]string, 0, len(stack)-i+1)
-				for _, n := range stack[i:] {
-					chain = append(chain, byName[n].path)
-				}
-				return withSpanRange(errorAt(u.pos, CodeUseCycle, "module cycle: %s", strings.Join(append(chain, byName[u.name].path), " -> ")), u.pos, u.end)
+			if !u.std && importingStd {
+				return withSpanRange(withHint(errorAt(u.pos, CodeUseMissing,
+					"standard module %q cannot import plain module %q", importingKey, u.name),
+					"standard modules import only from the embedded standard library; write use std/<name>"), u.pos, u.end)
 			}
-			if byName[u.name] != nil {
+			if prior, dup := seen[u.name]; dup && prior.key() != u.key() {
+				return duplicateModuleError(u, prior.key())
+			}
+			seen[u.name] = u
+			key := u.key()
+			if existing := byKey[key]; existing != nil {
+				for i, active := range stack {
+					if active != key {
+						continue
+					}
+					chain := make([]string, 0, len(stack)-i+1)
+					for _, n := range stack[i:] {
+						chain = append(chain, byKey[n].path)
+					}
+					return withSpanRange(errorAt(u.pos, CodeUseCycle, "module cycle: %s", strings.Join(append(chain, byKey[key].path), " -> ")), u.pos, u.end)
+				}
 				continue // already loaded; a duplicate use is a no-op
 			}
 			if reservedModule(u.name) {
+				if u.std {
+					return withSpanRange(withHint(errorAt(u.pos, CodeUseReserved,
+						"standard module %q cannot use reserved host namespace %q", "std/"+u.name, u.name),
+						"rename the standard module — a standard module cannot use a built-in namespace such as text, json, date, time, or duration"), u.pos, u.end)
+				}
 				return withSpanRange(withHint(errorAt(u.pos, CodeUseReserved, "module name %q is reserved", u.name),
 					"rename the module file — a module cannot use a built-in namespace such as text, json, date, time, or duration"), u.pos, u.end)
 			}
-			src, ok := ModuleSource{}, false
-			if resolve != nil {
-				src, ok = resolve(u.name)
-			}
+			src, ok := resolveUse(u, resolve)
 			if !ok {
+				if u.std {
+					return missingStdModule(u)
+				}
 				return missing(u, path)
 			}
 			for i, active := range paths {
@@ -371,7 +465,7 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 					"imported files declare words only; move the statements into the file you run"),
 					"move the run logic into a zero-argument word main in the file you run — zhex run and zhex compile invoke it as the entry point"), mp.body[0].pos, mp.body[0].expr.end)
 			}
-			m := &module{name: u.name, path: src.Path, words: make(map[string]*word), consts: make(map[string]*constDecl)}
+			m := &module{name: u.name, path: src.Path, std: u.std, words: make(map[string]*word), consts: make(map[string]*constDecl)}
 			for _, record := range mp.records {
 				record.module = m.name
 				m.recordOrder = append(m.recordOrder, record)
@@ -392,13 +486,11 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 				m.words[w.name] = w
 				m.order = append(m.order, w)
 			}
-			for _, dep := range mp.uses {
-				m.uses = append(m.uses, dep.name)
-			}
-			byName[u.name] = m
-			stack = append(stack, u.name)
+			m.uses = append(m.uses, mp.uses...)
+			byKey[key] = m
+			stack = append(stack, key)
 			paths = append(paths, src.Path)
-			if err := load(mp.uses, src.Path); err != nil {
+			if err := load(mp.uses, src.Path, u.std, key); err != nil {
 				return err
 			}
 			stack = stack[:len(stack)-1]
@@ -407,10 +499,10 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 		}
 		return nil
 	}
-	if err := load(uses, importingPath); err != nil {
+	if err := load(uses, importingPath, false, ""); err != nil {
 		return nil, nil, err
 	}
-	return byName, order, nil
+	return byKey, order, nil
 }
 
 // checkWordDefaults checks omitted-argument expressions in the declaration's
@@ -667,7 +759,7 @@ func (c *checker) adopted(name string) bool {
 	if !ok || !c.used(prefix) {
 		return false
 	}
-	m := c.modules[prefix]
+	m := c.usedModule(prefix)
 	if m == nil {
 		return false
 	}
@@ -696,7 +788,7 @@ func (c *checker) resolveWord(name string) (*word, *module) {
 	if !qualified || !c.used(owner) {
 		return nil, nil
 	}
-	m := c.modules[owner]
+	m := c.usedModule(owner)
 	if m == nil {
 		return nil, nil
 	}

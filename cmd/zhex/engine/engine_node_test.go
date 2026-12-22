@@ -982,3 +982,29 @@ print(doubled[0][1])
 		t.Fatalf("engine exit %d; diagnostics %q", result.Exit, result.Diagnostics)
 	}
 }
+
+func TestEngineStdModule(t *testing.T) {
+	engineModule(t)
+	result := runProbe(t, "use std/math\nprint(int.to-string(math.clamp(12, 0, 10)))\n", "")
+	if result.Output != "10\n" || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d", result.Output, result.Diagnostics, result.Exit)
+	}
+
+	missing := runProbe(t, "use std/mathx\nprint(1)\n", "")
+	if missing.Exit != 1 || missing.Output != "" || missing.Diagnostics != "" {
+		t.Fatalf("missing engine output %q diagnostics %q exit %d", missing.Output, missing.Diagnostics, missing.Exit)
+	}
+	var report struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Hint    string `json:"hint"`
+	}
+	if err := json.Unmarshal([]byte(missing.Report), &report); err != nil {
+		t.Fatalf("report %q: %v", missing.Report, err)
+	}
+	if report.Code != "use-missing" ||
+		!strings.Contains(report.Message, "is not a shipped standard module") ||
+		!strings.Contains(report.Hint, `did you mean "std/math"?`) {
+		t.Fatalf("missing report %+v", report)
+	}
+}

@@ -54,7 +54,7 @@ func (p *Program) ExportLeanLaw(law Law) (string, error) {
 func (p *Program) lawWord(name string) *word {
 	module, member, qualified := strings.Cut(name, ".")
 	if qualified {
-		if m := p.modules[module]; m != nil && !strings.HasPrefix(member, "_") {
+		if m := p.moduleNamed(module); m != nil && !strings.HasPrefix(member, "_") {
 			return m.words[member]
 		}
 		return nil

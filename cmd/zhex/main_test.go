@@ -1219,3 +1219,72 @@ func strconvItoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+func TestRunStdModule(t *testing.T) {
+	dir := t.TempDir()
+	main := filepath.Join(dir, "main.zhex")
+	if err := os.WriteFile(main, []byte("use std/math\nprint(math.clamp(12, 0, 10))\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"run", main}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || out.String() != "10\n" || diagnostics.Len() != 0 {
+		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	missing := filepath.Join(dir, "missing.zhex")
+	if err := os.WriteFile(missing, []byte("use std/mathx\nprint(1)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	diagnostics.Reset()
+	code = run([]string{"run", missing}, strings.NewReader(""), &out, &diagnostics)
+	if code != 1 || out.Len() != 0 {
+		t.Fatalf("missing: code %d, output %q", code, out.String())
+	}
+	want := missing + `:1:1: standard module "std/mathx" is not a shipped standard module`
+	if !strings.HasPrefix(diagnostics.String(), want) {
+		t.Fatalf("stderr %q, want prefix %q", diagnostics.String(), want)
+	}
+	if !strings.Contains(diagnostics.String(), `hint: did you mean "std/math"?`) {
+		t.Fatalf("stderr %q misses did-you-mean", diagnostics.String())
+	}
+}
+
+func TestDoctestsCommandStdModule(t *testing.T) {
+	dir := t.TempDir()
+	pass := filepath.Join(dir, "pass.zhex")
+	if err := os.WriteFile(pass, []byte("use std/math\n\n## > clamped(12)\n## 10\nword clamped(n: Int) -> Int\n    math.clamp(n, 0, 10)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"doctests", pass}, strings.NewReader(""), &out, &diagnostics); code != 0 || out.Len() != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("pass: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	fail := filepath.Join(dir, "fail.zhex")
+	if err := os.WriteFile(fail, []byte("use std/math\n\n## > clamped(12)\n## 99\nword clamped(n: Int) -> Int\n    math.clamp(n, 0, 10)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	diagnostics.Reset()
+	code := run([]string{"doctests", fail}, strings.NewReader(""), &out, &diagnostics)
+	if code != 1 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "doctest-mismatch") {
+		t.Fatalf("fail: code %d, stdout %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+}
+
+func TestReplStdModule(t *testing.T) {
+	script := "use std/math\nmath.min(4, 9)\nwords\n"
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"repl"}, strings.NewReader(script), &out, &diagnostics)
+	if code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("code %d, stderr %q", code, diagnostics.String())
+	}
+	if !strings.Contains(out.String(), "4\n") || !strings.Contains(out.String(), "math.min(a: Int, b: Int) -> Int\n") {
+		t.Fatalf("stdout %q misses std math output or signature", out.String())
+	}
+	if strings.Contains(out.String(), "_less") {
+		t.Fatalf("stdout %q lists private _less", out.String())
+	}
+}

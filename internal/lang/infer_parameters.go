@@ -3,11 +3,12 @@ package lang
 import "strings"
 
 type inferenceSession struct {
-	words   map[string]*word
-	consts  map[string]*constDecl
-	records map[string]*recordType
-	scope   *scope
-	uses    []string
+	words       map[string]*word
+	consts      map[string]*constDecl
+	records     map[string]*recordType
+	scope       *scope
+	uses        []string
+	moduleScope map[string]*module
 }
 
 // inferModuleParameters solves one graph before dependency-first checking, so
@@ -69,8 +70,8 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		return nil
 	}
 	for _, m := range order {
-		c := &checker{module: m.name, words: m.words, consts: make(map[string]*constDecl), uses: m.uses, modules: modules, types: namedTypeRegistry{all: all}}
-		c.types.visible = c.importedRecords(m.uses)
+		c := &checker{module: m.name, words: m.words, consts: make(map[string]*constDecl), uses: useNames(m.uses), modules: modules, moduleScope: moduleScope(modules, m.uses), types: namedTypeRegistry{all: all}}
+		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return err
 		}
@@ -87,9 +88,12 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 			return err
 		}
 	}
-	c := &checker{words: map[string]*word{}, consts: map[string]*constDecl{}, uses: useNames(p), modules: modules, types: namedTypeRegistry{all: all}}
+	c := &checker{words: map[string]*word{}, consts: map[string]*constDecl{}, uses: useNames(p.uses), modules: modules, moduleScope: moduleScope(modules, p.uses), types: namedTypeRegistry{all: all}}
 	if session != nil {
 		c.uses = session.uses
+		if session.moduleScope != nil {
+			c.moduleScope = session.moduleScope
+		}
 		for name, w := range session.words {
 			c.words[name] = w
 		}

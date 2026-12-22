@@ -698,3 +698,21 @@ func TestTestCommandInfersTestZhexExtension(t *testing.T) {
 		t.Fatalf("doctest fallback: code=%d out=%q diag=%q", code, out, diag)
 	}
 }
+
+func TestTestCommandStdModule(t *testing.T) {
+	dir := t.TempDir()
+	copyTestModule(t, dir)
+	file := writeZhex(t, dir, "std.test.zhex", "use std/math\nuse test\n\ntest.check(math.max(2, 7) == 7, \"std math max works\")\n")
+	code, out, diagnostics := runZhexTest(t, []string{"test", file})
+	if code != 0 || diagnostics != "" {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, diagnostics)
+	}
+	if out != "PASS "+file+"\n1 files: 1 passed, 0 failed\n" {
+		t.Fatalf("stdout %q", out)
+	}
+
+	code, out, diagnostics = runZhexTest(t, []string{"test", file, "--gaps"})
+	if code != 0 || diagnostics != "" || strings.Contains(out, "panic") {
+		t.Fatalf("gaps: code %d stdout %q stderr %q", code, out, diagnostics)
+	}
+}

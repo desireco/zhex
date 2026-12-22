@@ -27,8 +27,8 @@ const exportSkipReason = "not serializable (File, function, Error, or Unit value
 func (s *Session) Export() (string, error) {
 	var out strings.Builder
 	out.WriteString(exportFormat + "\n")
-	for _, use := range s.uses {
-		out.WriteString("use " + use + "\n")
+	for _, u := range s.uses {
+		out.WriteString("use " + u.key() + "\n")
 	}
 	for _, name := range s.recordOrder {
 		if record := s.records[name]; record != nil && !record.builtin && record.source != "" {

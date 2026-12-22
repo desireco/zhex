@@ -134,6 +134,24 @@ word helper() -> Unit
       (integer))))
 
 ==================
+Use imports a standard module
+==================
+use std/math
+use std
+use helper
+
+---
+
+(source_file
+  (use_statement
+    (identifier)
+    (identifier))
+  (use_statement
+    (identifier))
+  (use_statement
+    (identifier)))
+
+==================
 Loops stream file lines
 ==================
 for line in file.stream(path)

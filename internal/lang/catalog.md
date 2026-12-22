@@ -110,6 +110,7 @@ No binding, word, or record field has this name. The hint suggests the closest k
 ## duplicate-name
 This name is already defined in the same scope, or a field name appears more than once in an inline named record type, literal, or destructuring pattern. Choose a fresh name; shadowing is not allowed.
 The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead.
+Importing the same module name from both the embedded standard library and a sibling file — `use std/foo` and `use foo` in either order — is also a duplicate name; import it once.
 
 ## duplicate-word
 A word with this name already exists, or it collides with a host word. Rename one of them.
@@ -188,13 +189,15 @@ When the checker can trace the value to the word that produced it, the message s
 A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments. Remove the parameter list from `word main`, or rename the word. Beside top-level statements, in an imported file, and in the REPL, `main` is an ordinary word name.
 
 ## use-missing
-A `use` names a module that could not be loaded. The message names the module and the searched path — the sibling `<name>.zhex` next to the importing file. Create that file or fix the module name in the `use`.
+A `use` names a module that could not be loaded. For a sibling import, the message names the module and the searched path — the `<name>.zhex` next to the importing file. Create that file or fix the module name in the `use`.
+For `use std/<name>`, the message states that the name is not a shipped standard module, and the hint suggests the closest shipped module or lists the shipped modules.
+A standard module imports only via `use std/<name>`; a plain `use` inside a standard module fails `use-missing` without consulting the caller's resolver.
 
 ## use-cycle
 Modules import each other in a circle; the message spells the files in the cycle. A circle has no first file to check, so one `use` in the cycle must be removed.
 
 ## use-reserved
-A module is named after a built-in namespace such as `text`, `int`, `buffer`, `bytes`, `file`, or `console`. Those prefixes belong to the standard operations, so a module cannot take any of them. Rename the module file.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, or `check`. Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 
 ## use-location
 A `use` appears inside a word body or another block. `use` is a top-level statement; move it to the top level of the file.

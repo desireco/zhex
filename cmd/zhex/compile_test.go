@@ -152,3 +152,50 @@ func TestCompileWritesArtifact(t *testing.T) {
 		t.Fatalf("appended artifact: %v", err)
 	}
 }
+
+func TestCompileWasmStdModule(t *testing.T) {
+	if _, err := exec.LookPath("wasm-tools"); err != nil {
+		t.Skip("wasm-tools is not installed; skipping")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "program.zhex")
+	if err := os.WriteFile(path, []byte("use std/math\nprint(math.clamp(12, 0, 10))\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(dir, "out.wasm")
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"compile", path, "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("code %d stderr %q", code, diagnostics.String())
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil || !bytes.HasPrefix(data, []byte("\x00asm")) {
+		t.Fatalf("artifact: %v (%d bytes)", err, len(data))
+	}
+}
+
+func TestCompileNativeStdModule(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed; skipping")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "program.zhex")
+	if err := os.WriteFile(path, []byte("use std/math\nprint(math.clamp(12, 0, 10))\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "program")
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"compile", path, "--target=native", "-o", outDir}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("code %d stderr %q", code, diagnostics.String())
+	}
+	var runOut bytes.Buffer
+	cmd := exec.Command(filepath.Join(outDir, "program"))
+	cmd.Stdout = &runOut
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("run built binary: %v", err)
+	}
+	if runOut.String() != "10\n" {
+		t.Fatalf("built binary output %q", runOut.String())
+	}
+}

@@ -182,7 +182,7 @@ func (c *checker) resolveConst(name string) (*constDecl, []string, *module) {
 		return cd, parts[1:], nil
 	}
 	if len(parts) >= 2 && c.used(parts[0]) {
-		if m := c.modules[parts[0]]; m != nil {
+		if m := c.usedModule(parts[0]); m != nil {
 			if cd := m.consts[parts[1]]; cd != nil {
 				if strings.HasPrefix(cd.name, "_") && cd.module != c.module {
 					return cd, nil, m
@@ -200,7 +200,7 @@ func (c *checker) constNames() []string {
 		names = append(names, name)
 	}
 	for _, use := range c.uses {
-		if m := c.modules[use]; m != nil {
+		if m := c.usedModule(use); m != nil {
 			for _, cd := range m.constOrder {
 				if !strings.HasPrefix(cd.name, "_") {
 					names = append(names, m.name+"."+cd.name)
@@ -593,16 +593,17 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 	}
 	defaultChecker := c
 	if record.module != "" && record.module != c.module {
-		if m := c.modules[record.module]; m != nil {
+		if m := c.moduleOfRecord(record); m != nil {
 			mc := &checker{
-				module:  m.name,
-				words:   m.words,
-				consts:  m.consts,
-				uses:    m.uses,
-				modules: c.modules,
-				types:   namedTypeRegistry{all: c.types.all},
+				module:      m.name,
+				words:       m.words,
+				consts:      m.consts,
+				uses:        useNames(m.uses),
+				modules:     c.modules,
+				moduleScope: moduleScope(c.modules, m.uses),
+				types:       namedTypeRegistry{all: c.types.all},
 			}
-			mc.types.visible = mc.importedRecords(m.uses)
+			mc.types.visible = mc.importedRecords(mc.uses)
 			mc.types.visible["Option"] = builtinOption
 			mc.types.visible["Json"] = builtinJSON
 			for _, rec := range m.recordOrder {

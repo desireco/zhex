@@ -1,6 +1,6 @@
 ---
 title: Modules
-description: Split programs across sibling files with use, qualified calls, and underscore-private words.
+description: Split programs across sibling files and embedded standard modules with use, qualified calls, and underscore-private words.
 section: Language
 order: 60
 ---
@@ -30,6 +30,27 @@ The complete two-file program lives in the repository. Its entry file imports th
 ```sh
 zhex run examples/modules/main.zhex
 ```
+
+## Standard library modules
+
+`use std/<name>` imports an embedded pure-Zhex standard module and binds it under `<name>`, so `use std/math` makes `math.min`, `math.max`, and `math.clamp` available. The modules ship inside the binary: the interpreter, native and WebAssembly compilers, browser engine, REPL, `zhex test`, `zhex doctests`, `zhex doc`, `zhex fmt`, and `zhex lsp` all resolve them without copying files. A standard module name is one segment (`use std/http`; `use std/http/server` and `use std/http.extra` fail `expected-name`), and `use std` without a slash is still a sibling module named `std`.
+
+```zhex
+use std/math
+
+print(math.clamp(12, 0, 10))
+```
+
+Resolution and precedence:
+
+- Plain `use math` loads only the sibling `math.zhex`; it never falls back to the embedded standard library.
+- Importing both `use std/math` and `use math` in one file — either order — fails `duplicate-name`, because both bind the name `math`. The REPL applies the same rule across entries; repeating the same import origin is a no-op.
+- Standard modules follow the ordinary module rules: declarations only, transitive `use std/<name>` imports, private `_` names, cycles, and module errors pointing at `std/<name>.zhex`.
+- A missing standard module fails `use-missing` with `standard module "std/..." is not a shipped standard module`; the hint suggests the closest shipped name, or lists the shipped modules when nothing is close. A standard module named after a reserved host namespace (`std/text`, `std/list`, and the rest of the reserved list) fails `use-reserved`.
+
+The shipped seed `std/math` provides total integer helpers: `math.min(a: Int, b: Int) -> Int`, `math.max(a: Int, b: Int) -> Int`, and `math.clamp(n: Int, lo: Int, hi: Int) -> Int` (`max(lo, min(n, hi))`), documented with `##` comments and doctests. Its source lives in the repository at `internal/lang/std/math.zhex`.
+
+The language server hovers and completes standard modules like siblings: `math.` completes public members (never `_`-private ones), `use std/` completes shipped module names, and go-to-definition returns the embedded location `std/<name>.zhex:line:column`. That virtual path is not a file on disk, so editors cannot open the target directly in v1; hover shows the signature and `##` doc.
 
 ## Call imported words
 
@@ -85,8 +106,8 @@ The REPL is the one exception. It accepts a word declared under a qualified name
 
 ## Resolution and errors
 
-`use` is allowed only at file top level. Repeating the same import is a no-op. A missing sibling file reports the searched path. Import cycles are errors, and the module names `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, and `check` are reserved for built-in operations. The built-in `Option` type and its constructors are reserved names, but `Option` is not a reserved module name. An imported file with top-level statements is rejected (`module-body`); only `use`, `word`, `type`, and `const` declarations belong in a module.
+`use` is allowed only at file top level. Repeating the same import is a no-op. A missing sibling file reports the searched path; a missing standard module fails `use-missing` with the shipped-module hint, and importing both `use std/<name>` and `use <name>` fails `duplicate-name`. Import cycles are errors, and the module names `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, and `check` are reserved for built-in operations. The built-in `Option` type and its constructors are reserved names, but `Option` is not a reserved module name. An imported file with top-level statements is rejected (`module-body`); only `use`, `word`, `type`, and `const` declarations belong in a module.
 
 All imported modules and the entry file are checked before execution. Module errors point to the module's own source. The two-file [modules example](../examples/modules/main.html) shows a complete program, and the two-file [Markdown report example](../examples/modules/md-report/main.html) shows a larger one: the pure-Zhex `md` sibling module renders fragments the entry file composes into a report, and the [HTML page example](../examples/modules/html-page/main.html) extends the pattern: it composes the `html` module, whose text values escape by default (`&`, `<`, `>`, `'`, `"`), whose `html.raw` is the documented bypass of every escaping property, and whose `html.link` allows only relative, `http`, `https`, and `mailto` targets. The [module tests example](../examples/modules/math.test.html) checks a module's words from a `*.test.zhex` file: the one-word `test` sibling module ships `test.check(condition, label)`, and the `zhex test` runner runs every such file as its own process.
 
-In the REPL, `use math` resolves `math.zhex` from the working directory and adopts its qualified words and public constants for the session; top-level `const` declarations entered in the REPL also persist across entries. See [REPL](repl.html).
+In the REPL, `use math` resolves `math.zhex` from the working directory and `use std/math` resolves the embedded standard module; both adopt its qualified words and public constants for the session, and top-level `const` declarations entered in the REPL also persist across entries. See [REPL](repl.html).

@@ -165,7 +165,7 @@ twice(n: Int) -> Int
 
 After a compatible redefinition, callers already checked against the earlier word keep using that definition and its defaults. New entries use the replacement.
 
-Ctrl-D exits with status 0; `bye()` does the same. A final input line without a newline still runs. `use name` resolves `name.zhex` in the working directory and adopts that module's qualified words and public constants (`name.const`) for the rest of the session.
+Ctrl-D exits with status 0; `bye()` does the same. A final input line without a newline still runs. `use name` resolves `name.zhex` in the working directory and adopts that module's qualified words and public constants (`name.const`) for the rest of the session; `use std/<name>` resolves the embedded standard library the same way and binds `<name>`, and a later sibling `use <name>` for the same bound name fails `duplicate-name`.
 
 ## Trace a session
 

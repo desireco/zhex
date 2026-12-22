@@ -8,5 +8,5 @@ repository = "https://github.com/desireco/zhex"
 
 [grammars.zhex]
 repository = "https://github.com/desireco/zhex"
-rev = "7c38678098a5a9e37d750798c07f87425abd4c88"
+rev = "9d1cc4947b7a23a6aa67435c142b5aba64513ab9"
 path = "editors/tree-sitter-zhex"

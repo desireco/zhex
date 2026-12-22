@@ -225,17 +225,35 @@ func (p *parser) name() token {
 	return t
 }
 
-// parseUse reads a top-level import: use math. Module names are simple —
+// parseUse reads a top-level import: use math for a sibling module, or
+// use std/math for an embedded standard module. Module names are simple —
 // the dot belongs to qualified calls, not to use.
 func (p *parser) parseUse() use {
 	t := p.take()
-	n := p.name()
-	if strings.Contains(n.text, ".") {
-		panic(withHint(errorAt(n.pos, CodeExpectedName, "expected a module name, found %q", n.text),
+	first := p.name()
+	if first.text == "std" && p.accept("/") {
+		if p.at("newline") || p.at("eof") {
+			panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name, found %s", foundText(p.current())),
+				"write use std/<name>, as in use std/math"))
+		}
+		n := p.name()
+		if strings.Contains(n.text, ".") {
+			panic(withHint(errorAt(n.pos, CodeExpectedName, "expected a module name, found %q", n.text),
+				"module names cannot contain dots; use the module's name, as in use std/math"))
+		}
+		if p.at("/") {
+			panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name, found %q", "/"),
+				"standard module names are one segment; write use std/<name>"))
+		}
+		p.require("newline")
+		return use{name: n.text, std: true, pos: t.pos, end: n.end}
+	}
+	if strings.Contains(first.text, ".") {
+		panic(withHint(errorAt(first.pos, CodeExpectedName, "expected a module name, found %q", first.text),
 			"module names cannot contain dots; use the module's name, as in use math"))
 	}
 	p.require("newline")
-	return use{name: n.text, pos: t.pos, end: n.end}
+	return use{name: first.text, pos: t.pos, end: first.end}
 }
 
 // parseConst reads a top-level constant declaration: const name [: Type] = expr.

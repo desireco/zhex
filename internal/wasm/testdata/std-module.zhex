@@ -1,0 +1,4 @@
+use std/math
+print(int.to-string(math.min(3, 5)))
+print(int.to-string(math.max(3, 5)))
+print(int.to-string(math.clamp(12, 0, 10)))

@@ -75,7 +75,7 @@ type Session struct {
 	consts      map[string]*constDecl
 	words       map[string]*word   // own words plus adopted words under qualified names
 	modules     map[string]*module // adopted modules, keyed by use name
-	uses        []string           // the names use directives named directly; a module's own imports do not count
+	uses        []use              // the use directives named directly; a module's own imports do not count
 	sources     map[string]string  // every adopted module's text, for annotated errors
 	frame       frame
 	reporter    *expression
@@ -149,10 +149,12 @@ func (s *Session) ReadLine() (string, error) {
 	return s.input.ReadString('\n')
 }
 
-// usedDirectly reports whether a use directive already named this module.
-func (s *Session) usedDirectly(name string) bool {
-	for _, use := range s.uses {
-		if use == name {
+// usedDirectly reports whether a use directive with the same import origin
+// already named this module: use std/math and use math bind the same local
+// name, so only a matching origin makes a repeat use a no-op.
+func (s *Session) usedDirectly(u use) bool {
+	for _, known := range s.uses {
+		if known.key() == u.key() {
 			return true
 		}
 	}
@@ -196,9 +198,14 @@ func (s *Session) Enter(source string) (string, error) {
 	var fresh []use
 	seen := make(map[string]bool)
 	for _, u := range p.uses {
-		if !s.usedDirectly(u.name) && !seen[u.name] {
+		for _, known := range s.uses {
+			if known.name == u.name && known.key() != u.key() {
+				return "", annotate(duplicateModuleError(u, known.key()), source)
+			}
+		}
+		if !s.usedDirectly(u) && !seen[u.key()] {
 			fresh = append(fresh, u)
-			seen[u.name] = true
+			seen[u.key()] = true
 		}
 	}
 	modules, err := s.adopt(fresh, words, &redefined, sources, p)
@@ -211,17 +218,16 @@ func (s *Session) Enter(source string) (string, error) {
 			redefined = append(redefined, w.name)
 		}
 	}
-	uses := make([]string, 0, len(s.uses)+len(fresh))
-	uses = append(uses, s.uses...)
-	for _, u := range fresh {
-		uses = append(uses, u.name)
-	}
+	allUses := make([]use, 0, len(s.uses)+len(fresh))
+	allUses = append(allUses, s.uses...)
+	allUses = append(allUses, fresh...)
+	uses := useNames(allUses)
 	records := make(map[string]*recordType, len(s.records)+len(p.records))
 	for name, record := range s.records {
 		records[name] = record
 	}
-	for _, u := range uses {
-		if m := modules[u]; m != nil {
+	for _, u := range allUses {
+		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
 					records[record.id()] = record
@@ -237,7 +243,7 @@ func (s *Session) Enter(source string) (string, error) {
 	for name, cd := range s.consts {
 		consts[name] = cd
 	}
-	c := checker{words: words, consts: consts, types: namedTypeRegistry{visible: records, all: all}, modules: modules, uses: uses}
+	c := checker{words: words, consts: consts, types: namedTypeRegistry{visible: records, all: all}, modules: modules, moduleScope: moduleScope(modules, allUses), uses: uses}
 	env := newScope(s.scope)
 	s.active = append(s.active, env)
 	// pop leaves the active stack before this entry's own prune, so a failed
@@ -327,7 +333,7 @@ func (s *Session) mergeWords(p *Program, fresh []use, modules map[string]*module
 		merged[w.name] = w
 	}
 	for _, u := range fresh {
-		if m := modules[u.name]; m != nil {
+		if m := modules[u.key()]; m != nil {
 			for _, w := range m.order {
 				if !strings.HasPrefix(w.name, "_") {
 					merged[m.name+"."+w.name] = w
@@ -361,7 +367,7 @@ func (s *Session) mergeRecords(p *Program, fresh []use, modules map[string]*modu
 		merged[record.id()] = record
 	}
 	for _, u := range fresh {
-		if m := modules[u.name]; m != nil {
+		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
 					merged[record.id()] = record
@@ -384,13 +390,20 @@ func (s *Session) mergeModules(modules map[string]*module) map[string]*module {
 	return merged
 }
 
-// mergeUses appends this entry's fresh direct uses without duplicating a name
-// a nested Enter already adopted.
-func (s *Session) mergeUses(fresh []use) []string {
-	uses := append([]string{}, s.uses...)
+// mergeUses appends this entry's fresh direct uses without duplicating an
+// import origin a nested Enter already adopted.
+func (s *Session) mergeUses(fresh []use) []use {
+	uses := append([]use{}, s.uses...)
 	for _, u := range fresh {
-		if !containsName(uses, u.name) {
-			uses = append(uses, u.name)
+		dup := false
+		for _, known := range uses {
+			if known.key() == u.key() {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			uses = append(uses, u)
 		}
 	}
 	return uses
@@ -489,11 +502,17 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	if err != nil {
 		return nil, annotateSource(err, sources)
 	}
-	uses := append([]string{}, s.uses...)
-	for _, use := range fresh {
-		uses = append(uses, use.name)
+	uses := make([]string, 0, len(s.uses)+len(fresh))
+	for _, u := range s.uses {
+		uses = append(uses, u.name)
 	}
-	context := &inferenceSession{words: words, consts: s.consts, records: s.records, scope: s.scope, uses: uses}
+	for _, u := range fresh {
+		uses = append(uses, u.name)
+	}
+	allUses := make([]use, 0, len(s.uses)+len(fresh))
+	allUses = append(allUses, s.uses...)
+	allUses = append(allUses, fresh...)
+	context := &inferenceSession{words: words, consts: s.consts, records: s.records, scope: s.scope, uses: uses, moduleScope: moduleScope(modules, allUses)}
 	if err := inferModuleParameters(p, modules, order, context); err != nil {
 		return nil, annotateSource(err, sources)
 	}
@@ -506,8 +525,9 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	}
 	c := &checker{modules: modules, types: namedTypeRegistry{all: allRecords}}
 	for _, m := range order {
-		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), m.uses
-		c.types.visible = c.importedRecords(m.uses)
+		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), useNames(m.uses)
+		c.moduleScope = moduleScope(modules, m.uses)
+		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
@@ -528,7 +548,7 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 		}
 	}
 	for _, u := range fresh {
-		m := modules[u.name]
+		m := modules[u.key()]
 		for _, w := range m.order {
 			if strings.HasPrefix(w.name, "_") {
 				continue
@@ -544,8 +564,11 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 }
 
 // missingInWorkingDirectory is the REPL's use-missing: its resolver reads
-// <name>.zhex from the working directory.
+// <name>.zhex from the working directory; std/ misses report the shipped list.
 func missingInWorkingDirectory(u use, _ string) error {
+	if u.std {
+		return missingStdModule(u)
+	}
 	return withSpanRange(withHint(errorAt(u.pos, CodeUseMissing, "module %q not found; searched %s", u.name, u.name+".zhex"),
 		fmt.Sprintf("create %s in the working directory, or fix the module name", u.name+".zhex")), u.pos, u.end)
 }

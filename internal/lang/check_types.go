@@ -38,7 +38,7 @@ func collectRecords(modules map[string]*module) map[string]*recordType {
 func (c *checker) importedRecords(uses []string) map[string]*recordType {
 	records := make(map[string]*recordType)
 	for _, name := range uses {
-		if module := c.modules[name]; module != nil {
+		if module := c.usedModule(name); module != nil {
 			for _, record := range module.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
 					records[record.id()] = record
@@ -54,7 +54,7 @@ func (c *checker) privateRecord(name string) (*recordType, *module) {
 	if !ok || !strings.HasPrefix(local, "_") || !c.used(prefix) {
 		return nil, nil
 	}
-	module := c.modules[prefix]
+	module := c.usedModule(prefix)
 	if module != nil {
 		for _, record := range module.recordOrder {
 			if record.name == local {
@@ -290,7 +290,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 	c.types.all["Json"] = builtinJSON
 	for _, builtin := range []*recordType{builtinOption, builtinJSON} {
 		if c.used(builtin.name) {
-			if module := c.modules[builtin.name]; module != nil {
+			if module := c.usedModule(builtin.name); module != nil {
 				for _, variant := range builtin.variants {
 					if module.words[variant.name] != nil {
 						return errorAt(module.words[variant.name].pos, CodeDuplicateName, "imported word conflicts with %s.%s", builtin.name, variant.name)
@@ -341,7 +341,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 			}
 			variants[variant.name] = true
 			if c.used(record.name) && !strings.HasPrefix(variant.name, "_") {
-				if module := c.modules[record.name]; module != nil {
+				if module := c.usedModule(record.name); module != nil {
 					if module.words[variant.name] != nil {
 						return errorAt(variant.pos, CodeDuplicateName, "variant %q conflicts with an imported word", variant.name)
 					}

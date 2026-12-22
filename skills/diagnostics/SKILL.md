@@ -334,7 +334,7 @@ Learn: https://desireco.github.io/zhex/errors.html#doctest-mismatch
 
 This name is already defined in the same scope, or a field name appears more than once in an inline named record type, literal, or destructuring pattern.
 
-Fix: Choose a fresh name; shadowing is not allowed. The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead.
+Fix: Choose a fresh name; shadowing is not allowed. The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead. Importing the same module name from both the embedded standard library and a sibling file — `use std/foo` and `use foo` in either order — is also a duplicate name; import it once.
 
 Learn: https://desireco.github.io/zhex/errors.html#duplicate-name
 
@@ -954,15 +954,15 @@ Learn: https://desireco.github.io/zhex/errors.html#use-location
 
 A `use` names a module that could not be loaded.
 
-Fix: The message names the module and the searched path — the sibling `<name>.zhex` next to the importing file. Create that file or fix the module name in the `use`.
+Fix: For a sibling import, the message names the module and the searched path — the `<name>.zhex` next to the importing file. Create that file or fix the module name in the `use`. For `use std/<name>`, the message states that the name is not a shipped standard module, and the hint suggests the closest shipped module or lists the shipped modules. A standard module imports only via `use std/<name>`; a plain `use` inside a standard module fails `use-missing` without consulting the caller's resolver.
 
 Learn: https://desireco.github.io/zhex/errors.html#use-missing
 
 ## use-reserved
 
-A module is named after a built-in namespace such as `text`, `int`, `buffer`, `bytes`, `file`, or `console`.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, or `check`.
 
-Fix: Those prefixes belong to the standard operations, so a module cannot take any of them. Rename the module file.
+Fix: Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 
 Learn: https://desireco.github.io/zhex/errors.html#use-reserved
 

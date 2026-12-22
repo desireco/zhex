@@ -171,7 +171,7 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 				HoverProvider:              true,
 				DefinitionProvider:         true,
 				DocumentSymbolProvider:     true,
-				CompletionProvider:         &completionOptions{TriggerCharacters: []string{"."}},
+				CompletionProvider:         &completionOptions{TriggerCharacters: []string{".", "/"}},
 				DocumentFormattingProvider: true,
 			},
 			ServerInfo: &serverInfo{Name: "zhex-lsp"},
@@ -290,8 +290,11 @@ func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, 
 }
 
 // textForPath returns the current text for path, preferring open in-memory
-// documents over disk ("" when neither reads).
+// documents over disk, then embedded standard modules ("" when none reads).
 func (s *Server) textForPath(path string) string {
+	if source, ok := lang.StdSourceByPath(path); ok {
+		return source
+	}
 	clean := filepath.Clean(path)
 	for uri, text := range s.docs {
 		if filepath.Clean(uriToPath(uri)) == clean {
@@ -360,25 +363,27 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 
 	sameFile := info.File == "" || filepath.Clean(info.File) == filepath.Clean(entryPath)
 	if !sameFile {
-		modName := strings.TrimSuffix(filepath.Base(info.File), ".zhex")
-		line := findUseLine(entrySource, modName)
-		endChar := 0
-		lines := strings.Split(entrySource, "\n")
-		if line >= 0 && line < len(lines) {
-			useLine := strings.TrimSuffix(lines[line], "\r")
-			endChar = charForCol(useLine, utf8.RuneCountInString(useLine)+1)
-		}
-		return lspDiagnostic{
-			Range: lspRange{
-				Start: lspPosition{Line: line, Character: 0},
-				End:   lspPosition{Line: line, Character: endChar},
-			},
+		modName := useModuleName(info.File)
+		diag := lspDiagnostic{
 			Severity:        1,
 			Code:            info.Code,
 			CodeDescription: desc,
 			Source:          "zhex",
 			Message:         fmt.Sprintf("%s:%d:%d: %s", filepath.Base(info.File), info.Line, info.Column, msg),
 		}
+		if line := findUseLine(entrySource, modName); line >= 0 {
+			endChar := 0
+			lines := strings.Split(entrySource, "\n")
+			if line < len(lines) {
+				useLine := strings.TrimSuffix(lines[line], "\r")
+				endChar = charForCol(useLine, utf8.RuneCountInString(useLine)+1)
+			}
+			diag.Range = lspRange{
+				Start: lspPosition{Line: line, Character: 0},
+				End:   lspPosition{Line: line, Character: endChar},
+			}
+		}
+		return diag
 	}
 
 	line := info.Line - 1
@@ -405,14 +410,32 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 	}
 }
 
+// useModuleName is the spelling a module file takes in an entry's use
+// directive: std/<name> for an embedded standard module, else its base name.
+func useModuleName(file string) string {
+	base := strings.TrimSuffix(filepath.Base(file), ".zhex")
+	if _, ok := lang.StdSourceByPath(filepath.ToSlash(file)); ok {
+		return "std/" + base
+	}
+	return base
+}
+
+// findUseLine returns the 0-based line of the use directive importing modName
+// in either spelling (use <name> or use std/<name>), or -1 when absent.
 func findUseLine(source, modName string) int {
 	for i, raw := range strings.Split(source, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if trimmed == "use "+modName || strings.HasPrefix(trimmed, "use "+modName+" ") || strings.HasPrefix(trimmed, "use "+modName+"#") {
+		rest, ok := strings.CutPrefix(trimmed, "use ")
+		if !ok {
+			continue
+		}
+		rest = strings.TrimSpace(rest)
+		rest = strings.NewReplacer(" / ", "/", " /", "/", "/ ", "/").Replace(rest)
+		if rest == modName || strings.HasPrefix(rest, modName+" ") || strings.HasPrefix(rest, modName+"#") || strings.HasPrefix(rest, modName+"\t") {
 			return i
 		}
 	}
-	return 0
+	return -1
 }
 
 func (s *Server) handleHover(id json.RawMessage, p textDocumentPositionParams) error {
@@ -523,12 +546,30 @@ func (s *Server) handleCompletion(id json.RawMessage, p completionParams) error 
 	}
 	prefix := completionPrefix(text, p.Position.Line, p.Position.Character)
 	items := info.CompletionsAt(p.Position.Line+1, runeColFor(sourceLine(text, p.Position.Line+1), p.Position.Character), prefix)
+	var stdEdit *lspTextEdit
+	if prefix == "std" || strings.HasPrefix(prefix, "std/") {
+		start := p.Position.Character - len(prefix)
+		if start < 0 {
+			start = 0
+		}
+		stdEdit = &lspTextEdit{
+			Range: lspRange{
+				Start: lspPosition{Line: p.Position.Line, Character: start},
+				End:   p.Position,
+			},
+		}
+	}
 	out := make([]lspCompletionItem, 0, len(items))
 	for _, item := range items {
 		ci := lspCompletionItem{
 			Label:  item.Label,
 			Kind:   lspCompletionKind(item.Kind),
 			Detail: item.Detail,
+		}
+		if stdEdit != nil {
+			edit := *stdEdit
+			edit.NewText = item.Label
+			ci.TextEdit = &edit
 		}
 		if item.Doc != "" {
 			ci.Documentation = &markupContent{Kind: "markdown", Value: item.Doc}
@@ -577,7 +618,7 @@ func completionPrefix(source string, line, character int) string {
 	start := end
 	for start > 0 {
 		r := runes[start-1]
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == '/' {
 			start--
 			continue
 		}
@@ -850,6 +891,7 @@ type lspCompletionItem struct {
 	Kind          int            `json:"kind,omitempty"`
 	Detail        string         `json:"detail,omitempty"`
 	Documentation *markupContent `json:"documentation,omitempty"`
+	TextEdit      *lspTextEdit   `json:"textEdit,omitempty"`
 }
 
 type lspTextEdit struct {

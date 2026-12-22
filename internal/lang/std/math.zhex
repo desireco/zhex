@@ -1,0 +1,28 @@
+## The standard math module: small total integer helpers.
+
+word _less(a: Int, b: Int) -> Bool
+    a < b
+
+## The smaller of two integers.
+## > min(3, 5)
+## 3
+word min(a: Int, b: Int) -> Int
+    if _less(a, b)
+        a
+    else
+        b
+
+## The larger of two integers.
+## > max(3, 5)
+## 5
+word max(a: Int, b: Int) -> Int
+    if _less(a, b)
+        b
+    else
+        a
+
+## n clamped to the inclusive range lo..hi (max(lo, min(n, hi))).
+## > clamp(12, 0, 10)
+## 10
+word clamp(n: Int, lo: Int, hi: Int) -> Int
+    max(lo, min(n, hi))
