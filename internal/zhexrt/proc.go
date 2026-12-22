@@ -598,10 +598,11 @@ func timerC(timer *time.Timer) <-chan time.Time {
 }
 
 // procReadEventResult converts one reader event into the call's Result; done
-// is false only for events a waiting call must ignore (none today). Strict
-// UTF-8: a String never carries invalid bytes, so a line — complete or the
-// unterminated final tail — that is not valid UTF-8 fails process-io with
-// reason utf8; the bytes are consumed and the stream continues.
+// is false only for events a waiting call must ignore (none today). Lines
+// decode lossily through #350's shared maximal-subpart helper — invalid
+// bytes become U+FFFD, never an error — so a line, complete or the
+// unterminated final tail, is delivered as decoded; the bytes are consumed
+// and the stream continues.
 func procReadEventResult(pos Pos, p *Proc, ev procReadEvent) (Result[Option[string]], bool) {
 	switch {
 	case ev.tooLarge:
