@@ -1074,7 +1074,7 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 	if f == nil {
 		return nil
 	}
-	if strings.HasPrefix(prefix, "std/") || prefix == "std" {
+	if strings.HasPrefix(prefix, "std/") || (prefix == "std" && f.isUseLine(line)) {
 		return f.stdCompletions(prefix)
 	}
 	if dot := strings.LastIndexByte(prefix, '.'); dot >= 0 {
@@ -1161,6 +1161,15 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 		return items[i].Label < items[j].Label
 	})
 	return items
+}
+
+// isUseLine reports whether 1-based line is a use directive line.
+func (f *FileInfo) isUseLine(line int) bool {
+	if line < 1 || line > len(f.lines) {
+		return false
+	}
+	trimmed := strings.TrimSpace(f.lines[line-1])
+	return trimmed == "use" || strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "use\t")
 }
 
 // stdCompletions lists the shipped standard modules for a use std/ prefix.
@@ -1318,7 +1327,7 @@ func (f *FileInfo) receiverFieldsAt(ns string, line int) ([]parameter, bool) {
 		}
 	}
 	if !found && f.program != nil && f.program.modules != nil && len(parts) >= 2 {
-		if m := f.program.modules[parts[0]]; m != nil {
+		if m := f.program.moduleNamed(parts[0]); m != nil {
 			if c := m.consts[parts[1]]; c != nil && !strings.HasPrefix(c.name, "_") && c.typ != "" {
 				typ, found = c.typ, true
 				start = 2
@@ -1566,19 +1575,25 @@ func (f *FileInfo) scannedUses() []use {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "use ") {
 			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "use "))
-			if idx := strings.IndexAny(rest, " \t#"); idx >= 0 {
+			if idx := strings.IndexByte(rest, '#'); idx >= 0 {
+				rest = strings.TrimSpace(rest[:idx])
+			}
+			rest = strings.NewReplacer(" / ", "/", " /", "/", "/ ", "/").Replace(rest)
+			if idx := strings.IndexAny(rest, " \t"); idx >= 0 {
 				rest = rest[:idx]
 			}
 			if rest == "" {
 				continue
 			}
 			if name, ok := strings.CutPrefix(rest, "std/"); ok {
-				if name != "" {
+				if name != "" && !strings.Contains(name, "/") {
 					out = append(out, use{name: name, std: true})
 				}
 				continue
 			}
-			out = append(out, use{name: rest})
+			if !strings.Contains(rest, "/") {
+				out = append(out, use{name: rest})
+			}
 		}
 	}
 	return out
@@ -1829,7 +1844,7 @@ func formatBuiltinVariantHover(x *expression) string {
 }
 
 func formatRecordHover(r *recordType) string {
-	name := r.id()
+	name := r.sourceName()
 	if r.alias {
 		target := r.aliasSource
 		if target == "" {

@@ -234,7 +234,8 @@ type parameter struct {
 
 type word struct {
 	name               string
-	module             string // owning module's use name; "" in the entry file and the REPL
+	module             string // owning module's bound name; "" in the entry file and the REPL
+	std                bool   // true when declared in an embedded std/<module> module
 	pos                position
 	params             []parameter
 	result             valueType
@@ -248,12 +249,22 @@ type word struct {
 	hasDefer           bool     // the body contains a defer statement (#348)
 }
 
+// origin returns the word's unique module origin ("std/<name>" for embedded
+// standard modules, "<name>" for sibling modules, "" for entry/REPL).
+func (w *word) origin() string {
+	if w.std {
+		return "std/" + w.module
+	}
+	return w.module
+}
+
 // hostFunc evaluates a per-run registered word; the runtime calls it instead
 // of a body. It never joins hostWords, so the shipped vocabulary is unchanged.
 type hostFunc func(r *runtime, x *expression, args []value) (value, error)
 
 type recordType struct {
 	module        string
+	std           bool // true when declared in an embedded std/<module> module
 	name          string
 	pos           position
 	fields        []parameter
@@ -282,11 +293,30 @@ type matchArm struct {
 	body     []*statement
 }
 
-func (r *recordType) id() string {
+// origin returns the record's unique module origin ("std/<name>" for embedded
+// standard modules, "<name>" for sibling modules, "" for entry/REPL).
+func (r *recordType) origin() string {
+	if r.std {
+		return "std/" + r.module
+	}
+	return r.module
+}
+
+// sourceName returns the record's Zhex source spelling (<module>.<name>, or
+// <name> for top-level/built-in types).
+func (r *recordType) sourceName() string {
 	if r.module == "" {
 		return r.name
 	}
 	return r.module + "." + r.name
+}
+
+// id returns the record's unique canonical type identity across origins.
+func (r *recordType) id() string {
+	if r.module == "" {
+		return r.name
+	}
+	return r.origin() + "." + r.name
 }
 
 // A use directive imports a module: use math, or use std/math for an embedded
@@ -309,7 +339,8 @@ func (u use) key() string {
 
 type constDecl struct {
 	name       string
-	module     string // owning module's use name; "" in the entry file and the REPL
+	module     string // owning module's bound name; "" in the entry file and the REPL
+	std        bool   // true when declared in an embedded std/<module> module
 	pos        position
 	end        position
 	annotation valueType
@@ -319,6 +350,15 @@ type constDecl struct {
 	state      int    // 0=unvisited, 1=visiting, 2=done (for cycle detection)
 	source     string // the declaration's source slice, for Session.Export
 	doc        string // ## doc lines directly above the const
+}
+
+// origin returns the constant's unique module origin ("std/<name>" for
+// embedded standard modules, "<name>" for sibling modules, "" for entry/REPL).
+func (c *constDecl) origin() string {
+	if c.std {
+		return "std/" + c.module
+	}
+	return c.module
 }
 
 // wordReturnsUnit reports whether a word succeeds with Unit: its declared

@@ -102,8 +102,8 @@ func watArraySet(s watSpec) string    { return "$zhex_array_set_" + string(s) }
 func watArrayLength(s watSpec) string { return "$zhex_array_length_" + string(s) }
 
 // watMangle maps a Zhex qualified name injectively onto a WAT identifier:
-// each '_' becomes "_u", '-' becomes "_h", '.' becomes "_q"; every other
-// character passes through (DESIGN.md §2).
+// each '_' becomes "_u", '-' becomes "_h", '.' becomes "_q", '/' becomes "_s";
+// every other character passes through (DESIGN.md §2).
 func watMangle(name string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -114,6 +114,8 @@ func watMangle(name string) string {
 			b.WriteString("_h")
 		case '.':
 			b.WriteString("_q")
+		case '/':
+			b.WriteString("_s")
 		default:
 			b.WriteRune(r)
 		}
@@ -145,7 +147,7 @@ func watTypeKey(typ string) string {
 func watWordName(w *word) string {
 	name := w.name
 	if w.module != "" {
-		name = w.module + "." + w.name
+		name = w.origin() + "." + w.name
 	}
 	return "$zw_" + watMangle(name)
 }

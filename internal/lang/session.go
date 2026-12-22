@@ -239,6 +239,7 @@ func (s *Session) Enter(source string) (string, error) {
 		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
+					records[record.sourceName()] = record
 					records[record.id()] = record
 				}
 			}
@@ -379,6 +380,7 @@ func (s *Session) mergeRecords(p *Program, fresh []use, modules map[string]*modu
 		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
+					merged[record.sourceName()] = record
 					merged[record.id()] = record
 				}
 			}
@@ -534,7 +536,7 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	}
 	c := &checker{modules: modules, types: namedTypeRegistry{all: allRecords}}
 	for _, m := range order {
-		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), useNames(m.uses)
+		c.module, c.words, c.consts, c.uses = m.key(), m.words, make(map[string]*constDecl), useNames(m.uses)
 		c.moduleScope = moduleScope(modules, m.uses)
 		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {

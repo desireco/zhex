@@ -41,6 +41,7 @@ func (c *checker) importedRecords(uses []string) map[string]*recordType {
 		if module := c.usedModule(name); module != nil {
 			for _, record := range module.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
+					records[record.sourceName()] = record
 					records[record.id()] = record
 				}
 			}
@@ -311,14 +312,14 @@ func (c *checker) registerRecords(records []*recordType) error {
 		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Array" || record.name == "Result" || record.name == "Error" || record.name == "Bytes" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.consts[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
 			return errorAt(record.pos, CodeDuplicateName, "type %q is invalid or already defined", record.name)
 		}
-		c.types.visible[record.name], c.types.visible[record.id()], c.types.all[record.id()] = record, record, record
+		c.types.visible[record.name], c.types.visible[record.sourceName()], c.types.visible[record.id()], c.types.all[record.id()] = record, record, record, record
 	}
 	if err := c.validateAliases(records); err != nil {
 		return err
 	}
 	for _, record := range records {
 		if record.alias {
-			if record.module != "" && !strings.HasPrefix(record.name, "_") && c.rawPrivateType(record.aliasSource, record.module) {
+			if record.module != "" && !strings.HasPrefix(record.name, "_") && c.rawPrivateType(record.aliasSource, record.origin()) {
 				return privateTypeLeak(record.pos, record.aliasSource)
 			}
 			if _, ok := c.normalizeType(valueType(record.id())); !ok {
@@ -365,7 +366,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 					return errorAt(field.pos, CodeDuplicateName, "payload %q is invalid or already defined", field.name)
 				}
 				names[field.name] = true
-				if record.module != "" && !strings.HasPrefix(record.name, "_") && c.rawPrivateType(field.typ, record.module) {
+				if record.module != "" && !strings.HasPrefix(record.name, "_") && c.rawPrivateType(field.typ, record.origin()) {
 					return privateTypeLeak(field.pos, field.typ)
 				}
 				typ, ok := c.normalizeTemplate(field.typ, record.typeParam)
@@ -373,7 +374,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 					return c.typeError(field.pos, field.typ)
 				}
 				field.typ = typ
-				if record.module != "" && !strings.HasPrefix(record.name, "_") && privateTypeInModule(typ, record.module) {
+				if record.module != "" && !strings.HasPrefix(record.name, "_") && privateTypeInModule(typ, record.origin()) {
 					return privateTypeLeak(field.pos, typ)
 				}
 			}
@@ -385,7 +386,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 				return errorAt(field.pos, CodeDuplicateName, "field %q is invalid or already defined", field.name)
 			}
 			fields[field.name] = true
-			if record.module != "" && !strings.HasPrefix(record.name, "_") && c.rawPrivateType(field.typ, record.module) {
+			if record.module != "" && !strings.HasPrefix(record.name, "_") && c.rawPrivateType(field.typ, record.origin()) {
 				return privateTypeLeak(field.pos, field.typ)
 			}
 			typ, ok := c.normalizeType(field.typ)
@@ -396,7 +397,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 				return errorAt(field.pos, CodeUnhandledResult, "a Result cannot be stored in a record")
 			}
 			field.typ = typ
-			if record.module != "" && !strings.HasPrefix(record.name, "_") && privateTypeInModule(typ, record.module) {
+			if record.module != "" && !strings.HasPrefix(record.name, "_") && privateTypeInModule(typ, record.origin()) {
 				return privateTypeLeak(field.pos, typ)
 			}
 		}
@@ -844,7 +845,7 @@ func (c *checker) rawPrivateType(typ valueType, module string) bool {
 	if applied {
 		name = base
 	}
-	if record := c.types.visible[name]; record != nil && record.module == module && strings.HasPrefix(record.name, "_") {
+	if record := c.types.visible[name]; record != nil && record.origin() == module && strings.HasPrefix(record.name, "_") {
 		return true
 	}
 	if applied {

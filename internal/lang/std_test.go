@@ -647,3 +647,143 @@ func TestScannedUsesIncompleteStdPath(t *testing.T) {
 		t.Fatalf("scannedUses = %+v, want none for incomplete use std/", uses)
 	}
 }
+
+func TestUseStdCrossFileSameNameWordsRecordsBackendsAndLaws(t *testing.T) {
+	// Entry imports std/math; helper imports sibling math which ALSO defines
+	// word min with different behavior. Wasm, Native, and Laws must emit
+	// distinct symbols without collision.
+	files := map[string]string{
+		"helper.zhex": "use math\nword sibling-min(a: Int, b: Int) -> Int\n    math.min(a, b)\n",
+		"math.zhex":   "word min(a: Int, b: Int) -> Int\n    a + b\n",
+	}
+	entry := "use std/math\nuse helper\nword both(a: Int, b: Int) -> Int\n    math.min(a, b) + helper.sibling-min(a, b)\nword any-pair(a: Int, b: Int) -> Bool\n    true\nword holds(a: Int, b: Int, r: Int) -> Bool\n    r == r\nprint(both(3, 5))\n"
+	var out bytes.Buffer
+	if err := RunWithModules("main.zhex", entry, strings.NewReader(""), &out, nil, nil, mapResolver(files)); err != nil {
+		t.Fatalf("interpreter failed: %v", err)
+	}
+	if out.String() != "11\n" {
+		t.Fatalf("output = %q, want 11\\n", out.String())
+	}
+	wat, err := CompileWat("main.zhex", entry, mapResolver(files), WatSkinBrowser)
+	if err != nil {
+		t.Fatalf("CompileWat failed: %v", err)
+	}
+	if !strings.Contains(wat, "$zw_std_smath_qmin") || !strings.Contains(wat, "$zw_math_qmin") {
+		t.Fatalf("WAT did not disambiguate std/math.min vs math.min")
+	}
+	goSrc, err := CompileNativeSource("main.zhex", entry, mapResolver(files))
+	if err != nil {
+		t.Fatalf("CompileNative failed: %v", err)
+	}
+	if strings.Count(goSrc, "func z_math_min(") > 1 {
+		t.Fatalf("Native emitted duplicate Go function for std/math.min and math.min")
+	}
+	p, err := CompileModules("main.zhex", entry, mapResolver(files))
+	if err != nil {
+		t.Fatalf("CompileModules failed: %v", err)
+	}
+	lean, err := p.ExportLeanLaw(Law{Word: "both", Requires: "any-pair", Expects: "holds"})
+	if err != nil {
+		t.Fatalf("ExportLeanLaw failed: %v", err)
+	}
+	if !strings.Contains(lean, "«word:std/math.min»") || !strings.Contains(lean, "«word:math.min»") {
+		t.Fatalf("Lean export did not disambiguate std/math.min vs math.min:\n%s", lean)
+	}
+}
+
+func TestUseStdCrossFileNominalRecordTypeSafetyAndSessionExport(t *testing.T) {
+	withStdFS(t, map[string]string{
+		"geo": "type Point = record\n    x: Int\n    y: Int\nword sum(p: Point) -> Int\n    p.x + p.y\n",
+	})
+	files := map[string]string{
+		"geo.zhex":    "type Point = record\n    only: Int\nword make(n: Int) -> Point\n    Point(n)\n",
+		"helper.zhex": "use geo\nword make(n: Int) -> geo.Point\n    geo.make(n)\nword unwrap(p: geo.Point) -> Int\n    p.only\n",
+	}
+	// Passing sibling geo.Point to std/geo.sum must fail type checking (no type confusion).
+	bad := "use std/geo\nuse helper\nlet p = helper.make(7)\nprint(geo.sum(p))\n"
+	err := compileStdErr(t, bad, mapResolver(files))
+	if code, _ := codeOf(t, err); code != "argument-type" {
+		t.Fatalf("cross-origin record mismatch code = %q (%v), want argument-type", code, err)
+	}
+	// Using both distinct Point types in their own origins succeeds across
+	// interpreter, Wasm, and Native.
+	good := "use std/geo\nuse helper\nlet a = geo.Point(2, 3)\nlet b = helper.make(10)\nprint(geo.sum(a) + helper.unwrap(b))\n"
+	var out bytes.Buffer
+	if err := RunWithModules("main.zhex", good, strings.NewReader(""), &out, nil, nil, mapResolver(files)); err != nil {
+		t.Fatalf("interpreter failed: %v", err)
+	}
+	if out.String() != "15\n" {
+		t.Fatalf("output = %q, want 15\\n", out.String())
+	}
+	if _, err := CompileWat("main.zhex", good, mapResolver(files), WatSkinBrowser); err != nil {
+		t.Fatalf("CompileWat failed: %v", err)
+	}
+	if _, err := CompileNativeSource("main.zhex", good, mapResolver(files)); err != nil {
+		t.Fatalf("CompileNative failed: %v", err)
+	}
+	// Session.Export emits valid Zhex source for std/geo nominal record bindings.
+	s := NewSession(strings.NewReader(""), io.Discard, nil, nil)
+	if _, err := s.Enter("use std/geo\nlet p = geo.Point(4, 9)\n"); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := s.Export()
+	if err != nil {
+		t.Fatalf("Export failed: %v", err)
+	}
+	if strings.Contains(exported, "std/geo.Point") {
+		t.Fatalf("Export leaked internal std/ type prefix:\n%s", exported)
+	}
+	fresh := NewSession(strings.NewReader(""), io.Discard, nil, nil)
+	if _, err := fresh.Enter(exported); err != nil {
+		t.Fatalf("fresh session rejected exported std record:\n%s\nerr: %v", exported, err)
+	}
+	if echo, err := fresh.Enter("geo.sum(p)\n"); err != nil || echo != "13" {
+		t.Fatalf("reloaded std record sum = %q, err=%v; want 13", echo, err)
+	}
+}
+
+func TestSiblingModuleWithSameNameCannotBypassStdPrivacy(t *testing.T) {
+	withStdFS(t, map[string]string{
+		"math": "const _SECRET: Int = 99\nword _less(a: Int, b: Int) -> Bool\n    a < b\ntype Box = record\n    v: Int = _SECRET\nword min(a: Int, b: Int) -> Int\n    if _less(a, b)\n        a\n    else\n        b\n",
+	})
+	t.Run("private word", func(t *testing.T) {
+		files := map[string]string{
+			"math.zhex": "use std/math\nword leak(a: Int, b: Int) -> Bool\n    math._less(a, b)\n",
+		}
+		err := compileStdErr(t, "use math\nprint(math.leak(1, 2))\n", mapResolver(files))
+		if code, _ := codeOf(t, err); code != "private-use" {
+			t.Fatalf("code = %q (%v), want private-use", code, err)
+		}
+	})
+	t.Run("private const", func(t *testing.T) {
+		files := map[string]string{
+			"math.zhex": "use std/math\nword leak() -> Int\n    math._SECRET\n",
+		}
+		err := compileStdErr(t, "use math\nprint(math.leak())\n", mapResolver(files))
+		if code, _ := codeOf(t, err); code != "private-use" {
+			t.Fatalf("code = %q (%v), want private-use", code, err)
+		}
+	})
+	t.Run("const record default evaluates in std origin", func(t *testing.T) {
+		files := map[string]string{
+			"math.zhex": "use std/math\nconst _SECRET: Int = 1\nconst B = math.Box()\nword val() -> Int\n    B.v\n",
+		}
+		var out bytes.Buffer
+		if err := RunWithModules("main.zhex", "use math\nprint(math.val())\n", strings.NewReader(""), &out, nil, nil, mapResolver(files)); err != nil {
+			t.Fatalf("run failed: %v", err)
+		}
+		if out.String() != "99\n" {
+			t.Fatalf("default evaluated in wrong module: got %q, want 99\\n", out.String())
+		}
+	})
+}
+
+func TestUseNonStdSlashHint(t *testing.T) {
+	err := compileStdErr(t, "use foo/bar\n", nil)
+	if code, _ := codeOf(t, err); code != "expected-name" {
+		t.Fatalf("code = %q (%v), want expected-name", code, err)
+	}
+	if !strings.Contains(err.Error(), "only embedded standard modules use a slash") {
+		t.Fatalf("missing slash hint: %v", err)
+	}
+}

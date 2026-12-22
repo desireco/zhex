@@ -768,7 +768,7 @@ func wordKey(w *word) string {
 	if w.module == "" {
 		return "w:" + w.name
 	}
-	return "w:" + w.module + "." + w.name
+	return "w:" + w.origin() + "." + w.name
 }
 
 // wordGoName is the word's qualified Zhex name, for diagnostics.

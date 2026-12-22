@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -635,6 +636,11 @@ func TestLSPServerStdModule(t *testing.T) {
 	if !strings.HasSuffix(loc.URI, "/std/math.zhex") || loc.Range.Start.Line != 8 || loc.Range.Start.Character != 5 {
 		t.Fatalf("unexpected std definition: %+v", loc)
 	}
+	defPath := uriToPath(loc.URI)
+	defBytes, err := os.ReadFile(defPath)
+	if err != nil || !strings.Contains(string(defBytes), "word min(") {
+		t.Fatalf("std definition URI %q did not resolve to readable embedded std/math.zhex: err=%v", loc.URI, err)
+	}
 
 	// Completion at math.
 	client.notify("textDocument/didChange", didChangeParams{
@@ -778,5 +784,79 @@ func TestFindUseLineStdAndMissing(t *testing.T) {
 	}
 	if got := useModuleName("/proj/math.zhex"); got != "math" {
 		t.Fatalf("useModuleName(/proj/math.zhex) = %q, want math", got)
+	}
+}
+
+func TestLSPCompletionDoesNotHijackStdOrDivisionOutsideUse(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+	client := newTestClient(t, inW, outR)
+	client.request("initialize", map[string]any{"processId": nil, "rootUri": nil, "capabilities": map[string]any{}})
+	_ = client.read()
+	client.notify("initialized", map[string]any{})
+
+	dir := t.TempDir()
+	mainURI := pathToURI(filepath.Join(dir, "main.zhex"))
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: mainURI, LanguageID: "zhex", Version: 1, Text: "use std/math\nlet stdout = 1\nlet x = std\nlet y = 10/ma\n"},
+	})
+	_ = client.read()
+
+	// Expression "std" completes stdout without stdEdit or std/math.
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 2, Character: 11},
+	})
+	resp := client.read()
+	var items []lspCompletionItem
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal std expr completions: %v", err)
+	}
+	hasStdout := false
+	for _, it := range items {
+		if it.Label == "stdout" {
+			hasStdout = true
+		}
+		if it.Label == "std/math" || it.TextEdit != nil {
+			t.Fatalf("unexpected std completion outside use line: %+v", it)
+		}
+	}
+	if !hasStdout {
+		t.Fatalf("expression std completions missing stdout: %+v", items)
+	}
+
+	// Division "10/ma" completes "math" (slash is not an identifier char outside use).
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 3, Character: 13},
+	})
+	resp = client.read()
+	items = nil
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal division completions: %v", err)
+	}
+	hasMath := false
+	for _, it := range items {
+		if it.Label == "math" {
+			hasMath = true
+		}
+	}
+	if !hasMath {
+		t.Fatalf("division 10/ma completions missing math: %+v", items)
+	}
+
+	client.request("shutdown", nil)
+	_ = client.read()
+	client.notify("exit", nil)
+	_ = inW.Close()
+	if res := <-done; res.err != nil || res.exitWithoutShutdown {
+		t.Fatalf("Serve result: %+v", res)
 	}
 }

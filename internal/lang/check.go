@@ -260,7 +260,7 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 	c := &checker{words: make(map[string]*word), modules: modules, types: namedTypeRegistry{all: allRecords}}
 	// Modules check in load order — dependencies first — and the entry last.
 	for _, m := range order {
-		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), useNames(m.uses)
+		c.module, c.words, c.consts, c.uses = m.key(), m.words, make(map[string]*constDecl), useNames(m.uses)
 		c.moduleScope = moduleScope(modules, m.uses)
 		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
@@ -472,6 +472,7 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 			m := &module{name: u.name, path: src.Path, std: u.std, words: make(map[string]*word), consts: make(map[string]*constDecl)}
 			for _, record := range mp.records {
 				record.module = m.name
+				record.std = m.std
 				m.recordOrder = append(m.recordOrder, record)
 			}
 			for _, cd := range mp.consts {
@@ -479,6 +480,7 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 					return errorAt(cd.pos, CodeDuplicateName, "constant %q is already defined", cd.name)
 				}
 				cd.module = u.name
+				cd.std = u.std
 				m.consts[cd.name] = cd
 				m.constOrder = append(m.constOrder, cd)
 			}
@@ -487,6 +489,7 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 					return errorAt(w.pos, CodeDuplicateWord, "word %q is already defined", w.name)
 				}
 				w.module = u.name
+				w.std = u.std
 				m.words[w.name] = w
 				m.order = append(m.order, w)
 			}
@@ -627,7 +630,7 @@ func (c *checker) checkWords(words []*word) error {
 		if w.result == "" {
 			hasOmitted = true
 		}
-		if w.result != "" && w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(w.result, w.module) {
+		if w.result != "" && w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(w.result, w.origin()) {
 			return privateTypeLeak(w.pos, w.result)
 		}
 		if w.result != "" {
@@ -640,7 +643,7 @@ func (c *checker) checkWords(words []*word) error {
 			}
 			w.result = typ
 		}
-		if w.result != "" && w.module != "" && !strings.HasPrefix(w.name, "_") && privateTypeInModule(w.result, w.module) {
+		if w.result != "" && w.module != "" && !strings.HasPrefix(w.name, "_") && privateTypeInModule(w.result, w.origin()) {
 			return privateTypeLeak(w.pos, w.result)
 		}
 		for i := range w.params {
@@ -649,7 +652,7 @@ func (c *checker) checkWords(words []*word) error {
 				hasOmitted, hasOmittedParam = true, true
 				continue
 			}
-			if w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(param.typ, w.module) {
+			if w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(param.typ, w.origin()) {
 				return privateTypeLeak(param.pos, param.typ)
 			}
 			typ, ok := c.normalizeType(param.typ)
@@ -663,7 +666,7 @@ func (c *checker) checkWords(words []*word) error {
 				return errorAt(param.pos, CodeUnhandledResult, "a Result cannot be passed as a word parameter")
 			}
 			param.typ = typ
-			if w.module != "" && !strings.HasPrefix(w.name, "_") && privateTypeInModule(typ, w.module) {
+			if w.module != "" && !strings.HasPrefix(w.name, "_") && privateTypeInModule(typ, w.origin()) {
 				return privateTypeLeak(param.pos, typ)
 			}
 		}
@@ -800,7 +803,7 @@ func (c *checker) resolveWord(name string) (*word, *module) {
 	if w == nil {
 		return nil, nil
 	}
-	if strings.HasPrefix(w.name, "_") && w.module != c.module {
+	if strings.HasPrefix(w.name, "_") && w.origin() != c.module {
 		return w, m
 	}
 	return w, nil

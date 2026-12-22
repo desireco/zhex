@@ -119,7 +119,7 @@ func RunDoctests(file, source string, input io.Reader, output io.Writer, resolve
 		// The module's own view, as CompileModules checked it in: its words
 		// bare (private ones included), its uses qualified. registerRecords
 		// re-validates what compilation already accepted, so it cannot fail.
-		c := &checker{modules: p.modules, moduleScope: moduleScope(p.modules, m.uses), types: namedTypeRegistry{all: allRecords}, module: m.name, words: m.words, consts: m.consts, uses: useNames(m.uses)}
+		c := &checker{modules: p.modules, moduleScope: moduleScope(p.modules, m.uses), types: namedTypeRegistry{all: allRecords}, module: m.key(), words: m.words, consts: m.consts, uses: useNames(m.uses)}
 		c.types.visible = c.importedRecords(c.uses)
 		_ = c.registerRecords(m.recordOrder)
 		check(c, m.order)

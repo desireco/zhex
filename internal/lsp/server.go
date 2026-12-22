@@ -471,8 +471,12 @@ func (s *Server) handleDefinition(id json.RawMessage, p textDocumentPositionPara
 	if !found || loc.File == "" {
 		return s.sendResult(id, nil)
 	}
+	targetPath := loc.File
 	targetText := text
-	if filepath.Clean(loc.File) != filepath.Clean(uriToPath(p.TextDocument.URI)) {
+	if stdSrc, ok := lang.StdSourceByPath(loc.File); ok {
+		targetText = stdSrc
+		targetPath = stdDefinitionPath(loc.File, stdSrc)
+	} else if filepath.Clean(loc.File) != filepath.Clean(uriToPath(p.TextDocument.URI)) {
 		targetText = s.textForPath(loc.File)
 	}
 	lineText := sourceLine(targetText, loc.Line)
@@ -483,12 +487,37 @@ func (s *Server) handleDefinition(id json.RawMessage, p textDocumentPositionPara
 	}
 	line := max0(loc.Line - 1)
 	return s.sendResult(id, lspLocation{
-		URI: pathToURI(loc.File),
+		URI: pathToURI(targetPath),
 		Range: lspRange{
 			Start: lspPosition{Line: line, Character: startChar},
 			End:   lspPosition{Line: line, Character: endChar},
 		},
 	})
+}
+
+// stdDefinitionPath materializes an embedded std/<name>.zhex file into a cache
+// directory so LSP clients can open the returned file:// URI directly instead
+// of resolving a nonexistent workspace-relative path.
+func stdDefinitionPath(virtualPath, source string) string {
+	var bases []string
+	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+		bases = append(bases, filepath.Join(dir, "zhex"))
+	}
+	bases = append(bases, filepath.Join(os.TempDir(), "zhex-std"))
+	for _, base := range bases {
+		target := filepath.Join(base, filepath.FromSlash(virtualPath))
+		if existing, err := os.ReadFile(target); err == nil && string(existing) == source {
+			return target
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			continue
+		}
+		if err := os.WriteFile(target, []byte(source), 0o644); err != nil {
+			continue
+		}
+		return target
+	}
+	return virtualPath
 }
 
 func (s *Server) handleDocumentSymbol(id json.RawMessage, p documentSymbolParams) error {
@@ -544,11 +573,12 @@ func (s *Server) handleCompletion(id json.RawMessage, p completionParams) error 
 	if !ok {
 		return s.sendResult(id, []lspCompletionItem{})
 	}
+	lineText := sourceLine(text, p.Position.Line+1)
 	prefix := completionPrefix(text, p.Position.Line, p.Position.Character)
-	items := info.CompletionsAt(p.Position.Line+1, runeColFor(sourceLine(text, p.Position.Line+1), p.Position.Character), prefix)
+	items := info.CompletionsAt(p.Position.Line+1, runeColFor(lineText, p.Position.Character), prefix)
 	var stdEdit *lspTextEdit
-	if prefix == "std" || strings.HasPrefix(prefix, "std/") {
-		start := p.Position.Character - len(prefix)
+	if isUseLine(lineText) && (prefix == "std" || strings.HasPrefix(prefix, "std/")) {
+		start := p.Position.Character - utf16Len(prefix)
 		if start < 0 {
 			start = 0
 		}
@@ -604,12 +634,30 @@ func (s *Server) handleFormatting(id json.RawMessage, p documentFormattingParams
 	})
 }
 
+func isUseLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed == "use" || strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "use\t")
+}
+
+func utf16Len(s string) int {
+	units := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			units += 2
+		} else {
+			units++
+		}
+	}
+	return units
+}
+
 func completionPrefix(source string, line, character int) string {
 	lines := strings.Split(source, "\n")
 	if line < 0 || line >= len(lines) {
 		return ""
 	}
 	text := strings.TrimSuffix(lines[line], "\r")
+	allowSlash := isUseLine(text)
 	end := runeColFor(text, character) - 1
 	if end <= 0 {
 		return ""
@@ -618,7 +666,7 @@ func completionPrefix(source string, line, character int) string {
 	start := end
 	for start > 0 {
 		r := runes[start-1]
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == '/' {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || (allowSlash && r == '/') {
 			start--
 			continue
 		}

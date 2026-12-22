@@ -104,7 +104,7 @@ func leanWordName(w *word) string {
 	if w.module == "" {
 		return "«word:" + w.name + "»"
 	}
-	return "«word:" + w.module + "." + w.name + "»"
+	return "«word:" + w.origin() + "." + w.name + "»"
 }
 
 func leanScalarType(typ valueType) string {

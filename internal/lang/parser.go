@@ -252,6 +252,10 @@ func (p *parser) parseUse() use {
 		panic(withHint(errorAt(first.pos, CodeExpectedName, "expected a module name, found %q", first.text),
 			"module names cannot contain dots; use the module's name, as in use math"))
 	}
+	if p.at("/") {
+		panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name, found %q", "/"),
+			"only embedded standard modules use a slash; write use std/<name> or use <name>"))
+	}
 	p.require("newline")
 	return use{name: first.text, pos: t.pos, end: first.end}
 }

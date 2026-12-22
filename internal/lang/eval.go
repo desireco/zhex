@@ -900,7 +900,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		return value{text: x.text}, nil
 	case "name":
 		if x.record != nil && x.record.choice {
-			return value{choice: &choiceValue{name: x.record.id() + "." + x.record.variants[x.variant].name, variant: x.variant}}, nil
+			return value{choice: &choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant}}, nil
 		}
 		var v value
 		if x.constDecl != nil {
@@ -1073,7 +1073,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			if r.prof != nil {
 				r.prof.alloc(1, int64(len(args))*16)
 			}
-			return value{choice: &choiceValue{name: x.record.id() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: args}}, nil
+			return value{choice: &choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: args}}, nil
 		}
 		fields := make([]value, len(x.record.fields))
 		if r.prof != nil {
@@ -1104,7 +1104,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			}
 			fields[i] = v
 		}
-		return value{record: &recordValue{name: x.record.id(), fields: fields}}, nil
+		return value{record: &recordValue{name: x.record.sourceName(), fields: fields}}, nil
 	}
 	if x.word == nil {
 		if d := builtinTrailingDefaults[x.text]; len(d.values) > 0 && len(args) < d.arity {

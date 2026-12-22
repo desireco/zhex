@@ -9,7 +9,7 @@ func leanWordFuelName(w *word) string {
 	if w.module == "" {
 		return "«word:" + w.name + "#fuel»"
 	}
-	return "«word:" + w.module + "." + w.name + "#fuel»"
+	return "«word:" + w.origin() + "." + w.name + "#fuel»"
 }
 
 // lawCallSCCs computes strongly connected components of all user words

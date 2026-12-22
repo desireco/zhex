@@ -70,7 +70,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		return nil
 	}
 	for _, m := range order {
-		c := &checker{module: m.name, words: m.words, consts: make(map[string]*constDecl), uses: useNames(m.uses), modules: modules, moduleScope: moduleScope(modules, m.uses), types: namedTypeRegistry{all: all}}
+		c := &checker{module: m.key(), words: m.words, consts: make(map[string]*constDecl), uses: useNames(m.uses), modules: modules, moduleScope: moduleScope(modules, m.uses), types: namedTypeRegistry{all: all}}
 		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return err

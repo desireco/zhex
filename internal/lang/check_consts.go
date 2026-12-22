@@ -57,7 +57,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 	cd.state = 1
 	expected := valueType("")
 	if cd.annotation != "" {
-		if cd.module != "" && !strings.HasPrefix(cd.name, "_") && c.rawPrivateType(cd.annotation, cd.module) {
+		if cd.module != "" && !strings.HasPrefix(cd.name, "_") && c.rawPrivateType(cd.annotation, cd.origin()) {
 			cd.state = 0
 			return privateTypeLeak(cd.pos, cd.annotation)
 		}
@@ -67,7 +67,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 			return c.typeError(cd.pos, cd.annotation)
 		}
 		cd.annotation = typ
-		if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.module) {
+		if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.origin()) {
 			cd.state = 0
 			return privateTypeLeak(cd.pos, typ)
 		}
@@ -90,7 +90,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 		cd.state = 0
 		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", cd.name, typ), cd.expr)
 	}
-	if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.module) {
+	if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.origin()) {
 		cd.state = 0
 		return privateTypeLeak(cd.pos, typ)
 	}
@@ -184,7 +184,7 @@ func (c *checker) resolveConst(name string) (*constDecl, []string, *module) {
 	if len(parts) >= 2 && c.used(parts[0]) {
 		if m := c.usedModule(parts[0]); m != nil {
 			if cd := m.consts[parts[1]]; cd != nil {
-				if strings.HasPrefix(cd.name, "_") && cd.module != c.module {
+				if strings.HasPrefix(cd.name, "_") && cd.origin() != c.module {
 					return cd, nil, m
 				}
 				return cd, parts[2:], nil
@@ -326,7 +326,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", typ), x)
 			}
 			x.typ = typ
-			return value{choice: &choiceValue{name: choice.id() + "." + choice.variants[variant].name, variant: variant}}, typ, nil
+			return value{choice: &choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant}}, typ, nil
 		}
 		if cd, fields, priv := c.resolveConst(x.text); cd != nil {
 			if priv != nil {
@@ -551,7 +551,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", typ), x)
 	}
 	x.record, x.variant, x.typ = choice, variant, typ
-	return value{choice: &choiceValue{name: choice.id() + "." + choice.variants[variant].name, variant: variant, fields: vals}}, typ, nil
+	return value{choice: &choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant, fields: vals}}, typ, nil
 }
 
 func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth int) (value, valueType, error) {
@@ -592,10 +592,10 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 		fieldVals[index], present[index] = v, true
 	}
 	defaultChecker := c
-	if record.module != "" && record.module != c.module {
+	if record.module != "" && record.origin() != c.module {
 		if m := c.moduleOfRecord(record); m != nil {
 			mc := &checker{
-				module:      m.name,
+				module:      m.key(),
 				words:       m.words,
 				consts:      m.consts,
 				uses:        useNames(m.uses),
@@ -608,6 +608,7 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 			mc.types.visible["Json"] = builtinJSON
 			for _, rec := range m.recordOrder {
 				mc.types.visible[rec.name] = rec
+				mc.types.visible[rec.sourceName()] = rec
 				mc.types.visible[rec.id()] = rec
 			}
 			defaultChecker = mc
@@ -627,5 +628,5 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 		fieldVals[i] = v
 	}
 	x.record, x.typ = record, recType
-	return value{record: &recordValue{name: record.id(), fields: fieldVals}}, recType, nil
+	return value{record: &recordValue{name: record.sourceName(), fields: fieldVals}}, recType, nil
 }

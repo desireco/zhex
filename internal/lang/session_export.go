@@ -98,7 +98,7 @@ func (s *Session) exportBinding(name string, b *binding, v value) ([]string, boo
 	if !ok {
 		return nil, false
 	}
-	return []string{keyword + " " + name + ": " + string(b.typ) + " = " + literal}, true
+	return []string{keyword + " " + name + ": " + exportTypeName(b.typ) + " = " + literal}, true
 }
 
 // exportArray renders an array binding as array.new with the first element as
@@ -133,7 +133,7 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 	for i, n := range v.array.shape {
 		dims[i] = strconv.FormatInt(n, 10)
 	}
-	statements := []string{keyword + " " + name + ": " + string(typ) + " = array.new([" + strings.Join(dims, ", ") + "], " + fill + ") try"}
+	statements := []string{keyword + " " + name + ": " + exportTypeName(typ) + " = array.new([" + strings.Join(dims, ", ") + "], " + fill + ") try"}
 	for i, item := range v.array.items {
 		literal, ok := s.literal(item, inner)
 		if !ok {
@@ -287,7 +287,7 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		}
 		fields[i] = field.name + ": " + literal
 	}
-	return record.id() + "(" + strings.Join(fields, ", ") + ")", true
+	return record.sourceName() + "(" + strings.Join(fields, ", ") + ")", true
 }
 
 // choiceOrRecord resolves a nominal type name against the session's visible
@@ -335,7 +335,34 @@ func (s *Session) literalChoice(v value, record *recordType, args []valueType, a
 		fields[i] = literal
 	}
 	if len(fields) == 0 {
-		return record.id() + "." + record.variants[variant].name, true
+		return record.sourceName() + "." + record.variants[variant].name, true
 	}
-	return record.id() + "." + record.variants[variant].name + "(" + strings.Join(fields, ", ") + ")", true
+	return record.sourceName() + "." + record.variants[variant].name + "(" + strings.Join(fields, ", ") + ")", true
+}
+
+// exportTypeName renders a canonical valueType as Zhex source type syntax,
+// stripping internal std/ origin prefixes from nominal standard-module types.
+func exportTypeName(typ valueType) string {
+	if params, result, ok := functionTypeParts(typ); ok {
+		parts := make([]string, len(params))
+		for i, param := range params {
+			parts[i] = exportTypeName(param)
+		}
+		return "(" + strings.Join(parts, ", ") + ") -> " + exportTypeName(result)
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		parts := make([]string, len(fields))
+		for i, field := range fields {
+			parts[i] = field.name + ": " + exportTypeName(field.typ)
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
+	if base, args, ok := typeApplication(typ); ok {
+		parts := make([]string, len(args))
+		for i, arg := range args {
+			parts[i] = exportTypeName(arg)
+		}
+		return strings.TrimPrefix(base, "std/") + "<" + strings.Join(parts, ", ") + ">"
+	}
+	return strings.TrimPrefix(string(typ), "std/")
 }

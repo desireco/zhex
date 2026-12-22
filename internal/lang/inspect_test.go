@@ -505,3 +505,63 @@ func TestInspectStdModuleUncheckedFallback(t *testing.T) {
 		t.Errorf("parse-fallback math. completions missing min: %+v", info.CompletionsAt(2, 1, "math."))
 	}
 }
+
+func TestInspectStdCompletionsScopeConstFieldsAndSpacedUse(t *testing.T) {
+	// Typing "std" on an expression line must complete locals/words, not hijack with std/math.
+	src := "let stdout = 1\nlet x = std\n"
+	info, _ := Inspect("main.zhex", src, nil)
+	items := info.CompletionsAt(2, 12, "std")
+	hasStdout, hasStdMath := false, false
+	for _, it := range items {
+		if it.Label == "stdout" {
+			hasStdout = true
+		}
+		if it.Label == "std/math" {
+			hasStdMath = true
+		}
+	}
+	if !hasStdout || hasStdMath {
+		t.Fatalf("expression std completions = %+v, want stdout and not std/math", items)
+	}
+
+	// Field completions on a constant record imported from a std module.
+	t.Run("std const fields", func(t *testing.T) {
+		withStdFS(t, map[string]string{
+			"geo": "type Point = record\n    x: Int\n    y: Int\nconst ORIGIN = Point(0, 0)\n",
+		})
+		geoSrc := "use std/geo\nlet n = geo.ORIGIN.x\n"
+		geoInfo, err := Inspect("main.zhex", geoSrc, nil)
+		if err != nil {
+			t.Fatalf("Inspect geo: %v", err)
+		}
+		fields := geoInfo.CompletionsAt(2, 20, "geo.ORIGIN.")
+		hasX, hasY := false, false
+		for _, it := range fields {
+			if it.Label == "x" {
+				hasX = true
+			}
+			if it.Label == "y" {
+				hasY = true
+			}
+		}
+		if !hasX || !hasY {
+			t.Fatalf("std const record field completions = %+v, want x and y", fields)
+		}
+	})
+
+	// Spaced use std / math still works in parse-error fallback.
+	spacedBroken := "use std / math\nlet x = (1\n"
+	spacedInfo, err := Inspect("main.zhex", spacedBroken, nil)
+	if err == nil || spacedInfo == nil {
+		t.Fatalf("expected parse error with non-nil info, err=%v info=%v", err, spacedInfo)
+	}
+	foundMin := false
+	for _, it := range spacedInfo.CompletionsAt(2, 1, "math.") {
+		if it.Label == "min" {
+			foundMin = true
+		}
+	}
+	if !foundMin {
+		t.Fatalf("spaced use std / math fallback completions missing min: %+v", spacedInfo.CompletionsAt(2, 1, "math."))
+	}
+}
