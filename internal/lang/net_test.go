@@ -559,6 +559,7 @@ func TestNetTraceResourceRenderings(t *testing.T) {
     let r = net.fetch("GET", %q, empty, bytes.empty()) try
     let s = net.response-stream(r)
     net.close-response(r)
+    let closed = net.response-stream(r)
     net.status(r)
 
 print(probe() try)
@@ -572,6 +573,7 @@ print(probe() try)
 	for _, want := range []string{
 		`"value":"net-response(204)"`,
 		`"value":"net-stream(open)"`,
+		`"value":"net-stream(closed)"`,
 	} {
 		if !strings.Contains(events, want) {
 			t.Fatalf("trace %q does not contain %s", events, want)
