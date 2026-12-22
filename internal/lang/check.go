@@ -3266,6 +3266,10 @@ func (c *checker) checkLetPattern(s *statement, rhs valueType, env *scope) error
 	}
 	seenField := map[string]bool{}
 	seenName := map[string]bool{}
+	indexByName := make(map[string]int, len(fields))
+	for i, field := range fields {
+		indexByName[field.name] = i
+	}
 	for i := range s.pattern {
 		entry := &s.pattern[i]
 		if seenField[entry.field] {
@@ -3279,6 +3283,7 @@ func (c *checker) checkLetPattern(s *statement, rhs valueType, env *scope) error
 		if _, ok := byName[entry.field]; !ok {
 			return withHint(errorAt(entry.fieldPos, CodeArgumentType, "inline record has no field %q", entry.field), suggestHint(entry.field, names))
 		}
+		entry.index = indexByName[entry.field]
 	}
 	for _, field := range fields {
 		if !seenField[field.name] {

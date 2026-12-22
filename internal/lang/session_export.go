@@ -187,6 +187,20 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 	if isResult(typ) {
 		return "", false
 	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		if v.record == nil {
+			return "", false
+		}
+		parts := make([]string, len(fields))
+		for i, field := range fields {
+			literal, ok := s.literal(v.record.fields[i], field.typ)
+			if !ok {
+				return "", false
+			}
+			parts[i] = field.name + ": " + literal
+		}
+		return "(" + strings.Join(parts, ", ") + ")", true
+	}
 	base, args, applied := typeApplication(typ)
 	name := base
 	if !applied {

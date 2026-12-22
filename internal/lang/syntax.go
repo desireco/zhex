@@ -382,6 +382,7 @@ type expression struct {
 type patternField struct {
 	field, name          string
 	fieldPos, bindingPos position
+	index                int
 	binding              *binding
 }
 

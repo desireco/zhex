@@ -2,6 +2,7 @@ package zhexrt
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,6 +25,10 @@ func init() {
 		MaxAllocBytes = 1 << 32
 	}
 }
+
+// Quote renders s as a double-quoted Go/Zhex string literal, matching the
+// interpreter's print of inline named record String fields.
+func Quote(s string) string { return strconv.Quote(s) }
 
 func TextReverse(s string) string {
 	runes := []rune(s)
