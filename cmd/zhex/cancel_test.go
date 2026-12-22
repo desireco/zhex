@@ -185,24 +185,26 @@ print("done")
 
 func TestRunSecondSignalWhilePendingForceExits(t *testing.T) {
 	requireForceExitSignal(t)
-	dir := t.TempDir()
-	file := writeZhex(t, dir, "spin.zhex", `print("spin")
+	for _, sig := range []os.Signal{os.Interrupt, termSignal()} {
+		t.Run(sig.String(), func(t *testing.T) {
+			dir := t.TempDir()
+			file := writeZhex(t, dir, "spin.zhex", `print("spin")
 while true
     1 + 1
 `)
-	p := startCancelProc(t, "run", file)
-	waitForProcOutput(t, p.out, "spin\n")
-	p.signal(os.Interrupt)
-	if !p.stillRunning(300 * time.Millisecond) {
-		t.Fatalf("first signal exited the process; it should only mark cancellation pending\nstderr:\n%s", p.diag.String())
-	}
-	p.signal(os.Interrupt)
-	err := p.waitExit(5 * time.Second)
-	if err == nil {
-		t.Fatal("second signal while pending must terminate the process")
-	}
-	if exitCode(err) == 0 {
-		t.Fatalf("force exit returned success: %v", err)
+			p := startCancelProc(t, "run", file)
+			waitForProcOutput(t, p.out, "spin\n")
+			p.signal(sig)
+			if !p.stillRunning(300 * time.Millisecond) {
+				t.Fatalf("first signal exited the process; it should only mark cancellation pending\nstderr:\n%s", p.diag.String())
+			}
+			p.signal(sig)
+			err := p.waitExit(5 * time.Second)
+			if err == nil {
+				t.Fatal("second signal while pending must terminate the process")
+			}
+			requireSignaledWith(t, err, sig)
+		})
 	}
 }
 
@@ -335,6 +337,7 @@ func TestReplSecondSignalWhilePendingForceExits(t *testing.T) {
 	if err == nil || exitCode(err) == 0 {
 		t.Fatalf("second signal while pending must force-exit, got %v", err)
 	}
+	requireSignaledWith(t, err, os.Interrupt)
 }
 
 func TestErrorsCommandCancelled(t *testing.T) {
@@ -368,5 +371,37 @@ func TestErrorsCommandCancelled(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("errors --json missing cancelled row with learn URL")
+	}
+}
+
+func TestReplPendingCancellationClearedAtEntryBoundary(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "go")
+	p := startCancelProc(t, "repl")
+	waitForProcOutput(t, p.out, "zhex> ")
+	p.write("let x = read-line(\"wait> \") catch e\n    print(\"caught:\" + error.code(e))\n    \"\"\n\n")
+	waitForProcOutput(t, p.out, "wait> ")
+	p.signal(os.Interrupt)
+	waitForProcOutput(t, p.out, "caught:cancelled")
+	p.write(fmt.Sprintf("let marker = %q\nprint(\"spin\")\nwhile not file.exists(marker)\n    1 + 1\nprint(\"done\")\n\n", marker))
+	waitForProcOutput(t, p.out, "spin\n")
+	// Signal during the pure loop: cancellation stays pending as the entry
+	// finishes, and the REPL entry boundary must clear it.
+	p.signal(os.Interrupt)
+	time.Sleep(200 * time.Millisecond)
+	if err := os.WriteFile(marker, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitForProcOutput(t, p.out, "done\n")
+	waitForProcOutput(t, p.out, "zhex> ")
+	p.write("let next = read-line(\"next> \") try\n")
+	waitForProcOutput(t, p.out, "next> ")
+	p.write("hello\n")
+	time.Sleep(100 * time.Millisecond)
+	p.write("print(next)\n")
+	waitForProcOutput(t, p.out, "hello")
+	p.write("bye()\n")
+	if err := p.waitExit(5 * time.Second); err != nil {
+		t.Fatalf("REPL exit: %v\nstdout:\n%s\nstderr:\n%s", err, p.out.String(), p.diag.String())
 	}
 }

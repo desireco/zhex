@@ -3,6 +3,7 @@ package lang
 import (
 	"encoding/json"
 	"io"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -483,5 +484,67 @@ func TestCancelledCodeIsCatalogedAndReported(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "learn: https://desireco.github.io/zhex/errors.html#cancelled") {
 		t.Fatalf("rendered error missing learn line: %q", err.Error())
+	}
+}
+
+func TestSessionSetCancelNilKeepsPumpAsSoleReader(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	defer pr.Close()
+	var out safeBuffer
+	s := NewSession(pr, &out, nil, nil)
+	cancel := zhexrt.NewCancel()
+	s.SetCancel(cancel)
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Enter("let line = read-line(\"prog> \") catch e\n    error.code(e)\n")
+		done <- err
+	}()
+	waitForOutput(t, &out, "prog> ")
+	cancel.Signal()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancelled entry timed out")
+	}
+	// Turning cancellation off must keep the existing pump as the sole
+	// reader: the abandoned read completes into the pending slot and the next
+	// entry receives that line instead of racing a direct reader.
+	s.SetCancel(nil)
+	if _, err := io.WriteString(pw, "after-nil\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Enter("let next = read-line(\"\") try\nprint(next)\n"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "after-nil\n") {
+		t.Fatalf("output = %q, want retained line after SetCancel(nil)", out.String())
+	}
+	s.Close()
+}
+
+func TestRunWithOptionsClosesLinePumpWorker(t *testing.T) {
+	// Warm up package-level runtime state before measuring.
+	var warm safeBuffer
+	if err := RunWithModulesOptions("warm.zhex", "let x = read-line(\"\") try\nprint(x)\n", strings.NewReader("w\n"), &warm, RunOptions{Cancel: zhexrt.NewCancel()}, nil); err != nil {
+		t.Fatal(err)
+	}
+	baseline := goruntime.NumGoroutine()
+	for i := 0; i < 30; i++ {
+		cancel := zhexrt.NewCancel()
+		var out safeBuffer
+		if err := RunWithModulesOptions("leak.zhex", "let x = read-line(\"\") try\nprint(x)\n", strings.NewReader("x\n"), &out, RunOptions{Cancel: cancel}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && goruntime.NumGoroutine() > baseline+5 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := goruntime.NumGoroutine(); got > baseline+5 {
+		t.Fatalf("goroutines grew from %d to %d across 30 cancelled runs; line pump workers leaked", baseline, got)
 	}
 }

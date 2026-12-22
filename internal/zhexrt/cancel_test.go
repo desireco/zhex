@@ -482,3 +482,69 @@ func TestRunSignalHandlerLifecycle(t *testing.T) {
 		t.Fatal("stopped handler: exited 0 after SIGTERM")
 	}
 }
+
+func TestLinePumpCloseReleasesIdleWorker(t *testing.T) {
+	p := NewLinePump(strings.NewReader("a\n"))
+	if line, err, cancelled := p.ReadLine(nil); cancelled || err != nil || line != "a\n" {
+		t.Fatalf("ReadLine = %q, %v, cancelled=%v", line, err, cancelled)
+	}
+	p.Close()
+	select {
+	case <-p.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("pump worker did not exit after Close")
+	}
+}
+
+func TestLinePumpCloseIsIdempotentAndRejectsReads(t *testing.T) {
+	p := NewLinePump(strings.NewReader("a\n"))
+	p.Close()
+	p.Close()
+	if _, err, cancelled := p.ReadLine(nil); cancelled || !errors.Is(err, ErrPumpClosed) {
+		t.Fatalf("ReadLine after Close = err %v, cancelled=%v; want ErrPumpClosed", err, cancelled)
+	}
+}
+
+func TestLinePumpCloseUnblocksWaitingRead(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	started := make(chan struct{})
+	p := NewLinePump(&startedReader{r: pr, started: started})
+	type outcome struct {
+		err       error
+		cancelled bool
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		_, err, cancelled := p.ReadLine(nil)
+		done <- outcome{err: err, cancelled: cancelled}
+	}()
+	waitStarted(t, started)
+	p.Close()
+	// Finish the in-flight read so the worker can observe Close and exit.
+	_, _ = io.WriteString(pw, "late\n")
+	select {
+	case out := <-done:
+		if out.cancelled || (out.err != nil && !errors.Is(out.err, ErrPumpClosed)) {
+			t.Fatalf("waiting ReadLine after Close = err %v, cancelled=%v", out.err, out.cancelled)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("waiting ReadLine did not return after Close")
+	}
+	select {
+	case <-p.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("pump worker did not exit after Close")
+	}
+	_ = pr.Close()
+}
+
+func TestInstallSignalsStopIsIdempotent(t *testing.T) {
+	c := NewCancel()
+	stop := InstallSignals(c)
+	stop()
+	stop()
+	if c.Pending() {
+		t.Fatal("stopping without a signal must leave cancellation unpending")
+	}
+}

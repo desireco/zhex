@@ -191,16 +191,21 @@ func TestNativeSecondSignalWhilePendingForceExits(t *testing.T) {
 while true
     1 + 1
 `)
-	p := startNativeCancelProc(t, binary)
-	waitForNativeOutput(t, p.out, "spin\n")
-	p.signal(os.Interrupt)
-	if !p.stillRunning(300 * time.Millisecond) {
-		t.Fatalf("first signal exited the process; it should only mark cancellation pending\nstderr:\n%s", p.diag.String())
-	}
-	p.signal(os.Interrupt)
-	err := p.waitExit(5 * time.Second)
-	if err == nil || nativeExitCode(err) == 0 {
-		t.Fatalf("second signal while pending must force-exit, got %v", err)
+	for _, sig := range []os.Signal{os.Interrupt, termSignal()} {
+		t.Run(sig.String(), func(t *testing.T) {
+			p := startNativeCancelProc(t, binary)
+			waitForNativeOutput(t, p.out, "spin\n")
+			p.signal(sig)
+			if !p.stillRunning(300 * time.Millisecond) {
+				t.Fatalf("first signal exited the process; it should only mark cancellation pending\nstderr:\n%s", p.diag.String())
+			}
+			p.signal(sig)
+			err := p.waitExit(5 * time.Second)
+			if err == nil || nativeExitCode(err) == 0 {
+				t.Fatalf("second signal while pending must force-exit, got %v", err)
+			}
+			requireSignaledWith(t, err, sig)
+		})
 	}
 }
 
