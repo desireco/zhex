@@ -718,15 +718,6 @@ Fix: Split the expression into named parts with `let`.
 
 Learn: https://desireco.github.io/zhex/errors.html#nesting-limit
 
-<<<<<<< HEAD
-## net-request
-
-An HTTP client operation failed: `net.fetch`.
-
-Fix: The `operation` is `net.fetch` and the `reason` detail names which case, read it with `error.detail`: `invalid-url` (the URL must be absolute `http://` or `https://` with a host, a decimal port `1..65535` when present, no userinfo, and no control characters), `invalid-argument` (the method must be a non-empty HTTP token and `timeout-ms` a positive number of milliseconds within the supported range), `invalid-header` (a header name or value is malformed, `Host` has more than one value, a host-owned `Content-Length` or `Transfer-Encoding` header was supplied, or the request headers exceed the 1 MiB limit), `dns` (host name resolution failed), `connect` (the connection failed before response headers arrived), `tls` (the TLS handshake or certificate verification failed), `timeout` (`timeout-ms` elapsed before the response headers arrived), `refused` (the connection was refused), or `other` (a malformed response or the response header limit). Messages name the method and host only — never the raw URL, query string, userinfo, headers, or body. HTTPS always verifies certificates against the system roots; there is no insecure mode. A cancellation ends an in-flight fetch with the `cancelled` error instead. Every HTTP status is data: 2xx, 3xx (redirects are never followed), 4xx, and 5xx all return `Ok(NetResponse)`.
-
-Learn: https://desireco.github.io/zhex/errors.html#net-request
-=======
 ## net-accept
 
 `net.accept` could not produce a request: the timeout is negative (`reason` `invalid-argument`), the listener is closed (`reason` `closed` — close-listener is idempotent and unblocks a blocked accept), the request head failed to read or parse — oversized, malformed, or closed before complete (`reason` `other`, message `net.accept: request read failed`), or the wait was cancelled (#337, code `cancelled`).
@@ -743,6 +734,14 @@ Fix: The message names only the host and port the caller supplied; the failure l
 
 Learn: https://desireco.github.io/zhex/errors.html#net-listen
 
+## net-request
+
+An HTTP client operation failed: `net.fetch`.
+
+Fix: The `operation` is `net.fetch` and the `reason` detail names which case, read it with `error.detail`: `invalid-url` (the URL must be absolute `http://` or `https://` with a host, a decimal port `1..65535` when present, no userinfo, and no control characters), `invalid-argument` (the method must be a non-empty HTTP token and `timeout-ms` a positive number of milliseconds within the supported range), `invalid-header` (a header name or value is malformed, `Host` has more than one value, a host-owned `Content-Length` or `Transfer-Encoding` header was supplied, or the request headers exceed the 1 MiB limit), `dns` (host name resolution failed), `connect` (the connection failed before response headers arrived), `tls` (the TLS handshake or certificate verification failed), `timeout` (`timeout-ms` elapsed before the response headers arrived), `refused` (the connection was refused), or `other` (a malformed response or the response header limit). Messages name the method and host only — never the raw URL, query string, userinfo, headers, or body. HTTPS always verifies certificates against the system roots; there is no insecure mode. A cancellation ends an in-flight fetch with the `cancelled` error instead. Every HTTP status is data: 2xx, 3xx (redirects are never followed), 4xx, and 5xx all return `Ok(NetResponse)`.
+
+Learn: https://desireco.github.io/zhex/errors.html#net-request
+
 ## net-respond
 
 `net.respond`, `net.respond-stream`, `net.write-chunk`, or `net.finish-response` could not complete the response: the status is outside `100..599` or the status text is invalid (`reason` `invalid-argument`), a header name or value is invalid or `Content-Length`/`Transfer-Encoding`/`Connection` was supplied — the host owns response framing (`reason` `invalid-header`), the request was already answered (`reason` `already-responded` — mixing `net.respond` and `net.respond-stream` on one request fails the same way), the request or writer is closed (`reason` `closed`), a write failed because the peer disconnected (`reason` `write-failed`), or something unclassified happened (`reason` `other`).
@@ -750,7 +749,6 @@ Learn: https://desireco.github.io/zhex/errors.html#net-listen
 Fix: Validation happens before any byte is written, so a rejected response sends nothing; `error.operation` names the failing word. Streaming chunks flush immediately (`Transfer-Encoding: chunked`), every response is `Connection: close`, and the failure lives inside the `Result`.
 
 Learn: https://desireco.github.io/zhex/errors.html#net-respond
->>>>>>> d4ce593 (chore(lang): catalog net-listen, net-accept, and net-respond; regenerate agent surfaces (#341))
 
 ## not-available-in-build
 
