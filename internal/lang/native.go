@@ -263,6 +263,8 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		return "bool"
 	case stringType:
 		return "string"
+	case bytesType:
+		return "zhexrt.Bytes"
 	case unitType:
 		return "zhexrt.Unit"
 	case bufferType:
@@ -2058,6 +2060,12 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 		return "false"
 	case stringType:
 		return strconv.Quote(v.text)
+	case bytesType:
+		parts := make([]string, len(v.data))
+		for i, b := range v.data {
+			parts[i] = strconv.Itoa(int(b))
+		}
+		return fmt.Sprintf("zhexrt.BytesFromBytes([]byte{%s})", strings.Join(parts, ", "))
 	}
 	if inner := e.optionInner(typ); inner != "" {
 		if v.choice.variant == 0 {
@@ -2169,6 +2177,13 @@ func (e *nativeEmitter) indexRead(x *expression) string {
 		return fmt.Sprintf("zhexrt.MapLookup(%s, %s)", receiver, indices[0])
 	}
 	pos := e.posVar(x.pos)
+	if x.left.typ == bytesType {
+		call := fmt.Sprintf("zhexrt.BytesAt(%s, %s, %s)", pos, receiver, indices[0])
+		if x.checkedIndex {
+			return call
+		}
+		return e.hardUnwrap(call)
+	}
 	if kind, _, ok := collectionInner(x.left.typ); ok && kind == "List" {
 		call := fmt.Sprintf("zhexrt.ListGet(%s, %s, %s)", pos, receiver, indices[0])
 		if x.checkedIndex {
@@ -2185,6 +2200,21 @@ func (e *nativeEmitter) indexRead(x *expression) string {
 
 func (e *nativeEmitter) sliceExpr(x *expression) string {
 	start, end := x.args[0], x.args[1]
+	if x.left.typ == bytesType {
+		switch {
+		case start != nil && end != nil:
+			vals := e.exprs([]*expression{x.left, start, end})
+			return fmt.Sprintf("zhexrt.BytesSlice(%s, %s, %s)", vals[0], vals[1], vals[2])
+		case start == nil && end != nil:
+			vals := e.exprs([]*expression{x.left, end})
+			return fmt.Sprintf("zhexrt.BytesSlice(%s, zhexrt.I64(0), %s)", vals[0], vals[1])
+		case start != nil && end == nil:
+			vals := e.exprs([]*expression{x.left, start})
+			return fmt.Sprintf("zhexrt.BytesSliceFrom(%s, %s)", vals[0], vals[1])
+		default:
+			return fmt.Sprintf("zhexrt.BytesSliceFrom(%s, zhexrt.I64(0))", e.expr(x.left))
+		}
+	}
 	switch {
 	case start != nil && end != nil:
 		vals := e.exprs([]*expression{x.left, start, end})
@@ -2208,6 +2238,9 @@ func (e *nativeEmitter) indexWrite(x *expression) string {
 	receiver, indices := values[0], values[1:len(values)-1]
 	value := values[len(values)-1]
 	pos := e.posVar(x.pos)
+	if idx.left.typ == bytesType {
+		nativeFence(x.pos, "indexed write on Bytes")
+	}
 	if e.mapKeyType(idx.left.typ) != "" {
 		e.pre("zhexrt.MapSetHard(%s, %s, %s, %s)", pos, receiver, indices[0], value)
 		return "zhexrt.Unit{}"
@@ -2360,6 +2393,12 @@ func (e *nativeEmitter) binary(x *expression) string {
 				return "(!(" + cmp + "))"
 			}
 			return "(" + cmp + ")"
+		}
+		if x.left.typ == bytesType {
+			if x.text == "!=" {
+				return fmt.Sprintf("!zhexrt.BytesEqual(%s, %s)", left, right)
+			}
+			return fmt.Sprintf("zhexrt.BytesEqual(%s, %s)", left, right)
 		}
 		op := x.text
 		return fmt.Sprintf("(%s %s %s)", left, op, right)
@@ -2734,6 +2773,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		}
 		if x.args[0].typ == boolType {
 			return fmt.Sprintf("zhexrt.PrintBool(%s, %s)", pos, args[0])
+		}
+		if x.inputType == bytesType || x.args[0].typ == bytesType {
+			return fmt.Sprintf("zhexrt.Print(%s, zhexrt.BytesSummary(%s))", pos, args[0])
 		}
 		if elem, ok := setTypes(x.inputType); ok {
 			// the interpreter's set braces; String members stay quoted
@@ -3146,6 +3188,37 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		need(1)
 		return fmt.Sprintf("zhexrt.ArrayLength(%s)", args[0])
 
+	// bytes words
+	case "bytes.empty":
+		return "zhexrt.BytesEmpty()"
+	case "bytes.from-list":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesFromList(%s, %s)", pos, args[0])
+	case "bytes.to-list":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesToList(%s, %s)", pos, args[0])
+	case "bytes.length":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesLength(%s)", args[0])
+	case "bytes.at":
+		need(2)
+		return fmt.Sprintf("zhexrt.BytesAt(%s, %s, %s)", pos, args[0], args[1])
+	case "bytes.slice":
+		need(3)
+		return fmt.Sprintf("zhexrt.BytesSlice(%s, %s, %s)", args[0], args[1], args[2])
+	case "bytes.concat":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesConcat(%s, %s)", pos, args[0])
+	case "bytes.from-utf8":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesFromUTF8(%s, %s)", pos, args[0])
+	case "bytes.to-utf8":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesToUTF8(%s, %s)", pos, args[0])
+	case "bytes.to-utf8-lossy":
+		need(1)
+		return fmt.Sprintf("zhexrt.BytesToUTF8Lossy(%s)", args[0])
+
 	// buffer words
 	case "buffer.new":
 		return "zhexrt.BufferNew()"
@@ -3186,7 +3259,7 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		return fmt.Sprintf("zhexrt.FileWrite(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
 	case "file.write-bytes":
 		need(2)
-		return fmt.Sprintf("zhexrt.FileWriteBytes(%s, %s, %s)", pos, args[0], args[1])
+		return fmt.Sprintf("zhexrt.FileWriteBytesList(%s, %s, %s)", pos, args[0], args[1])
 	case "file.list":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileList(%s, %s)", pos, args[0])
