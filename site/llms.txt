@@ -127,7 +127,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [json-syntax](https://desireco.github.io/zhex/errors.html#json-syntax): JSON text is invalid or contains more than one value.
 - [json-type](https://desireco.github.io/zhex/errors.html#json-type): A JSON value does not match the expected Zhex type.
 - [list-range](https://desireco.github.io/zhex/errors.html#list-range): The list index is outside `-length ..
-- [loop-control](https://desireco.github.io/zhex/errors.html#loop-control): `break` or `continue` appeared outside a `while` or `for` loop — at the top level, in a word body, inside a `collect` block, or as a comprehension clause.
+- [loop-control](https://desireco.github.io/zhex/errors.html#loop-control): `break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop.
 - [main-parameters](https://desireco.github.io/zhex/errors.html#main-parameters): A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments.
 - [module-body](https://desireco.github.io/zhex/errors.html#module-body): An imported file contains top-level statements.
 - [nesting-limit](https://desireco.github.io/zhex/errors.html#nesting-limit): Expressions or blocks nest past the parser's limit.

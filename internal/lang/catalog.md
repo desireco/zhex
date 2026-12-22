@@ -63,7 +63,7 @@ Expressions or blocks nest past the parser's limit. Split the expression into na
 An integer literal is malformed: invalid digits for its base, a base prefix with no digits, or a digit separator that is not between two digits. Write hex as `0xFF`, octal as `0o600`, binary as `0b1010_0101`, and keep separators between digits, as in `1_000_000`.
 
 ## loop-control
-`break` or `continue` appeared outside a `while` or `for` loop — at the top level, in a word body, inside a `collect` block, or as a comprehension clause. Put it directly in a loop body; it targets the innermost enclosing loop.
+`break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop. Put it directly in a loop body; it targets the innermost enclosing loop. `collect` entries and comprehension clauses take expressions, so `break` or `continue` there is rejected earlier as `expected-expression`.
 
 ## integer-literal-range
 An integer literal is outside the signed 128-bit range. Keep literals within ±170141183460469231731687303715884105727; compute larger values at runtime.

@@ -600,9 +600,9 @@ Learn: https://desireco.github.io/zhex/errors.html#list-range
 
 ## loop-control
 
-`break` or `continue` appeared outside a `while` or `for` loop — at the top level, in a word body, inside a `collect` block, or as a comprehension clause.
+`break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop.
 
-Fix: Put it directly in a loop body; it targets the innermost enclosing loop.
+Fix: Put it directly in a loop body; it targets the innermost enclosing loop. `collect` entries and comprehension clauses take expressions, so `break` or `continue` there is rejected earlier as `expected-expression`.
 
 Learn: https://desireco.github.io/zhex/errors.html#loop-control
 

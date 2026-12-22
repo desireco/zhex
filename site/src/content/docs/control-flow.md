@@ -97,7 +97,7 @@ while true
 print(int.to-string(n)) # 3
 ```
 
-`continue` inside a `for` over a list or map keeps the traversal guard held for the next element, and `break` releases it (or closes the `file.stream`) before the line after the loop. Neither may appear outside a loop — the top level, a word body, a `collect` block, or a comprehension fails `loop-control` — and they carry no value, so `let x = break` is a syntax error.
+`continue` inside a `for` over a list or map keeps the traversal guard held for the next element, and `break` releases it (or closes the `file.stream`) before the line after the loop. Neither may appear outside a loop — the top level or a word body fails `loop-control` — and they carry no value, so `let x = break` is a syntax error. `collect` entries and comprehension clauses take expressions, so a `break` or `continue` there is rejected earlier as a syntax error (`expected-expression`).
 
 ## Repeat while a condition holds
 
