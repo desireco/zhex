@@ -399,6 +399,43 @@ print(bad)
 	}
 }
 
+// TestEngineBufferUnifiedAccumulator pins #342's byte-backed Buffer in the
+// browser engine: the interpreter-backed engine carries the accumulator
+// words, the Result to-text, the line views, and the UTF-8 failures.
+func TestEngineBufferUnifiedAccumulator(t *testing.T) {
+	engineModule(t)
+	source := `let b = buffer.new()
+buffer.append(b, "hello ")
+buffer.append-bytes(b, bytes.from-list([32, 255]) try)
+print(buffer.byte-length(b))
+print(buffer.to-text-lossy(b) == "hello \uFFFD")
+print(buffer.to-text(b) catch "binary")
+print(buffer.to-bytes(b))
+buffer.clear(b)
+buffer.add-line(b, "")
+buffer.add-line(b, "x")
+print(buffer.line-count(b))
+print(buffer.to-text(b) try)
+buffer.append(b, "y")
+print(buffer.line(b, 0) try)
+buffer.set-line(b, 1, "z") try
+print(buffer.to-text(b) try)
+print(buffer.line(b, 9) catch "range")
+print(buffer.byte-length(buffer.clear(b)))
+`
+	var interpreted bytes.Buffer
+	if err := lang.Run("probe.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatalf("interpreter run: %v", err)
+	}
+	result := runProbe(t, source, "")
+	if result.Output != interpreted.String() {
+		t.Fatalf("engine output %q, want interpreter %q", result.Output, interpreted.String())
+	}
+	if result.Exit != 0 {
+		t.Fatalf("engine exit %d, want 0; diagnostics %q", result.Exit, result.Diagnostics)
+	}
+}
+
 // TestEngineSetWords pins #235a in the browser engine: the six set words
 // flow through the evaluator (no engine code of their own), so the
 // differential oracle covers build, dedupe, remove, contains, length,

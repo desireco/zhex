@@ -1,0 +1,9 @@
+# Growing a buffer past the 64 MiB cap fails before anything is
+# allocated (compiled: staged fail code 27).
+var chunk = bytes.from-utf8("a")
+for i in range(0, 26)
+    chunk = bytes.concat([chunk, chunk]) try
+let b = buffer.new()
+buffer.append-bytes(b, chunk)
+print("full: " + int.to-string(buffer.byte-length(b)))
+buffer.append-bytes(b, chunk)

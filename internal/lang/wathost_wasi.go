@@ -849,8 +849,8 @@ const watWasiCore = `
 // watWasiFailTextsMap is the WASI skin's fixed fail-code text table (M1
 // §6a + M2 §2c), held in lockstep with the browser runner's failMessages
 // table in internal/wasm/testdata/run.mjs by TestWasiFailTextsMatchRunner;
-// codes 12, 15, 16, 17, and 18 stage dynamic messages via $zhex_fail_msg
-// and stay out of both tables.
+// codes 12, 15, 16, 17, 18, and 26 stage dynamic messages via
+// $zhex_fail_msg and stay out of both tables.
 var watWasiFailTextsMap = map[int]string{
 	1:  "integer overflow",
 	2:  "word call depth limit of 256 exceeded",
@@ -872,6 +872,7 @@ var watWasiFailTextsMap = map[int]string{
 	23: "bytes.to-list exceeds element limit",
 	24: "bytes exceeds 64 MiB limit",
 	25: "duration is outside the supported range",
+	26: "buffer content is not valid UTF-8",
 }
 
 // watWasiFailTexts renders the runner's fixed fail strings (M1 §6a + M2 §2c)

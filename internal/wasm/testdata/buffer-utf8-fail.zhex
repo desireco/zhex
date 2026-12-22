@@ -1,0 +1,6 @@
+# A plain line-count over invalid UTF-8 raises the runtime buffer-utf8
+# diagnostic (compiled: fixed fail code 26).
+let b = buffer.new()
+buffer.append-bytes(b, bytes.from-list([255]) try)
+print("before")
+print(buffer.line-count(b))

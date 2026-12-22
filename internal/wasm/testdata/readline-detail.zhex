@@ -14,7 +14,7 @@ while not done
             error.message(problem)
     if not done
         let added = buffer.add-line(input, line)
-print(buffer.to-text(input))
+print(buffer.to-text(input) try)
 let n = text.to-int("12x") catch bad
     print("[" + error.detail(bad, "reason") + "]")
     0

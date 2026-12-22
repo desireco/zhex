@@ -43,13 +43,14 @@ const failMessages = {
   23: "bytes.to-list exceeds element limit",
   24: "bytes exceeds 64 MiB limit",
   25: "duration is outside the supported range",
+  26: "buffer content is not valid UTF-8",
 };
 
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;
 // $zhex_fail_msg records the byte length for zhex_msg_len() (DESIGN-M2 §2c;
 // codes 16-18 join in M3 — top-level unhandled Result, file.stream loop
-// failures, plain file.exists stat failure).
-const stagedFailCodes = new Set([12, 15, 16, 17, 18]);
+// failures, plain file.exists stat failure; 26 is the Buffer cap).
+const stagedFailCodes = new Set([12, 15, 16, 17, 18, 26]);
 
 // WASI preview 1 errno numbering (DESIGN-M3 §1a); the prelude owns the
 // errno-to-text table, the host only returns numbers.

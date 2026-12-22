@@ -1038,8 +1038,10 @@ type m3Case struct {
 }
 
 // m3DifferentialCases is the §9 fixture list that must exit 0 with matching
-// stdout: path words, file operations, streaming, read-line, buffers,
-// durations, json trees, env, and the style-adapted acceptance pair.
+// stdout: path words, file operations, streaming, read-line, buffers (the
+// byte-backed accumulator's line views, binary snapshots, and 100k-chunk
+// linear growth), durations, json trees, env, and the style-adapted
+// acceptance pair.
 func m3DifferentialCases() []m3Case {
 	sample, err := os.ReadFile(filepath.Join("testdata", "sample.txt"))
 	if err != nil {
@@ -1059,6 +1061,9 @@ func m3DifferentialCases() []m3Case {
 		{name: "readline-long", stdin: strings.Repeat("a", 5000) + "\nshort\n"},
 		{name: "grow-stream", stdin: "\r\n" + strings.Repeat("é", 5000) + "\r\npartial\r"},
 		{name: "buffers"},
+		{name: "buffer-bytes"},
+		{name: "buffer-lines"},
+		{name: "buffer-grow"},
 		{name: "duration"},
 		{name: "json"},
 		{name: "env", env: [][2]string{{"ZHEX_TEST_INJECTED", "from-runner"}}},
@@ -1105,6 +1110,8 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "stream-fail"},
 		{name: "readline-eof", stdin: ""},
 		{name: "buffer-fail"},
+		{name: "buffer-utf8-fail"},
+		{name: "buffer-limit-fail"},
 		{name: "json-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
@@ -1131,6 +1138,12 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: end of input\n"
 	case "buffer-fail":
 		return "runtime error: buffer index 5 is outside 0..2\n"
+	case "buffer-utf8-fail":
+		// fixed fail code 26
+		return "runtime error: buffer content is not valid UTF-8\n"
+	case "buffer-limit-fail":
+		// staged fail code 27
+		return "runtime error: buffer exceeds 64 MiB limit\n"
 	case "json-fail":
 		return "runtime error: invalid JSON: invalid character 'x' looking for beginning of value at \"\"\n"
 	case "env-fail-parse":

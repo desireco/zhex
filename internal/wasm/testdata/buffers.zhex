@@ -1,5 +1,7 @@
-# Buffers are lines with reference semantics: two names observe one buffer,
-# line/set-line are bounds-checked Results, to-text joins with newlines.
+# Buffers are byte-backed accumulators with reference semantics: two names
+# observe one buffer, add-line joins lines with newlines, append adds raw
+# text, line/set-line are bounds-checked Results over the \n-delimited view,
+# and to-text is a strict UTF-8 Result.
 
 let b = buffer.new()
 buffer.add-line(b, "first")
@@ -11,12 +13,21 @@ print(buffer.line(b, 1) try)
 let alias = b
 buffer.set-line(alias, 1, "2nd") try
 print("aliased count: " + int.to-string(buffer.line-count(b)))
-print(buffer.to-text(b))
+print(buffer.to-text(b) try)
+
+buffer.append(alias, "!")
+print(buffer.to-text(b) try)
+print("bytes: " + int.to-string(buffer.byte-length(b)))
 
 let fresh = buffer.new()
-print("fresh: <" + buffer.to-text(fresh) + ">")
+print("fresh: <" + buffer.to-text(fresh) try + ">")
 print("fresh count: " + int.to-string(buffer.line-count(fresh)))
 
 let bad = buffer.line(b, 5) catch
     "caught"
 print(bad)
+
+buffer.add-line(fresh, "")
+print("marker: " + int.to-string(buffer.line-count(fresh)) + " <" + buffer.to-text(fresh) try + ">")
+buffer.append(fresh, "x")
+print(buffer.line-count(fresh))

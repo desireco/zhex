@@ -1,0 +1,40 @@
+# Binary accumulation: append-bytes stores raw bytes, to-bytes snapshots
+# them immutably, byte-length counts bytes, clear resets, the strict
+# to-text fails inside its Result, and to-text-lossy applies the pinned
+# maximal-subpart replacement rule.
+
+let b = buffer.new()
+buffer.append-bytes(b, bytes.from-list([0, 255, 65, 128, 10]) try)
+print(buffer.byte-length(b))
+let snap = buffer.to-bytes(b)
+print(snap)
+print(bytes.to-list(snap)[1])
+buffer.append-bytes(b, bytes.from-list([1, 2]) try)
+print(bytes.length(snap))
+print(buffer.byte-length(b))
+buffer.append(b, "tail")
+print(buffer.byte-length(b))
+print(buffer.to-text-lossy(b) == "\u0000\uFFFDA\uFFFD\n\u0001\u0002tail")
+print(buffer.to-text(b) catch "binary")
+buffer.clear(b)
+print(buffer.byte-length(b))
+print(buffer.to-bytes(b))
+print(buffer.to-text(b) try == "")
+
+word lossy(xs: List<Int>) -> String
+    let raw = buffer.new()
+    buffer.append-bytes(raw, bytes.from-list(xs) try)
+    buffer.to-text-lossy(raw)
+print(lossy([255, 254]) try == "\uFFFD\uFFFD")
+print(lossy([97, 195]) try == "a\uFFFD")
+print(lossy([226, 130]) try == "\uFFFD")
+print(lossy([192, 175]) try == "\uFFFD\uFFFD")
+print(lossy([224, 128, 175]) try == "\uFFFD\uFFFD\uFFFD")
+print(lossy([240, 128, 128, 128]) try == "\uFFFD\uFFFD\uFFFD\uFFFD")
+print(lossy([237, 160, 128]) try == "\uFFFD\uFFFD\uFFFD")
+print(lossy([244, 144, 128, 128]) try == "\uFFFD\uFFFD\uFFFD\uFFFD")
+print(lossy([128]) try == "\uFFFD")
+print(lossy([191]) try == "\uFFFD")
+print(lossy([240, 159, 146]) try == "\uFFFD")
+print(buffer.to-text-lossy(buffer.append(buffer.new(), "café€𝄞")) == "café€𝄞")
+print(buffer.to-text(buffer.append(buffer.new(), "line1\nline2")) try == "line1\nline2")
