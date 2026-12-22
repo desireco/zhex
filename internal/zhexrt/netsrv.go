@@ -248,17 +248,17 @@ func NetAccept(pos Pos, l *NetListener, timeoutMS Int, cancel *Cancel) Result[*N
 	if timeoutMS.Negative() {
 		return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "invalid-argument", "net.accept: timeout must be non-negative, found %s", timeoutMS.String())}
 	}
+	// Zero waits forever; any positive value clamps to the longest wait a
+	// time.Duration can represent (the client seam's clamp), so an enormous
+	// timeout behaves as wait-nearly-forever instead of overflowing the
+	// duration negative and returning an instant timeout.
 	var timeout int64
 	if timeoutMS.IsZero() {
 		timeout = 0
-	} else if timeoutMS.Fits64() {
+	} else if timeoutMS.Fits64() && timeoutMS.AsInt64() <= maxNetTimeoutMS {
 		timeout = timeoutMS.AsInt64()
 	} else {
-		timeout = -1 // an enormous positive timeout still waits; clamp to the forever path is wrong — treat as bounded but effectively unbounded
-		timeout = 0
-	}
-	if timeout < 0 {
-		return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "invalid-argument", "net.accept: timeout must be non-negative, found %s", timeoutMS.String())}
+		timeout = maxNetTimeoutMS
 	}
 	if l.isClosed() {
 		return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "closed", "net.accept: listener is closed")}

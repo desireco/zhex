@@ -195,6 +195,33 @@ func TestNetAcceptTimeoutAndNegative(t *testing.T) {
 	if !strings.Contains(neg.Err.Message, "-1") {
 		t.Fatalf("message = %q, want it to name the value", neg.Err.Message)
 	}
+	// An enormous timeout clamps to the longest representable wait: with a
+	// client already connecting, accept must return the request — an
+	// instantly returned Ok(nil) would mean the timeout overflowed
+	// time.Duration negative (wait-forever semantics, not an instant
+	// expiry). Both a value too big for time.Duration and one too big for
+	// int64 pin the clamp.
+	for _, huge := range []Int{I64(10_000_000_000_000), {Lo: 0, Hi: 1}} {
+		dialErr := make(chan error, 1)
+		go func() {
+			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+			if err == nil {
+				_ = conn.Close()
+			}
+			dialErr <- err
+		}()
+		ar := NetAccept(At("t.zhex", 1, 1), l, huge, nil)
+		if err := <-dialErr; err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		if ar.Err != nil {
+			t.Fatalf("huge timeout %s accept failed: %v", huge, ar.Err)
+		}
+		if ar.Value == nil {
+			t.Fatalf("huge timeout %s returned Ok(nil) instantly, want the accepted request", huge)
+		}
+		NetCloseRequest(ar.Value)
+	}
 }
 
 func TestNetAcceptHeadLimitsAndMalformedRequests(t *testing.T) {
