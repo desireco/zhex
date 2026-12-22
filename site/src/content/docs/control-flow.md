@@ -1,6 +1,6 @@
 ---
 title: Control flow
-description: Use typed if branches and bounded range, streaming file, and while loops in Zhex.
+description: Use typed if branches, loops, and scoped defer cleanup in Zhex.
 section: Language
 order: 40
 ---
@@ -98,6 +98,42 @@ print(int.to-string(n)) # 3
 ```
 
 `continue` inside a `for` over a list or map keeps the traversal guard held for the next element, and `break` releases it (or closes the `file.stream`) before the line after the loop. Neither may appear outside a loop — the top level or a word body fails `loop-control` — and they carry no value, so `let x = break` is a syntax error. `collect` entries and comprehension clauses take expressions, so a `break` or `continue` there is rejected earlier as a syntax error (`expected-expression`).
+
+## Clean up with defer
+
+`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes, and the call runs last-registered-first — on the normal tail, on an explicit `return`, when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
+
+```zhex
+word work(path: String) -> Result<Int, Error>
+    let f = file.open(path) try
+    defer file.close(f)
+    let n = text.to-int(file.read(f) try) try
+    return ok(n)
+```
+
+`file.close(f)` runs however `work` exits, so a caller that catches its failure reads a closed file, not a leaked handle. `console.exit` and `console.fail` run active defers first and keep their exit status.
+
+Every executed `defer` pushes onto the current word's stack, so a `defer` in a loop runs once per iteration at word exit, in reverse order:
+
+```zhex
+word sweep() -> Unit
+    for i in range(0, 3)
+        defer print(int.to-string(i))
+    print("after")
+```
+
+This prints `after`, then `2`, `1`, `0`. `defer` is word-scoped, not loop-scoped: `break` and `continue` leave the word's defers pending until the word exits. For per-iteration cleanup — closing each file as the loop moves on — extract a helper word that holds the `defer`.
+
+A deferred call must be plain or handled. `defer file.read(path)` yields a `Result` with nowhere to go, so the checker rejects it with `defer-result`; handle the failure with `catch` inside the defer, or call a helper word that returns `Unit`:
+
+```zhex
+defer file.write(log-line, "app.log") catch e
+    console.err("log write failed")
+```
+
+The handler may bind the error and read enclosing bindings; their values are captured when the `defer` executes, not when the handler runs. A plain non-`Unit` result is dropped. `return`, `break`, `continue`, nested `defer`, and `try` inside a defer are rejected at check time, and `defer` takes exactly one call — no block form, no partial, no constructor, and never a binding's right-hand side.
+
+At the top level, `defer` runs at script exit, before an unhandled failure is reported; in the REPL it runs at the end of its entry and never leaks into the next entry. `zhex compile` supports `defer` on both targets — WebAssembly keeps a per-invocation defer stack. One WebAssembly limitation applies: a wasm trap cannot unwind, so a runtime trap inside a deferred call aborts without running the remaining defers; an unhandled top-level `Result` still drains top-level defers before its trap. The Laws exporter fences `defer` as outside its subset.
 
 ## Repeat while a condition holds
 
