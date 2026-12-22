@@ -146,6 +146,6 @@ while n <= 4
     n = n + 1
 ```
 
-This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. Use `break` to leave the loop early or `continue` to skip to the next pass. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations.
+This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. Use `break` to leave the loop early or `continue` to skip to the next pass. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations. While a program runs under `zhex run` or the REPL, a first SIGINT or SIGTERM marks cooperative cancellation pending and a second signal while it is still pending force-exits with default signal behavior; a pure `while` loop never reaches a blocking host word, so it stops on the second signal, while an interruptible `read-line` raises the catchable `cancelled` error instead.
 
 Loops and branches can contain calls and flows. See [words and flows](words-and-flows.html) and [values](values.html) for the related type and scope rules.
