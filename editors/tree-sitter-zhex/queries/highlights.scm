@@ -4,6 +4,10 @@
 (bare_call function: (identifier) @function)
 (parameter name: (identifier) @variable.parameter)
 (named_argument name: (identifier) @property)
+(inline_record_type_field name: (identifier) @property)
+(inline_record_literal_field name: (identifier) @property)
+(destructure_field name: (identifier) @property)
+(destructure_field binding: (identifier) @variable)
 (type) @type
 (error_type) @type
 "Result" @type

@@ -1,0 +1,211 @@
+==================
+Inline named record types and literals (#349)
+==================
+word area(size: (rows: Int, cols: Int)) -> Int
+    let scaled: (cols: Int, rows: Int) = (rows: 24, cols: 80)
+    scaled.cols
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (inline_record_type
+          (inline_record_type_field
+            (identifier)
+            (type))
+          (inline_record_type_field
+            (identifier)
+            (type)))))
+    (type))
+  (binding
+    (identifier)
+    (type
+      (inline_record_type
+        (inline_record_type_field
+          (identifier)
+          (type))
+        (inline_record_type_field
+          (identifier)
+          (type))))
+    (inline_record_literal
+      (inline_record_literal_field
+        (identifier)
+        (integer))
+      (inline_record_literal_field
+        (identifier)
+        (integer))))
+  (expression_statement
+    (identifier)))
+
+==================
+Nested, generic, and Result inline named records (#349)
+==================
+type Size = (cols: Int, rows: Int)
+let xs: List<(x: Int, y: Int)> = [(x: 1, y: 2)]
+word load() -> Result<(cols: Int, rows: Int), Error>
+    ok((cols: 80, rows: 24))
+
+---
+
+(source_file
+  (alias_definition
+    (identifier)
+    (type
+      (inline_record_type
+        (inline_record_type_field
+          (identifier)
+          (type))
+        (inline_record_type_field
+          (identifier)
+          (type)))))
+  (binding
+    (identifier)
+    (type
+      (type
+        (inline_record_type
+          (inline_record_type_field
+            (identifier)
+            (type))
+          (inline_record_type_field
+            (identifier)
+            (type)))))
+    (list_literal
+      (inline_record_literal
+        (inline_record_literal_field
+          (identifier)
+          (integer))
+        (inline_record_literal_field
+          (identifier)
+          (integer)))))
+  (word_definition
+    (identifier)
+    (result_type
+      (type
+        (inline_record_type
+          (inline_record_type_field
+            (identifier)
+            (type))
+          (inline_record_type_field
+            (identifier)
+            (type))))
+      (error_type)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (inline_record_literal
+        (inline_record_literal_field
+          (identifier)
+          (integer))
+        (inline_record_literal_field
+          (identifier)
+          (integer))))))
+
+==================
+Inline named record function types (#349)
+==================
+word apply(f: (cols: Int, rows: Int) -> Bool, g: ((cols: Int, rows: Int), Int) -> Bool) -> Bool
+    f((cols: 1, rows: 2))
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (function_type
+          (inline_record_type
+            (inline_record_type_field
+              (identifier)
+              (type))
+            (inline_record_type_field
+              (identifier)
+              (type)))
+          (type))))
+    (parameter
+      (identifier)
+      (type
+        (function_type
+          (type
+            (inline_record_type
+              (inline_record_type_field
+                (identifier)
+                (type))
+              (inline_record_type_field
+                (identifier)
+                (type))))
+          (type)
+          (type))))
+    (type))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (inline_record_literal
+        (inline_record_literal_field
+          (identifier)
+          (integer))
+        (inline_record_literal_field
+          (identifier)
+          (integer))))))
+
+==================
+Inline named record destructuring and renames (#349)
+==================
+let (cols: w, rows: h) = (rows: 24, cols: 80,)
+print(w + h)
+
+---
+
+(source_file
+  (binding
+    (destructure_pattern
+      (destructure_field
+        (identifier)
+        (identifier))
+      (destructure_field
+        (identifier)
+        (identifier)))
+    (inline_record_literal
+      (inline_record_literal_field
+        (identifier)
+        (integer))
+      (inline_record_literal_field
+        (identifier)
+        (integer))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (identifier)))))
+
+==================
+Multiline inline named record literal (#349)
+==================
+let size = (
+    rows: 24,
+    cols: 80,
+)
+print(size)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (inline_record_literal
+      (inline_record_literal_field
+        (identifier)
+        (integer))
+      (inline_record_literal_field
+        (identifier)
+        (integer))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier))))
