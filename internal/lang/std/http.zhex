@@ -275,21 +275,25 @@ word accept(listener: NetListener, timeout-ms: Int = 0) -> Result<Option<ServerE
 
 ## Send one whole response for an accepted exchange: status line, headers,
 ## Content-Length, and an Empty, Text, or Bytes body, then close the
-## exchange. A Stream response body fails `http-body` — streaming
-## responses use http.respond-stream. Host `net-respond` errors pass
-## through unchanged.
+## exchange. An empty status-text sends the standard reason phrase for the
+## status. A Stream response body fails `http-body` — streaming responses
+## use http.respond-stream. Host `net-respond` errors pass through
+## unchanged.
 word respond(exchange: ServerExchange, response: Response) -> Result<Unit, Error>
     let payload = _payload-of(response.body, "http.respond: a Stream response body is not supported; stream with http.respond-stream") catch problem
         return err(problem)
-    ok(net.respond(exchange._raw, response.status, response.status-text, response.headers.entries, payload) try)
+    ok(net.respond(exchange._raw, response.status, _phrase(response.status, response.status-text), response.headers.entries, payload) try)
 
 ## Open a streamed response for an accepted exchange: the status line,
 ## headers, and chunked framing flush immediately, and every
-## http.write-chunk / http.write-text flushes as it goes — pair with
-## `defer http.finish-response(w)` (idempotent) to end the body. Host
+## http.write-chunk / http.write-text flushes as it goes. An empty
+## status-text sends the standard reason phrase for the status. Pair with a
+## deferred handled finish (deferred calls cannot yield a Result):
+## `defer http.finish-response(w) catch problem console.err(error.message(problem))`
+## — idempotent, so an explicit finish before the defer is fine. Host
 ## `net-respond` errors pass through unchanged.
 word respond-stream(exchange: ServerExchange, status: Int = 200, status-text: String = "", headers: Headers = headers-new()) -> Result<NetResponseWriter, Error>
-    ok(net.respond-stream(exchange._raw, status, status-text, headers.entries) try)
+    ok(net.respond-stream(exchange._raw, status, _phrase(status, status-text), headers.entries) try)
 
 ## Write one flushed chunk of raw Bytes to an open streamed response.
 word write-chunk(writer: NetResponseWriter, data: Bytes) -> Result<Unit, Error>
@@ -372,3 +376,90 @@ word _shown(value: Option<String>) -> String
             "Some(" + text + ")"
         case Option.None
             "None"
+
+# The status-text a server response sends: an explicit non-empty phrase
+# passes through; an empty one (the record's default) sends the standard
+# reason phrase for the status — the host seam requires a non-empty phrase.
+word _phrase(status: Int, status-text: String) -> String
+    if status-text == ""
+        _reason-phrase(status)
+    else
+        status-text
+
+word _reason-phrase(status: Int) -> String
+    let phrases = _reason-map()
+    match phrases[status]
+        case Option.Some(phrase)
+            phrase
+        case Option.None
+            "Unknown"
+
+word _reason-map() -> Map<Int, String>
+    var out: Map<Int, String> = {}
+    for row in _reason-rows()
+        out = map.put(out, row.code, row.phrase)
+    out
+
+word _reason-rows() -> List<(code: Int, phrase: String)>
+    [(code: 100, phrase: "Continue"),
+    (code: 101, phrase: "Switching Protocols"),
+    (code: 102, phrase: "Processing"),
+    (code: 103, phrase: "Early Hints"),
+    (code: 200, phrase: "OK"),
+    (code: 201, phrase: "Created"),
+    (code: 202, phrase: "Accepted"),
+    (code: 203, phrase: "Non-Authoritative Information"),
+    (code: 204, phrase: "No Content"),
+    (code: 205, phrase: "Reset Content"),
+    (code: 206, phrase: "Partial Content"),
+    (code: 207, phrase: "Multi-Status"),
+    (code: 208, phrase: "Already Reported"),
+    (code: 226, phrase: "IM Used"),
+    (code: 300, phrase: "Multiple Choices"),
+    (code: 301, phrase: "Moved Permanently"),
+    (code: 302, phrase: "Found"),
+    (code: 303, phrase: "See Other"),
+    (code: 304, phrase: "Not Modified"),
+    (code: 305, phrase: "Use Proxy"),
+    (code: 307, phrase: "Temporary Redirect"),
+    (code: 308, phrase: "Permanent Redirect"),
+    (code: 400, phrase: "Bad Request"),
+    (code: 401, phrase: "Unauthorized"),
+    (code: 402, phrase: "Payment Required"),
+    (code: 403, phrase: "Forbidden"),
+    (code: 404, phrase: "Not Found"),
+    (code: 405, phrase: "Method Not Allowed"),
+    (code: 406, phrase: "Not Acceptable"),
+    (code: 407, phrase: "Proxy Authentication Required"),
+    (code: 408, phrase: "Request Timeout"),
+    (code: 409, phrase: "Conflict"),
+    (code: 410, phrase: "Gone"),
+    (code: 411, phrase: "Length Required"),
+    (code: 412, phrase: "Precondition Failed"),
+    (code: 413, phrase: "Content Too Large"),
+    (code: 414, phrase: "URI Too Long"),
+    (code: 415, phrase: "Unsupported Media Type"),
+    (code: 416, phrase: "Range Not Satisfiable"),
+    (code: 417, phrase: "Expectation Failed"),
+    (code: 418, phrase: "I'm a teapot"),
+    (code: 421, phrase: "Misdirected Request"),
+    (code: 422, phrase: "Unprocessable Content"),
+    (code: 423, phrase: "Locked"),
+    (code: 424, phrase: "Failed Dependency"),
+    (code: 425, phrase: "Too Early"),
+    (code: 426, phrase: "Upgrade Required"),
+    (code: 428, phrase: "Precondition Required"),
+    (code: 429, phrase: "Too Many Requests"),
+    (code: 431, phrase: "Request Header Fields Too Large"),
+    (code: 451, phrase: "Unavailable For Legal Reasons"),
+    (code: 500, phrase: "Internal Server Error"),
+    (code: 501, phrase: "Not Implemented"),
+    (code: 502, phrase: "Bad Gateway"),
+    (code: 503, phrase: "Service Unavailable"),
+    (code: 504, phrase: "Gateway Timeout"),
+    (code: 505, phrase: "HTTP Version Not Supported"),
+    (code: 506, phrase: "Variant Also Negotiates"),
+    (code: 507, phrase: "Insufficient Storage"),
+    (code: 508, phrase: "Loop Detected"),
+    (code: 510, phrase: "Not Extended"),
+    (code: 511, phrase: "Network Authentication Required")]
