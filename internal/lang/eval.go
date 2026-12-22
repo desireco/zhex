@@ -152,6 +152,8 @@ type runtime struct {
 	args            []string
 	records         map[string]*recordType
 	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
+	cancel          *zhexrt.Cancel
+	pump            *pumpSlot
 }
 
 // Run checks a file before executing it against the supplied console streams.
@@ -229,7 +231,13 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 		heartbeat:       hb,
 		args:            options.Args,
 		records:         programRecords(p),
+		cancel:          options.Cancel,
 	}
+	defer func() {
+		if r.pump != nil && r.pump.pump != nil {
+			r.pump.pump.Close()
+		}
+	}()
 	if r.trace != nil {
 		r.traceStart = time.Now()
 		if r.traceMode == TraceCount {

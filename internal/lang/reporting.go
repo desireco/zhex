@@ -3,6 +3,8 @@ package lang
 import (
 	"io"
 	"time"
+
+	"zhex/internal/zhexrt"
 )
 
 // TraceMode selects how trace events are filtered or aggregated.
@@ -27,4 +29,5 @@ type RunOptions struct {
 	CostJSON          bool          // emit cost notes as JSON when true
 	Diagnostics       io.Writer     // console.fail output; nil discards it
 	Args              []string
+	Cancel            *zhexrt.Cancel // nil keeps the original blocking host calls
 }

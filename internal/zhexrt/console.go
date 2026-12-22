@@ -13,6 +13,10 @@ import (
 // single input: read-line and file reads never interleave mid-line.
 var stdin = bufio.NewReader(os.Stdin)
 
+// stdinPump is the lazy single-reader pump used only when cancellation is
+// installed; the nil-cancel path reads stdin directly as before.
+var stdinPump *LinePump
+
 // chomp strips one trailing newline pair, the interpreter's read-line.
 // Chomp drops the newline and a trailing carriage return.
 func Chomp(line string) string {
@@ -57,12 +61,40 @@ func PrintBool(pos Pos, value bool) Unit {
 
 // ReadLine writes the prompt (if any) and reads one chomped line. End of
 // input fails with reason end-of-file, a genuine read failure with
-// read-failed (read with Error.Detail).
+// read-failed (read with Error.Detail). When the active runtime installed a
+// cancellation, a pending signal consumes before the prompt or read and a
+// signal while blocked returns the cataloged cancelled error for read-line.
 func ReadLine(pos Pos, prompt string) Result[string] {
+	if activeCancel != nil {
+		return readLineCancel(pos, prompt, activeCancel)
+	}
 	if prompt != "" {
 		write(pos, prompt)
 	}
 	line, err := stdin.ReadString('\n')
+	return finishReadLine(pos, line, err)
+}
+
+func readLineCancel(pos Pos, prompt string, cancel *Cancel) Result[string] {
+	if cancel.Pending() {
+		cancel.Consume()
+		return CancelledResult[string](pos, "read-line")
+	}
+	if prompt != "" {
+		write(pos, prompt)
+	}
+	if stdinPump == nil {
+		stdinPump = NewLinePump(stdin)
+	}
+	line, err, cancelled := stdinPump.ReadLine(cancel)
+	if cancelled {
+		cancel.Consume()
+		return CancelledResult[string](pos, "read-line")
+	}
+	return finishReadLine(pos, line, err)
+}
+
+func finishReadLine(pos Pos, line string, err error) Result[string] {
 	if err == io.EOF && len(line) == 0 {
 		return ErrAt[string](pos, "console-input", "end of input", map[string]string{"reason": "end-of-file"})
 	}

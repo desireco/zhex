@@ -130,6 +130,14 @@ Fix: Use `bytes.to-utf8-lossy` for the pinned maximal-subpart replacement decodi
 
 Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
 
+## cancelled
+
+A blocking host operation was interrupted by SIGINT or SIGTERM.
+
+Fix: The `operation` names the interrupted word (`read-line`, and later blocking host words), and the message names it too: `read-line was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error. Local `file.*` reads and writes are not interruptible in v1.
+
+Learn: https://desireco.github.io/zhex/errors.html#cancelled
+
 ## check-equal
 
 `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
