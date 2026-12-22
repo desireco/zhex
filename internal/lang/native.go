@@ -284,6 +284,10 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		return "*zhexrt.File"
 	case lockType:
 		return "*zhexrt.Lock"
+	case netResponseType:
+		return "*zhexrt.NetResponse"
+	case netStreamType:
+		return "*zhexrt.NetStream"
 	case jsonType:
 		return "*zhexrt.Json"
 	case errorType:
@@ -2981,6 +2985,31 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		structName := e.inlineStructName(inner)
 		names := e.inlineRecordFieldNames(inner)
 		return fmt.Sprintf("zhexrt.MapResult(zhexrt.TerminalSize(%s), func(v zhexrt.TerminalSizeValue) *%s { return &%s{%s: v.Cols, %s: v.Rows} })", pos, structName, structName, names[0], names[1])
+	case "net.fetch":
+		need(4)
+		timeout := "zhexrt.I64(300000)" // the omitted timeout-ms default: five minutes
+		if len(args) > 4 {
+			timeout = args[4]
+		}
+		return fmt.Sprintf("zhexrt.NetFetchActive(%s, %s, %s, %s, %s, %s)", pos, args[0], args[1], args[2], args[3], timeout)
+	case "net.status":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetStatus(%s)", args[0])
+	case "net.status-text":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetStatusText(%s)", args[0])
+	case "net.url":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetURL(%s)", args[0])
+	case "net.headers":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetHeaders(%s)", args[0])
+	case "net.response-stream":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetResponseStream(%s)", args[0])
+	case "net.close-response":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetCloseResponse(%s)", args[0])
 	case "env.get":
 		need(1)
 		return fmt.Sprintf("zhexrt.EnvGet(%s)", args[0])

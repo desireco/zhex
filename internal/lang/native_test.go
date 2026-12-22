@@ -494,3 +494,54 @@ flow "p"
 		t.Errorf("file.read-chunk default emitted %d times, want 2:\n%s", got, goSource)
 	}
 }
+
+// TestNativeNetEmission pins the #331 net seam's native emission: every
+// net.* word maps to its zhexrt call, the omitted timeout-ms default emits
+// 300000, the resource types map to their zhexrt pointers, and nothing is
+// fenced.
+func TestNativeNetEmission(t *testing.T) {
+	source := `word has-stream(s: NetStream) -> Bool
+    true
+
+let empty: Map<String, List<String>> = {}
+let r = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try
+let s = net.response-stream(r)
+print(has-stream(s))
+print(net.status(r))
+print(net.status-text(r))
+print(net.url(r))
+let h = net.headers(r)
+print(map.length(h))
+net.close-response(r)
+let with-timeout = net.fetch("POST", "http://127.0.0.1:1/y", empty, bytes.from-utf8("b"), 1500) try
+net.close-response(with-timeout)
+let get = net.fetch("GET", "http://127.0.0.1:1/z", empty, bytes.empty(), _)
+let r2 = get(2500) try
+net.close-response(r2)
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.NetFetchActive(",
+		`zhexrt.WithOperation(zhexrt.NetFetchActive(`,
+		"zhexrt.NetStatus(",
+		"zhexrt.NetStatusText(",
+		"zhexrt.NetURL(",
+		"zhexrt.NetHeaders(",
+		"zhexrt.NetResponseStream(",
+		"zhexrt.NetCloseResponse(",
+		"zhexrt.I64(300000)",
+		"zhexrt.I64(1500)",
+		"*zhexrt.NetResponse",
+		"*zhexrt.NetStream",
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+	if strings.Contains(goSource, "not available in this build") {
+		t.Fatalf("net program fenced:\n%s", goSource)
+	}
+}
