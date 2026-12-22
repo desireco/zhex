@@ -145,6 +145,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"expected-token", "let = 1\n", "", nil, nil},
 		{"expected-name", "word if(a: Int) -> Int\n    a\n", "", nil, nil},
 		{"unknown-type", "word f(a: Bogus) -> Int\n    1\n", "", nil, nil},
+		{"inline-record-arity", "let x = (cols: 1)\nprint(x)\n", "", nil, nil},
 		{"expected-indent", "if true\nprint(1)\n", "", nil, nil},
 		{"nesting-limit", strings.Repeat("(", 260) + "1" + strings.Repeat(")", 260) + "\n", "", nil, nil},
 		{"integer-literal-range", "print(170141183460469231731687303715884105728)\n", "", nil, nil},

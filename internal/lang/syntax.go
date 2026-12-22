@@ -379,6 +379,12 @@ type expression struct {
 	statement         *statement
 }
 
+type patternField struct {
+	field, name          string
+	fieldPos, bindingPos position
+	binding              *binding
+}
+
 type statement struct {
 	kind            string
 	pos             position
@@ -392,5 +398,6 @@ type statement struct {
 	with            string   // a with block's namespace; "" for a threaded flow
 	withPos         position // the with token
 	binding         *binding
-	deferCaptures   []*binding // enclosing bindings a defer's catch handler reads (#348)
+	pattern         []patternField // let-pattern destructuring fields
+	deferCaptures   []*binding     // enclosing bindings a defer's catch handler reads (#348)
 }
