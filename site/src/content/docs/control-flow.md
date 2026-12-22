@@ -84,6 +84,21 @@ The loop closes the file when it finishes, including when the body fails. An emp
 
 Lists and arrays can also be traversed with `for value in collection`; the same bindings and traversal guards apply to `for` entries inside a `collect` block and to `for` clauses in a comprehension. See [collection iteration](iteration.html) for index and coordinate bindings, traversal order, and mutation rules, and [lists and arrays](collections.html#construct-with-collect) for `collect` and [comprehensions](collections.html#comprehensions).
 
+## Exit early with break and continue
+
+`break` exits the innermost enclosing `while` or `for` loop; `continue` skips the rest of the current pass and moves to the next one. Both are reserved keywords written as their own line:
+
+```zhex
+var n = 0
+while true
+    n = n + 1
+    if n == 3
+        break
+print(int.to-string(n)) # 3
+```
+
+`continue` inside a `for` over a list or map keeps the traversal guard held for the next element, and `break` releases it (or closes the `file.stream`) before the line after the loop. Neither may appear outside a loop — the top level, a word body, a `collect` block, or a comprehension fails `loop-control` — and they carry no value, so `let x = break` is a syntax error.
+
 ## Repeat while a condition holds
 
 `while condition` repeats an indented body for as long as its condition holds. The condition must have type `Bool` and is evaluated before each pass, so a false condition runs no passes. A `var` updated in the body drives termination:
