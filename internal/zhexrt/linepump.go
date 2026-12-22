@@ -2,9 +2,13 @@ package zhexrt
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"sync"
 )
+
+// ErrPumpClosed is returned by ReadLine when the pump has been closed.
+var ErrPumpClosed = errors.New("zhexrt: line pump closed")
 
 type lineResult struct {
 	line string
@@ -30,6 +34,9 @@ type LinePump struct {
 	pending    lineResult
 	hasPending bool
 	startOnce  sync.Once
+	closeOnce  sync.Once
+	closeCh    chan struct{}
+	done       chan struct{}
 }
 
 // NewLinePump wraps r as a single-reader line pump. An already buffered reader
@@ -39,7 +46,20 @@ func NewLinePump(r io.Reader) *LinePump {
 	if !ok {
 		reader = bufio.NewReader(r)
 	}
-	return &LinePump{reader: reader, wake: make(chan struct{}, 1)}
+	return &LinePump{
+		reader:  reader,
+		wake:    make(chan struct{}, 1),
+		closeCh: make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+}
+
+// Close stops the pump's worker once it is idle or its in-flight read
+// finishes. It is idempotent and never blocks; a read already in flight keeps
+// the worker until that read completes, so callers that need prompt cleanup
+// close the input stream as well.
+func (p *LinePump) Close() {
+	p.closeOnce.Do(func() { close(p.closeCh) })
 }
 
 // ReadLine reads one line through the pump. A pending cancellation returns
@@ -48,6 +68,11 @@ func NewLinePump(r io.Reader) *LinePump {
 // is retained for the next live request. ReadLine does not consume the
 // cancellation — the caller consumes it when building the Result error.
 func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled bool) {
+	select {
+	case <-p.closeCh:
+		return "", ErrPumpClosed, false
+	default:
+	}
 	if cancel != nil && cancel.Pending() {
 		return "", nil, true
 	}
@@ -70,6 +95,9 @@ func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled b
 	case <-wait:
 		p.abandon(req)
 		return "", nil, true
+	case <-p.closeCh:
+		p.abandon(req)
+		return "", ErrPumpClosed, false
 	}
 }
 
@@ -94,9 +122,19 @@ func (p *LinePump) abandon(req *lineRequest) {
 }
 
 func (p *LinePump) run() {
+	defer close(p.done)
 	for {
-		<-p.wake
+		select {
+		case <-p.closeCh:
+			return
+		case <-p.wake:
+		}
 		for {
+			select {
+			case <-p.closeCh:
+				return
+			default:
+			}
 			p.mu.Lock()
 			if len(p.queue) == 0 {
 				p.mu.Unlock()

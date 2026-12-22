@@ -233,6 +233,11 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 		records:         programRecords(p),
 		cancel:          options.Cancel,
 	}
+	defer func() {
+		if r.pump != nil && r.pump.pump != nil {
+			r.pump.pump.Close()
+		}
+	}()
 	if r.trace != nil {
 		r.traceStart = time.Now()
 		if r.traceMode == TraceCount {

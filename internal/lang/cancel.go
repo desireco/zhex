@@ -22,6 +22,16 @@ func (r *runtime) ensurePump() *zhexrt.LinePump {
 	return r.pump.pump
 }
 
+// currentPump returns the runtime's existing pump without creating one. A
+// session that ever created a pump keeps routing reads through it even when
+// cancellation is turned off, so one goroutine remains the sole reader.
+func (r *runtime) currentPump() *zhexrt.LinePump {
+	if r.pump == nil {
+		return nil
+	}
+	return r.pump.pump
+}
+
 // cancelChan returns the active cancellation wait channel, or nil when no
 // cancellation is installed (reusable by Wave 3 blocking host seams).
 func (r *runtime) cancelChan() <-chan struct{} {

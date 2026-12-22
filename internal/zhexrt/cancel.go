@@ -79,12 +79,16 @@ func (c *Cancel) Wait() <-chan struct{} {
 // original blocking path with no pump goroutine.
 var activeCancel *Cancel
 
+// CodeCancelled is the cataloged diagnostic code for an interrupted
+// blocking host operation.
+const CodeCancelled = "cancelled"
+
 // CancelledError builds the cataloged cancelled diagnostic for the
 // interrupted operation.
 func CancelledError(pos Pos, operation string) *Error {
 	return &Error{
 		Pos:       pos,
-		Code:      "cancelled",
+		Code:      CodeCancelled,
 		Operation: operation,
 		Message:   operation + " was cancelled",
 	}

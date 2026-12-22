@@ -559,17 +559,21 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		var line string
 		var err error
-		if r.cancel == nil {
-			line, err = r.input.ReadString('\n')
-		} else {
+		pump := r.currentPump()
+		if pump == nil && r.cancel != nil {
+			pump = r.ensurePump()
+		}
+		if pump != nil {
 			var cancelled bool
-			line, err, cancelled = r.ensurePump().ReadLine(r.cancel)
+			line, err, cancelled = pump.ReadLine(r.cancel)
 			if cancelled {
 				if r.heartbeat != nil {
 					r.heartbeat.endWait()
 				}
 				return r.cancelledResult(x), nil
 			}
+		} else {
+			line, err = r.input.ReadString('\n')
 		}
 		if r.heartbeat != nil {
 			r.heartbeat.endWait()

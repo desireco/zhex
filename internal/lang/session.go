@@ -123,10 +123,19 @@ func (s *Session) SetDiagnostics(output io.Writer) {
 	s.diagnostics = output
 }
 
-// SetCancel installs the session's cooperative cancellation state; nil
-// restores the original blocking read-line path.
+// SetCancel installs the session's cooperative cancellation state. Passing
+// nil disables cancellation for later entries, but once a line pump exists it
+// stays the sole reader and later reads continue through it without
+// cancellation, so no abandoned read can race a direct reader.
 func (s *Session) SetCancel(cancel *zhexrt.Cancel) {
 	s.cancel = cancel
+}
+
+// Close releases the session's line-pump worker, if one was created.
+func (s *Session) Close() {
+	if s.pump != nil && s.pump.pump != nil {
+		s.pump.pump.Close()
+	}
 }
 
 // ReadLine reads one prompt line through the session's shared line pump when
