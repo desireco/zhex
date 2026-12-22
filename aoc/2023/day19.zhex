@@ -165,6 +165,6 @@ word main()
                 error.message(problem)
         if not done
             buffer.add-line(input, line)
-    let sorter = parse(buffer.to-text(input)) try
+    let sorter = parse(buffer.to-text(input) try) try
     print(part-one(sorter))
     print(part-two(sorter))

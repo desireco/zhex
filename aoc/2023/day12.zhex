@@ -100,6 +100,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let records = parse(buffer.to-text(input)) try
+    let records = parse(buffer.to-text(input) try) try
     print(part-one(records))
     print(part-two(records))

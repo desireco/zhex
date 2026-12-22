@@ -76,6 +76,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let reports = parse(buffer.to-text(input)) try
+    let reports = parse(buffer.to-text(input) try) try
     print(part-one(reports))
     print(part-two(reports))

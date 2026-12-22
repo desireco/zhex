@@ -74,6 +74,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let layout = parse(buffer.to-text(input))
+    let layout = parse(buffer.to-text(input) try)
     print(part-one(layout))
     print(part-two(layout))

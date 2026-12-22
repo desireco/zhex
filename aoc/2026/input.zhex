@@ -1,6 +1,7 @@
 # Shared stdin reading for the 2026 puzzles.
 
-## Read all of stdin into one text; a read failure other than end-of-input exits.
+## Read all of stdin into one text; a read failure other than end-of-input
+## exits, as does a buffer that is not valid UTF-8.
 word load() -> String
     let collected = buffer.new()
     var reading = true
@@ -9,7 +10,7 @@ word load() -> String
             if error.detail(failure, "reason") != "end-of-file"
                 console.fail(error.message(failure))
             reading = false
-    buffer.to-text(collected)
+    buffer.to-text(collected) catch console.fail("input is not valid UTF-8")
 
 word _read-into(collected: Buffer) -> Unit
     let line = read-line("") try

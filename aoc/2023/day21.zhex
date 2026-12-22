@@ -151,7 +151,7 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let grid = parse(buffer.to-text(input))
+    let grid = parse(buffer.to-text(input) try)
     # the puzzle walks its 11-row example 6 and 100 steps and a real garden
     # 64 and 26501365; the door runs the example
     let example = list.length(grid) < 64

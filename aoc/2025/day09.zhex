@@ -195,6 +195,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let tiles = parse(buffer.to-text(input)) try
+    let tiles = parse(buffer.to-text(input) try) try
     print(part-one(tiles))
     print(part-two(tiles))

@@ -72,6 +72,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let rotations = parse(buffer.to-text(input)) try
+    let rotations = parse(buffer.to-text(input) try) try
     print(part-one(rotations))
     print(part-two(rotations))

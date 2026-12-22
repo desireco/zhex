@@ -554,7 +554,7 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let circuit = parse(buffer.to-text(input))
+    let circuit = parse(buffer.to-text(input) try)
     print(part-one(circuit))
     match solve(circuit)
         case Outcome.Answer(names)

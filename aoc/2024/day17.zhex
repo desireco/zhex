@@ -175,6 +175,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let machine = parse(buffer.to-text(input))
+    let machine = parse(buffer.to-text(input) try)
     print(part-one(machine))
     print(part-two(machine))

@@ -161,7 +161,7 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let wiring = parse(buffer.to-text(input))
+    let wiring = parse(buffer.to-text(input) try)
     print(part-one(wiring))
     # the finale has one part; the second star comes with the first
     print("*")

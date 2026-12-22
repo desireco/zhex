@@ -119,6 +119,6 @@ word main()
                 error.message(problem)
         if not done
             buffer.add-line(input, line)
-    let manual = parse(buffer.to-text(input)) try
+    let manual = parse(buffer.to-text(input) try) try
     print(part-one(manual))
     print(part-two(manual))

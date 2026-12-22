@@ -101,6 +101,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let worksheet = parse(buffer.to-text(input)) try
+    let worksheet = parse(buffer.to-text(input) try) try
     print(part-one(worksheet))
     print(part-two(worksheet))

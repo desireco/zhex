@@ -112,6 +112,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let robots = parse(buffer.to-text(input)) try
+    let robots = parse(buffer.to-text(input) try) try
     print(part-one(robots))
     print(part-two(robots))

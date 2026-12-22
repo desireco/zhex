@@ -123,6 +123,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let memory = parse(buffer.to-text(input))
+    let memory = parse(buffer.to-text(input) try)
     print(part-one(memory))
     print(part-two(memory))
