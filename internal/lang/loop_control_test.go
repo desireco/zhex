@@ -126,9 +126,9 @@ func TestLawsRejectsLoopControl(t *testing.T) {
 word expects(n: Int, result: Int) -> Bool
     true
 `
-	for _, tc := range []struct{ name, body string }{
-		{"break", "word target(n: Int) -> Int\n    var x = n\n    for i in range(0, 3)\n        if i == x\n            break\n        x = x + i\n    x\n"},
-		{"continue", "word target(n: Int) -> Int\n    var x = n\n    for i in range(0, 3)\n        if i == x\n            continue\n        x = x + i\n    x\n"},
+	for _, tc := range []struct{ name, body, want string }{
+		{"break", "word target(n: Int) -> Int\n    var x = n\n    for i in range(0, 3)\n        if i == x\n            break\n        x = x + i\n    x\n", "law.zhex:10:13: laws: statement \"break\" here"},
+		{"continue", "word target(n: Int) -> Int\n    var x = n\n    for i in range(0, 3)\n        if i == x\n            continue\n        x = x + i\n    x\n", "law.zhex:10:13: laws: statement \"continue\" here"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Compile("law.zhex", entry+tc.body)
@@ -136,8 +136,11 @@ word expects(n: Int, result: Int) -> Bool
 				t.Fatal(err)
 			}
 			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
-			if out != "" || err == nil || !strings.Contains(err.Error(), "laws:") || !strings.Contains(err.Error(), tc.name) {
-				t.Fatalf("export = %q, error = %v", out, err)
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export = %q, error = %v, want %q", out, err, tc.want)
+			}
+			if info, ok := UnwrapDiagnostic(err); !ok || info.Code != string(CodeUnsupportedCode) {
+				t.Fatalf("fence = %v (info %+v)", err, info)
 			}
 		})
 	}

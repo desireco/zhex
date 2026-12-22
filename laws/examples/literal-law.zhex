@@ -1,0 +1,15 @@
+word literal(n: Int) -> Int
+    if n == 0
+        0xFF
+    elif n == 1
+        0o600
+    elif n == 2
+        0b1010_0101
+    else
+        10_000_000
+
+word literal-requires(n: Int) -> Bool
+    n >= 0 and n <= 3
+
+word literal-expects(n: Int, answer: Int) -> Bool
+    (n == 0 and answer == 255) or (n == 1 and answer == 384) or (n == 2 and answer == 165) or (n == 3 and answer == 10000000)

@@ -9,6 +9,14 @@
       "proof": "CountProof.lean"
     },
     {
+      "name": "literal-spellings-fold",
+      "source": "literal-law.zhex",
+      "word": "literal",
+      "requires": "literal-requires",
+      "expects": "literal-expects",
+      "proof": "LiteralProof.lean"
+    },
+    {
       "name": "shift-right-floors",
       "source": "shift-law.zhex",
       "word": "half-shift",

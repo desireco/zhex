@@ -270,9 +270,9 @@ word good(n: Int) -> Int
     n + 1
 
 `
-	for _, tc := range []struct{ name, body string }{
-		{"leading", "word target(n: Int) -> Int\n    defer print(\"x\")\n    n\n"},
-		{"after-let", "word target(n: Int) -> Int\n    let x = n\n    defer print(\"x\")\n    x\n"},
+	for _, tc := range []struct{ name, body, want string }{
+		{"leading", "word target(n: Int) -> Int\n    defer print(\"x\")\n    n\n", "law.zhex:11:5: laws: defer statement"},
+		{"after-let", "word target(n: Int) -> Int\n    let x = n\n    defer print(\"x\")\n    x\n", "law.zhex:12:5: laws: defer statement"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Compile("law.zhex", entry+tc.body)
@@ -280,8 +280,8 @@ word good(n: Int) -> Int
 				t.Fatal(err)
 			}
 			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
-			if out != "" || err == nil || !strings.Contains(err.Error(), "laws: defer statement") || !strings.Contains(err.Error(), "law.zhex:") {
-				t.Fatalf("export = %q, error = %v", out, err)
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export = %q, error = %v, want %q", out, err, tc.want)
 			}
 			// The unrelated pure word still exports.
 			good, err := p.ExportLeanLaw(Law{Word: "good", Requires: "requires", Expects: "expects"})
@@ -355,6 +355,7 @@ word expects(s: (cols: Int, rows: Int), result: Int) -> Bool
 word target(s: (cols: Int, rows: Int)) -> Int
     s.cols
 `,
+			want: "law.zhex:7:13: laws: inline named record type (cols: Int, rows: Int)",
 		},
 		{
 			name: "return",
@@ -367,6 +368,7 @@ word expects(n: Int, result: (cols: Int, rows: Int)) -> Bool
 word target(n: Int) -> (cols: Int, rows: Int)
     (cols: n, rows: 1)
 `,
+			want: "law.zhex:7:6: laws: inline named record type (cols: Int, rows: Int)",
 		},
 		{
 			name: "expression",
@@ -380,6 +382,7 @@ word target(n: Int) -> Int
     let s: (cols: Int, rows: Int) = (cols: n, rows: 1)
     s.cols
 `,
+			want: "law.zhex:8:37: laws: inline named record type (cols: Int, rows: Int)",
 		},
 		{
 			name: "const",
@@ -394,6 +397,7 @@ word expects(n: Int, result: Int) -> Bool
 word target(n: Int) -> Int
     size.cols + n
 `,
+			want: "law.zhex:10:5: laws: inline named record type (cols: Int, rows: Int)",
 		},
 		{
 			name: "destructuring",
@@ -407,6 +411,7 @@ word target(n: Int) -> Int
     let (cols, rows) = (cols: n, rows: 1)
     cols + rows
 `,
+			want: "law.zhex:8:5: laws: inline named record type (cols: Int, rows: Int)",
 		},
 	}
 	for _, tc := range cases {
@@ -416,11 +421,11 @@ word target(n: Int) -> Int
 				t.Fatal(err)
 			}
 			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
-			if out != "" || err == nil {
-				t.Fatalf("export = %q, error = %v", out, err)
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export = %q, error = %v, want %q", out, err, tc.want)
 			}
 			info, ok := UnwrapDiagnostic(err)
-			if !ok || info.Code != string(CodeUnsupportedCode) || !strings.Contains(err.Error(), "laws:") || !strings.Contains(err.Error(), "(cols: Int, rows: Int)") || !strings.Contains(err.Error(), "inline named record type") {
+			if !ok || info.Code != string(CodeUnsupportedCode) {
 				t.Fatalf("fence = %v (info %+v)", err, info)
 			}
 		})

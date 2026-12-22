@@ -254,7 +254,7 @@ word expects(b: Bytes, result: Int) -> Bool
 
 word target(b: Bytes) -> Int
     1
-`, "parameter type Bytes in target"},
+`, "law.zhex:7:13: laws: parameter type Bytes in target"},
 		{"result", `word requires() -> Bool
     true
 
@@ -263,7 +263,7 @@ word expects(result: Bytes) -> Bool
 
 word target() -> Bytes
     bytes.empty()
-`, "return type Bytes in target"},
+`, "law.zhex:7:6: laws: return type Bytes in target"},
 		{"expression", `word requires() -> Bool
     true
 
@@ -273,7 +273,7 @@ word expects(result: Int) -> Bool
 word target() -> Int
     let b = bytes.empty()
     1
-`, "expression type Bytes"},
+`, "law.zhex:8:13: laws: expression type Bytes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Compile("law.zhex", tc.source)
@@ -281,8 +281,11 @@ word target() -> Int
 				t.Fatal(err)
 			}
 			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
-			if out != "" || err == nil || !strings.Contains(err.Error(), "laws:") || !strings.Contains(err.Error(), tc.want) {
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("export = %q, error = %v, want %q", out, err, tc.want)
+			}
+			if info, ok := UnwrapDiagnostic(err); !ok || info.Code != string(CodeUnsupportedCode) {
+				t.Fatalf("fence = %v (info %+v)", err, info)
 			}
 		})
 	}
