@@ -122,6 +122,11 @@ func (c *checker) effectBlock(body []*statement, env map[string]string, effects 
 				delete(env, s.name)
 			}
 		}
+		if s.kind == "let-pattern" {
+			for _, entry := range s.pattern {
+				delete(env, entry.name)
+			}
+		}
 		c.effectBlock(s.body, copyEffectsEnv(env), effects, found)
 		c.effectBlock(s.otherwise, copyEffectsEnv(env), effects, found)
 		for _, step := range s.steps {

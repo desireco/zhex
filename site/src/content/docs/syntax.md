@@ -62,6 +62,23 @@ print(message)
 
 Zhex does not join arbitrary adjacent source lines into one expression. Only an indented block or an open `()`, `[]`, or `{}` continues across lines; keep ordinary expressions on one line.
 
+## Inline named record syntax
+
+An inline named record type is `(name: Type, ...)` with at least two fields; a value literal is `(name: expr, ...)` with at least two fields. Trailing commas and multiline forms work inside the open `()`:
+
+```zhex
+type Size = (cols: Int, rows: Int)
+word area(size: (cols: Int, rows: Int)) -> Int
+    size.cols * size.rows
+let size = (
+    rows: 24,
+    cols: 80,
+)
+let (cols: w, rows: h) = size
+```
+
+Field names are ordinary identifiers. Zero- or one-field forms fail `inline-record-arity`; `(x)` stays grouping and `(cols: 80)` is not a literal. Inline record types nest in generics and Result: `Result<(cols: Int, rows: Int), Error>`, `List<(x: Int, y: Int)>`. In a type position, `(cols: Int, rows: Int) -> Bool` is the single-parameter function type normalized to `((cols: Int, rows: Int)) -> Bool`; multi-parameter function types keep the outer parentheses `((cols: Int, rows: Int), Int) -> Bool`, and `(Int, Int) -> Bool` remains the two-parameter type. Destructuring is statement-level `let` only: `let (cols, rows) = value` or `let (cols: w, rows: h) = value`, matching by field name (order does not matter) and requiring every field exactly once. Literal field expressions evaluate in source order; see [records](records.html#inline-named-records-labeled-tuples) for identity, canonical order, and operations.
+
 ## Expression shape
 
 Expressions include literals, names, calls, unary operators, and binary operators. List comprehensions `[element for x in xs if p]` are general expressions in list-literal position — an expression or `...expr` splice element with one or more `for` clauses and optional `if` filters, allowed to nest and to appear anywhere a list literal can, including nested comprehensions, call arguments, and `collect` entries. They lower to `collect` semantics; `[]` remains the empty list literal needing an expected `List<T>`, and `[...xs]` without a `for` clause is a syntax error. See [comprehensions](collections.html#comprehensions). `if`, `match`, and `flow` are block forms; each can be used as the entire right-hand side of a `let`, `var`, or assignment, with its final value supplying the result, and a `with` continuation under the seed line composes the same way. They are not general nested expressions or call arguments. `collect` is also a whole right-hand-side block (and a word tail or REPL entry) that builds a fresh list from indented entries, including `...expr` splices; `...` is a collect entry prefix or comprehension element prefix, not a general operator, and nested `collect` is rejected. See [lists and arrays](collections.html#construct-with-collect). A flow may also be written on one line with `|>` separators, standing in the same places as well as after `return`, as a parenthesized call or record argument, inside grouping parentheses `(x |> step)`, and on step lines inside a `flow` or `with` block; see [words and flows](words-and-flows.html). `while condition` is a statement of type `Unit` and never a value; see [control flow](control-flow.html). Word calls may use parentheses (`greet("Ada")`) or the comma-separated short form (`greet "Ada"`) at complete expression boundaries; nested calls and ambiguous arguments keep parentheses. `try` is postfix: `read-line("Name: ") try`. See [calls and defaults](calls.html) for the call rules.

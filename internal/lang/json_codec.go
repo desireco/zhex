@@ -49,6 +49,9 @@ func (c *checker) buildJSONSchema(typ valueType, active map[valueType]bool, cach
 	defer delete(active, typ)
 	s := &jsonSchema{typ: typ}
 	cache[typ] = s
+	if isInlineRecordType(typ) {
+		return nil, fmt.Errorf("unsupported type")
+	}
 	switch typ {
 	case intType:
 		s.kind = "int"

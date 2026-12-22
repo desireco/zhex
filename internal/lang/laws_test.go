@@ -291,3 +291,90 @@ word good(n: Int) -> Int
 		})
 	}
 }
+
+func TestExportLeanLawRejectsInlineNamedRecords(t *testing.T) {
+	cases := []struct {
+		name, source, want string
+	}{
+		{
+			name: "parameter",
+			source: `word requires(s: (cols: Int, rows: Int)) -> Bool
+    true
+
+word expects(s: (cols: Int, rows: Int), result: Int) -> Bool
+    true
+
+word target(s: (cols: Int, rows: Int)) -> Int
+    s.cols
+`,
+		},
+		{
+			name: "return",
+			source: `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: (cols: Int, rows: Int)) -> Bool
+    true
+
+word target(n: Int) -> (cols: Int, rows: Int)
+    (cols: n, rows: 1)
+`,
+		},
+		{
+			name: "expression",
+			source: `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+
+word target(n: Int) -> Int
+    let s: (cols: Int, rows: Int) = (cols: n, rows: 1)
+    s.cols
+`,
+		},
+		{
+			name: "const",
+			source: `const size: (cols: Int, rows: Int) = (cols: 80, rows: 24)
+
+word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+
+word target(n: Int) -> Int
+    size.cols + n
+`,
+		},
+		{
+			name: "destructuring",
+			source: `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+
+word target(n: Int) -> Int
+    let (cols, rows) = (cols: n, rows: 1)
+    cols + rows
+`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+			info, ok := UnwrapDiagnostic(err)
+			if !ok || info.Code != string(CodeUnsupportedCode) || !strings.Contains(err.Error(), "laws:") || !strings.Contains(err.Error(), "(cols: Int, rows: Int)") || !strings.Contains(err.Error(), "inline named record type") {
+				t.Fatalf("fence = %v (info %+v)", err, info)
+			}
+		})
+	}
+}

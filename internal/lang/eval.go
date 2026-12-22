@@ -319,6 +319,13 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 	case "let", "var", "assign":
 		env[s.binding] = v
 		r.traceBinding(s.pos, s.binding, v)
+	case "let-pattern":
+		for i := range s.pattern {
+			entry := &s.pattern[i]
+			fieldVal := v.record.fields[entry.index]
+			env[entry.binding] = fieldVal
+			r.traceBinding(entry.bindingPos, entry.binding, fieldVal)
+		}
 	case "if":
 		if v.boolean {
 			return r.block(s.body, env)
@@ -836,6 +843,23 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			hasEnd = true
 		}
 		return listSlice(receiver.list, start, end, hasEnd), nil
+	case "inline-record":
+		fields := make([]value, len(x.args))
+		for i, arg := range x.args {
+			item, err := r.expression(arg, env)
+			if err != nil {
+				return value{}, err
+			}
+			index := i
+			if i < len(x.argFields) {
+				index = x.argFields[i]
+			}
+			fields[index] = item
+		}
+		if r.prof != nil {
+			r.prof.alloc(1, int64(len(fields))*16)
+		}
+		return value{record: &recordValue{name: string(x.typ), fields: fields}}, nil
 	case "int":
 		return value{number: x.number}, nil
 	case "bool":
@@ -1179,20 +1203,38 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 	return result, nil
 }
 
+// equalTypedValue implements == for the equality-capable types: Int, Bool,
+// String, and inline named records whose fields are recursively
+// equality-capable (checked before evaluation).
+func equalTypedValue(a, b value, typ valueType) bool {
+	if fields, ok := inlineRecordFields(typ); ok {
+		if a.record == nil || b.record == nil || len(a.record.fields) != len(fields) || len(b.record.fields) != len(fields) {
+			return false
+		}
+		for i, field := range fields {
+			if !equalTypedValue(a.record.fields[i], b.record.fields[i], field.typ) {
+				return false
+			}
+		}
+		return true
+	}
+	switch typ {
+	case intType:
+		return a.number == b.number
+	case boolType:
+		return a.boolean == b.boolean
+	case stringType:
+		return a.text == b.text
+	}
+	return false
+}
+
 func binary(x *expression, a, b value) (value, error) {
 	switch x.text {
 	case "and", "or":
 		return value{boolean: b.boolean}, nil
 	case "==", "!=":
-		equal := false
-		switch x.left.typ {
-		case intType:
-			equal = a.number == b.number
-		case boolType:
-			equal = a.boolean == b.boolean
-		case stringType:
-			equal = a.text == b.text
-		}
+		equal := equalTypedValue(a, b, x.left.typ)
 		if x.text == "!=" {
 			equal = !equal
 		}

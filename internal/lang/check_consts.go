@@ -73,7 +73,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 		}
 		if !c.isConstType(typ) {
 			cd.state = 0
-			return errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, or deeply immutable records or choices", cd.name, typ)
+			return errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", cd.name, typ)
 		}
 		expected = typ
 	}
@@ -88,7 +88,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 	}
 	if !c.isConstType(typ) {
 		cd.state = 0
-		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, or deeply immutable records or choices", cd.name, typ), cd.expr)
+		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", cd.name, typ), cd.expr)
 	}
 	if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.module) {
 		cd.state = 0
@@ -107,6 +107,19 @@ func (c *checker) isConstType(typ valueType) bool {
 func (c *checker) isConstTypeSeen(typ valueType, seen map[valueType]bool) bool {
 	switch typ {
 	case intType, boolType, stringType:
+		return true
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		if seen[typ] {
+			return false
+		}
+		seen[typ] = true
+		defer delete(seen, typ)
+		for _, field := range fields {
+			if !c.isConstTypeSeen(field.typ, seen) {
+				return false
+			}
+		}
 		return true
 	}
 	if isResult(typ) {
@@ -303,7 +316,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 				typ = valueType(choice.id() + "<" + string(x.typeArg) + ">")
 			}
 			if !c.isConstType(typ) {
-				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records or choices", typ), x)
+				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", typ), x)
 			}
 			x.typ = typ
 			return value{choice: &choiceValue{name: choice.id() + "." + choice.variants[variant].name, variant: variant}}, typ, nil
@@ -325,20 +338,12 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			x.constDecl = cd
 			x.fields = nil
 			for _, part := range fields {
-				record := c.types.all[string(typ)]
-				index := -1
-				if record != nil && !record.choice && !record.alias {
-					for i, field := range record.fields {
-						if field.name == part {
-							index, typ = i, field.typ
-							break
-						}
-					}
-				}
-				if index < 0 {
-					return value{}, "", errorAt(x.pos, CodeUnknownName, "type %s has no field %q", typ, part)
+				index, fieldType, names, ok := c.lookupField(typ, part)
+				if !ok {
+					return value{}, "", unknownFieldError(x.pos, typ, part, names)
 				}
 				x.fields = append(x.fields, index)
+				typ = fieldType
 				v = v.record.fields[index]
 			}
 			x.typ = typ
@@ -352,24 +357,18 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 		}
 		x.fields = nil
 		for _, part := range strings.Split(x.text, ".") {
-			record := c.types.all[string(typ)]
-			index := -1
-			if record != nil && !record.choice && !record.alias {
-				for i, field := range record.fields {
-					if field.name == part {
-						index, typ = i, field.typ
-						break
-					}
-				}
-			}
-			if index < 0 {
-				return value{}, "", errorAt(x.pos, CodeUnknownName, "type %s has no field %q", typ, part)
+			index, fieldType, names, ok := c.lookupField(typ, part)
+			if !ok {
+				return value{}, "", unknownFieldError(x.pos, typ, part, names)
 			}
 			x.fields = append(x.fields, index)
+			typ = fieldType
 			v = v.record.fields[index]
 		}
 		x.typ = typ
 		return v, typ, nil
+	case "inline-record":
+		return c.evalConstInlineRecord(x, expected, depth)
 	case "call":
 		for _, arg := range x.args {
 			if arg.kind == "hole" {
@@ -392,6 +391,69 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 	default:
 		return value{}, "", withSpan(errorAt(x.pos, CodeConstExpr, "constant initializer must be a compile-time constant expression"), x)
 	}
+}
+
+func (c *checker) evalConstInlineRecord(x *expression, expected valueType, depth int) (value, valueType, error) {
+	seen := map[string]bool{}
+	for _, name := range x.argNames {
+		if seen[name] {
+			return value{}, "", errorAt(x.pos, CodeDuplicateName, "field %q is supplied more than once", name)
+		}
+		seen[name] = true
+	}
+	expectedFields := map[string]valueType{}
+	var expectedNames []string
+	if fields, ok := inlineRecordFields(expected); ok {
+		for _, field := range fields {
+			expectedFields[field.name] = field.typ
+			expectedNames = append(expectedNames, field.name)
+		}
+		for _, name := range x.argNames {
+			if _, ok := expectedFields[name]; !ok {
+				return value{}, "", withHint(errorAt(x.pos, CodeArgumentType, "inline record has no field %q", name), suggestHint(name, expectedNames))
+			}
+		}
+		for _, field := range fields {
+			if !seen[field.name] {
+				return value{}, "", withHint(errorAt(x.pos, CodeArgumentType, "inline record is missing field %q", field.name), fmt.Sprintf("inline record requires field %q", field.name))
+			}
+		}
+	}
+	fieldVals := make(map[string]value, len(x.args))
+	fieldTypes := make(map[string]valueType, len(x.args))
+	for i, arg := range x.args {
+		name := x.argNames[i]
+		if arg.kind == "call" && (arg.text == "ok" || arg.text == "err") {
+			return value{}, "", errorAt(arg.pos, CodeUnhandledResult, "a Result cannot be stored in an inline record")
+		}
+		want := expectedFields[name]
+		v, t, err := c.evalConstExpr(arg, want, depth+1)
+		if err != nil {
+			return value{}, "", err
+		}
+		if isResult(t) || containsResultType(t) {
+			return value{}, "", errorAt(arg.pos, CodeUnhandledResult, "a Result cannot be stored in an inline record")
+		}
+		if want != "" && t != want {
+			return value{}, "", valueError(arg.pos, arg, CodeArgumentType, fmt.Sprintf("field %q requires type %s, found %s", name, want, t), tryHint(t), arg)
+		}
+		fieldVals[name], fieldTypes[name] = v, t
+	}
+	fields := make([]parameter, 0, len(x.args))
+	for _, name := range x.argNames {
+		fields = append(fields, parameter{name: name, typ: fieldTypes[name]})
+	}
+	canonical := inlineRecordType(fields)
+	canonicalFields, _ := inlineRecordFields(canonical)
+	vals := make([]value, len(canonicalFields))
+	x.argFields = make([]int, len(x.argNames))
+	for i, name := range x.argNames {
+		index, _ := inlineRecordFieldIndex(canonical, name)
+		x.argFields[i] = index
+		vals[index] = fieldVals[name]
+	}
+	x.typ = canonical
+	return value{record: &recordValue{name: string(canonical), fields: vals}}, canonical, nil
 }
 
 func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant int, expected valueType, depth int) (value, valueType, error) {
@@ -444,7 +506,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 		}
 	}
 	if !c.isConstType(typ) {
-		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records or choices", typ), x)
+		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", typ), x)
 	}
 	x.record, x.variant, x.typ = choice, variant, typ
 	return value{choice: &choiceValue{name: choice.id() + "." + choice.variants[variant].name, variant: variant, fields: vals}}, typ, nil
@@ -453,7 +515,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth int) (value, valueType, error) {
 	recType := valueType(record.id())
 	if !c.isConstType(recType) {
-		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records or choices", recType), x)
+		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", recType), x)
 	}
 	if len(x.argNames) != 0 {
 		if err := c.prepareNamedRecordArguments(x); err != nil {

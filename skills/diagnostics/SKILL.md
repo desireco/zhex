@@ -40,7 +40,7 @@ Learn: https://desireco.github.io/zhex/errors.html#argument-missing
 
 ## argument-type
 
-An argument's type does not match the parameter.
+An argument's type does not match the parameter, an inline named record literal or destructuring pattern has a missing or unknown field, or a codec does not support the value type.
 
 Fix: There are no implicit conversions; convert at the call site. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
@@ -164,7 +164,7 @@ Learn: https://desireco.github.io/zhex/errors.html#collection-limit
 
 ## compare-type
 
-Equality comparison needs matching `Int`, `Bool`, or `String` values.
+Equality comparison needs matching `Int`, `Bool`, or `String` values, or matching inline named records whose fields are all equality-capable.
 
 Fix: If one side is a `Result`, add postfix `try` to unwrap it. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
@@ -236,7 +236,7 @@ Learn: https://desireco.github.io/zhex/errors.html#const-location
 
 ## const-type
 
-A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
 
 Fix: Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
 
@@ -300,7 +300,7 @@ Learn: https://desireco.github.io/zhex/errors.html#doctest-mismatch
 
 ## duplicate-name
 
-This name is already defined in the same scope.
+This name is already defined in the same scope, or a field name appears more than once in an inline named record type, literal, or destructuring pattern.
 
 Fix: Choose a fresh name; shadowing is not allowed. The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead.
 
@@ -518,6 +518,14 @@ Fix: Each block indents exactly four spaces from its parent.
 
 Learn: https://desireco.github.io/zhex/errors.html#indentation
 
+## inline-record-arity
+
+An inline named record type, literal, or destructuring pattern needs at least two fields.
+
+Fix: Write grouping `(x)` for values, or add a second named field such as `(cols: Int, rows: Int)`.
+
+Learn: https://desireco.github.io/zhex/errors.html#inline-record-arity
+
 ## instant-parse
 
 An instant string is invalid.
@@ -680,17 +688,17 @@ Learn: https://desireco.github.io/zhex/errors.html#output-unwritable
 
 ## print-type
 
-`print` accepts one `Int`, `String`, or `Bool` value.
+`print` accepts one `Int`, `String`, `Bool`, or `Set` value, or an inline named record whose fields are all printable.
 
-Fix: If it received a `Result`, add postfix `try` to unwrap it. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#print-type
 
 ## private-use
 
-A word or record type beginning with an underscore is private to its module.
+A word, record, or inline named record field type beginning with an underscore is private to its module.
 
-Fix: Public declarations cannot expose a private record type. Make the declaration private or use a public type.
+Fix: Public declarations cannot expose a private record type, including inside inline named record fields. Make the declaration private or use a public type.
 
 Learn: https://desireco.github.io/zhex/errors.html#private-use
 
@@ -858,13 +866,13 @@ Learn: https://desireco.github.io/zhex/errors.html#unexpected-character
 
 Handle or propagate each Result with `catch` or `try`.
 
-Fix: An immutable stored Result must be handled by the immediately following statement in the same block.
+Fix: An immutable stored Result must be handled by the immediately following statement in the same block. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
 
 Learn: https://desireco.github.io/zhex/errors.html#unhandled-result
 
 ## unknown-name
 
-No binding or word has this name.
+No binding, word, or record field has this name.
 
 Fix: The hint suggests the closest known one; if the name contains a hyphen, that hyphen is part of the name — subtraction is written `a - b` with spaces.
 

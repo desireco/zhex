@@ -83,6 +83,14 @@ type watEmitter struct {
 
 	thunks     []string // site-local closure thunk texts, appended after $zhex_main
 	thunkNames []string // the thunks' function names, for the elem declare
+
+	inlineTypes    map[string]valueType // canonical inline type -> type
+	inlineOrder    []valueType          // deterministic type emission order
+	inlineEqTypes  map[string]valueType // inline types needing an equality helper
+	inlineEqOrder  []valueType
+	inlinePrint    map[string]valueType // inline types needing a print helper
+	inlinePrintOrd []valueType
+	inlinePrintPos map[string]position
 }
 
 // line writes one WAT line at the current depth. text is written verbatim:
@@ -108,6 +116,13 @@ func (e *watEmitter) linef(format string, args ...any) {
 // emitted). Entry records are always emitted.
 func (e *watEmitter) collect() {
 	e.seenWord = map[*word]bool{}
+	e.inlineTypes = map[string]valueType{}
+	e.inlineOrder = nil
+	e.inlineEqTypes = map[string]valueType{}
+	e.inlineEqOrder = nil
+	e.inlinePrint = map[string]valueType{}
+	e.inlinePrintOrd = nil
+	e.inlinePrintPos = map[string]position{}
 	e.byID = map[string]*recordType{}
 	e.allRecords = collectRecords(e.p.modules)
 	for _, r := range e.p.records {
@@ -128,6 +143,14 @@ func (e *watEmitter) collect() {
 		if wi < len(e.words) {
 			w := e.words[wi]
 			wi++
+			if typeContainsInlineRecord(w.result) {
+				e.addType(w.result)
+			}
+			for _, param := range w.params {
+				if typeContainsInlineRecord(param.typ) {
+					e.addType(param.typ)
+				}
+			}
 			e.walkStatements(w.body)
 		}
 		if ri < len(e.records) {
@@ -146,6 +169,20 @@ func (e *watEmitter) collect() {
 }
 
 func (e *watEmitter) addType(t valueType) {
+	if fields, ok := inlineRecordFields(t); ok {
+		if e.inlineTypes == nil {
+			e.inlineTypes = map[string]valueType{}
+		}
+		key := string(t)
+		if _, seen := e.inlineTypes[key]; !seen {
+			e.inlineTypes[key] = t
+			e.inlineOrder = append(e.inlineOrder, t)
+			for _, field := range fields {
+				e.addType(field.typ)
+			}
+		}
+		return
+	}
 	if r := e.allRecords[string(t)]; r != nil {
 		e.addRecord(r)
 		return
@@ -188,6 +225,13 @@ func (e *watEmitter) addRecord(r *recordType) {
 
 func (e *watEmitter) walkStatements(list []*statement) {
 	for _, s := range list {
+		if s.kind == "let-pattern" {
+			for i := range s.pattern {
+				if s.pattern[i].binding != nil && typeContainsInlineRecord(s.pattern[i].binding.typ) {
+					e.addType(s.pattern[i].binding.typ)
+				}
+			}
+		}
 		e.walkExpr(s.expr)
 		e.walkExpr(s.end)
 		e.walkStatements(s.body)
@@ -204,8 +248,23 @@ func (e *watEmitter) walkExpr(x *expression) {
 	}
 	e.addWord(x.word)
 	e.addRecord(x.record)
+	if typeContainsInlineRecord(x.typ) {
+		e.addType(x.typ)
+	}
 	if x.constDecl != nil {
 		e.addType(x.constDecl.typ)
+	}
+	if x.kind == "binary" && (x.text == "==" || x.text == "!=") && isInlineRecordType(x.left.typ) {
+		e.markInlineEqType(x.left.typ)
+	}
+	if x.kind == "call" && x.text == "print" {
+		typ := x.inputType
+		if len(x.args) > 0 && isInlineRecordType(x.args[0].typ) {
+			typ = x.args[0].typ
+		}
+		if isInlineRecordType(typ) {
+			e.markInlinePrintType(typ, x.pos)
+		}
 	}
 	e.walkExpr(x.left)
 	e.walkExpr(x.right)
@@ -248,8 +307,21 @@ func (e *watEmitter) emit() string {
 	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer))
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
-	for _, r := range e.records {
-		e.emitRecordType(&out, r)
+	if len(e.inlineOrder) == 0 {
+		for _, r := range e.records {
+			e.emitRecordType(&out, r)
+		}
+	} else {
+		e.emitProgramTypesTopo(&out)
+	}
+	if len(e.inlineEqOrder) > 0 || len(e.inlinePrintOrd) > 0 {
+		out.WriteString("\n;; inline record helpers\n")
+		for _, t := range e.inlineEqOrder {
+			e.emitInlineEqHelper(&out, t)
+		}
+		for _, t := range e.inlinePrintOrd {
+			e.emitInlinePrintHelper(&out, t)
+		}
 	}
 	out.WriteString("\n;; words\n")
 	for _, w := range e.words {
@@ -269,6 +341,81 @@ func (e *watEmitter) emit() string {
 (export "zhex_last_error" (func $zhex_last_error))
 `)
 	return out.String()
+}
+
+// emitProgramTypesTopo emits nominal records and inline named record types in
+// dependency order (field types before the structs that store them), which
+// WasmGC type declarations require; existing programs without inline records
+// keep the original declaration order.
+func (e *watEmitter) emitProgramTypesTopo(out *strings.Builder) {
+	type node struct {
+		kind   string // "record" or "inline"
+		record *recordType
+		inline valueType
+	}
+	nodes := map[string]node{}
+	var roots []string
+	for _, r := range e.records {
+		key := "r:" + r.id()
+		nodes[key] = node{kind: "record", record: r}
+		roots = append(roots, key)
+	}
+	for _, t := range e.inlineOrder {
+		key := "i:" + string(t)
+		nodes[key] = node{kind: "inline", inline: t}
+		roots = append(roots, key)
+	}
+	direct := func(t valueType) (string, bool) {
+		if isInlineRecordType(t) {
+			return "i:" + string(t), true
+		}
+		if r := e.byID[string(t)]; r != nil && !r.choice && !r.builtin {
+			return "r:" + r.id(), true
+		}
+		return "", false
+	}
+	deps := func(key string) []string {
+		n := nodes[key]
+		var fields []parameter
+		if n.kind == "record" {
+			fields = append(fields, n.record.fields...)
+			for _, v := range n.record.variants {
+				fields = append(fields, v.fields...)
+			}
+		} else {
+			fields, _ = inlineRecordFields(n.inline)
+		}
+		var out []string
+		for _, field := range fields {
+			if dep, ok := direct(field.typ); ok {
+				if _, exists := nodes[dep]; exists {
+					out = append(out, dep)
+				}
+			}
+		}
+		return out
+	}
+	state := map[string]int{} // 1 visiting, 2 done
+	var visit func(key string)
+	visit = func(key string) {
+		if state[key] != 0 {
+			return
+		}
+		state[key] = 1
+		for _, dep := range deps(key) {
+			visit(dep)
+		}
+		state[key] = 2
+		n := nodes[key]
+		if n.kind == "record" {
+			e.emitRecordType(out, n.record)
+		} else {
+			e.emitInlineType(out, n.inline)
+		}
+	}
+	for _, root := range roots {
+		visit(root)
+	}
 }
 
 func (e *watEmitter) emitRecordType(out *strings.Builder, r *recordType) {
@@ -298,6 +445,161 @@ func (e *watEmitter) emitRecordType(out *strings.Builder, r *recordType) {
 		fmt.Fprintf(out, " (field $f%d %s)", i, e.watLocalType(f.typ))
 	}
 	out.WriteString("))\n")
+}
+
+// ------------------------------------------------------- inline records
+
+func watInlineName(t valueType) string {
+	return "$zt_inline_" + watTypeKey(string(t))
+}
+
+func watInlineEqName(t valueType) string {
+	return "$zf_inline_eq_" + watTypeKey(string(t))
+}
+
+func watInlinePrintName(t valueType) string {
+	return "$zf_inline_print_" + watTypeKey(string(t))
+}
+
+func (e *watEmitter) markInlineEqType(t valueType) {
+	if !isInlineRecordType(t) {
+		return
+	}
+	e.addType(t)
+	if _, seen := e.inlineEqTypes[string(t)]; seen {
+		return
+	}
+	e.inlineEqTypes[string(t)] = t
+	e.inlineEqOrder = append(e.inlineEqOrder, t)
+	fields, _ := inlineRecordFields(t)
+	for _, field := range fields {
+		if isInlineRecordType(field.typ) {
+			e.markInlineEqType(field.typ)
+		}
+	}
+}
+
+func (e *watEmitter) markInlinePrintType(t valueType, pos position) {
+	if !isInlineRecordType(t) {
+		return
+	}
+	e.addType(t)
+	if _, seen := e.inlinePrint[string(t)]; seen {
+		return
+	}
+	e.inlinePrint[string(t)] = t
+	e.inlinePrintOrd = append(e.inlinePrintOrd, t)
+	e.inlinePrintPos[string(t)] = pos
+	fields, _ := inlineRecordFields(t)
+	for _, field := range fields {
+		if isInlineRecordType(field.typ) {
+			e.markInlinePrintType(field.typ, pos)
+		}
+	}
+}
+
+func (e *watEmitter) emitInlineType(out *strings.Builder, t valueType) {
+	fields, _ := inlineRecordFields(t)
+	fmt.Fprintf(out, "(type %s (struct", watInlineName(t))
+	for i, field := range fields {
+		fmt.Fprintf(out, " (field $f%d %s)", i, e.watLocalType(field.typ))
+	}
+	out.WriteString("))\n")
+}
+
+func (e *watEmitter) watInlineEqExpr(t valueType, a, b string) string {
+	fields, _ := inlineRecordFields(t)
+	name := watInlineName(t)
+	var expr string
+	for i, field := range fields {
+		getA := fmt.Sprintf("(struct.get %s $f%d %s)", name, i, a)
+		getB := fmt.Sprintf("(struct.get %s $f%d %s)", name, i, b)
+		var part string
+		switch field.typ {
+		case intType:
+			part = "(i64.eq " + getA + " " + getB + ")"
+		case boolType:
+			part = "(i32.eq " + getA + " " + getB + ")"
+		case stringType:
+			part = "(call " + watStrEq + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
+		default:
+			if isInlineRecordType(field.typ) {
+				part = "(call " + watInlineEqName(field.typ) + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
+			} else {
+				watFence(e.pos, "equality on "+string(field.typ))
+			}
+		}
+		if expr == "" {
+			expr = part
+		} else {
+			expr = "(i32.and " + expr + " " + part + ")"
+		}
+	}
+	if expr == "" {
+		return "(i32.const 1)"
+	}
+	return expr
+}
+
+func (e *watEmitter) emitInlineEqHelper(out *strings.Builder, t valueType) {
+	name := watInlineName(t)
+	fmt.Fprintf(out, "(func %s (param $a (ref %s)) (param $b (ref %s)) (result i32)\n  %s)\n",
+		watInlineEqName(t), name, name, e.watInlineEqExpr(t, "(local.get $a)", "(local.get $b)"))
+}
+
+func watStringExpr(text string) string {
+	runes := []rune(text)
+	parts := make([]string, len(runes))
+	for i, r := range runes {
+		parts[i] = fmt.Sprintf("(i32.const %d)", r)
+	}
+	if len(parts) == 0 {
+		return "(array.new_default " + watTypeString + " (i32.const 0))"
+	}
+	return fmt.Sprintf("(array.new_fixed %s %d %s)", watTypeString, len(runes), strings.Join(parts, " "))
+}
+
+func (e *watEmitter) watInlineFieldPrintExpr(access string, typ valueType, pos position) string {
+	if isInlineRecordType(typ) {
+		return "(call " + watInlinePrintName(typ) + " (ref.as_non_null " + access + "))"
+	}
+	switch typ {
+	case intType:
+		return "(call " + watIntToString + " " + access + ")"
+	case boolType:
+		return "(if (result (ref " + watTypeString + ")) " + access + " (then " + watStringExpr("true") + ") (else " + watStringExpr("false") + "))"
+	case stringType:
+		return "(call $zhex_quote (ref.as_non_null " + access + "))"
+	}
+	watFence(pos, "print of "+string(typ))
+	return ""
+}
+
+func (e *watEmitter) watInlinePrintExpr(t valueType, v string) string {
+	fields, _ := inlineRecordFields(t)
+	name := watInlineName(t)
+	pos := e.inlinePrintPos[string(t)]
+	parts := []string{watStringExpr("(")}
+	for i, field := range fields {
+		parts = append(parts, watStringExpr(field.name+": "))
+		access := fmt.Sprintf("(struct.get %s $f%d %s)", name, i, v)
+		parts = append(parts, e.watInlineFieldPrintExpr(access, field.typ, pos))
+		if i < len(fields)-1 {
+			parts = append(parts, watStringExpr(", "))
+		}
+	}
+	parts = append(parts, watStringExpr(")"))
+	expr := parts[0]
+	for _, part := range parts[1:] {
+		expr = "(call " + watStrConcat + " " + expr + " " + part + ")"
+	}
+	return expr
+}
+
+func (e *watEmitter) emitInlinePrintHelper(out *strings.Builder, t valueType) {
+	name := watInlineName(t)
+	fmt.Fprintf(out, "(func %s (param $v (ref %s)) (result (ref %s))\n  %s)\n",
+		watInlinePrintName(t), name, watTypeString, e.watInlinePrintExpr(t, "(local.get $v)"))
 }
 
 // ---------------------------------------------------------------- functions
@@ -499,6 +801,9 @@ func (e *watEmitter) watValueType(t valueType) string {
 	if isResult(t) {
 		return "(ref " + watTypeResult + ")"
 	}
+	if isInlineRecordType(t) {
+		return "(ref " + watInlineName(t) + ")"
+	}
 	if kind, inner, ok := collectionInner(t); ok {
 		if kind == "List" {
 			return "(ref " + watListType(watSpecOf(inner)) + ")"
@@ -586,6 +891,9 @@ func (e *watEmitter) refTarget(t valueType) string {
 	}
 	if isResult(t) {
 		return "(ref " + watTypeResult + ")"
+	}
+	if isInlineRecordType(t) {
+		return "(ref " + watInlineName(t) + ")"
 	}
 	if kind, inner, ok := collectionInner(t); ok {
 		if kind == "List" {
@@ -780,6 +1088,8 @@ func (e *watEmitter) statementValue(s *statement) {
 		if name := e.local(s.binding); name != "" {
 			e.line("local.set " + name)
 		}
+	case "let-pattern":
+		e.emitLetPattern(s)
 	case "if":
 		e.ifStatement(s)
 	case "for":
@@ -794,6 +1104,36 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.whileStatement(s)
 	default:
 		watFence(s.pos, s.kind)
+	}
+}
+
+// emitLetPattern evaluates the RHS once into a temp and extracts each
+// pattern binding's field from the inline record.
+func (e *watEmitter) emitLetPattern(s *statement) {
+	e.expr(s.expr)
+	tmp := e.temp("lp"+e.nextID(), e.watLocalType(s.expr.typ))
+	e.line("local.set " + tmp)
+	fields, _ := inlineRecordFields(s.expr.typ)
+	name := watInlineName(s.expr.typ)
+	for i := range s.pattern {
+		entry := &s.pattern[i]
+		if entry.binding == nil {
+			continue
+		}
+		local := e.local(entry.binding)
+		if local == "" || entry.index >= len(fields) {
+			continue
+		}
+		fieldType := fields[entry.index].typ
+		e.line("local.get " + tmp)
+		e.assertNonNull(s.expr.typ)
+		e.linef("struct.get %s $f%d", name, entry.index)
+		if fieldType == unitType {
+			e.line("drop")
+			continue
+		}
+		e.assertNonNull(fieldType)
+		e.line("local.set " + local)
 	}
 }
 
@@ -1692,6 +2032,8 @@ func (e *watEmitter) expr(x *expression) {
 		e.sliceExpr(x)
 	case "field":
 		e.fieldExpr(x)
+	case "inline-record":
+		e.inlineRecordConstructor(x)
 	case "index-write":
 		e.indexWrite(x)
 	case "match":
@@ -1776,6 +2118,37 @@ func (e *watEmitter) stringConst(text string) {
 	e.linef("array.new_fixed %s %d", watTypeString, len(runes))
 }
 
+// inlineRecordConstructor evaluates field expressions in source order into
+// temporaries, then builds the canonical struct order.
+func (e *watEmitter) inlineRecordConstructor(x *expression) {
+	fields, _ := inlineRecordFields(x.typ)
+	name := watInlineName(x.typ)
+	tmps := make([]string, len(fields))
+	for i, arg := range x.args {
+		index := i
+		if i < len(x.argFields) {
+			index = x.argFields[i]
+		}
+		e.expr(arg)
+		if index < 0 || index >= len(fields) {
+			continue
+		}
+		if fields[index].typ == unitType {
+			continue
+		}
+		tmps[index] = e.temp(fmt.Sprintf("ictor%s_%d", e.nextID(), index), e.watLocalType(fields[index].typ))
+		e.line("local.set " + tmps[index])
+	}
+	for i, field := range fields {
+		if field.typ == unitType {
+			e.line("ref.null eq")
+			continue
+		}
+		e.line("local.get " + tmps[i])
+	}
+	e.line("struct.new " + name)
+}
+
 // nameExpr reads a binding (with its field path) or builds a payload-less
 // choice value (struct-per-variant; Option.None is the shared empty struct).
 func (e *watEmitter) nameExpr(x *expression) {
@@ -1795,20 +2168,28 @@ func (e *watEmitter) nameExpr(x *expression) {
 		e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
 		t := x.constDecl.typ
 		for at, idx := range x.fields {
-			r := e.byID[string(t)]
-			if r == nil || r.choice {
-				watFence(x.pos, string(t))
+			var structName string
+			var fieldType valueType
+			if fields, ok := inlineRecordFields(t); ok {
+				structName = watInlineName(t)
+				fieldType = fields[idx].typ
+			} else {
+				r := e.byID[string(t)]
+				if r == nil || r.choice {
+					watFence(x.pos, string(t))
+				}
+				structName = watRecordName(r)
+				fieldType = r.fields[idx].typ
 			}
-			fieldType := r.fields[idx].typ
 			if at == len(x.fields)-1 {
 				if fieldType == unitType {
 					return // a Unit field carries no value
 				}
-				e.linef("struct.get %s $f%d", watRecordName(r), idx)
+				e.linef("struct.get %s $f%d", structName, idx)
 				e.assertNonNull(fieldType)
 				return
 			}
-			e.linef("struct.get %s $f%d", watRecordName(r), idx)
+			e.linef("struct.get %s $f%d", structName, idx)
 			t = fieldType
 		}
 		return
@@ -1821,20 +2202,28 @@ func (e *watEmitter) nameExpr(x *expression) {
 	e.assertNonNull(x.binding.typ)
 	t := x.binding.typ
 	for at, idx := range x.fields {
-		r := e.byID[string(t)]
-		if r == nil || r.choice {
-			watFence(x.pos, string(t))
+		var structName string
+		var fieldType valueType
+		if fields, ok := inlineRecordFields(t); ok {
+			structName = watInlineName(t)
+			fieldType = fields[idx].typ
+		} else {
+			r := e.byID[string(t)]
+			if r == nil || r.choice {
+				watFence(x.pos, string(t))
+			}
+			structName = watRecordName(r)
+			fieldType = r.fields[idx].typ
 		}
-		fieldType := r.fields[idx].typ
 		if at == len(x.fields)-1 {
 			if fieldType == unitType {
 				return // a Unit field carries no value
 			}
-			e.linef("struct.get %s $f%d", watRecordName(r), idx)
+			e.linef("struct.get %s $f%d", structName, idx)
 			e.assertNonNull(fieldType)
 			return
 		}
-		e.linef("struct.get %s $f%d", watRecordName(r), idx)
+		e.linef("struct.get %s $f%d", structName, idx)
 		t = fieldType
 	}
 }
@@ -1866,6 +2255,16 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 		}
 		e.emitConstValue(pos, v.choice.fields[0], args[0])
 		e.line("struct.new " + watSomeType(watSpecOf(args[0])))
+		return
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		if v.record == nil {
+			watFence(pos, string(typ))
+		}
+		for i, field := range fields {
+			e.emitConstValue(pos, v.record.fields[i], field.typ)
+		}
+		e.line("struct.new " + watInlineName(typ))
 		return
 	}
 	r := e.byID[string(typ)]
@@ -1995,6 +2394,13 @@ func (e *watEmitter) binaryExpr(x *expression) {
 	case "==", "!=":
 		e.expr(x.left)
 		e.expr(x.right)
+		if isInlineRecordType(x.left.typ) {
+			e.line("call " + watInlineEqName(x.left.typ))
+			if x.text == "!=" {
+				e.line("i32.eqz")
+			}
+			return
+		}
 		switch x.left.typ {
 		case intType:
 			if x.text == "==" {
@@ -3159,6 +3565,11 @@ func (e *watEmitter) printCore(x *expression, stackHasArg bool) {
 		e.stringConst("")
 		e.line("call " + watPrintLine)
 	default:
+		if isInlineRecordType(x.inputType) {
+			e.line("call " + watInlinePrintName(x.inputType))
+			e.line("call " + watPrintLine)
+			return
+		}
 		watFence(x.pos, "print of "+string(x.inputType))
 	}
 }
@@ -3169,21 +3580,29 @@ func (e *watEmitter) fieldExpr(x *expression) {
 	e.expr(x.left)
 	t := x.left.typ
 	for at, idx := range x.fields {
-		r := e.byID[string(t)]
-		if r == nil || r.choice {
-			watFence(x.pos, string(t))
+		var structName string
+		var fieldType valueType
+		if fields, ok := inlineRecordFields(t); ok {
+			structName = watInlineName(t)
+			fieldType = fields[idx].typ
+		} else {
+			r := e.byID[string(t)]
+			if r == nil || r.choice {
+				watFence(x.pos, string(t))
+			}
+			structName = watRecordName(r)
+			fieldType = r.fields[idx].typ
 		}
-		fieldType := r.fields[idx].typ
 		if at == len(x.fields)-1 {
 			if fieldType == unitType {
 				e.line("drop")
 				return // a Unit field carries no value
 			}
-			e.linef("struct.get %s $f%d", watRecordName(r), idx)
+			e.linef("struct.get %s $f%d", structName, idx)
 			e.assertNonNull(fieldType)
 			return
 		}
-		e.linef("struct.get %s $f%d", watRecordName(r), idx)
+		e.linef("struct.get %s $f%d", structName, idx)
 		t = fieldType
 	}
 }

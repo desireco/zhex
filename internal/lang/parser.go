@@ -262,13 +262,86 @@ func (p *parser) parseConst() *constDecl {
 	}
 }
 
+// atInlineRecordField reports whether the current token starts a named field
+// `name :` inside an inline named record type or literal.
+func (p *parser) atInlineRecordField() bool {
+	return p.current().kind == "name" && p.tokens[p.index+1].kind == ":"
+}
+
+func (p *parser) inlineRecordFieldName() token {
+	t := p.name()
+	if strings.Contains(t.text, ".") {
+		panic(errorAt(t.pos, CodeExpectedName, "field name %q cannot contain dots", t.text))
+	}
+	return t
+}
+
+func inlineRecordArityError(pos position) error {
+	return withHint(errorAt(pos, CodeInlineRecordArity, "inline named records require at least two fields"),
+		"write grouping (x) for a value, or add a second named field such as (cols: Int, rows: Int)")
+}
+
+// builtinTypeNames are the predeclared type names, including the generic
+// collection and result types. A destructuring rename cannot bind one
+// because `field: Name` would be indistinguishable from a type annotation.
+var builtinTypeNames = map[string]bool{
+	"Int": true, "Bool": true, "String": true, "Unit": true,
+	"Buffer": true, "File": true, "Error": true, "Json": true,
+	"Date": true, "Time": true, "Duration": true, "Instant": true,
+	"TimeZone": true, "ZonedDateTime": true,
+	"List": true, "Array": true, "Map": true, "Set": true,
+	"Option": true, "Result": true, "Bytes": true,
+}
+
 func (p *parser) parseType() valueType {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > 256 {
 		panic(errorAt(p.current().pos, CodeNestingLimit, "syntax nesting limit exceeded"))
 	}
-	if p.accept("(") {
+	if p.current().kind == "(" {
+		open := p.current()
+		// `(name: Type, ...)` is an inline named record type. A bare `()`
+		// is an inline record arity error unless it is the existing empty
+		// function parameter list `() -> T`.
+		if p.tokens[p.index+1].kind == "name" && p.tokens[p.index+2].kind == ":" || p.tokens[p.index+1].kind == ")" {
+			p.take()
+			if p.at(")") {
+				close := p.take()
+				if p.at("->") {
+					p.take()
+					return functionType(nil, p.parseType())
+				}
+				panic(inlineRecordArityError(close.pos))
+			}
+			var fields []parameter
+			seen := map[string]bool{}
+			for {
+				n := p.inlineRecordFieldName()
+				if seen[n.text] {
+					panic(errorAt(n.pos, CodeDuplicateName, "field %q is defined more than once", n.text))
+				}
+				seen[n.text] = true
+				p.require(":")
+				fields = append(fields, parameter{name: n.text, pos: n.pos, typ: p.parseType()})
+				if !p.accept(",") {
+					break
+				}
+				if p.at(")") {
+					break
+				}
+			}
+			p.require(")")
+			if len(fields) < 2 {
+				panic(inlineRecordArityError(open.pos))
+			}
+			rec := inlineRecordType(fields)
+			if p.accept("->") {
+				return functionType([]valueType{rec}, p.parseType())
+			}
+			return rec
+		}
+		p.take()
 		var args []valueType
 		if !p.at(")") {
 			for {
@@ -568,7 +641,55 @@ func (p *parser) parseStatement() *statement {
 	s := &statement{pos: t.pos}
 	switch {
 	case p.at("let") || p.at("var"):
-		s.kind = p.take().text
+		kw := p.take()
+		s.kind = kw.text
+		if kw.text == "let" && p.at("(") {
+			open := p.take()
+			if p.at(")") {
+				panic(inlineRecordArityError(p.current().pos))
+			}
+			s.kind = "let-pattern"
+			seenField := map[string]bool{}
+			seenName := map[string]bool{}
+			for {
+				fieldTok := p.inlineRecordFieldName()
+				bindingTok := fieldTok
+				if p.accept(":") {
+					bindingTok = p.name()
+					if builtinTypeNames[bindingTok.text] {
+						panic(withHint(
+							errorAt(bindingTok.pos, CodeExpectedName, "pattern binding %q cannot be a built-in type name", bindingTok.text),
+							"rename with field: newName, not field: Type — for example let (cols: w, rows: h) = size"))
+					}
+				}
+				if seenField[fieldTok.text] {
+					panic(errorAt(fieldTok.pos, CodeDuplicateName, "field %q is defined more than once", fieldTok.text))
+				}
+				seenField[fieldTok.text] = true
+				if seenName[bindingTok.text] {
+					panic(errorAt(bindingTok.pos, CodeDuplicateName, "name %q is bound more than once", bindingTok.text))
+				}
+				seenName[bindingTok.text] = true
+				s.pattern = append(s.pattern, patternField{
+					field: fieldTok.text, name: bindingTok.text,
+					fieldPos: fieldTok.pos, bindingPos: bindingTok.pos,
+				})
+				if !p.accept(",") {
+					break
+				}
+				if p.at(")") {
+					break
+				}
+			}
+			p.require(")")
+			if len(s.pattern) < 2 {
+				panic(inlineRecordArityError(open.pos))
+			}
+			p.require("=")
+			s.expr = p.statementExpression(false)
+			s.expr = p.fusedWithStatementValue(s.expr)
+			break
+		}
 		s.name = p.name().text
 		if p.accept(":") {
 			s.annotation = p.parseType()
@@ -1455,6 +1576,37 @@ func (p *parser) primary() *expression {
 		return x
 	}
 	if p.accept("(") {
+		if p.atInlineRecordField() {
+			x := &expression{kind: "inline-record", pos: t.pos}
+			var names []string
+			seen := map[string]bool{}
+			for {
+				n := p.inlineRecordFieldName()
+				if seen[n.text] {
+					panic(errorAt(n.pos, CodeDuplicateName, "field %q is supplied more than once", n.text))
+				}
+				seen[n.text] = true
+				p.require(":")
+				x.args = append(x.args, p.expression(0))
+				names = append(names, n.text)
+				if !p.accept(",") {
+					break
+				}
+				if p.at(")") {
+					break
+				}
+			}
+			x.end = p.require(")").end
+			if len(x.args) < 2 {
+				panic(inlineRecordArityError(t.pos))
+			}
+			x.argNames = names
+			x.argFields = make([]int, len(names))
+			for i, name := range names {
+				x.argFields[i] = inlineRecordCanonicalIndex(names, name)
+			}
+			return p.checkDepth(x)
+		}
 		x := p.oneLineCatch(p.expression(0))
 		if p.at("|>") {
 			x = p.inlinePipeFlow(x, true)

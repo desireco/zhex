@@ -106,6 +106,12 @@ func typeWithinDepth(typ valueType, limit int) bool {
 		if current.depth > limit {
 			return false
 		}
+		if fields, ok := inlineRecordFields(current.typ); ok {
+			for _, field := range fields {
+				pending = append(pending, item{field.typ, current.depth + 1})
+			}
+			continue
+		}
 		_, args, ok := typeApplication(current.typ)
 		if ok {
 			for _, arg := range args {

@@ -843,6 +843,9 @@ func formatValue(v value, typ valueType) string {
 	if v.function != nil {
 		return fmt.Sprintf("function(%s, %d remaining)", v.function.target.text, len(v.function.holes))
 	}
+	if _, ok := inlineRecordFields(typ); ok {
+		return formatInlineRecordValue(v, typ)
+	}
 	switch typ {
 	case intType:
 		return zhexrt.Str(v.number)
@@ -890,6 +893,38 @@ func formatValue(v value, typ valueType) string {
 		return fmt.Sprintf("record(%s)", v.record.name)
 	}
 	panic(fmt.Sprintf("unchecked print type %s", typ))
+}
+
+// formatInlineRecordValue renders an inline named record in canonical field
+// order; String fields stay quoted and Bool lowercase, recursively.
+func formatInlineRecordValue(v value, typ valueType) string {
+	fields, ok := inlineRecordFields(typ)
+	if !ok || v.record == nil {
+		return formatValue(v, typ)
+	}
+	parts := make([]string, len(fields))
+	for i, field := range fields {
+		parts[i] = field.name + ": " + formatInlineFieldValue(v.record.fields[i], field.typ)
+	}
+	return "(" + strings.Join(parts, ", ") + ")"
+}
+
+func formatInlineFieldValue(v value, typ valueType) string {
+	if _, ok := inlineRecordFields(typ); ok {
+		return formatInlineRecordValue(v, typ)
+	}
+	switch typ {
+	case intType:
+		return zhexrt.Str(v.number)
+	case boolType:
+		return strconv.FormatBool(v.boolean)
+	case stringType:
+		return strconv.Quote(v.text)
+	}
+	if _, isSet := setTypes(typ); isSet && v.set != nil {
+		return renderSet(typ, v.set)
+	}
+	return formatValue(v, typ)
 }
 
 // renderSet shows a set's members in insertion order inside set braces;

@@ -19,7 +19,8 @@ Every expression has a checked type. Local binding types are inferred from their
 | `Buffer` | A mutable sequence of string lines. See [buffers](buffers.html). |
 | `File` | An open file handle. See [files](files.html). |
 | Result values | Input and parsing operations return `Result<T, E>`; selected collection operations also offer checked forms. User word success types may be inferred from the body or declared with a return annotation; an escaping `try` makes the checker infer the effective Result signature. Explicit `Result<T, E>` signatures remain supported, but Results cannot be word parameters, ordinary values, or discarded; handle them immediately with `try` or `catch`. User-defined error types are not supported. See [results](results.html). |
-| Records | Nominal named types with typed, immutable fields. They cannot be compared or printed directly. See [records](records.html). |
+| Records | Nominal named types with typed, immutable fields. Nominal records cannot be compared or printed directly. See [records](records.html). |
+| Inline named records | Structural product values with 2+ explicitly named fields, such as `(cols: Int, rows: Int)`. Identity is structural regardless of field order (canonical lexicographic order); fields are read by name or destructured with `let (cols, rows) = ...`; equality-capable when every field is, printable recursively, and const when every field is deeply immutable. See [records](records.html#inline-named-records-labeled-tuples). |
 | Choices | Nominal named types with a fixed set of alternatives and optional typed payloads; a choice can declare one type parameter. Use exhaustive `match` to select a case; choices cannot be compared or printed directly. See [choices and matching](choices.html). |
 | `List<T>` / `Array<T>` | Homogeneous, shared mutable collections; lists build from literals, `collect` blocks, and comprehension expressions. They cannot be compared or printed directly. See [lists and arrays](collections.html). |
 | `Map<K, V>` | Shared mutable key/value collection with insertion-ordered iteration. Keys are `String`, `Int`, or `Bool`; lookup returns built-in `Option<V>`. Maps cannot be printed or compared directly. See [maps](maps.html). |
@@ -39,7 +40,7 @@ count = count + 1
 print(greeting + " " + int.to-string(count))
 ```
 
-Bindings live in lexical block scope. A nested block may shadow an outer name; two bindings with the same name in one scope are an error. Word parameters are immutable. A word does not capture top-level local bindings; pass values through parameters instead.
+Bindings live in lexical block scope. A nested block may shadow an outer name; two bindings with the same name in one scope are an error. Word parameters are immutable. `let` can also destructure an inline named record by field name: `let (cols, rows) = size` or with renames `let (cols: w, rows: h) = size`; every field must be named exactly once, the RHS evaluates once, and the bindings are immutable. Destructuring is `let`-only and flat — no partial patterns, `_`, nested patterns, annotations, or `var` patterns. A word does not capture top-level local bindings; pass values through parameters instead.
 
 An `if`, `match`, or `flow` block may supply the entire right-hand side of a `let`, `var`, or assignment; a `collect` block is the same whole-right-hand-side form (also a word tail and REPL entry) and builds a fresh `List<T>` from its entries. A comprehension `[element for x in xs if p]` is an ordinary expression rather than a block, so it can appear wherever a list literal can — including binding and assignment right-hand sides, call arguments, and nested expressions — and lowers to the same `collect` semantics. See [words and flows](words-and-flows.html), [lists and arrays](collections.html#construct-with-collect), and [comprehensions](collections.html#comprehensions).
 
@@ -55,13 +56,13 @@ const banner: String = "Retries: " + max-retries
 
 `const` is allowed only at file top level; placing it inside a word or block is a `const-location` error. Assigning to a constant is an `immutable-name` error, and word parameters, `let`/`var` bindings, loop bindings, `match` arm bindings, and `catch` bindings cannot shadow a module constant (`duplicate-name`).
 
-A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
+A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, an inline named record whose fields are all deeply immutable, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
 
 Constant initializers are checked and folded at compile time from pure constant expressions: literals, unary and binary operators (including string-context `Int` `+`), grouping parentheses, references to other constants (local or imported `mod.name`) and record field reads on them, and value-only record or choice constructors with constant field defaults. Word calls, built-in calls, partials, collection literals, `if`, `match`, `flow`, `with`, `try`, `catch`, and runtime bindings are rejected (`const-expr`). Cyclic references between constants fail `const-cycle`, and division or remainder by zero and integer overflow fail at check time. See [modules](modules.html) for cross-module constants and privacy.
 
 ## Operators
 
-`+` adds two integers or concatenates two strings; when exactly one operand is `Int` and the other is `String` — the string-context Int exception — the result is `String` and the `Int` renders as `int.to-string` does, with chains associating left to right (`1 + 2` still adds numerically). `-`, `*`, `/`, and `%` operate on integers. Ordering operators require integers. Equality compares matching `Int`, `Bool`, or `String` values. `and`, `or`, and `not` operate on booleans.
+`+` adds two integers or concatenates two strings; when exactly one operand is `Int` and the other is `String` — the string-context Int exception — the result is `String` and the `Int` renders as `int.to-string` does, with chains associating left to right (`1 + 2` still adds numerically). `-`, `*`, `/`, and `%` operate on integers. Ordering operators require integers. Equality compares matching `Int`, `Bool`, or `String` values, or inline named records whose fields are recursively equality-capable; a non-comparable field fails `compare-type` with a hint naming the field type. `check.equal` compares inline records deeply inside containers and reports `.field` diff paths. `and`, `or`, and `not` operate on booleans.
 
 ```zhex
 let total = 7 + 5

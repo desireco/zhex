@@ -135,6 +135,9 @@ func (e *leanLawEmitter) leanType(typ valueType) string {
 }
 
 func (e *leanLawEmitter) constLiteral(v value, typ valueType, site position) (string, error) {
+	if inline, ok := inlineRecordInType(typ); ok {
+		return "", lawUnsupported(site, "inline named record type %s in constant", inline)
+	}
 	if typ == intType {
 		return "(" + v.number.String() + " : Int)", nil
 	}

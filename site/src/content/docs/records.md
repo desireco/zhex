@@ -73,7 +73,7 @@ Aliases work in annotations and signatures, can refer forward to other types, an
 
 Collections can be fields, and a record stores their shared reference. A `let` name cannot be rebound, but a collection referenced by that name can still be changed through its collection operations. See [lists and arrays](collections.html) and [maps](maps.html). Records and supported nested collection values can be encoded as JSON; see [JSON](json.html). Record fields cannot contain `Result` values; a caught error is an ordinary `Error` value and stores in an `Error` field directly.
 
-An underscore-prefixed type is private to its module. An imported module's public word signatures and public record fields cannot expose a private type, including inside `List`, `Array`, `Map`, or `Result` types. Public types are qualified at the import site; types declared in the module use their local name:
+An underscore-prefixed type is private to its module. An imported module's public word signatures, public constants, public record fields, choice payloads, and inline named record fields cannot expose a private type, including inside `List`, `Array`, `Map`, or `Result` types. Public types are qualified at the import site; types declared in the module use their local name:
 
 `people.zhex`:
 
@@ -98,6 +98,29 @@ print(grace.name)
 
 Run `zhex run main.zhex` from that directory to print `Ada` and `Grace`.
 
-Records are values with identity by their nominal type; direct comparison and `print` formatting are not defined. Read fields or build a specific string when displaying a record.
+## Inline named records (labeled tuples)
+
+When a few paired values do not need a named domain type, an inline named record gives every field a name without a top-level declaration:
+
+```zhex
+word size() -> (cols: Int, rows: Int)
+    (cols: 80, rows: 24)
+
+let window = size()
+print(window)
+let (cols: w, rows: h) = window
+print(w + h)
+print(window == (rows: 24, cols: 80))
+```
+
+This prints `(cols: 80, rows: 24)`, `104`, and `true`. Type and value syntax require 2 or more `name: Type` / `name: value` fields (trailing commas and multiline forms work inside `()`); zero- or one-field forms fail `inline-record-arity`, and `(x)` remains grouping. Field names follow ordinary Zhex identifier rules and cannot be keywords.
+
+**Structural identity and canonical order.** Two inline named records are the same type iff they have the same field names and field types. Field order in source is not part of identity: `(rows: Int, cols: Int)` and `(cols: Int, rows: Int)` are identical, including across modules, and `(rows: 24, cols: 80)` has canonical type `(cols: Int, rows: Int)`. All rendering — `words`, `zhex doc`, LSP hover, REPL echo, `print`, and const values — uses canonical lexicographic field-name order. Field expressions evaluate once in source order, then fields are stored canonically. A transparent alias such as `type Size = (cols: Int, rows: Int)` normalizes to the inline type and is not a constructor. A function type taking one inline record may be written `(cols: Int, rows: Int) -> Bool`, which normalizes to `((cols: Int, rows: Int)) -> Bool`; multi-parameter function types use outer parentheses, and `(Int, Int) -> Bool` remains the two-parameter function type.
+
+**Field access and destructuring.** Read fields with ordinary dot access (`window.cols`, `outer.inner.x`); an unknown field fails `unknown-name` with `type (cols: Int, rows: Int) has no field "col"` and a did-you-mean hint. `let (cols, rows) = window` binds immutable names by field name — never positionally — and `let (cols: w, rows: h) = window` renames. Every field must be named exactly once; partial patterns, `_`, nested patterns, `var` patterns, annotations, and destructuring in `for`, `match`, parameters, or `const` are rejected. Missing/unknown fields and a non-inline RHS fail `argument-type`; duplicate fields or bound names fail `duplicate-name`. Inline records flow as one value and are never implicitly splatted.
+
+**Fields and operations.** Inline fields may hold any non-`Result` type — scalars, collections, maps, sets, temporal values, `Json`, nominal records/choices, functions, and nested inline records. A `Result` field fails `unhandled-result` (`a Result cannot be stored in an inline record`). Inline records nest inside `Option`, `Result`, `List`, `Array`, `Map`, nominal records, and choice payloads. `==`/`!=` compare equality-capable inline records recursively (`Int`, `Bool`, `String`, and inline records of those); other field types fail `compare-type` with a hint naming the field, and ordering stays `Int`-only. `check.equal`/`check.not-equal` compare them deeply inside all supported containers and report paths like `.cols`. `print` formats them as `(cols: 80, rows: 24)` with strings quoted and booleans lowercase, recursively. `const` folds inline records when every field is deeply immutable. JSON and XML reject inline named records at any nesting depth in v1 — use a nominal record or `Json` tree for serialization. Private nominal types inside public inline fields fail `private-use`. Inline records compile on native and WebAssembly targets with no new fence, and Laws export fences them (`laws: inline named record type ...`).
+
+Records (nominal) are values with identity by their nominal type; direct comparison and `print` formatting are not defined for nominal records, while inline named records have the structural equality, printing, and destructuring rules above. Read fields or build a specific string when displaying a nominal record.
 
 Related guides: [values and bindings](values.html), [words and flows](words-and-flows.html), and [lists and arrays](collections.html).

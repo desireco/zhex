@@ -43,7 +43,7 @@ func TestExamples(t *testing.T) {
 		{name: "life", want: "Generation 0\n.......\n.......\n...#...\n....#..\n..###..\n.......\n.......\nGeneration 1\n.......\n.......\n.......\n..#.#..\n...##..\n...#...\n.......\nGeneration 2\n.......\n.......\n.......\n....#..\n..#.#..\n...##..\n.......\nGeneration 3\n.......\n.......\n.......\n...#...\n....##.\n...##..\n.......\nGeneration 4\n.......\n.......\n.......\n....#..\n.....#.\n...###.\n.......\n"},
 		{name: "edit-distance", want: "kitten → sitting: 3\nempty → abc: 3\ncafé → cafe: 1\n"},
 		{name: "choices", want: "running\nCould not start: network unavailable\n7\n0\n"},
-		{name: "records", want: "Ada, age 36\n"},
+		{name: "records", want: "Ada, age 36\n(cols: 80, rows: 24)\n80\ntrue\n"},
 		{name: "collections", want: "3\nGrace\n3\n0: Ada\ncollection-iterating\n1: Grace\ncollection-iterating\n2: Lin\ncollection-iterating\n2\nLin\n4\n4\n3\n2\n2\n1\n1:b\nx=1\n2\ntext-to-int\n0\n3\n20\n60\n5\n20\n100\nyes\n0\n2:b\n1:a\n3\n20\n60\n2:b\n3\n3\n1\n5\n0,0: 1\n0,1: 2\n0,2: 3\n1,0: 4\n1,1: 5\n1,2: 6\n6\n7\n12\n2\nGrace\n2\n"},
 		{name: "composition", want: "32\n32\n32\n32\n33\n"},
 		{name: "with-blocks", want: "he\n3\n"},

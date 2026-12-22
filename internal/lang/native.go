@@ -96,6 +96,10 @@ type nativeEmitter struct {
 	bindingRefs map[*binding]bool
 
 	recordFields map[string][]string // record id -> Go field names
+
+	inlineTypes      map[string]valueType // canonical inline type string -> type
+	inlineOrder      []valueType          // deterministic emission order
+	inlineFieldNames map[string][]string  // canonical inline type -> Go field names
 }
 
 // line writes one Go line at the current depth. text is written verbatim:
@@ -296,6 +300,9 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		// Go return; try and catch unwrap it at the call sites
 		return "func(" + strings.Join(ins, ", ") + ") " + e.goType(pos, result)
 	}
+	if isInlineRecordType(t) {
+		return "*" + e.inlineStructName(t)
+	}
 	if record := e.byID[string(t)]; record != nil && !record.builtin {
 		return "*" + e.packageName("t:"+record.id(), record.id())
 	}
@@ -335,6 +342,9 @@ func (e *nativeEmitter) collect() {
 	e.defaultRoots = map[*expression]bool{}
 	e.expandingDefaults = map[*expression]bool{}
 	e.recordFields = map[string][]string{}
+	e.inlineTypes = map[string]valueType{}
+	e.inlineOrder = nil
+	e.inlineFieldNames = map[string][]string{}
 	e.byID[builtinJSON.id()] = builtinJSON
 	e.byID[builtinOption.id()] = builtinOption
 	for _, r := range e.p.records {
@@ -411,6 +421,17 @@ func (e *nativeEmitter) addRecord(r *recordType) {
 // addType follows nominal types reachable through signatures and fields,
 // including module records that never appear in a constructor call.
 func (e *nativeEmitter) addType(t valueType) {
+	if fields, ok := inlineRecordFields(t); ok {
+		key := string(t)
+		if _, seen := e.inlineTypes[key]; !seen {
+			e.inlineTypes[key] = t
+			e.inlineOrder = append(e.inlineOrder, t)
+			for _, field := range fields {
+				e.addType(field.typ)
+			}
+		}
+		return
+	}
 	if record := e.allRecords[string(t)]; record != nil {
 		e.addRecord(record)
 		return
@@ -444,6 +465,13 @@ func (e *nativeEmitter) walkStatement(s *statement) {
 		e.bindingRefs[s.binding] = true
 	}
 	e.walkExpression(s.expr)
+	if s.kind == "let-pattern" {
+		for i := range s.pattern {
+			if s.pattern[i].binding != nil {
+				e.addType(s.pattern[i].binding.typ)
+			}
+		}
+	}
 	e.walkExpression(s.end)
 	e.walkStatements(s.body)
 	e.walkStatements(s.otherwise)
@@ -523,6 +551,7 @@ func (e *nativeEmitter) collectRefs(body []*statement) map[*binding]bool {
 func (e *nativeEmitter) emit() {
 	e.collect()
 	e.emitRecords()
+	e.emitInlineRecords()
 	e.emitBody()
 	body := e.b.String()
 	e.b = strings.Builder{}
@@ -565,6 +594,54 @@ func (e *nativeEmitter) emitBody() {
 		e.line("")
 	}
 	e.emitEntry()
+}
+
+// inlineStructName names one canonical inline named record type's Go struct.
+func (e *nativeEmitter) inlineStructName(t valueType) string {
+	return e.packageName("inline:"+string(t), "inline "+string(t))
+}
+
+// inlineRecordFieldNames returns the Go field names for an inline record's
+// canonical fields, deduplicated within the struct.
+func (e *nativeEmitter) inlineRecordFieldNames(t valueType) []string {
+	if got, ok := e.inlineFieldNames[string(t)]; ok {
+		return got
+	}
+	fields, _ := inlineRecordFields(t)
+	used := map[string]bool{}
+	names := make([]string, len(fields))
+	for i, field := range fields {
+		name := goMangle(field.name)
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s_%d", goMangle(field.name), n)
+		}
+		used[name] = true
+		names[i] = name
+	}
+	if e.inlineFieldNames == nil {
+		e.inlineFieldNames = map[string][]string{}
+	}
+	e.inlineFieldNames[string(t)] = names
+	return names
+}
+
+// emitInlineRecords writes one Go struct per reachable canonical inline named
+// record type, deduplicated across words and modules.
+func (e *nativeEmitter) emitInlineRecords() {
+	for _, t := range e.inlineOrder {
+		fields, _ := inlineRecordFields(t)
+		name := e.inlineStructName(t)
+		e.linef("// inline %s", t)
+		e.linef("type %s struct {", name)
+		e.depth++
+		names := e.inlineRecordFieldNames(t)
+		for i, field := range fields {
+			e.linef("%s %s", names[i], e.goType(field.pos, field.typ))
+		}
+		e.depth--
+		e.line("}")
+		e.line("")
+	}
 }
 
 // recordFieldNames returns the Go field names for a record's fields, in
@@ -850,6 +927,8 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		}
 	case "let", "var", "assign":
 		e.emitBinding(s)
+	case "let-pattern":
+		e.emitLetPattern(s)
 	case "if":
 		e.emitIf(s, target)
 	case "match":
@@ -934,6 +1013,44 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 		e.linef("%s = %s", name, v)
 	} else {
 		e.linef("%s := %s", name, v)
+	}
+}
+
+// emitLetPattern evaluates a destructuring RHS once, then extracts each
+// referenced pattern binding from the inline record's canonical fields.
+func (e *nativeEmitter) emitLetPattern(s *statement) {
+	needed := false
+	for i := range s.pattern {
+		if s.pattern[i].binding != nil && e.fn.refs[s.pattern[i].binding] {
+			needed = true
+			break
+		}
+	}
+	if !needed {
+		e.emitExprStatement(s.expr, "")
+		return
+	}
+	temp := e.temp()
+	if s.expr != nil && s.expr.kind == "statement-value" {
+		e.linef("var %s %s", temp, e.goType(s.pos, s.expr.typ))
+		e.statement(s.expr.statement, temp)
+	} else if s.expr != nil && s.expr.kind == "match" {
+		e.linef("var %s %s", temp, e.goType(s.pos, s.expr.typ))
+		e.emitMatch(s.expr, temp)
+	} else {
+		e.fn.pre = &strings.Builder{}
+		v := e.expr(s.expr)
+		e.flushPre()
+		e.linef("%s := %s", temp, v)
+	}
+	names := e.inlineRecordFieldNames(s.expr.typ)
+	for i := range s.pattern {
+		entry := &s.pattern[i]
+		if entry.binding == nil || !e.fn.refs[entry.binding] {
+			continue
+		}
+		local := e.localName(entry.name)
+		e.linef("%s := %s.%s", local, temp, names[entry.index])
 	}
 }
 
@@ -1762,6 +1879,8 @@ func (e *nativeEmitter) expr(x *expression) string {
 		return e.binary(x)
 	case "call":
 		return e.call(x)
+	case "inline-record":
+		return e.inlineRecordConstructor(x)
 	case "try":
 		return e.tryExpr(x)
 	case "catch":
@@ -1832,14 +1951,22 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		}
 		record := x.constDecl.typ
 		for _, index := range x.fields {
-			r := e.byID[string(record)]
-			if r == nil || r.choice {
-				nativeFence(x.pos, "fields on "+string(record))
+			var fieldName string
+			var next valueType
+			if fields, ok := inlineRecordFields(record); ok {
+				fieldName, next = e.inlineRecordFieldNames(record)[index], fields[index].typ
+			} else {
+				r := e.byID[string(record)]
+				if r == nil || r.choice {
+					nativeFence(x.pos, "fields on "+string(record))
+				}
+				fieldName = e.recordFieldNames(r)[index]
+				if index < len(r.fields) {
+					next = r.fields[index].typ
+				}
 			}
-			base = base + "." + e.recordFieldNames(r)[index]
-			if index < len(r.fields) {
-				record = r.fields[index].typ
-			}
+			base = base + "." + fieldName
+			record = next
 		}
 		return base
 	}
@@ -1855,16 +1982,45 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 	}
 	record := x.binding.typ
 	for _, index := range x.fields {
-		r := e.byID[string(record)]
-		if r == nil || r.choice {
-			nativeFence(x.pos, "fields on "+string(record))
+		var fieldName string
+		var next valueType
+		if fields, ok := inlineRecordFields(record); ok {
+			fieldName, next = e.inlineRecordFieldNames(record)[index], fields[index].typ
+		} else {
+			r := e.byID[string(record)]
+			if r == nil || r.choice {
+				nativeFence(x.pos, "fields on "+string(record))
+			}
+			fieldName = e.recordFieldNames(r)[index]
+			if index < len(r.fields) {
+				next = r.fields[index].typ
+			}
 		}
-		base = base + "." + e.recordFieldNames(r)[index]
-		if index < len(r.fields) {
-			record = r.fields[index].typ
-		}
+		base = base + "." + fieldName
+		record = next
 	}
 	return base
+}
+
+// inlineRecordConstructor evaluates field expressions once in source order
+// and writes the struct literal fields in that same order: Go evaluates
+// composite literal elements left to right, while the canonical field order
+// would reorder side effects.
+func (e *nativeEmitter) inlineRecordConstructor(x *expression) string {
+	fields, _ := inlineRecordFields(x.typ)
+	names := e.inlineRecordFieldNames(x.typ)
+	values := e.exprs(x.args)
+	parts := make([]string, 0, len(fields))
+	for i, value := range values {
+		index := i
+		if i < len(x.argFields) {
+			index = x.argFields[i]
+		}
+		if index >= 0 && index < len(fields) {
+			parts = append(parts, names[index]+": "+value)
+		}
+	}
+	return "&" + e.inlineStructName(x.typ) + "{" + strings.Join(parts, ", ") + "}"
 }
 
 // emitConstValue emits a folded compile-time constant value as a Go expression.
@@ -1888,6 +2044,17 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 			return fmt.Sprintf("zhexrt.None[%s]()", e.goType(pos, inner))
 		}
 		return fmt.Sprintf("zhexrt.Some(%s)", e.emitConstValue(pos, v.choice.fields[0], inner))
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		if v.record == nil {
+			nativeFence(pos, "constant of type "+string(typ))
+		}
+		names := e.inlineRecordFieldNames(typ)
+		parts := make([]string, len(fields))
+		for i, field := range fields {
+			parts[i] = names[i] + ": " + e.emitConstValue(pos, v.record.fields[i], field.typ)
+		}
+		return "&" + e.inlineStructName(typ) + "{" + strings.Join(parts, ", ") + "}"
 	}
 	r := e.byID[string(typ)]
 	if r == nil {
@@ -1924,14 +2091,22 @@ func (e *nativeEmitter) fieldExpr(x *expression) string {
 	}
 	record := x.left.typ
 	for _, index := range x.fields {
-		r := e.byID[string(record)]
-		if r == nil || r.choice {
-			nativeFence(x.pos, "fields on "+string(record))
+		var fieldName string
+		var next valueType
+		if fields, ok := inlineRecordFields(record); ok {
+			fieldName, next = e.inlineRecordFieldNames(record)[index], fields[index].typ
+		} else {
+			r := e.byID[string(record)]
+			if r == nil || r.choice {
+				nativeFence(x.pos, "fields on "+string(record))
+			}
+			fieldName = e.recordFieldNames(r)[index]
+			if index < len(r.fields) {
+				next = r.fields[index].typ
+			}
 		}
-		receiver = receiver + "." + e.recordFieldNames(r)[index]
-		if index < len(r.fields) {
-			record = r.fields[index].typ
-		}
+		receiver = receiver + "." + fieldName
+		record = next
 	}
 	return receiver
 }
@@ -2037,6 +2212,58 @@ func (e *nativeEmitter) hardUnwrap(resultExpr string) string {
 // binaryPrec is one Zhex/Go operator precedence class (both languages
 // agree on the ordering): or < and < comparisons < additive <
 // multiplicative.
+// inlineEqualityExpr builds a field-by-field Go comparison for an inline
+// named record; only equality-capable scalar and nested inline fields reach it.
+func (e *nativeEmitter) inlineEqualityExpr(left, right string, typ valueType) string {
+	fields, _ := inlineRecordFields(typ)
+	names := e.inlineRecordFieldNames(typ)
+	parts := make([]string, len(fields))
+	for i, field := range fields {
+		l := left + "." + names[i]
+		r := right + "." + names[i]
+		if isInlineRecordType(field.typ) {
+			parts[i] = "(" + e.inlineEqualityExpr(l, r, field.typ) + ")"
+		} else {
+			parts[i] = l + " == " + r
+		}
+	}
+	return strings.Join(parts, " && ")
+}
+
+// inlinePrintExpr builds the Go string expression for printing an inline named
+// record in canonical order.
+func (e *nativeEmitter) inlinePrintExpr(base string, typ valueType) string {
+	fields, _ := inlineRecordFields(typ)
+	names := e.inlineRecordFieldNames(typ)
+	parts := make([]string, len(fields))
+	for i, field := range fields {
+		access := base + "." + names[i]
+		parts[i] = strconv.Quote(field.name+": ") + " + " + e.inlineFieldPrintExpr(access, field.typ)
+	}
+	return `"(" + ` + strings.Join(parts, ` + ", " + `) + ` + ")"`
+}
+
+func (e *nativeEmitter) inlineFieldPrintExpr(access string, typ valueType) string {
+	if isInlineRecordType(typ) {
+		return e.inlinePrintExpr(access, typ)
+	}
+	switch typ {
+	case intType:
+		return "zhexrt.Str(" + access + ")"
+	case boolType:
+		return "zhexrt.BoolString(" + access + ")"
+	case stringType:
+		return "zhexrt.Quote(" + access + ")"
+	}
+	if elem, ok := setTypes(typ); ok {
+		show := map[valueType]string{intType: "zhexrt.SetStringInt", stringType: "zhexrt.SetStringString", boolType: "zhexrt.SetStringBool"}[elem]
+		if show != "" {
+			return show + "(" + access + ")"
+		}
+	}
+	return access
+}
+
 func binaryPrec(op string) int {
 	switch op {
 	case "or":
@@ -2104,6 +2331,16 @@ func (e *nativeEmitter) binary(x *expression) string {
 	}
 	switch x.text {
 	case "==", "!=":
+		if isInlineRecordType(x.left.typ) {
+			leftTemp, rightTemp := e.temp(), e.temp()
+			e.pre("%s := %s", leftTemp, left)
+			e.pre("%s := %s", rightTemp, right)
+			cmp := e.inlineEqualityExpr(leftTemp, rightTemp, x.left.typ)
+			if x.text == "!=" {
+				return "(!(" + cmp + "))"
+			}
+			return "(" + cmp + ")"
+		}
 		op := x.text
 		return fmt.Sprintf("(%s %s %s)", left, op, right)
 	case "<", "<=", ">", ">=":
@@ -2351,16 +2588,23 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 			body = defaultPre + fmt.Sprintf("return %s(%s)", name, strings.Join(callArgs, ", "))
 		}
 	} else {
+		// Builtin preambles (print over an inline record allocates a temp)
+		// reference the closure's hole parameters, so they belong inside
+		// the closure body, not in the enclosing function.
+		savedPre := e.fn.pre
+		e.fn.pre = &strings.Builder{}
 		call := e.builtinCall(x, callArgs)
+		builtinPre := e.fn.pre.String()
+		e.fn.pre = savedPre
 		if call == "" {
 			nativeFence(x.pos, x.text+" partials")
 		}
 		if isCheckedCollectionOperation(x.text) && !x.checkedCollection {
 			// the plain form of a checked operation: the closure hardens
 			// the failure
-			body = fmt.Sprintf("__r := %s\nif __r.Err != nil {\n	panic(__r.Err)\n}\nreturn __r.Value", call)
+			body = builtinPre + fmt.Sprintf("__r := %s\nif __r.Err != nil {\n	panic(__r.Err)\n}\nreturn __r.Value", call)
 		} else {
-			body = "return " + call
+			body = builtinPre + "return " + call
 		}
 	}
 	return fmt.Sprintf("func(%s) %s {\n%s\n}", strings.Join(paramTypes, ", "), e.goType(x.pos, result), body)
@@ -2460,6 +2704,11 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	// console and input
 	case "print":
 		need(1)
+		if isInlineRecordType(x.args[0].typ) {
+			temp := e.temp()
+			e.pre("%s := %s", temp, args[0])
+			return fmt.Sprintf("zhexrt.Print(%s, %s)", pos, e.inlinePrintExpr(temp, x.args[0].typ))
+		}
 		if x.args[0].typ == intType {
 			return fmt.Sprintf("zhexrt.PrintInt(%s, %s)", pos, args[0])
 		}

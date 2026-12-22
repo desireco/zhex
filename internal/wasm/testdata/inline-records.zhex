@@ -1,0 +1,69 @@
+word divmod(a, b)
+    (quotient: a / b, remainder: a % b)
+
+word size()
+    (rows: 24, cols: 80)
+
+word checked() -> Result<(cols: Int, rows: Int), Error>
+    ok((cols: 80, rows: 24))
+
+type Pair = record
+    size: (cols: Int, rows: Int)
+
+type Shape = choice
+    Rect(size: (w: Int, h: Int))
+    Empty
+
+let d = divmod(7, 2)
+print(d.quotient)
+print(d.remainder)
+let s = size()
+print(s)
+print(s.cols + s.rows)
+let (cols: w, rows: h) = s
+print(w - h)
+let nested = (inner: (s: "q", n: 1), b: true, a: "x")
+print(nested)
+print(nested.inner.s)
+print(nested == (a: "x", b: true, inner: (n: 1, s: "q")))
+print(nested != (a: "y", b: true, inner: (n: 1, s: "q")))
+let xs: List<(x: Int, y: Int)> = [(x: 1, y: 2), (x: 3, y: 4)]
+for p in xs
+    print(p.x + p.y)
+let m: Map<String, (a: Int, b: Int)> = {"k": (a: 5, b: 6)}
+match m["k"]
+    case Option.Some(v)
+        print(v.a + v.b)
+    case Option.None
+        print(0)
+let opt = Option.Some((a: 7, b: 8))
+match opt
+    case Option.Some(v)
+        print(v.a)
+    case Option.None
+        print(0)
+let r = checked() try
+print(r.cols)
+let pair = Pair(size: (cols: 2, rows: 3))
+print(pair.size.cols + pair.size.rows)
+let shape = Shape.Rect((w: 4, h: 5))
+match shape
+    case Shape.Rect(size)
+        print(size.w * size.h)
+    case Shape.Empty
+        print(0)
+let items = [1]
+let holder = (xs: items, n: 2)
+list.append(items, 2)
+print(list.length(holder.xs))
+word mark(n: Int) -> Int
+    print(n)
+    n
+let ordered = (b: mark(2), a: mark(1))
+print(ordered.a)
+let nested-ordered = (outer: (b: mark(4), a: mark(3)), z: mark(5))
+print(nested-ordered.outer.a + nested-ordered.z)
+let show = print _
+show((cols: 1, rows: 2))
+let show-nested = print _
+show-nested((inner: (b: 7, a: 6), z: 8))

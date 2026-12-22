@@ -18,7 +18,7 @@ An active iteration prevents mutation of the traversed collection. Mutate a diff
 `console.exit` requires a status from 0 through 255. Choose a portable exit status in that range.
 
 ## unhandled-result
-Handle or propagate each Result with `catch` or `try`. An immutable stored Result must be handled by the immediately following statement in the same block.
+Handle or propagate each Result with `catch` or `try`. An immutable stored Result must be handled by the immediately following statement in the same block. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
 
 ## error-no-cause
 `error.cause` was called for an Error without a cause. Check `error.has-cause` first or handle the Result.
@@ -49,6 +49,9 @@ A keyword appears where a name is required, or a declared name contains a dot. `
 
 ## unknown-type
 A type name is not one of `Int`, `Bool`, `String`, `Unit`, `Buffer`, or `File`. Check the spelling; there are no user-defined types yet.
+
+## inline-record-arity
+An inline named record type, literal, or destructuring pattern needs at least two fields. Write grouping `(x)` for values, or add a second named field such as `(cols: Int, rows: Int)`.
 
 ## expected-indent
 A construct needs an indented block on the following lines. Indent the body four spaces. Open `()`, `[]`, and `{}` delimiters can continue expressions across lines, but do not replace a required block body.
@@ -93,10 +96,10 @@ A `with` block's seed produces Unit, so no step can receive it. Give `with` a va
 A `with` step name resolved neither through the block's namespace nor as a word in scope. Spell the step as a qualified name, or define the word it names.
 
 ## unknown-name
-No binding or word has this name. The hint suggests the closest known one; if the name contains a hyphen, that hyphen is part of the name — subtraction is written `a - b` with spaces.
+No binding, word, or record field has this name. The hint suggests the closest known one; if the name contains a hyphen, that hyphen is part of the name — subtraction is written `a - b` with spaces.
 
 ## duplicate-name
-This name is already defined in the same scope. Choose a fresh name; shadowing is not allowed.
+This name is already defined in the same scope, or a field name appears more than once in an inline named record type, literal, or destructuring pattern. Choose a fresh name; shadowing is not allowed.
 The name of a module brought in by `use` counts as defined too: a constant cannot reuse it, because qualified lookups like `mod.word` would resolve the constant instead.
 
 ## duplicate-word
@@ -140,7 +143,7 @@ When the checker can trace the value to the word that produced it, the message s
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## compare-type
-Equality comparison needs matching `Int`, `Bool`, or `String` values. If one side is a `Result`, add postfix `try` to unwrap it.
+Equality comparison needs matching `Int`, `Bool`, or `String` values, or matching inline named records whose fields are all equality-capable. If one side is a `Result`, add postfix `try` to unwrap it.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## ordering-type
@@ -159,14 +162,14 @@ When the checker can trace the value to the word that produced it, the message s
 A word call passed the wrong number of arguments. The message states how many the word takes.
 
 ## argument-type
-An argument's type does not match the parameter. There are no implicit conversions; convert at the call site.
+An argument's type does not match the parameter, an inline named record literal or destructuring pattern has a missing or unknown field, or a codec does not support the value type. There are no implicit conversions; convert at the call site.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## unknown-word
 No word with this name exists. The hint suggests the closest known word; check the spelling or define it.
 
 ## print-type
-`print` accepts one `Int`, `String`, or `Bool` value. If it received a `Result`, add postfix `try` to unwrap it.
+`print` accepts one `Int`, `String`, `Bool`, or `Set` value, or an inline named record whose fields are all printable. If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## range-context
@@ -191,7 +194,7 @@ A `use` appears inside a word body or another block. `use` is a top-level statem
 An imported file contains top-level statements. Imported files declare words only; move the statements into the file you run — a zero-argument `word main` there is invoked as the entry point.
 
 ## private-use
-A word or record type beginning with an underscore is private to its module. Public declarations cannot expose a private record type. Make the declaration private or use a public type.
+A word, record, or inline named record field type beginning with an underscore is private to its module. Public declarations cannot expose a private record type, including inside inline named record fields. Make the declaration private or use a public type.
 
 ## integer-overflow
 An arithmetic result does not fit in a signed 128-bit integer. Overflow is an error in Zhex, not a wraparound; keep intermediate values in range.
@@ -423,7 +426,7 @@ A `const` initializer must be a compile-time pure expression: literals, operator
 
 ## const-type
 
-A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
 
 ## source-unreadable
 

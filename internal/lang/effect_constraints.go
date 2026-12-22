@@ -52,6 +52,14 @@ func collectHasPropagation(entries []*collectEntry) bool {
 	return false
 }
 func typeHasFunction(typ valueType) bool {
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if typeHasFunction(field.typ) {
+				return true
+			}
+		}
+		return false
+	}
 	base, args, ok := typeApplication(typ)
 	if !ok {
 		return false

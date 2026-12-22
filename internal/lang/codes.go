@@ -51,6 +51,7 @@ const (
 	CodeExpectedToken       Code = "expected-token"
 	CodeExpectedName        Code = "expected-name"
 	CodeUnknownType         Code = "unknown-type"
+	CodeInlineRecordArity   Code = "inline-record-arity"
 	CodeExpectedIndent      Code = "expected-indent"
 	CodeEmptyBlock          Code = "empty-block"
 	CodeNestingLimit        Code = "nesting-limit"
@@ -155,7 +156,7 @@ var diagnosticCodes = []Code{
 	CodeDateParse, CodeTimeParse, CodeDurationParse, CodeTemporalInvalid, CodeTemporalRange, CodeInstantParse, CodeTimezoneLoad,
 	CodeErrorNoCause, CodeExitStatus, CodeJSONSyntax, CodeJSONType, CodeJSONField, CodeJSONRange, CodeJSONDepth, CodeXMLSyntax, CodeXMLType, CodeXMLField, CodeXMLRange, CodeXMLDepth, CodeArrayRange, CodeArrayRank, CodeArrayShape, CodeListRange, CodeCollectionLimit, CodeCollectionIterating,
 	CodeSourceUTF8, CodeTabCharacter, CodeIndentation, CodeUnterminatedString, CodeUnclosedDelimiter, CodeStringEscape, CodeUnexpectedCharacter,
-	CodeExpectedToken, CodeExpectedName, CodeUnknownType, CodeExpectedIndent, CodeEmptyBlock, CodeNestingLimit,
+	CodeExpectedToken, CodeExpectedName, CodeUnknownType, CodeInlineRecordArity, CodeExpectedIndent, CodeEmptyBlock, CodeNestingLimit,
 	CodeLoopControl, CodeDeferLocation, CodeDeferResult, CodeIntegerLiteralRange, CodeIntegerLiteral, CodeExpectedExpression, CodeFlowStep, CodeFlowLocation,
 	CodeWithLocation, CodeWithSeed, CodeWithStep,
 	CodeUnknownName, CodeDuplicateName, CodeDuplicateWord, CodeWordResult, CodeImmutableName, CodeAssignmentType,

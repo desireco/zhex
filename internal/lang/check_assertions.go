@@ -20,6 +20,13 @@ func needsExpectedType(x *expression) bool {
 	switch x.kind {
 	case "list", "map":
 		return len(x.args) == 0
+	case "inline-record":
+		for _, arg := range x.args {
+			if needsExpectedType(arg) {
+				return true
+			}
+		}
+		return false
 	case "name":
 		return x.text == "none" || x.text == "Option.None"
 	case "call":
@@ -47,6 +54,14 @@ func (c *checker) checkComparable(pos position, span *expression, op string, typ
 	}
 	if isResult(typ) {
 		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("%s does not support Result type %s", op, typ), "handle the Result with try or catch before comparing", span)
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if err := c.checkComparable(pos, span, op, field.typ, seen); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if kind, inner, ok := collectionInner(typ); ok && (kind == "List" || kind == "Array") {
 		return c.checkComparable(pos, span, op, inner, seen)
@@ -208,6 +223,21 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 	}
 
+	if fields, ok := inlineRecordFields(typ); ok {
+		if a.record == nil || b.record == nil {
+			return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
+		}
+		for i, field := range fields {
+			fieldPath := "." + field.name
+			if path != "" {
+				fieldPath = path + "." + field.name
+			}
+			if eq, diff := deepDiff(a.record.fields[i], b.record.fields[i], field.typ, records, fieldPath); !eq {
+				return false, diff
+			}
+		}
+		return true, ""
+	}
 	if kind, inner, ok := collectionInner(typ); ok {
 		switch kind {
 		case "List":
@@ -422,6 +452,27 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 		return v.zone.String()
 	case zonedType:
 		return formatZoned(v.moment)
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		if v.record == nil {
+			return formatValue(v, typ)
+		}
+		var b strings.Builder
+		b.WriteByte('(')
+		for i, field := range fields {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			if b.Len() >= maxLen {
+				b.WriteString("...")
+				break
+			}
+			b.WriteString(field.name)
+			b.WriteString(": ")
+			b.WriteString(renderCheckValueFull(v.record.fields[i], field.typ, records, maxLen/2))
+		}
+		b.WriteByte(')')
+		return b.String()
 	}
 	if kind, inner, ok := collectionInner(typ); ok {
 		switch kind {

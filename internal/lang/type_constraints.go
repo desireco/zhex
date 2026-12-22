@@ -111,6 +111,27 @@ func constraintType(t *typeConstraint) (valueType, bool) {
 			memo[t] = rendered{text: t.name}
 			return t.name, true
 		}
+		if strings.HasPrefix(t.name, "@record:") {
+			names := strings.Split(strings.TrimPrefix(t.name, "@record:"), ",")
+			if len(names) != len(t.args) {
+				return "", false
+			}
+			parts := make([]string, len(t.args))
+			height := 0
+			for i, arg := range t.args {
+				text, ok := render(arg, depth+1)
+				if !ok {
+					return "", false
+				}
+				parts[i] = names[i] + ": " + text
+				if h := memo[arg.root()].height + 1; h > height {
+					height = h
+				}
+			}
+			text := "(" + strings.Join(parts, ", ") + ")"
+			memo[t] = rendered{text: text, height: height}
+			return text, true
+		}
 		args := make([]string, len(t.args))
 		size, height := len(t.name)+2, 0
 		for i, arg := range t.args {
