@@ -669,10 +669,10 @@ func TestNetRequestStreamSharesHandleAndCloses(t *testing.T) {
 		t.Fatal("net.request-stream must return the same handle")
 	}
 	NetCloseRequest(r)
-	if NetStreamClosed(s1) {
+	if !NetStreamClosed(s1) {
 		t.Fatal("close-request must close the stream")
 	}
-	if s := NetRequestStream(r); s != s1 || NetStreamClosed(s) {
+	if s := NetRequestStream(r); s != s1 || !NetStreamClosed(s) {
 		t.Fatal("stream handle after close must stay the closed handle")
 	}
 	// Idempotent close.
