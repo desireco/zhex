@@ -17,7 +17,14 @@ func (r *runtime) ensurePump() *zhexrt.LinePump {
 		r.pump = &pumpSlot{}
 	}
 	if r.pump.pump == nil {
-		r.pump.pump = zhexrt.NewLinePump(r.input)
+		// The process's own stdin gets the poll-driven pump so an abandoned
+		// cancelled read-line returns to idle beside raw key reads; a
+		// synthetic input keeps blocking reads.
+		if r.inputIsStdin && zhexrt.StdinPollSupported() {
+			r.pump.pump = zhexrt.NewStdinLinePump(r.input)
+		} else {
+			r.pump.pump = zhexrt.NewLinePump(r.input)
+		}
 	}
 	return r.pump.pump
 }

@@ -29,6 +29,16 @@ func (r *runtime) write(pos position, text string) error {
 	return nil
 }
 
+// boundaryError shapes a wordBoundary fence for the word's result type:
+// Result words keep the failure inside their own Result (catchable), while a
+// fenced plain Bool/Unit word is a hard runtime diagnostic.
+func boundaryError(x *expression, err error) (value, error) {
+	if isResult(x.typ) {
+		return value{result: &inputResult{err: err}}, nil
+	}
+	return value{}, err
+}
+
 // builtin dispatches the built-in words. The pure text/int words call the
 // zhexrt implementations the native target shares (the M3 extraction);
 // operations over dynamic values (collections, buffers, files) or with
@@ -36,7 +46,7 @@ func (r *runtime) write(pos position, text string) error {
 // gates.
 func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	if err := wordBoundary(x); err != nil {
-		return value{result: &inputResult{err: err}}, nil
+		return boundaryError(x, err)
 	}
 	switch x.text {
 	case "date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds":
@@ -53,6 +63,9 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: value{}}}, nil
 	case "instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration":
 		return temporalBuiltin(x, args)
+	case "terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty",
+		"terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size":
+		return r.terminalBuiltin(x, args)
 	case "json.decode":
 		return decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema), nil
 	case "json.encode":
@@ -925,6 +938,14 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{}, &ExitError{Status: 1}
 	case "console.err":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
+		return value{}, nil
+	case "console.write":
+		return value{}, r.write(x.pos, args[0].text)
+	case "console.err-write":
+		_, _ = io.WriteString(r.diagnostics, args[0].text)
+		if flusher, ok := r.diagnostics.(interface{ Flush() error }); ok {
+			_ = flusher.Flush()
+		}
 		return value{}, nil
 	case "console.exit":
 		status := args[0].number

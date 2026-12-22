@@ -230,7 +230,13 @@ Word recursion passed the runtime depth limit of 256. Rewrite the recursion as a
 An internal invariant failed: the checker approved something the evaluator cannot run. This is a bug in Zhex, not in your program — please report the program that triggered it.
 
 ## console-output
-Writing to the output stream failed. Check that the output is writable (closed pipes fail this way).
+Writing to the output stream failed — `print` and `console.write` both. Check that the output is writable (closed pipes fail this way).
+
+## terminal-raw
+A terminal operation failed: `terminal.enter-raw`, `terminal.leave-raw`, or `terminal.read-key`. The `reason` detail names which case, read it with `error.detail`: `not-a-tty` (standard input is not a terminal), `not-raw` (`terminal.read-key` requires raw mode; call `terminal.enter-raw` first), `invalid-argument` (a negative `read-key` timeout), `ioctl-failed` (the terminal syscall failed; the message carries the operating system's reason), or `other` (the platform has no terminal support). Check `terminal.stdin-is-tty()` before entering raw mode, pair `terminal.enter-raw() try` with `defer terminal.leave-raw()` (cooked mode is also restored automatically at program exit), and keep the timeout non-negative.
+
+## terminal-size
+`terminal.size` could not read the terminal's dimensions. The `reason` detail names which case, read it with `error.detail`: `not-a-tty` (none of standard output, standard error, and standard input is a terminal — size tries them in that order), `ioctl-failed` (the window-size query failed; the message carries the operating system's reason), or `other` (the platform has no terminal support). Check `terminal.stdout-is-tty()` (or the stderr/stdin words) before querying, or handle the Result and fall back to default dimensions.
 
 ## console-input
 Reading a line from the input stream failed, usually because the input ended. The `reason` detail is `end-of-file` when the input ended (Ctrl-D or piped EOF; an empty line is a success, not this error) and `read-failed` for a read failure; read it with `error.detail` to tell them apart. The failure propagates through `try` and exits the program; check that input is available.

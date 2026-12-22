@@ -120,6 +120,10 @@ func Do(status int) { panic(&Exit{Status: status}) }
 // and stops signal handling before rendering or exiting, and lets Go defers
 // (Zhex defer) run during normal returns and panic unwinding.
 func Run(entry func() *Error) {
+	// The terminal safety net: restore cooked mode on every exit path —
+	// normal return, recovered panic — and, before the os.Exit calls below,
+	// explicitly (Go defers do not run past os.Exit).
+	defer RestoreTerminalBestEffort()
 	var stop func()
 	if signalsSupported {
 		cancel := NewCancel()
@@ -151,9 +155,11 @@ func Run(entry func() *Error) {
 		stdinPump.Close()
 	}
 	if exit != nil {
+		RestoreTerminalBestEffort()
 		os.Exit(exit.Status)
 	}
 	if result != nil {
+		RestoreTerminalBestEffort()
 		fmt.Fprintln(os.Stderr, result.render())
 		os.Exit(1)
 	}

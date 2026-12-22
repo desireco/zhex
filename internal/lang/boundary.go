@@ -2,29 +2,40 @@ package lang
 
 // engineBoundaryWords names the host words the browser engine build cannot
 // honor: every filesystem word, console.arg, env.load (itself a file read),
-// and duration.sleep (#334 — Go's timer would block the synchronous worker
-// and the browser has no OS signals to interrupt it). The pure lexical path
+// engineBoundaryWords names the host words the browser engine build cannot
+// honor: every filesystem word, console.arg, env.load (itself a file read),
+// duration.sleep (#334 — Go's timer would block the synchronous worker and
+// the browser has no OS signals to interrupt it), and the terminal.*
+// vocabulary (#338 — a browser tab owns no tty). The pure lexical path
 // words (file.join, file.base, file.extension, file.directory-of), read-line
-// against the supplied stdin, console.args-count (always 0), env.get (always
-// Option.None), and the pure duration words keep working there. Only the
-// js build consults this set — boundary_js.go wires it, boundary_other.go
-// keeps every other build unfenced.
+// against the supplied stdin, console.write and console.err-write against
+// the engine's output streams, console.args-count (always 0), env.get
+// (always Option.None), and the pure duration words keep working there.
+// Only the js build consults this set — boundary_js.go wires it,
+// boundary_other.go keeps every other build unfenced.
 var engineBoundaryWords = map[string]bool{
-	"file.read":          true,
-	"file.open":          true,
-	"file.write":         true,
-	"file.write-bytes":   true,
-	"file.list":          true,
-	"file.exists":        true,
-	"file.size":          true,
-	"file.free-space":    true,
-	"file.make-folder":   true,
-	"file.delete":        true,
-	"file.delete-folder": true,
-	"file.move":          true,
-	"console.arg":        true,
-	"env.load":           true,
-	"duration.sleep":     true,
+	"file.read":              true,
+	"file.open":              true,
+	"file.write":             true,
+	"file.write-bytes":       true,
+	"file.list":              true,
+	"file.exists":            true,
+	"file.size":              true,
+	"file.free-space":        true,
+	"file.make-folder":       true,
+	"file.delete":            true,
+	"file.delete-folder":     true,
+	"file.move":              true,
+	"console.arg":            true,
+	"env.load":               true,
+	"duration.sleep":         true,
+	"terminal.stdin-is-tty":  true,
+	"terminal.stdout-is-tty": true,
+	"terminal.stderr-is-tty": true,
+	"terminal.enter-raw":     true,
+	"terminal.leave-raw":     true,
+	"terminal.read-key":      true,
+	"terminal.size":          true,
 }
 
 // engineBoundary is the coded capability fence shared by the js build's word

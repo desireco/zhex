@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"zhex/internal/zhexrt"
 )
 
 // doctestPrefix marks a doc line as a doctest input: the text after it is the
@@ -152,6 +154,9 @@ func runDoctest(c *checker, w *word, t doctest, input *bufio.Reader, output io.W
 	// A doctest's contract is its echo: like the output the caller discards,
 	// the diagnostics channel console.err and console.fail write to is
 	// discarded, and never left nil (a nil writer panicked on both words).
+	// A doctest that entered raw mode restores cooked mode at the end of the
+	// run, normal or error.
+	defer zhexrt.RestoreTerminalBestEffort()
 	r := runtime{input: input, output: output, diagnostics: io.Discard, records: c.types.all}
 	v, err := r.block(dp.body, make(frame))
 	err = r.drainDefers(0, err)

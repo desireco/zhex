@@ -2947,6 +2947,36 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "console.err":
 		need(1)
 		return fmt.Sprintf("zhexrt.ConsoleErr(%s)", args[0])
+	case "console.write":
+		need(1)
+		return fmt.Sprintf("zhexrt.ConsoleWrite(%s, %s)", pos, args[0])
+	case "console.err-write":
+		need(1)
+		return fmt.Sprintf("zhexrt.ConsoleErrWrite(%s)", args[0])
+	case "terminal.stdin-is-tty":
+		return "zhexrt.StdinIsTTY()"
+	case "terminal.stdout-is-tty":
+		return "zhexrt.StdoutIsTTY()"
+	case "terminal.stderr-is-tty":
+		return "zhexrt.StderrIsTTY()"
+	case "terminal.enter-raw":
+		return fmt.Sprintf("zhexrt.TerminalEnterRaw(%s)", pos)
+	case "terminal.leave-raw":
+		return fmt.Sprintf("zhexrt.TerminalLeaveRaw(%s)", pos)
+	case "terminal.read-key":
+		timeout := "zhexrt.I64(0)" // the omitted timeout default: poll
+		if len(args) > 0 {
+			timeout = args[0]
+		}
+		return fmt.Sprintf("zhexrt.TerminalReadKeyActive(%s, %s)", pos, timeout)
+	case "terminal.size":
+		inner, ok := resultInner(x.typ)
+		if !ok {
+			nativeFence(x.pos, x.text)
+		}
+		structName := e.inlineStructName(inner)
+		names := e.inlineRecordFieldNames(inner)
+		return fmt.Sprintf("zhexrt.MapResult(zhexrt.TerminalSize(%s), func(v zhexrt.TerminalSizeValue) *%s { return &%s{%s: v.Cols, %s: v.Rows} })", pos, structName, structName, names[0], names[1])
 	case "env.get":
 		need(1)
 		return fmt.Sprintf("zhexrt.EnvGet(%s)", args[0])

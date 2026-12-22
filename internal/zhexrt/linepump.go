@@ -2,9 +2,12 @@ package zhexrt
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
+	"strings"
 	"sync"
+	"time"
 )
 
 // ErrPumpClosed is returned by ReadLine when the pump has been closed.
@@ -15,42 +18,64 @@ var ErrPumpClosed = errors.New("zhexrt: line pump closed")
 // prompt with Ctrl-C.
 var ErrInputCancelled = errors.New("zhexrt: input cancelled")
 
-type lineResult struct {
+type pumpResult struct {
 	line string
+	b    byte
+	ok   bool
 	err  error
 }
 
-type lineRequest struct {
-	ch        chan lineResult
+type pumpRequest struct {
+	ch        chan pumpResult
 	abandoned bool // protected by LinePump.mu
+	isByte    bool
+	deadline  time.Time // byte requests only
 }
 
 // LinePump is the sole reader of one input stream. Each ReadLine hands the
 // worker a request and selects between its result and the cancellation wait
-// channel; an abandoned read is never raced by a second reader. When an
-// abandoned read eventually completes, its line is kept in FIFO order and
-// delivered to the next live request, so no input is lost across turns.
+// channel; an abandoned read is never raced by a second reader. Bytes read
+// ahead of a request stay in the pump's stream buffer, so an abandoned
+// read-line's line — or a raw key read's bytes — is delivered to the next
+// live request in stream order.
+//
+// A pump built over the pollable standard input (NewStdinLinePump) waits for
+// the descriptor between reads, so an abandoned cancelled read-line returns
+// to idle instead of blocking inside a line read; a pump over a synthetic
+// reader keeps the blocking ReadString path.
 type LinePump struct {
 	reader    *bufio.Reader
+	fd        int // pollable descriptor, or -1 for blocking reads
 	mu        sync.Mutex
-	queue     []*lineRequest
+	queue     []*pumpRequest
+	buf       []byte
+	readErr   error
 	wake      chan struct{}
-	pending   []lineResult
 	startOnce sync.Once
 	closeOnce sync.Once
 	closeCh   chan struct{}
 	done      chan struct{}
 }
 
-// NewLinePump wraps r as a single-reader line pump. An already buffered reader
-// is shared directly so no input is prefetched away from its owner.
-func NewLinePump(r io.Reader) *LinePump {
+// NewLinePump wraps r as a single-reader line pump. An already buffered
+// reader is shared directly so no input is prefetched away from its owner.
+func NewLinePump(r io.Reader) *LinePump { return newLinePump(r, -1) }
+
+// NewStdinLinePump wraps the shared standard-input reader with poll-driven
+// reads, so an abandoned read-line and a raw key read share one owner.
+func NewStdinLinePump(r io.Reader) *LinePump { return newLinePump(r, terminalStdinFD) }
+
+func newLinePump(r io.Reader, fd int) *LinePump {
 	reader, ok := r.(*bufio.Reader)
 	if !ok {
 		reader = bufio.NewReader(r)
 	}
+	if fd >= 0 && !stdinPollSupported() {
+		fd = -1
+	}
 	return &LinePump{
 		reader:  reader,
+		fd:      fd,
 		wake:    make(chan struct{}, 1),
 		closeCh: make(chan struct{}),
 		done:    make(chan struct{}),
@@ -80,14 +105,8 @@ func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled b
 		return "", nil, true
 	}
 	p.startOnce.Do(func() { go p.run() })
-	req := &lineRequest{ch: make(chan lineResult, 1)}
-	p.mu.Lock()
-	p.queue = append(p.queue, req)
-	p.mu.Unlock()
-	select {
-	case p.wake <- struct{}{}:
-	default:
-	}
+	req := &pumpRequest{ch: make(chan pumpResult, 1)}
+	p.enqueue(req)
 	var wait <-chan struct{}
 	if cancel != nil {
 		wait = cancel.Wait()
@@ -104,19 +123,82 @@ func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled b
 	}
 }
 
+// ReadByteTimeout waits up to timeout for one byte from the stream. ok=false
+// reports the timeout with no byte ready; a closed pump reports
+// ErrPumpClosed.
+func (p *LinePump) ReadByteTimeout(timeout time.Duration) (byte, bool, error) {
+	select {
+	case <-p.closeCh:
+		return 0, false, ErrPumpClosed
+	default:
+	}
+	p.startOnce.Do(func() { go p.run() })
+	req := &pumpRequest{ch: make(chan pumpResult, 1), isByte: true, deadline: time.Now().Add(timeout)}
+	p.enqueue(req)
+	select {
+	case res := <-req.ch:
+		return res.b, res.ok, res.err
+	case <-p.closeCh:
+		p.abandon(req)
+		return 0, false, ErrPumpClosed
+	}
+}
+
+func (p *LinePump) enqueue(req *pumpRequest) {
+	p.mu.Lock()
+	p.queue = append(p.queue, req)
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
 // abandon marks a request abandoned. Holding p.mu across marking and draining
-// req.ch prevents a race with deliver; any already-delivered result is
-// prepended to the FIFO pending queue so stream order is preserved.
-func (p *LinePump) abandon(req *lineRequest) {
+// req.ch prevents a race with deliver; any already-delivered result is put
+// back at the front of the stream buffer so stream order is preserved.
+func (p *LinePump) abandon(req *pumpRequest) {
 	p.mu.Lock()
 	req.abandoned = true
 	select {
 	case res := <-req.ch:
-		p.pending = append([]lineResult{res}, p.pending...)
+		p.requeueLocked(req.isByte, res)
 	default:
 	}
 	p.mu.Unlock()
 }
+
+// requeueLocked prepends a delivered result's bytes to the stream buffer.
+func (p *LinePump) requeueLocked(isByte bool, res pumpResult) {
+	if isByte {
+		if res.ok {
+			p.buf = append([]byte{res.b}, p.buf...)
+		}
+		return
+	}
+	if res.line != "" {
+		p.buf = append([]byte(res.line), p.buf...)
+	}
+	if res.err != nil && !strings.HasSuffix(res.line, "\n") {
+		p.readErr = res.err
+	}
+}
+
+// deliver hands a result to a live request, or returns it to the stream
+// buffer when the request was abandoned while its read was in flight.
+func (p *LinePump) deliver(req *pumpRequest, res pumpResult) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if req.abandoned {
+		p.requeueLocked(req.isByte, res)
+		return
+	}
+	req.ch <- res
+}
+
+// pumpPollSlice bounds each idle wait of a polling pump so Close and an
+// abandoned read are observed promptly.
+const pumpPollSlice = 50 * time.Millisecond
 
 func (p *LinePump) run() {
 	defer close(p.done)
@@ -133,7 +215,7 @@ func (p *LinePump) run() {
 			default:
 			}
 			p.mu.Lock()
-			var req *lineRequest
+			var req *pumpRequest
 			for len(p.queue) > 0 {
 				cand := p.queue[0]
 				p.queue = p.queue[1:]
@@ -142,32 +224,100 @@ func (p *LinePump) run() {
 					break
 				}
 			}
+			p.mu.Unlock()
 			if req == nil {
-				p.mu.Unlock()
 				break
 			}
-			if len(p.pending) > 0 {
-				res := p.pending[0]
-				p.pending = p.pending[1:]
-				req.ch <- res
-				p.mu.Unlock()
-				continue
-			}
-			p.mu.Unlock()
-			line, err := p.reader.ReadString('\n')
-			p.deliver(req, lineResult{line: line, err: err})
+			p.serve(req)
 		}
 	}
 }
 
-// deliver hands a result to a live request, or appends it to the pending queue
-// when the request was abandoned while its read was in flight.
-func (p *LinePump) deliver(req *lineRequest, res lineResult) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if req.abandoned {
-		p.pending = append(p.pending, res)
-		return
+// serve drives one request until it is satisfied, abandoned, or closed.
+func (p *LinePump) serve(req *pumpRequest) {
+	for {
+		select {
+		case <-p.closeCh:
+			return
+		default:
+		}
+		p.mu.Lock()
+		if req.abandoned {
+			p.mu.Unlock()
+			return
+		}
+		if res, done := p.serveLocked(req); done {
+			p.mu.Unlock()
+			p.deliver(req, res)
+			return
+		}
+		if p.fd < 0 {
+			if req.isByte {
+				p.mu.Unlock()
+				p.deliver(req, pumpResult{ok: false})
+				return
+			}
+			p.mu.Unlock()
+			line, err := p.reader.ReadString('\n')
+			p.deliver(req, pumpResult{line: line, err: err})
+			return
+		}
+		p.mu.Unlock()
+		timeout := pumpPollSlice
+		if req.isByte {
+			remaining := time.Until(req.deadline)
+			if remaining < 0 {
+				remaining = 0
+			}
+			if remaining < timeout {
+				timeout = remaining
+			}
+		}
+		if p.reader.Buffered() > 0 || waitReadable(p.fd, timeout) {
+			p.readMore()
+		}
 	}
-	req.ch <- res
+}
+
+// serveLocked reports whether the stream buffer can satisfy req now.
+func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
+	if req.isByte {
+		if len(p.buf) > 0 {
+			b := p.buf[0]
+			p.buf = p.buf[1:]
+			return pumpResult{b: b, ok: true}, true
+		}
+		if p.readErr != nil {
+			return pumpResult{err: p.readErr}, true
+		}
+		if !time.Now().Before(req.deadline) {
+			return pumpResult{ok: false}, true
+		}
+		return pumpResult{}, false
+	}
+	if idx := bytes.IndexByte(p.buf, '\n'); idx >= 0 {
+		line := string(p.buf[:idx+1])
+		p.buf = p.buf[idx+1:]
+		return pumpResult{line: line}, true
+	}
+	if p.readErr != nil {
+		line := string(p.buf)
+		p.buf = nil
+		return pumpResult{line: line, err: p.readErr}, true
+	}
+	return pumpResult{}, false
+}
+
+// readMore reads one chunk from the shared reader into the stream buffer.
+func (p *LinePump) readMore() {
+	chunk := make([]byte, 512)
+	n, err := p.reader.Read(chunk)
+	p.mu.Lock()
+	if n > 0 {
+		p.buf = append(p.buf, chunk[:n]...)
+	}
+	if err != nil {
+		p.readErr = err
+	}
+	p.mu.Unlock()
 }

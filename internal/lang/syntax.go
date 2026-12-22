@@ -202,15 +202,17 @@ const (
 	bytesStringResultType    valueType = "Result<String, Error>"
 	intParseResultType       valueType = "Result<Int, Error>"
 	// inputResult is the runtime repr for every Result, whatever its error type.
-	stringBufferResultType   valueType = "Result<String, Error>"
-	unitBufferResultType     valueType = "Result<Unit, Error>"
-	bufferBufferResultType   valueType = "Result<Buffer, Error>"
-	stringFileResultType     valueType = "Result<String, Error>"
-	unitFileResultType       valueType = "Result<Unit, Error>"
-	fileResultType           valueType = "Result<File, Error>"
-	boolFileResultType       valueType = "Result<Bool, Error>"
-	intFileResultType        valueType = "Result<Int, Error>"
-	stringListFileResultType valueType = "Result<List<String>, Error>"
+	stringBufferResultType    valueType = "Result<String, Error>"
+	unitBufferResultType      valueType = "Result<Unit, Error>"
+	bufferBufferResultType    valueType = "Result<Buffer, Error>"
+	stringFileResultType      valueType = "Result<String, Error>"
+	unitFileResultType        valueType = "Result<Unit, Error>"
+	fileResultType            valueType = "Result<File, Error>"
+	boolFileResultType        valueType = "Result<Bool, Error>"
+	intFileResultType         valueType = "Result<Int, Error>"
+	stringListFileResultType  valueType = "Result<List<String>, Error>"
+	terminalReadKeyResultType valueType = "Result<Option<String>, Error>"
+	terminalSizeResultType    valueType = "Result<(cols: Int, rows: Int), Error>"
 )
 
 type binding struct {

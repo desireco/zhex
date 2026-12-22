@@ -81,7 +81,8 @@ var hostWords = []string{
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move",
-	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err",
+	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
+	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
 	"env.get", "env.load",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
@@ -104,6 +105,7 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"check.not-equal":    {arity: 3, values: []value{{text: ""}}},
 	"check.true":         {arity: 2, values: []value{{text: ""}}},
 	"check.false":        {arity: 2, values: []value{{text: ""}}},
+	"terminal.read-key":  {arity: 1, values: []value{{number: zhexrt.I64(0)}}},
 }
 
 type builtinDefault struct {
@@ -221,7 +223,7 @@ func (m *module) key() string {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
@@ -3226,6 +3228,20 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "console.err":
 			params = []valueType{stringType}
 			result = unitType
+		case "console.write", "console.err-write":
+			params = []valueType{stringType}
+			result = unitType
+		case "terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty":
+			result = boolType
+		case "terminal.enter-raw":
+			result = valueTypeResultUnitError
+		case "terminal.leave-raw":
+			result = unitType
+		case "terminal.read-key":
+			params = []valueType{intType}
+			result = terminalReadKeyResultType
+		case "terminal.size":
+			result = terminalSizeResultType
 		case "console.arg":
 			params = []valueType{intType}
 			result = stringResultType

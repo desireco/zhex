@@ -2823,7 +2823,7 @@ func watThunkableBuiltin(text string) bool {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
 		"text.upper", "text.lower", "text.trim", "text.split", "text.join", "text.replace",
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
-		"text.to-int", "int.to-string", "print", "list.slice",
+		"text.to-int", "int.to-string", "print", "console.write", "list.slice",
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
 		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
 		"file.write-bytes",
@@ -2910,6 +2910,8 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watBytesToUTF8Lossy)
 	case "print":
 		e.printCore(x, true)
+	case "console.write":
+		e.line("call " + watPrintStr)
 	case "file.close":
 		e.line("call " + watFileClose)
 	case "file.write":
@@ -3041,6 +3043,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 	switch x.text {
 	case "print":
 		e.printCall(x)
+	case "console.write":
+		// Raw stdout text: the existing print staging without the newline.
+		e.expr(x.args[0])
+		e.line("call " + watPrintStr)
 	case "int.to-string":
 		e.expr(x.args[0])
 		e.line("call " + watIntToString)

@@ -55,6 +55,8 @@ func InstallSignals(c *Cancel) func() {
 }
 
 func forceExit(sig os.Signal) {
+	// Best-effort cooked mode before the default signal disposition returns.
+	RestoreTerminalBestEffort()
 	s, ok := sig.(syscall.Signal)
 	if !ok {
 		s = syscall.SIGINT
