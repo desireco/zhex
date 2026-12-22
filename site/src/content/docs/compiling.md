@@ -47,7 +47,7 @@ When the Go toolchain is installed, `zhex compile` builds the binary itself with
 go is not installed; the program source is in examples/collatz — build it with: (cd examples/collatz && go build)
 ```
 
-Native binaries keep the interpreter's full signed 128-bit integers — there is no 64-bit limit and no fencing of wide values.
+Native binaries keep the interpreter's full signed 128-bit integers — there is no 64-bit limit and no fencing of wide values. They also carry the same cooperative cancellation runtime as the interpreter: `zhexrt.Run` installs SIGINT/SIGTERM handling before the entry and stops it before rendering a diagnostic or exiting through `console.exit`/`console.fail`; a first signal marks cancellation pending so an interruptible `read-line` fails with the cataloged `cancelled` error, consuming it resets the flag for the next turn, and a second signal while still pending force-exits with default signal behavior (on Windows only Ctrl-C is delivered, and a second Ctrl-C exits with status 130).
 
 The native compiler covers a different subset than WebAssembly: it has console arguments and exits, `error.*` inspection, word parameter and record field defaults, and the full temporal family — all 24 temporal words and six temporal types, with named-zone data linked only when `timezone.load` is called — while it fences recursive word defaults, generic choices, typed `json.decode` and `xml.decode` (the `Json` tree words `json.parse` and `json.encode` compile), `file.free-space`, `error.set-reporter`, constructor partials, checked indexed writes, and callbacks that can fail — each with the same `not-available-in-build` diagnostic naming the construct.
 
@@ -87,7 +87,7 @@ hint: this construct is not compiled by zhex compile yet; run it with zhex run i
 
 Run such a program with `zhex run`, or rewrite it with constructs the build supports. The code is listed in the [error catalog](../errors.html#not-available-in-build).
 
-A runtime failure inside a compiled WebAssembly program reports as one plain line — `runtime error: division or remainder by zero`, for example — with no file, line, caret, or learn link, because the artifact does not carry the source position. `zhex run` and the native target show the full diagnostic with its position.
+A runtime failure inside a compiled WebAssembly program reports as one plain line — `runtime error: division or remainder by zero`, for example — with no file, line, caret, or learn link, because the artifact does not carry the source position. `zhex run` and the native target show the full diagnostic with its position. WebAssembly targets have no OS signal API: browser and WASI builds install no cancellation handler, `read-line` stays blocking there, and no cancellation word or `not-available-in-build` fence exists — the browser playground's Stop ends the Worker, and under WASI the host terminates the process on Ctrl-C.
 
 Compiled programs are held to the interpreter: the repository's test suite compiles the examples corpus for WebAssembly and for the native target, and requires the same output, byte for byte, and the same exit status as `zhex run`.
 
