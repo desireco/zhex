@@ -472,8 +472,8 @@ func TestSessionUseStd(t *testing.T) {
 
 func TestStdModuleInventory(t *testing.T) {
 	names := StdModuleNames()
-	if !slices.Equal(names, []string{"jsonrpc", "math"}) {
-		t.Fatalf("StdModuleNames() = %q, want [jsonrpc math]", names)
+	if !slices.Equal(names, []string{"jsonrpc", "math", "process"}) {
+		t.Fatalf("StdModuleNames() = %q, want [jsonrpc math process]", names)
 	}
 	for _, name := range names {
 		ms, ok := StdModule(name)
