@@ -144,7 +144,7 @@ func TestNativeMissingGoWritesSources(t *testing.T) {
 	if !strings.Contains(message.String(), "go build") || !strings.Contains(message.String(), outDir) {
 		t.Fatalf("instruction does not name the build: %q", message.String())
 	}
-	for _, name := range []string{filepath.Join(outDir, "main.go"), filepath.Join(outDir, "go.mod"), filepath.Join(outDir, "zhexrt", "int.go")} {
+	for _, name := range []string{filepath.Join(outDir, "main.go"), filepath.Join(outDir, "go.mod"), filepath.Join(outDir, "zhexrt", "int.go"), filepath.Join(outDir, "zhexrt", "cancel.go"), filepath.Join(outDir, "zhexrt", "linepump.go"), filepath.Join(outDir, "zhexrt", "signal_unix.go")} {
 		if _, statErr := os.Stat(name); statErr != nil {
 			t.Fatalf("%s missing: %v", name, statErr)
 		}
