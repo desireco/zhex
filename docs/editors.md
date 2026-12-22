@@ -193,3 +193,5 @@ The editor workflow (`.github/workflows/editors.yml`) runs a credential-free `dr
 The VS Code packaging tools pin a patched `minimatch` version through an npm override. Remove that override when `@vscode/vsce` directly uses a fixed release. Development dependencies are excluded from the VSIX; the MIT `LICENSE` is included.
 
 The implementation follows the official [Vim/Neovim runtime](https://neovim.io/doc/user/syntax/), [VS Code TextMate](https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide), and [Zed language extension](https://zed.dev/docs/extensions/languages) mechanisms.
+
+The Tree-sitter grammar parses inline named record types and literals plus `let` destructuring patterns; the highlight queries mark inline record field names and destructuring fields/bindings, the corpus and shared highlight fixture cover them, and the Zed grammar pin moves to the grammar commit.

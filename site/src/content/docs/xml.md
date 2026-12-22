@@ -57,7 +57,7 @@ XML supports `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, and 
 
 Namespaces are not supported in v1: namespace-prefixed names and a default `xmlns` (which qualifies its elements) are rejected rather than silently flattened. DTD and entity declarations are rejected at parse; the five predefined entities (`&amp;` `&lt;` `&gt;` `&quot;` `&apos;`) and numeric character references decode, and nothing is ever fetched from the network. Nesting is limited to 256 levels and a document to 1,000,000 elements.
 
-Unsupported types — `Unit`, Results, buffers, files, arrays, choices other than `Option`, maps with non-string keys — are rejected by the checker before execution. There is no XML encoding in v1.
+Unsupported types — `Unit`, Results, buffers, files, arrays, choices other than `Option`, inline named records (at any nesting depth), maps with non-string keys — are rejected by the checker before execution. There is no XML encoding in v1.
 
 ## Errors
 

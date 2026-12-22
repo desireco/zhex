@@ -292,3 +292,8 @@ flow "42"
 The body infers success type `Int`; because parsing can fail, `parse` is displayed to callers as `Result<Int, Error>`. The flow trims the input, parses it, then prints the successful integer. A bare `parse` step is rejected because it would discard a possible failure. See [results and error handling](results.html) for inferred return types and effects, explicit `Result` signatures, propagation, and recovery.
 
 See [modules](modules.html) for qualified word calls and [control flow](control-flow.html) for using flows inside loops.
+
+
+## Inline named record signatures and destructuring
+
+Words may declare and infer inline named record parameters and results — `word divmod(a: Int, b: Int) -> (quotient: Int, remainder: Int)` or an omitted annotation whose body returns `(quotient: a / b, remainder: a % b)`. `words`, `zhex doc`, and LSP hover render the full canonical signature, e.g. `divmod(a: Int, b: Int) -> (quotient: Int, remainder: Int)` (fields sorted lexicographically, so source order is normalized). Partial application and function types work with inline records, such as `let f: ((cols: Int, rows: Int)) -> Int = area(_)`. A word body or block can destructure a returned inline record with `let (cols, rows) = divmod(7, 2)` or rename fields `let (quotient: q, remainder: r) = ...`; bindings are immutable and match by field name, not position. Unknown fields get did-you-mean hints from the record's field names.
