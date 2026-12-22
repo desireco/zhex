@@ -286,6 +286,34 @@ word work() -> Unit
 work()
 `, "")
 	})
+	t.Run("word-default-eager-timing", func(t *testing.T) {
+		diffCase(t, "defer-word-default-timing", `word stamp() -> String
+    print("stamp")
+    "> "
+
+word note(s: String, prefix: String = stamp()) -> Unit
+    print(prefix + s)
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+`, "")
+	})
+	t.Run("runtime-trap-in-body-runs-cleanup", func(t *testing.T) {
+		diffCase(t, "defer-trap-in-body", `word cleanup() -> Unit
+    print("cleanup")
+
+word work() -> Unit
+    defer cleanup()
+    print("body")
+    let n = 1 / 0
+    print(int.to-string(n))
+
+work()
+`, "")
+	})
 	t.Run("top-level-try-failure", func(t *testing.T) {
 		diffCase(t, "defer-top-try", `word note(s: String) -> Unit
     print(s)

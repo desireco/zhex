@@ -173,6 +173,27 @@ work()
 	}
 }
 
+func TestDeferWordDefaultEvaluatesEagerly(t *testing.T) {
+	src := `word stamp() -> String
+    print("stamp")
+    "> "
+
+word note(s: String, prefix: String = stamp()) -> Unit
+    print(prefix + s)
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+`
+	got, err := runDefer(t, src)
+	want := "stamp\nbody\n> bye\n"
+	if err != nil || got != want {
+		t.Errorf("output %q, error %v; want %q", got, err, want)
+	}
+}
+
 func TestDeferUnreachedBranchDefersNothing(t *testing.T) {
 	src := `word cleanup(label: String) -> Unit
     print(label)
@@ -579,6 +600,31 @@ mixed()
 	want := "first:caught\nfirst:direct\nfirst:snap\n"
 	if err != nil || got != want {
 		t.Errorf("output %q, error %v; want %q", got, err, want)
+	}
+}
+
+func TestDeferRuntimeFailureInBodyRunsCleanup(t *testing.T) {
+	src := `word cleanup() -> Unit
+    print("cleanup")
+
+word work() -> Unit
+    defer cleanup()
+    print("body")
+    let n = 1 / 0
+    print(int.to-string(n))
+
+work()
+`
+	got, err := runDefer(t, src)
+	if err == nil {
+		t.Fatal("no diagnostic; want division-zero")
+	}
+	report, ok := Report(err)
+	if !ok || !strings.Contains(report, `"code":"division-zero"`) {
+		t.Fatalf("error %v; want division-zero", err)
+	}
+	if want := "body\ncleanup\n"; got != want {
+		t.Errorf("output %q, want %q", got, want)
 	}
 }
 

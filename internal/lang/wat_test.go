@@ -2405,6 +2405,93 @@ word work() -> Unit
 	}
 }
 
+// TestWatDeferLazyFrame pins the lazy defer-frame allocation (#348): a
+// hasDefer word only declares the nullable frame local at entry and calls
+// $zhex_defer_frame_new on its first executed defer, while $zhex_defer_run
+// accepts a null frame as a no-op. The end-to-end run exercises untaken
+// branches and zero-iteration loops called many times plus more than four
+// defers (amortized growth past the floor).
+func TestWatDeferLazyFrame(t *testing.T) {
+	wat := watOf(t, `
+word note(s: String) -> Unit
+    print(s)
+
+word quiet(flag: Bool) -> Unit
+    if flag
+        defer note("then")
+
+word skip() -> Unit
+    for i in range(0, 0)
+        defer note(int.to-string(i))
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+quiet(false)
+skip()
+`)
+	if !strings.Contains(wat, "(func $zhex_defer_run (param $f (ref null $zhex_defer_frame))") {
+		t.Errorf("$zhex_defer_run must accept a nullable frame:\n%s", wat)
+	}
+	if !strings.Contains(wat, "(if (ref.is_null (local.get $f))") {
+		t.Errorf("$zhex_defer_run must null-check the frame:\n%s", wat)
+	}
+	quiet := wat[strings.Index(wat, "(func $zw_quiet"):]
+	if end := strings.Index(quiet, "\n(func "); end >= 0 {
+		quiet = quiet[:end]
+	}
+	alloc := strings.Index(quiet, "call $zhex_defer_frame_new")
+	if alloc < 0 {
+		t.Fatalf("the defer site must allocate the frame:\n%s", quiet)
+	}
+	if branch := strings.Index(quiet, "if"); branch < 0 || alloc < branch {
+		t.Errorf("the frame allocation must sit inside the defer path, not the word entry:\n%s", quiet)
+	}
+	work := wat[strings.Index(wat, "(func $zw_work"):]
+	if end := strings.Index(work, "\n(func "); end >= 0 {
+		work = work[:end]
+	}
+	if alloc := strings.Index(work, "call $zhex_defer_frame_new"); alloc < 0 || alloc < strings.Index(work, "block $zhex_ret") {
+		t.Errorf("work's allocation must sit at its defer statement, after entry:\n%s", work)
+	}
+	source := `
+word note(s: String) -> Unit
+    print(s)
+
+word quiet(flag: Bool) -> Unit
+    if flag
+        defer note("then")
+
+word skip() -> Unit
+    for i in range(0, 0)
+        defer note(int.to-string(i))
+
+word spin() -> Unit
+    for i in range(0, 100)
+        quiet(false)
+        skip()
+    print("spin")
+
+spin()
+
+word many() -> Unit
+    defer note("a")
+    defer note("b")
+    defer note("c")
+    defer note("d")
+    defer note("e")
+    defer note("f")
+    print("many")
+
+many()
+`
+	if got, want := assembleAndRun(t, watOf(t, source)), "spin\nmany\nf\ne\nd\nc\nb\na\n"; got != want {
+		t.Errorf("lazy/growth run output %q, want %q", got, want)
+	}
+}
+
 // TestWatDeferTopLevelTryFailureDrains pins the top-level exit (#348): the
 // $zhex_main frame drains before the unhandled-failure trap stages its
 // message.
@@ -2435,12 +2522,19 @@ print(int.to-string(n))
 // TestWatDeferBuiltinFence: a builtin the wasm build cannot defer fences by
 // name with not-available-in-build (#348).
 func TestWatDeferBuiltinFence(t *testing.T) {
-	_, err := CompileWat("repl", "word stop() -> Unit\n    defer console.exit(3)\n    print(\"x\")\n", nil, WatSkinBrowser)
-	if err == nil {
-		t.Fatal("compiled; want not-available-in-build")
-	}
-	report, ok := Report(err)
-	if !ok || !strings.Contains(report, `"code":"not-available-in-build"`) || !strings.Contains(report, "console.exit") {
-		t.Fatalf("error %v; want not-available-in-build naming console.exit", err)
+	for _, tc := range []struct{ name, source, construct string }{
+		{"builtin-outside-subset", "word stop() -> Unit\n    defer console.exit(3)\n    print(\"x\")\n", "console.exit"},
+		{"word-parameter-default", "word note(s: String, prefix: String = \"> \") -> Unit\n    print(prefix + s)\n\nword work() -> Unit\n    defer note(\"bye\")\n\nwork()\n", "word parameter defaults"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := CompileWat("repl", tc.source, nil, WatSkinBrowser)
+			if err == nil {
+				t.Fatal("compiled; want not-available-in-build")
+			}
+			report, ok := Report(err)
+			if !ok || !strings.Contains(report, `"code":"not-available-in-build"`) || !strings.Contains(report, tc.construct) {
+				t.Fatalf("error %v; want not-available-in-build naming %s", err, tc.construct)
+			}
+		})
 	}
 }

@@ -643,7 +643,7 @@ func TestDifferential(t *testing.T) {
 		"collect", "collect-limit",
 		"comprehension", "comprehension-limit", "comprehension-guard",
 		"loop-control",
-		"defer", "defer-top-try", "defer-fn",
+		"defer", "defer-top-try", "defer-fn", "defer-lazy",
 	} {
 		t.Run(name, func(t *testing.T) {
 			wasmPath := compileFixture(t, name, lang.WatSkinBrowser)
@@ -965,6 +965,59 @@ func TestCompiledZeroDivisorPreservesOutput(t *testing.T) {
 				if code != 1 || out != "before\n" || stderr != "runtime error: division or remainder by zero\n" {
 					t.Fatalf("skin %v: code=%d, stdout=%q, stderr=%s", skin, code, out, stderr)
 				}
+			}
+		})
+	}
+}
+
+// TestCompiledDeferTrapSkipsDefers pins the documented WebAssembly
+// limitation (#348): a runtime trap anywhere in a word with active defers —
+// in the word body after a defer registered, or inside a deferred call —
+// aborts without unwinding, so no active defers run. The interpreter and
+// native target run them before the diagnostic (see the defer differential
+// rows).
+func TestCompiledDeferTrapSkipsDefers(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	for _, tc := range []struct {
+		name    string
+		source  string
+		wantOut string
+	}{
+		{"body-trap", `word cleanup() -> Unit
+    print("cleanup")
+
+word work() -> Unit
+    defer cleanup()
+    print("body")
+    let n = 1 / 0
+    print(int.to-string(n))
+
+work()
+`, "body\n"},
+		{"deferred-call-trap", `word cleanup() -> Unit
+    print("cleanup")
+
+word boom() -> Unit
+    print("boom")
+    let n = 1 / 0
+    print(int.to-string(n))
+
+word work() -> Unit
+    defer cleanup()
+    defer boom()
+    print("body")
+
+work()
+`, "body\nboom\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outPath := filepath.Join(t.TempDir(), "trap.wasm")
+			if err := Compile("trap.zhex", tc.source, outPath, nil, lang.WatSkinBrowser); err != nil {
+				t.Fatalf("compile: %v", err)
+			}
+			out, stderr, code := runNode(t, outPath)
+			if code != 1 || out != tc.wantOut || stderr != "runtime error: division or remainder by zero\n" {
+				t.Fatalf("code=%d stdout=%q stderr=%q; want code 1 stdout %q and the division diagnostic", code, out, stderr, tc.wantOut)
 			}
 		})
 	}
