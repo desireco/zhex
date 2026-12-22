@@ -106,10 +106,86 @@ func lex(file, source string) ([]token, error) {
 			}
 			if c >= '0' && c <= '9' {
 				i++
-				for i < len(runes) && runes[i] >= '0' && runes[i] <= '9' {
-					i++
+				// Base prefixes: 0x/0X hex, 0o/0O octal, 0b/0B binary
+				// (#346); everything else is plain decimal.
+				base := 0
+				if c == '0' && i < len(runes) {
+					switch p := runes[i]; {
+					case p == 'x' || p == 'X':
+						base = 16
+					case p == 'o' || p == 'O':
+						base = 8
+					case p == 'b' || p == 'B':
+						base = 2
+					}
+					if base != 0 {
+						i++
+					}
 				}
-				tokens = append(tokens, token{"number", string(runes[start:i]), pos, position{file: file, line: lineIndex + 1, column: i + 1}})
+				validDigit := func(r rune) bool {
+					switch base {
+					case 16:
+						return r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F'
+					case 8:
+						return r >= '0' && r <= '7'
+					case 2:
+						return r == '0' || r == '1'
+					default:
+						return r >= '0' && r <= '9'
+					}
+				}
+				// For a prefixed literal the leading 0 is the prefix, not a
+				// digit; for decimal it is one digit. firstUnderscore
+				// distinguishes a separator directly after the prefix from
+				// one between digits, and decimal keeps digits >= 1 because
+				// the loop consumed c as its first digit.
+				// For a prefixed literal the leading 0 is the prefix, not a
+				// digit; decimal counts it (the loop below never re-counts
+				// c), so digits stays 0 past a prefix and separators there
+				// report directly.
+				digits, lastWasUnderscore, firstWasUnderscore, doubleUnderscore := 0, false, false, false
+				if base == 0 {
+					digits = 1
+				}
+				for i < len(runes) {
+					r := runes[i]
+					if validDigit(r) {
+						digits++
+						lastWasUnderscore = false
+						i++
+						continue
+					}
+					if r == '_' {
+						if lastWasUnderscore {
+							doubleUnderscore = true
+						}
+						if digits == 0 && !firstWasUnderscore {
+							firstWasUnderscore = true
+						}
+						lastWasUnderscore = true
+						i++
+						continue
+					}
+					break
+				}
+				text := string(runes[start:i])
+				bad := func(col int, format string, args ...any) error {
+					return withHint(errorAt(position{file: file, line: lineIndex + 1, column: col}, CodeIntegerLiteral, format, args...),
+						"write separators between digits, as in 1_000_000, 0o600, or 0b1010_0101")
+				}
+				switch {
+				case base != 0 && digits == 0 && i < len(runes) && isAlphanumeric(runes[i]):
+					return nil, bad(i+1, "invalid digit %q after the base prefix in %q", string(runes[i]), string(runes[start:i+1]))
+				case doubleUnderscore:
+					return nil, bad(start+1, "integer literal %q has consecutive digit separators", text)
+				case firstWasUnderscore:
+					return nil, bad(start+1, "integer literal %q has a separator right after the base prefix", text)
+				case base != 0 && digits == 0:
+					return nil, bad(start+1, "integer literal %q has no digits after the base prefix", text)
+				case lastWasUnderscore:
+					return nil, bad(start+1, "integer literal %q ends with a digit separator", text)
+				}
+				tokens = append(tokens, token{"number", text, pos, position{file: file, line: lineIndex + 1, column: i + 1}})
 				continue
 			}
 			if c == '"' {
@@ -179,3 +255,10 @@ func lex(file, source string) ([]token, error) {
 
 func nameStart(c rune) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' }
 func namePart(c rune) bool  { return nameStart(c) || c >= '0' && c <= '9' }
+
+// isAlphanumeric reports whether r is an ASCII letter or digit — the
+// characters that may follow a scanned integer literal only as an invalid
+// extra digit (0o8, 0xG).
+func isAlphanumeric(c rune) bool {
+	return c >= '0' && c <= '9' || nameStart(c) && c != '_'
+}

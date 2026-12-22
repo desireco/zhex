@@ -1,0 +1,88 @@
+name: Publish editor packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Package to publish (dry-run builds and verifies only)"
+        type: choice
+        options:
+          - dry-run
+          - vscode
+          - openvsx
+          - all
+        default: dry-run
+      version:
+        description: "Optional version assertion; must match editors/vscode/package.json"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editors-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Install VS Code extension tools
+        run: npm ci --prefix editors/vscode
+      - name: Test and package VS Code extension
+        run: |
+          npm --prefix editors/vscode test
+          npm --prefix editors/vscode run package
+      - name: Verify VSIX artifact
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          version=$(node -p "require('./editors/vscode/package.json').version")
+          if [ -n "${REQUESTED_VERSION}" ] && [ "${REQUESTED_VERSION}" != "${version}" ]; then
+            echo "requested version ${REQUESTED_VERSION} does not match package.json version ${version}" >&2
+            exit 1
+          fi
+          test -f "dist/editors/zhex-${version}.vsix"
+          unzip -l "dist/editors/zhex-${version}.vsix" | grep -q 'extension/LICENSE'
+          go test ./internal/lang -run '^TestEditorMetadataCoherence$' -count=1
+      - name: Publish to VS Code Marketplace
+        if: inputs.target == 'vscode' || inputs.target == 'all'
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "${VSCE_PAT}" ]; then
+            echo "VSCE_PAT secret is required to publish to the VS Code Marketplace" >&2
+            exit 1
+          fi
+          version=$(node -p "require('./editors/vscode/package.json').version")
+          editors/vscode/node_modules/.bin/vsce publish --packagePath "dist/editors/zhex-${version}.vsix" --pat "${VSCE_PAT}"
+      - name: Publish to Open VSX
+        if: inputs.target == 'openvsx' || inputs.target == 'all'
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "${OVSX_PAT}" ]; then
+            echo "OVSX_PAT secret is required to publish to Open VSX" >&2
+            exit 1
+          fi
+          version=$(node -p "require('./editors/vscode/package.json').version")
+          npx --yes --package ovsx@1.5.0 -- ovsx publish "dist/editors/zhex-${version}.vsix" -p "${OVSX_PAT}"
+      - name: Dry run complete
+        if: inputs.target == 'dry-run'
+        run: |
+          echo "dry-run: VSIX built and verified; no marketplace publish requested"

@@ -2,7 +2,7 @@
 
 The repository includes syntax highlighting for `.zhex` files in Vim/Neovim, VS Code, and Zed. Themes choose the colors. The packages recognize current keywords (including `collect`), types, word definitions, calls, numbers, strings, escapes, comments, comprehension clauses, and the `...` splice operator. They provide four-space indentation settings and line-comment support; the Zed and VS Code extensions additionally auto-indent block bodies and close bracket pairs, and VS Code outdents Enter on a line holding only the block's indentation.
 
-These are local packages; none is published to an editor marketplace or registry yet. The `zhex` CLI ships a canonical formatter (`zhex fmt`) and a Language Server Protocol server (`zhex lsp`) that work with any editor supporting external formatters or LSP over stdio. Clone the public repository to obtain the source, or build the local Vim archive and VS Code VSIX described below; the Zed extension is prepared as a local dev extension.
+These are local packages; none has been published to an editor marketplace or registry yet. Publishing the VS Code extension to the Visual Studio Marketplace and Open VSX is a deliberate, manual, owner-only step — see [Publishing the VS Code extension](#publishing-the-vs-code-extension) below. The `zhex` CLI ships a canonical formatter (`zhex fmt`) and a Language Server Protocol server (`zhex lsp`) that work with any editor supporting external formatters or LSP over stdio. Clone the public repository to obtain the source, or build the local Vim archive and VS Code VSIX described below; the Zed extension is prepared as a local dev extension.
 
 ## Formatting and language server
 
@@ -86,7 +86,7 @@ In VS Code, run **Extensions: Install from VSIX** and select that file. Alternat
 code --install-extension dist/editors/zhex-<version>.vsix
 ```
 
-Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments; it highlights `collect` as a keyword and `...` as an operator. Its indentation rules are the Zed config's patterns verbatim (a Go test pins the two files together): Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, `collect`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. An `onEnterRules` entry covers what Zed's configuration cannot express: Enter on a line that holds only the block's indentation outdents the new line one level, so a single-level body line lands the cursor at column 1, and deeper lines step out one level per press; VS Code's default `editor.trimAutoWhitespace` empties the line above when its indentation was auto-inserted. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; it has not been published to the Marketplace. `editors/vscode/README.md` documents the extension's features and local install steps.
+Open a `.zhex` file and confirm the language mode is **Zhex**. The extension adds TextMate highlighting and `#` comments; it highlights `collect` as a keyword and `...` as an operator. Its indentation rules are the Zed config's patterns verbatim (a Go test pins the two files together): Enter after a block header (`word`, `type … = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, `collect`, a postfix `catch` ending the line, or a whole-RHS header after `=`) indents the body, whether the header sits at line start or under leading indentation; `else`/`elif`/`case` and closer lines dedent to their header's level; and lines ending in `(`, `[`, or `{` — a trailing comment included — continue inside the delimiter. An `onEnterRules` entry covers what Zed's configuration cannot express: Enter on a line that holds only the block's indentation outdents the new line one level, so a single-level body line lands the cursor at column 1, and deeper lines step out one level per press; VS Code's default `editor.trimAutoWhitespace` empties the line above when its indentation was auto-inserted. It auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments, and treats hyphens and dots as word characters. Its version and publisher identifier describe the local package; nothing has been published to the Marketplace yet. `editors/vscode/README.md` documents the extension's features and local install steps.
 
 For formatting and LSP in VS Code, run `zhex fmt -w <file>` (or wire `zhex fmt` through a custom-formatter extension reading stdin/stdout) and point a generic stdio LSP client extension at `zhex lsp` for the `zhex` language ID:
 
@@ -141,6 +141,29 @@ To enable `zhex fmt` and `zhex lsp` in Zed, add them to your Zed `settings.json`
 }
 ```
 
+## Publishing the VS Code extension
+
+Publishing to the Visual Studio Marketplace and Open VSX is a manual, opt-in step that only the repository owner performs. Nothing publishes automatically — pushes and pull requests never trigger a publish — and until the owner dispatches the publish workflow, the marketplace and registry listings do not exist.
+
+The `.github/workflows/editors-publish.yml` workflow runs only on `workflow_dispatch`, only from `main`, and with read-only repository permissions. It takes two inputs:
+
+- **`target`** — `dry-run` (the default), `vscode`, `openvsx`, or `all`. A dry run builds and verifies the VSIX and succeeds without publishing anything.
+- **`version`** — optional; the run fails if it does not match `editors/vscode/package.json`.
+
+Every run builds and tests the extension, packages the VSIX, verifies the bundled `extension/LICENSE`, and validates the pinned editor metadata with `TestEditorMetadataCoherence`. The publish steps require the repository secrets `VSCE_PAT` (Visual Studio Marketplace, through the local `vsce publish` CLI) and `OVSX_PAT` (Open VSX, through the pinned `ovsx@1.5.0` CLI); a missing secret fails the run loudly rather than skipping the publish.
+
+Bump the pinned version across all five editor metadata files with `just editors-version <version>` (or `go run ./tools/editors-version <version>`); the helper refuses non-semver values and validates coherence with `TestEditorMetadataCoherence`.
+
+Owner checklist for a first publish:
+
+1. Confirm the publisher and namespace `desireco` on the Visual Studio Marketplace and Open VSX.
+2. Add the `VSCE_PAT` and `OVSX_PAT` repository secrets with publish scopes.
+3. Run `just editors-version <version>` to move the pinned editor version (currently `0.0.1`).
+4. Dispatch **Publish editor packages** from `main` with `target` set to `vscode`, `openvsx`, or `all`.
+5. Optionally open a Zed extension registry pull request; Vim/Neovim distribution stays through this repository (or vim.org).
+
+The Zed extension is not published to Zed's registry — the local dev extension remains the supported install path until that owner step happens.
+
 ## Verification and maintenance
 
 The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code, and the editor CI asserts that the Zed outline query lists each definition kind in it (word, record, choice, and alias). It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, subtraction, a `with` block, one-line flows (one on its own line, one as a binding's right-hand side), and pipe step lines inside a flow block (steps piped on one line, and a leading `|>` step). Tree-sitter has parse cases and highlight assertions, and is checked against all shipped interpreter examples.
@@ -165,7 +188,7 @@ tree-sitter parse --grammar-path . --config-path test/config.json --quiet ../../
 
 After changing the Tree-sitter grammar, run `tree-sitter generate --abi 14` and check in the generated `src/` files. Keep `queries/highlights.scm` and Zed's copy identical. Zed's manifest pins a commit containing the generated parser; update that revision when the grammar changes, then rerun the local preparation command. A commit cannot contain its own hash, so the revision moves in the commit after the grammar change: `TestZedGrammarPinContainsTheGrammar` in `internal/lang` fails `just test` while the pinned commit is older than the grammar, and `just publish` runs the bar before every push. The test skips in a shallow clone, where the pinned commit may be absent.
 
-The editor workflow (`.github/workflows/editors.yml`) runs a credential-free `dry-run` job on pushes and pull requests: it builds the VS Code VSIX and checks the bundled `LICENSE`, builds the Vim archive and checks its generated help tags, and validates the Zed manifest and editor metadata. It has no live publish steps.
+The editor workflow (`.github/workflows/editors.yml`) runs a credential-free `dry-run` job on pushes and pull requests: it builds the VS Code VSIX and checks the bundled `LICENSE`, builds the Vim archive and checks its generated help tags, and validates the Zed manifest and editor metadata. It has no live publish steps; live publishing is the separate, manually dispatched [publish workflow](#publishing-the-vs-code-extension).
 
 The VS Code packaging tools pin a patched `minimatch` version through an npm override. Remove that override when `@vscode/vsce` directly uses a fixed release. Development dependencies are excluded from the VSIX; the MIT `LICENSE` is included.
 

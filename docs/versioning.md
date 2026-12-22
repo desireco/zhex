@@ -13,6 +13,6 @@ CHANGELOG.md first appears with the 0.1 release. No placeholder file is created 
 
 ## Scope
 
-The policy governs releases of the language and of this repository. The unpublished editor extension's local package version (see [editors.md](editors.md)) describes that package, not a language release.
+The policy governs releases of the language and of this repository. Editor-package versions and their publication are separate from language releases: the editor packages' local package version (see [editors.md](editors.md)) describes those packages, not a language release, and bumping or publishing them never tags the language or produces a CHANGELOG entry. The manual, opt-in editor publish workflow (`.github/workflows/editors-publish.yml`, dispatched by hand from `main`, owner-only) is exempt from rule 4's no-publishing-automation rule: it publishes only the editor packages, runs nothing automatically, and is the owner-flagged default.
 
 What exactly constitutes the 0.1 milestone is the owner's decision, tracked in [#82](https://github.com/desireco/zhex/issues/82); this page does not define it.

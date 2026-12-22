@@ -7,7 +7,7 @@ order: 130
 
 The repository includes local syntax support for Vim/Neovim, VS Code, and Zed. These packages provide syntax highlighting — including the `collect` keyword, comprehension clauses, and the `...` splice operator — and the VS Code and Zed packages also auto-indent Zhex blocks (including `collect` headers), close bracket pairs, and treat hyphens and dots as word characters. The `zhex` CLI also ships a canonical formatter (`zhex fmt`) and a Language Server Protocol server (`zhex lsp`) that work with any editor supporting external formatters or LSP over stdio.
 
-Clone the repository to get the editor package sources; none of the packages is published to an editor marketplace or registry yet. Follow the matching install or local-package steps below.
+Clone the repository to get the editor package sources; none of the packages is published to an editor marketplace or registry yet. Follow the matching install or local-package steps below. Publishing the VS Code extension is a deliberate, manual, owner-only step — see [Publishing the VS Code extension](#publishing-the-vs-code-extension) below.
 
 ## Formatting and language server
 
@@ -60,7 +60,7 @@ npm test
 npm run package
 ```
 
-The package is written to `dist/editors/zhex-<version>.vsix`, where `<version>` comes from `editors/vscode/package.json` (currently `0.0.1`). The MIT `LICENSE` is bundled in the VSIX. The extension is not yet published to the Visual Studio Marketplace.
+The package is written to `dist/editors/zhex-<version>.vsix`, where `<version>` comes from `editors/vscode/package.json` (currently `0.0.1`). The MIT `LICENSE` is bundled in the VSIX. The extension is not yet published to the Visual Studio Marketplace; the publish path is a manual, opt-in workflow described below.
 
 In VS Code, run **Extensions: Install from VSIX** and select `dist/editors/zhex-<version>.vsix` (relative to the repository root). Open a `.zhex` file; its language mode should be **Zhex**.
 
@@ -114,3 +114,9 @@ To enable `zhex fmt` and `zhex lsp` in Zed, add them to your Zed `settings.json`
   }
 }
 ```
+
+## Publishing the VS Code extension
+
+Nothing publishes automatically: pushes and pull requests never trigger a publish, and no marketplace or registry listing exists yet. Publishing the VS Code extension to the Visual Studio Marketplace and Open VSX is a manual, opt-in step the repository owner performs by dispatching the `editors-publish.yml` GitHub workflow from `main`. Its default `dry-run` target builds and verifies the VSIX without publishing; the `vscode`, `openvsx`, and `all` targets need the repository secrets `VSCE_PAT` and `OVSX_PAT`, and a missing secret fails the run loudly instead of skipping the publish. The optional `version` input fails the run when it does not match `editors/vscode/package.json`.
+
+Bump the pinned version across all editor metadata files with `just editors-version <version>` before a release run. Until the owner first dispatches the workflow, install from a local VSIX or dev extension as described above; the Zed registry listing and Vim/vim.org distribution are separate owner steps. The publishing mechanics are documented in detail in [the repository's editors guide](https://github.com/desireco/zhex/blob/main/docs/editors.md).

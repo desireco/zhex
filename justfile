@@ -133,3 +133,7 @@ vim-install:
 # Package the Vim/Neovim plugin and help tags into dist/editors/zhex-vim.tar.gz.
 vim-package:
     sh editors/vim/package.sh
+
+# Bump the pinned version across all editor metadata files and validate coherence (does not publish). just editors-version 0.1.0
+editors-version version:
+    go run ./tools/editors-version "{{version}}"

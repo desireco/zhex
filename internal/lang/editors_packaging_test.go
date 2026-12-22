@@ -444,3 +444,90 @@ func TestEditorDryRunWorkflowWiring(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorPublishWorkflowWiring(t *testing.T) {
+	root := editorRootPath(t)
+	workflow := string(readEditorFile(t, root, ".github/workflows/editors-publish.yml"))
+
+	if !strings.Contains(workflow, "\n  workflow_dispatch:") {
+		t.Error("editors-publish.yml must trigger on workflow_dispatch")
+	}
+	for _, forbidden := range []string{"\n  push:", "\n  pull_request:"} {
+		if strings.Contains(workflow, forbidden) {
+			t.Errorf("editors-publish.yml must be manual-only; found trigger %q", strings.TrimSpace(forbidden))
+		}
+	}
+	for _, want := range []string{
+		"- dry-run",
+		"- vscode",
+		"- openvsx",
+		"- all",
+		"default: dry-run",
+		"refs/heads/main",
+		"permissions:\n  contents: read",
+		"concurrency:",
+		"actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+		"actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
+		"actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+		"npm ci --prefix editors/vscode",
+		"npm --prefix editors/vscode test",
+		"npm --prefix editors/vscode run package",
+		"dist/editors/zhex-${version}.vsix",
+		"unzip -l",
+		"extension/LICENSE",
+		"if: inputs.target == 'vscode' || inputs.target == 'all'",
+		"if: inputs.target == 'openvsx' || inputs.target == 'all'",
+		"VSCE_PAT: ${{ secrets.VSCE_PAT }}",
+		"OVSX_PAT: ${{ secrets.OVSX_PAT }}",
+		`[ -z "${VSCE_PAT}" ]`,
+		`[ -z "${OVSX_PAT}" ]`,
+		"vsce publish",
+		"ovsx@1.5.0",
+		"ovsx publish",
+		"if: inputs.target == 'dry-run'",
+	} {
+		if !strings.Contains(workflow, want) {
+			t.Errorf("editors-publish.yml is missing %q", want)
+		}
+	}
+
+	// Secrets may appear only in step-level env bindings, never interpolated
+	// directly into a run script or workflow-level env.
+	for _, line := range strings.Split(workflow, "\n") {
+		if strings.Contains(line, "secrets.") &&
+			!strings.Contains(line, "VSCE_PAT: ${{ secrets.VSCE_PAT }}") &&
+			!strings.Contains(line, "OVSX_PAT: ${{ secrets.OVSX_PAT }}") {
+			t.Errorf("editors-publish.yml exposes a secret outside step env: %q", line)
+		}
+	}
+	if regexp.MustCompile(`ovsx@(latest|\*|\^|~)`).MatchString(workflow) {
+		t.Error("editors-publish.yml uses an unpinned ovsx version")
+	}
+	if !regexp.MustCompile(`ovsx@\d+\.\d+\.\d+`).MatchString(workflow) {
+		t.Error("editors-publish.yml must pin an exact ovsx version")
+	}
+}
+
+func TestEditorVersionBumpHelperWiring(t *testing.T) {
+	root := editorRootPath(t)
+	justfile := string(readEditorFile(t, root, "justfile"))
+	if !strings.Contains(justfile, "\neditors-version version:") || !strings.Contains(justfile, "go run ./tools/editors-version") {
+		t.Error("justfile needs an editors-version recipe invoking tools/editors-version")
+	}
+	helper := string(readEditorFile(t, root, "tools/editors-version/main.go"))
+	for _, rel := range []string{
+		"editors/vscode/package.json",
+		"editors/vscode/package-lock.json",
+		"editors/zed/extension.toml",
+		"editors/tree-sitter-zhex/package.json",
+		"editors/tree-sitter-zhex/tree-sitter.json",
+		"TestEditorMetadataCoherence",
+	} {
+		if !strings.Contains(helper, rel) {
+			t.Errorf("tools/editors-version does not reference %q", rel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "tools", "editors-version", "main_test.go")); err != nil {
+		t.Errorf("tools/editors-version behavior test is missing: %v", err)
+	}
+}
