@@ -1331,6 +1331,39 @@ func TestM3Fences(t *testing.T) {
 	}
 }
 
+// TestJSONRPCWasmFence pins #353's compiled-wasm ruling: the embedded
+// std/jsonrpc module is pure Zhex but builds application-coded Error values
+// with error.new, which compiled WebAssembly does not compile (the same
+// pre-existing fence that keeps the html, pdf-doc, and text-diff modules out
+// of the wasm subset). The program typechecks — a deliberately mistyped
+// variant fails with a type error before any fence — and the well-typed
+// program fails emission with the cataloged not-available-in-build
+// diagnostic naming error.new, in both skins.
+func TestJSONRPCWasmFence(t *testing.T) {
+	source := "use std/jsonrpc\n" + `let m = jsonrpc.parse("[]") catch problem
+    print(error.code(problem))
+    jsonrpc.Message.Notification(jsonrpc.Notification("#err", Option.None))
+print("done")
+`
+	mistyped := "use std/jsonrpc\nlet m = jsonrpc.parse(2) catch problem\n    print(\"x\")\nprint(\"done\")\n"
+	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
+		err := Compile("jsonrpc-fence.zhex", mistyped, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+		if err == nil || !strings.Contains(err.Error(), "requires type String, found Int") {
+			t.Fatalf("mistyped program must fail type checking, not the fence; got %v", err)
+		}
+		err = Compile("jsonrpc-fence.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+		if err == nil {
+			t.Fatalf("std/jsonrpc compiled without a fence")
+		}
+		if !strings.Contains(err.Error(), "error.new is not available in this build") {
+			t.Fatalf("fence does not name error.new: %v", err)
+		}
+		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
+			t.Fatalf("fence hint missing: %v", err)
+		}
+	}
+}
+
 // Runtime diagnostics in the artifact print the pinned §6a strings without
 // positions; stdout produced before the failure still matches the
 // interpreter byte for byte. The milestone-2 rows add the staged-message

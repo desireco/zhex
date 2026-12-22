@@ -1,0 +1,395 @@
+## The standard JSON-RPC 2.0 module: typed message envelopes, strict
+## single-message parsing, and compact single-line encoding.
+##
+## No transport I/O lives here. Callers frame the strings themselves: over
+## `proc.spawn` stdio as NDJSON lines, over `std/http` POST bodies, or over
+## SSE event payloads. Every encoded message is one line of JSON with no
+## trailing newline; batch arrays are never parsed.
+##
+## Import with `use std/jsonrpc`.
+
+# A JSON-RPC request/response id: a JSON string or an integer-form JSON number.
+type Id = choice
+    Int(value: Int)
+    Text(value: String)
+
+# A JSON-RPC error object: required integer code and string message, optional data.
+type RpcError = record
+    code: Int
+    message: String
+    data: Option<Json> = Option.None
+
+# A JSON-RPC request: method plus a non-null string/integer id and optional
+# structured params.
+type Request = record
+    id: Id
+    method: String
+    params: Option<Json> = Option.None
+
+# A JSON-RPC notification: method and optional structured params, no id.
+type Notification = record
+    method: String
+    params: Option<Json> = Option.None
+
+# A JSON-RPC response. Option.None id means JSON null (parse and
+# invalid-request error responses only); exactly one of result/error is
+# Some on a parsed response.
+type Response = record
+    id: Option<Id>
+    result: Option<Json> = Option.None
+    error: Option<RpcError> = Option.None
+
+# Any single JSON-RPC 2.0 message: a request, a notification, or a response.
+type Message = choice
+    Request(value: Request)
+    Notification(value: Notification)
+    Response(value: Response)
+
+# Standard JSON-RPC 2.0 error code constants:
+const parse-error = -32700
+const invalid-request = -32600
+const method-not-found = -32601
+const invalid-params = -32602
+const internal-error = -32603
+
+## Encode a request as one compact single-line JSON object.
+## > encode-request(Request(Id.Int(1), "ping")) try
+## {"jsonrpc":"2.0","method":"ping","id":1}
+word encode-request(req: Request) -> String
+    json.encode(_request-json(req)) try
+
+## Encode a notification as one compact single-line JSON object; no id
+## member is ever emitted.
+## > encode-notification(Notification("notifications/initialized")) try
+## {"jsonrpc":"2.0","method":"notifications/initialized"}
+word encode-notification(note: Notification) -> String
+    json.encode(_notification-json(note)) try
+
+## Encode a successful response; the result member is always present,
+## including when it is Json.Null.
+## > encode-result(Id.Int(1), Json.Null) try
+## {"jsonrpc":"2.0","result":null,"id":1}
+word encode-result(id: Id, result: Json) -> String
+    json.encode(_result-json(id, result)) try
+
+## Encode an error response; Option.None id encodes as JSON null.
+## > encode-error(Option.None, RpcError(parse-error, "Parse error")) try
+## {"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
+word encode-error(id: Option<Id>, err: RpcError) -> String
+    json.encode(_error-response-json(id, err)) try
+
+## Parse and strictly validate one JSON-RPC 2.0 message. Malformed JSON and
+## duplicate keys surface as the json.parse errors (json-syntax, json-field);
+## every envelope violation is the module code jsonrpc-invalid-request with a
+## message naming the violation. Batch arrays are rejected.
+## > _render(parse("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}") try)
+## response
+## > _render(parse("{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}") try)
+## request ping id=1
+word parse(raw: String) -> Result<Message, Error>
+    let doc = json.parse(raw) try
+    match doc
+        case Json.Object(fields)
+            ok(_classify(fields) try)
+        case Json.List(_)
+            err(error.new("jsonrpc-invalid-request", "JSON-RPC batch arrays are not supported; send one message per line"))
+        case _
+            err(error.new("jsonrpc-invalid-request", "JSON-RPC message must be a JSON object"))
+
+## Whether two ids have the same kind and value (Int(1) != Text("1")), so
+## clients and agents can keep independent id spaces.
+## > id-equal(Id.Int(1), Id.Int(1))
+## true
+## > id-equal(Id.Int(1), Id.Text("1"))
+## false
+word id-equal(a: Id, b: Id) -> Bool
+    match a
+        case Id.Int(left)
+            match b
+                case Id.Int(right)
+                    left == right
+                case _
+                    false
+        case Id.Text(left)
+            match b
+                case Id.Text(right)
+                    left == right
+                case _
+                    false
+
+word _unknown-key(fields: Map<String, Json>, allowed: List<String>) -> Option<String>
+    var found: Option<String> = Option.None
+    for key in map.keys(fields)
+        if not list.contains(allowed, key)
+            found = Option.Some(key)
+            break
+    found
+
+# A JSON number literal is an integer id/code exactly when it is digit-form
+# and text.to-int round-trips it (the catch fallback 0 is ambiguous only for
+# the literals "0" and "-0", which parse successfully anyway).
+word _int-json(value: Json, invalid-message: String) -> Result<Int, Error>
+    match value
+        case Json.Number(literal)
+            if text.contains(literal, ".") or text.contains(literal, "e") or text.contains(literal, "E")
+                err(error.new("jsonrpc-invalid-request", invalid-message))
+            else
+                let n = text.to-int(literal) catch 0
+                if int.to-string(n) == literal or literal == "0" or literal == "-0"
+                    ok(n)
+                else
+                    err(error.new("jsonrpc-invalid-request", invalid-message))
+        case _
+            err(error.new("jsonrpc-invalid-request", invalid-message))
+
+word _id-json(id: Id) -> Json
+    match id
+        case Id.Int(value)
+            Json.Number(int.to-string(value))
+        case Id.Text(value)
+            Json.Text(value)
+
+word _id-json-or-null(id: Option<Id>) -> Json
+    match id
+        case Option.Some(value)
+            _id-json(value)
+        case Option.None
+            Json.Null
+
+word _put-optional(fields: Map<String, Json>, key: String, value: Option<Json>) -> Map<String, Json>
+    match value
+        case Option.Some(item)
+            map.put(fields, key, item)
+        case Option.None
+            fields
+
+word _request-json(req: Request) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "jsonrpc", Json.Text("2.0"))
+    fields = map.put(fields, "method", Json.Text(req.method))
+    fields = _put-optional(fields, "params", req.params)
+    fields = map.put(fields, "id", _id-json(req.id))
+    Json.Object(fields)
+
+word _notification-json(note: Notification) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "jsonrpc", Json.Text("2.0"))
+    fields = map.put(fields, "method", Json.Text(note.method))
+    fields = _put-optional(fields, "params", note.params)
+    Json.Object(fields)
+
+word _result-json(id: Id, result: Json) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "jsonrpc", Json.Text("2.0"))
+    fields = map.put(fields, "result", result)
+    fields = map.put(fields, "id", _id-json(id))
+    Json.Object(fields)
+
+word _error-json(problem: RpcError) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "code", Json.Number(int.to-string(problem.code)))
+    fields = map.put(fields, "message", Json.Text(problem.message))
+    fields = _put-optional(fields, "data", problem.data)
+    Json.Object(fields)
+
+word _error-response-json(id: Option<Id>, err: RpcError) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "jsonrpc", Json.Text("2.0"))
+    fields = map.put(fields, "error", _error-json(err))
+    fields = map.put(fields, "id", _id-json-or-null(id))
+    Json.Object(fields)
+
+word _request-id(value: Json) -> Result<Id, Error>
+    match value
+        case Json.Null
+            err(error.new("jsonrpc-invalid-request", "request id must be a string or integer, not null"))
+        case Json.Text(text)
+            ok(Id.Text(text))
+        case Json.Number(_)
+            let n = _int-json(value, "request id must be a string or integer") try
+            ok(Id.Int(n))
+        case _
+            err(error.new("jsonrpc-invalid-request", "request id must be a string or integer"))
+
+word _response-id(value: Json) -> Result<Option<Id>, Error>
+    match value
+        case Json.Null
+            ok(Option.None)
+        case Json.Text(text)
+            ok(Option.Some(Id.Text(text)))
+        case Json.Number(_)
+            let n = _int-json(value, "response id must be a string, integer, or null") try
+            ok(Option.Some(Id.Int(n)))
+        case _
+            err(error.new("jsonrpc-invalid-request", "response id must be a string, integer, or null"))
+
+word _classify(fields: Map<String, Json>) -> Result<Message, Error>
+    match _unknown-key(fields, ["jsonrpc", "method", "params", "id", "result", "error"])
+        case Option.Some(name)
+            err(error.new("jsonrpc-invalid-request", "unknown member \"" + name + "\""))
+        case Option.None
+            ok(_version(fields) try)
+
+word _version(fields: Map<String, Json>) -> Result<Message, Error>
+    match fields["jsonrpc"]
+        case Option.Some(value)
+            match value
+                case Json.Text(version)
+                    if version == "2.0"
+                        ok(_method-or-response(fields) try)
+                    else
+                        err(error.new("jsonrpc-invalid-request", "\"jsonrpc\" must be \"2.0\""))
+                case _
+                    err(error.new("jsonrpc-invalid-request", "\"jsonrpc\" must be \"2.0\""))
+        case Option.None
+            err(error.new("jsonrpc-invalid-request", "missing \"jsonrpc\" member"))
+
+word _method-or-response(fields: Map<String, Json>) -> Result<Message, Error>
+    match fields["method"]
+        case Option.Some(method-value)
+            ok(_method-message(fields, method-value) try)
+        case Option.None
+            ok(_response-message(fields) try)
+
+word _method-message(fields: Map<String, Json>, method-value: Json) -> Result<Message, Error>
+    match method-value
+        case Json.Text(method)
+            ok(_method-members(fields, method) try)
+        case _
+            err(error.new("jsonrpc-invalid-request", "\"method\" must be a string"))
+
+word _method-members(fields: Map<String, Json>, method: String) -> Result<Message, Error>
+    match fields["result"]
+        case Option.Some(_)
+            err(error.new("jsonrpc-invalid-request", "unexpected member \"result\""))
+        case Option.None
+            match fields["error"]
+                case Option.Some(_)
+                    err(error.new("jsonrpc-invalid-request", "unexpected member \"error\""))
+                case Option.None
+                    ok(_params-and-id(fields, method) try)
+
+word _params-and-id(fields: Map<String, Json>, method: String) -> Result<Message, Error>
+    match fields["params"]
+        case Option.Some(params)
+            match params
+                case Json.Object(_)
+                    ok(_method-id(fields, method, Option.Some(params)) try)
+                case Json.List(_)
+                    ok(_method-id(fields, method, Option.Some(params)) try)
+                case _
+                    err(error.new("jsonrpc-invalid-request", "\"params\" must be a JSON object or array"))
+        case Option.None
+            ok(_method-id(fields, method, Option.None) try)
+
+word _method-id(fields: Map<String, Json>, method: String, params: Option<Json>) -> Result<Message, Error>
+    match fields["id"]
+        case Option.Some(id-value)
+            let id = _request-id(id-value) try
+            ok(Message.Request(Request(id, method, params)))
+        case Option.None
+            ok(Message.Notification(Notification(method, params)))
+
+word _response-message(fields: Map<String, Json>) -> Result<Message, Error>
+    match fields["params"]
+        case Option.Some(_)
+            err(error.new("jsonrpc-invalid-request", "unexpected member \"params\""))
+        case Option.None
+            ok(_response-members(fields) try)
+
+word _response-members(fields: Map<String, Json>) -> Result<Message, Error>
+    match fields["id"]
+        case Option.Some(id-value)
+            ok(_response-shape(fields, id-value) try)
+        case Option.None
+            match fields["result"]
+                case Option.Some(_)
+                    err(error.new("jsonrpc-invalid-request", "response is missing \"id\""))
+                case Option.None
+                    match fields["error"]
+                        case Option.Some(_)
+                            err(error.new("jsonrpc-invalid-request", "response is missing \"id\""))
+                        case Option.None
+                            err(error.new("jsonrpc-invalid-request", "JSON-RPC message must be a request, notification, or response"))
+
+word _response-shape(fields: Map<String, Json>, id-value: Json) -> Result<Message, Error>
+    let id = _response-id(id-value) try
+    match fields["result"]
+        case Option.Some(result)
+            match fields["error"]
+                case Option.Some(_)
+                    err(error.new("jsonrpc-invalid-request", "response must contain exactly one of \"result\" or \"error\""))
+                case Option.None
+                    match id
+                        case Option.None
+                            err(error.new("jsonrpc-invalid-request", "successful response id must not be null"))
+                        case Option.Some(_)
+                            ok(Message.Response(Response(id, Option.Some(result), Option.None)))
+        case Option.None
+            ok(_response-error(fields, id) try)
+
+word _response-error(fields: Map<String, Json>, id: Option<Id>) -> Result<Message, Error>
+    match fields["error"]
+        case Option.Some(error-value)
+            let problem = _error-object(error-value) try
+            ok(Message.Response(Response(id, Option.None, Option.Some(problem))))
+        case Option.None
+            err(error.new("jsonrpc-invalid-request", "response must contain exactly one of \"result\" or \"error\""))
+
+word _error-object(value: Json) -> Result<RpcError, Error>
+    match value
+        case Json.Object(fields)
+            ok(_error-members(fields) try)
+        case _
+            err(error.new("jsonrpc-invalid-request", "\"error\" must be a JSON object"))
+
+word _error-members(fields: Map<String, Json>) -> Result<RpcError, Error>
+    match _unknown-key(fields, ["code", "message", "data"])
+        case Option.Some(name)
+            err(error.new("jsonrpc-invalid-request", "error has unknown member \"" + name + "\""))
+        case Option.None
+            ok(_error-fields(fields) try)
+
+word _error-fields(fields: Map<String, Json>) -> Result<RpcError, Error>
+    match fields["code"]
+        case Option.Some(code-value)
+            let code = _int-json(code-value, "error \"code\" must be an integer") try
+            ok(_error-message(fields, code) try)
+        case Option.None
+            err(error.new("jsonrpc-invalid-request", "error \"code\" must be an integer"))
+
+word _error-message(fields: Map<String, Json>, code: Int) -> Result<RpcError, Error>
+    match fields["message"]
+        case Option.Some(message-value)
+            match message-value
+                case Json.Text(message)
+                    ok(_error-data(fields, code, message) try)
+                case _
+                    err(error.new("jsonrpc-invalid-request", "error \"message\" must be a string"))
+        case Option.None
+            err(error.new("jsonrpc-invalid-request", "error \"message\" must be a string"))
+
+word _error-data(fields: Map<String, Json>, code: Int, message: String) -> Result<RpcError, Error>
+    match fields["data"]
+        case Option.Some(data)
+            ok(RpcError(code, message, Option.Some(data)))
+        case Option.None
+            ok(RpcError(code, message))
+
+# Doctest renderer: a private helper so the parse doctest can show a parsed
+# message without printing the choice value directly.
+word _render(message: Message) -> String
+    match message
+        case Message.Request(request)
+            "request " + request.method + " id=" + _id-text(request.id)
+        case Message.Notification(note)
+            "notification " + note.method
+        case Message.Response(_)
+            "response"
+
+word _id-text(id: Id) -> String
+    match id
+        case Id.Int(value)
+            int.to-string(value)
+        case Id.Text(value)
+            value

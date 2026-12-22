@@ -1163,6 +1163,30 @@ func TestEngineStdModule(t *testing.T) {
 // terminal.* word fences with not-available-in-build — the plain Bool/Unit
 // words as hard runtime diagnostics, the Result words catchable inside
 // their own Result.
+// TestEngineJSONRPC pins std/jsonrpc in the browser engine (#353): the
+// engine is the full interpreter, so the pure codec — envelopes, encode,
+// strict parse with its application error code, and id matching — works
+// with no sibling jsonrpc.zhex beside the probe, proving embedded
+// resolution.
+func TestEngineJSONRPC(t *testing.T) {
+	engineModule(t)
+	source := "use std/jsonrpc\n" + `print(jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(1), "ping")) try)
+let m = jsonrpc.parse("[]") catch problem
+    print(error.code(problem))
+    print(error.message(problem))
+    jsonrpc.Message.Notification(jsonrpc.Notification("#err"))
+print(jsonrpc.id-equal(jsonrpc.Id.Int(1), jsonrpc.Id.Text("1")))
+`
+	result := runProbe(t, source, "")
+	want := "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}\n" +
+		"jsonrpc-invalid-request\n" +
+		"JSON-RPC batch arrays are not supported; send one message per line\n" +
+		"false\n"
+	if result.Output != want || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d, want %q exit 0", result.Output, result.Diagnostics, result.Exit, want)
+	}
+}
+
 func TestEngineConsoleWritesAndTerminalFence(t *testing.T) {
 	t.Run("console writes stream without newlines", func(t *testing.T) {
 		result := runProbe(t, "console.write(\"a\")\nconsole.err-write(\"b\")\nconsole.write(\"\")\nprint(\"c\")\n", "")
