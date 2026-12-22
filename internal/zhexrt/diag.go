@@ -115,9 +115,16 @@ func Do(status int) { panic(&Exit{Status: status}) }
 // process contract zhex run honors: a nil error exits 0, a diagnostic
 // renders to stderr and exits 1, a deliberate exit takes its status, and
 // no Go panic ever leaks raw — an unexpected panic becomes a
-// native-internal diagnostic instead.
+// native-internal diagnostic instead. Run owns the cancellation runtime:
+// it installs signal handling before entry, clears the active cancellation
+// and stops signal handling before rendering or exiting, and lets Go defers
+// (Zhex defer) run during normal returns and panic unwinding.
 func Run(entry func() *Error) {
+	cancel := NewCancel()
+	activeCancel = cancel
+	stop := InstallSignals(cancel)
 	var result *Error
+	var exit *Exit
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -125,7 +132,7 @@ func Run(entry func() *Error) {
 				case *Error:
 					result = v
 				case *Exit:
-					os.Exit(v.Status)
+					exit = v
 				default:
 					result = &Error{Code: "native-internal", Message: fmt.Sprintf("internal error: %v", r), uncataloged: true}
 				}
@@ -133,6 +140,11 @@ func Run(entry func() *Error) {
 		}()
 		result = entry()
 	}()
+	activeCancel = nil
+	stop()
+	if exit != nil {
+		os.Exit(exit.Status)
+	}
 	if result != nil {
 		fmt.Fprintln(os.Stderr, result.render())
 		os.Exit(1)
