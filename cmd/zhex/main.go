@@ -34,15 +34,26 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 
 const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
-func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
+// run stays signal-free for in-process tests and library-style callers; the
+// real CLI entry routes SIGINT/SIGTERM through the cancellation runtime for
+// the commands that run user programs.
 func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
+	return dispatch(args, input, output, diagnostics, false)
+}
+
+func runWithSignals(args []string, input io.Reader, output, diagnostics io.Writer) int {
+	return dispatch(args, input, output, diagnostics, true)
+}
+
+func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, signals bool) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
 		fmt.Fprintln(output, usage)
 		return 0
 	}
 	if len(args) >= 1 && args[0] == "repl" {
-		return repl(args[1:], input, output, diagnostics)
+		return replWithSignals(args[1:], input, output, diagnostics, signals)
 	}
 	if len(args) >= 1 && args[0] == "bench" {
 		return benchCmd(args[1:], output, diagnostics)
@@ -163,6 +174,17 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err)
 	}
 	dir := filepath.Dir(file)
+	var cancel *zhexrt.Cancel
+	var stopSignals func()
+	if signals {
+		cancel = zhexrt.NewCancel()
+		stopSignals = zhexrt.InstallSignals(cancel)
+		defer func() {
+			if stopSignals != nil {
+				stopSignals()
+			}
+		}()
+	}
 	err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{
 		Trace:             trace,
 		TraceMode:         traceMode,
@@ -175,9 +197,14 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		CostJSON:          report == "json",
 		Args:              programArgs,
 		Diagnostics:       diagnostics,
+		Cancel:            cancel,
 	}, func(name string) (lang.ModuleSource, bool) {
 		return readModule(dir, name)
 	})
+	if stopSignals != nil {
+		stopSignals()
+		stopSignals = nil
+	}
 	if err != nil {
 		var exit *lang.ExitError
 		if errors.As(err, &exit) {
@@ -465,6 +492,10 @@ func errorsCmd(args []string, output, diagnostics io.Writer) int {
 // incomplete (a block header without its indented body) collects lines until
 // a blank one; the whole buffer is then one entry.
 func repl(args []string, input io.Reader, output, diagnostics io.Writer) int {
+	return replWithSignals(args, input, output, diagnostics, false)
+}
+
+func replWithSignals(args []string, input io.Reader, output, diagnostics io.Writer, signals bool) int {
 	var trace io.Writer
 	for _, arg := range args {
 		if arg != "--trace" {
@@ -486,7 +517,20 @@ func repl(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		return readModule(".", name)
 	})
 	session.SetDiagnostics(diagnostics)
-	if _, err := session.Enter("word bye() -> Unit\n    console.exit(0)\n"); err != nil {
+	var cancel *zhexrt.Cancel
+	if signals {
+		cancel = zhexrt.NewCancel()
+		session.SetCancel(cancel)
+	}
+	enterEntry := func(source string) (string, error) {
+		if cancel == nil {
+			return session.Enter(source)
+		}
+		stop := zhexrt.InstallSignals(cancel)
+		defer stop()
+		return session.Enter(source)
+	}
+	if _, err := enterEntry("word bye() -> Unit\n    console.exit(0)\n"); err != nil {
 		fmt.Fprintln(diagnostics, err)
 		return 1
 	}
@@ -503,7 +547,7 @@ func repl(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		}
 	}
 	enter := func() (int, bool) {
-		echo, err := session.Enter(buffer)
+		echo, err := enterEntry(buffer)
 		if err != nil {
 			var exit *lang.ExitError
 			if errors.As(err, &exit) {
@@ -535,7 +579,7 @@ func repl(args []string, input io.Reader, output, diagnostics io.Writer) int {
 			}
 		} else {
 			fmt.Fprint(output, prompt)
-			line, err = reader.ReadString('\n')
+			line, err = session.ReadLine()
 		}
 		if err != nil {
 			// Preserve the existing block-EOF behavior. Piped unclosed
