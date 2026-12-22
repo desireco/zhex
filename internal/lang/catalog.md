@@ -191,6 +191,7 @@ A file whose top level has no statements names `word main` as its entry point, a
 ## use-missing
 A `use` names a module that could not be loaded. For a sibling import, the message names the module and the searched path — the `<name>.zhex` next to the importing file. Create that file or fix the module name in the `use`.
 For `use std/<name>`, the message states that the name is not a shipped standard module, and the hint suggests the closest shipped module or lists the shipped modules.
+A standard module imports only via `use std/<name>`; a plain `use` inside a standard module fails `use-missing` without consulting the caller's resolver.
 
 ## use-cycle
 Modules import each other in a circle; the message spells the files in the cycle. A circle has no first file to check, so one `use` in the cycle must be removed.

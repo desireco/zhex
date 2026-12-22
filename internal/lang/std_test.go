@@ -501,3 +501,149 @@ func TestStdModuleInventory(t *testing.T) {
 		}
 	}
 }
+
+// A file's imports are its own scope: the entry importing std/math and a
+// helper importing the sibling math both bind the local name math without
+// colliding, and each file resolves its own origin.
+func TestUseStdCrossFileSameBoundName(t *testing.T) {
+	files := map[string]string{
+		"helper.zhex": "use math\nword double-gcd(n: Int) -> Int\n    math.gcd(n, n)\n",
+		"math.zhex":   mathModule,
+	}
+	var out bytes.Buffer
+	source := "use std/math\nuse helper\nprint(math.min(1, 2))\nprint(helper.double-gcd(6))\n"
+	if err := RunWithModules("main.zhex", source, strings.NewReader(""), &out, nil, nil, mapResolver(files)); err != nil {
+		t.Fatalf("entry std/math + helper sibling math failed: %v", err)
+	}
+	if out.String() != "1\n6\n" {
+		t.Fatalf("output = %q, want 1\\n6\\n", out.String())
+	}
+
+	filesReverse := map[string]string{
+		"helper.zhex": "use std/math\nword double-min(n: Int) -> Int\n    math.min(n, 4)\n",
+		"math.zhex":   mathModule,
+	}
+	out.Reset()
+	sourceReverse := "use math\nuse helper\nprint(math.gcd(54, 18))\nprint(helper.double-min(9))\n"
+	if err := RunWithModules("main.zhex", sourceReverse, strings.NewReader(""), &out, nil, nil, mapResolver(filesReverse)); err != nil {
+		t.Fatalf("entry sibling math + helper std/math failed: %v", err)
+	}
+	if out.String() != "18\n4\n" {
+		t.Fatalf("reverse output = %q, want 18\\n4\\n", out.String())
+	}
+}
+
+// A transitive std import shares a bound name with a sibling import in
+// another file without colliding, mirroring Wave 4 std modules.
+func TestUseStdTransitiveAndSiblingSameBoundName(t *testing.T) {
+	withStdFS(t, map[string]string{
+		"a": "use std/b\nword a() -> Int\n    b.b()\n",
+		"b": "word b() -> Int\n    7\n",
+	})
+	files := map[string]string{
+		"helper.zhex": "use b\nword h() -> Int\n    b.b()\n",
+		"b.zhex":      "word b() -> Int\n    8\n",
+	}
+	var out bytes.Buffer
+	source := "use std/a\nuse helper\nprint(a.a())\nprint(helper.h())\n"
+	if err := RunWithModules("main.zhex", source, strings.NewReader(""), &out, nil, nil, mapResolver(files)); err != nil {
+		t.Fatalf("transitive std/b + helper sibling b failed: %v", err)
+	}
+	if out.String() != "7\n8\n" {
+		t.Fatalf("output = %q, want 7\\n8\\n", out.String())
+	}
+}
+
+// A standard module may import only through use std/<name>; a plain use
+// inside embedded stdlib code never reaches the caller's resolver.
+func TestUseStdModuleRejectsPlainUse(t *testing.T) {
+	withStdFS(t, map[string]string{
+		"a": "use helper\nword a() -> Int\n    helper.n()\n",
+	})
+	called := false
+	resolve := func(name string) (ModuleSource, bool) {
+		called = true
+		return ModuleSource{Path: name + ".zhex", Source: "word n() -> Int\n    1\n"}, true
+	}
+	err := compileStdErr(t, "use std/a\nprint(a.a())\n", resolve)
+	got := err.Error()
+	want := `std/a.zhex:1:1: standard module "std/a" cannot import plain module "helper"`
+	if !strings.HasPrefix(got, want) {
+		t.Fatalf("first line changed: %q", got)
+	}
+	if !strings.Contains(got, "hint: standard modules import only from the embedded standard library; write use std/<name>") {
+		t.Fatalf("missing hint: %q", got)
+	}
+	if code, _ := codeOf(t, err); code != "use-missing" {
+		t.Fatalf("code = %q, want use-missing", code)
+	}
+	if called {
+		t.Fatal("resolver must not be consulted for a plain use inside a std module")
+	}
+
+	// Even when the entry already loaded the sibling module, the std module's
+	// plain use is rejected rather than reusing it.
+	err = compileStdErr(t, "use helper\nuse std/a\nprint(1)\n", resolve)
+	if !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("preloaded sibling still leaked into std module: %q", err)
+	}
+}
+
+func TestUseStdNoSlashResolvesSibling(t *testing.T) {
+	calls := []string{}
+	resolve := func(name string) (ModuleSource, bool) {
+		calls = append(calls, name)
+		return mapResolver(map[string]string{
+			"std.zhex": "word answer() -> Int\n    42\n",
+		})(name)
+	}
+	var out bytes.Buffer
+	if err := RunWithModules("main.zhex", "use std\nprint(std.answer())\n", strings.NewReader(""), &out, nil, nil, resolve); err != nil {
+		t.Fatalf("use std sibling failed: %v", err)
+	}
+	if out.String() != "42\n" {
+		t.Fatalf("output = %q, want 42\\n", out.String())
+	}
+	if len(calls) != 1 || calls[0] != "std" {
+		t.Fatalf("resolver saw %v, want [std]", calls)
+	}
+
+	got := compileModulesError(t, "use std\nprint(1)\n", nil)
+	if !strings.HasPrefix(got, `main.zhex:1:1: module "std" not found; searched std.zhex`) {
+		t.Fatalf("use std without resolver must stay a sibling miss: %q", got)
+	}
+}
+
+func TestSessionExportUseStd(t *testing.T) {
+	s := NewSession(strings.NewReader(""), io.Discard, nil, nil)
+	if _, err := s.Enter("use std/math\n"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "use std/math\n") {
+		t.Fatalf("export %q misses use std/math", out)
+	}
+	fresh := NewSession(strings.NewReader(""), io.Discard, nil, nil)
+	if _, err := fresh.Enter(out); err != nil {
+		t.Fatalf("fresh session rejected export %q: %v", out, err)
+	}
+	if echo, err := fresh.Enter("math.max(2, 7)\n"); err != nil || echo != "7" {
+		t.Fatalf("exported std use echo %q, error %v", echo, err)
+	}
+}
+
+func TestScannedUsesIncompleteStdPath(t *testing.T) {
+	info, err := Inspect("main.zhex", "use std/\n", nil)
+	if err == nil {
+		t.Fatal("expected parse error")
+	}
+	if info == nil {
+		t.Fatal("expected non-nil FileInfo")
+	}
+	if uses := info.scannedUses(); len(uses) != 0 {
+		t.Fatalf("scannedUses = %+v, want none for incomplete use std/", uses)
+	}
+}

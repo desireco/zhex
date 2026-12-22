@@ -340,7 +340,7 @@ type Program struct {
 	uses    []use
 	body    []*statement
 	sources map[string]string  // every file in the program, keyed by path, for annotated errors
-	modules map[string]*module // every loaded module, for doctests in module scope
+	modules map[string]*module // every loaded module, keyed by import origin (use.key)
 }
 
 // collectEntry is one entry in a collect block: a value expression, a

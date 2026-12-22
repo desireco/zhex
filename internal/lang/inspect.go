@@ -689,7 +689,7 @@ func (f *FileInfo) hoverForExpr(x *expression) (string, bool) {
 func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 	if modName, member, hasDot := strings.Cut(ident, "."); hasDot {
 		if f.program != nil {
-			if m := f.program.modules[modName]; m != nil {
+			if m := f.program.moduleNamed(modName); m != nil {
 				if w := m.words[member]; w != nil {
 					return formatWordHover(w), true
 				}
@@ -1013,7 +1013,7 @@ func (f *FileInfo) defForExpr(x *expression) (LocationInfo, bool) {
 func (f *FileInfo) defByIdent(ident string) (LocationInfo, bool) {
 	if modName, member, hasDot := strings.Cut(ident, "."); hasDot {
 		if f.program != nil {
-			if m := f.program.modules[modName]; m != nil {
+			if m := f.program.moduleNamed(modName); m != nil {
 				if w := m.words[member]; w != nil {
 					return locOf(w.pos, w.name), true
 				}
@@ -1195,7 +1195,7 @@ func (f *FileInfo) dotCompletions(ns, part string, line int) []CompletionItemInf
 
 	// 1. Imported module members.
 	if f.program != nil && f.program.modules != nil {
-		if m := f.program.modules[ns]; m != nil {
+		if m := f.program.moduleNamed(ns); m != nil {
 			for _, w := range m.order {
 				add(CompletionItemInfo{
 					Label:  w.name,
@@ -1502,7 +1502,7 @@ func (f *FileInfo) lineInsideBlock(line int, gate position) bool {
 
 func (f *FileInfo) modulePath(u use) (string, bool) {
 	if f.program != nil && f.program.modules != nil {
-		if m := f.program.modules[u.name]; m != nil && m.path != "" && m.std == u.std {
+		if m := f.program.modules[u.key()]; m != nil && m.path != "" && m.std == u.std {
 			return m.path, true
 		}
 	}
@@ -1548,8 +1548,10 @@ func (f *FileInfo) scannedUses() []use {
 			if rest == "" {
 				continue
 			}
-			if name, ok := strings.CutPrefix(rest, "std/"); ok && name != "" {
-				out = append(out, use{name: name, std: true})
+			if name, ok := strings.CutPrefix(rest, "std/"); ok {
+				if name != "" {
+					out = append(out, use{name: name, std: true})
+				}
 				continue
 			}
 			out = append(out, use{name: rest})

@@ -198,6 +198,11 @@ func (s *Session) Enter(source string) (string, error) {
 	var fresh []use
 	seen := make(map[string]bool)
 	for _, u := range p.uses {
+		for _, known := range s.uses {
+			if known.name == u.name && known.key() != u.key() {
+				return "", annotate(duplicateModuleError(u, known.key()), source)
+			}
+		}
 		if !s.usedDirectly(u) && !seen[u.key()] {
 			fresh = append(fresh, u)
 			seen[u.key()] = true
@@ -213,19 +218,16 @@ func (s *Session) Enter(source string) (string, error) {
 			redefined = append(redefined, w.name)
 		}
 	}
-	uses := make([]string, 0, len(s.uses)+len(fresh))
-	for _, u := range s.uses {
-		uses = append(uses, u.name)
-	}
-	for _, u := range fresh {
-		uses = append(uses, u.name)
-	}
+	allUses := make([]use, 0, len(s.uses)+len(fresh))
+	allUses = append(allUses, s.uses...)
+	allUses = append(allUses, fresh...)
+	uses := useNames(allUses)
 	records := make(map[string]*recordType, len(s.records)+len(p.records))
 	for name, record := range s.records {
 		records[name] = record
 	}
-	for _, u := range uses {
-		if m := modules[u]; m != nil {
+	for _, u := range allUses {
+		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
 					records[record.id()] = record
@@ -241,7 +243,7 @@ func (s *Session) Enter(source string) (string, error) {
 	for name, cd := range s.consts {
 		consts[name] = cd
 	}
-	c := checker{words: words, consts: consts, types: namedTypeRegistry{visible: records, all: all}, modules: modules, uses: uses}
+	c := checker{words: words, consts: consts, types: namedTypeRegistry{visible: records, all: all}, modules: modules, moduleScope: moduleScope(modules, allUses), uses: uses}
 	env := newScope(s.scope)
 	s.active = append(s.active, env)
 	// pop leaves the active stack before this entry's own prune, so a failed
@@ -331,7 +333,7 @@ func (s *Session) mergeWords(p *Program, fresh []use, modules map[string]*module
 		merged[w.name] = w
 	}
 	for _, u := range fresh {
-		if m := modules[u.name]; m != nil {
+		if m := modules[u.key()]; m != nil {
 			for _, w := range m.order {
 				if !strings.HasPrefix(w.name, "_") {
 					merged[m.name+"."+w.name] = w
@@ -365,7 +367,7 @@ func (s *Session) mergeRecords(p *Program, fresh []use, modules map[string]*modu
 		merged[record.id()] = record
 	}
 	for _, u := range fresh {
-		if m := modules[u.name]; m != nil {
+		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
 					merged[record.id()] = record
@@ -507,7 +509,10 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	for _, u := range fresh {
 		uses = append(uses, u.name)
 	}
-	context := &inferenceSession{words: words, consts: s.consts, records: s.records, scope: s.scope, uses: uses}
+	allUses := make([]use, 0, len(s.uses)+len(fresh))
+	allUses = append(allUses, s.uses...)
+	allUses = append(allUses, fresh...)
+	context := &inferenceSession{words: words, consts: s.consts, records: s.records, scope: s.scope, uses: uses, moduleScope: moduleScope(modules, allUses)}
 	if err := inferModuleParameters(p, modules, order, context); err != nil {
 		return nil, annotateSource(err, sources)
 	}
@@ -520,8 +525,9 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 	}
 	c := &checker{modules: modules, types: namedTypeRegistry{all: allRecords}}
 	for _, m := range order {
-		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), m.uses
-		c.types.visible = c.importedRecords(m.uses)
+		c.module, c.words, c.consts, c.uses = m.name, m.words, make(map[string]*constDecl), useNames(m.uses)
+		c.moduleScope = moduleScope(modules, m.uses)
+		c.types.visible = c.importedRecords(c.uses)
 		if err := c.registerRecords(m.recordOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
@@ -542,7 +548,7 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 		}
 	}
 	for _, u := range fresh {
-		m := modules[u.name]
+		m := modules[u.key()]
 		for _, w := range m.order {
 			if strings.HasPrefix(w.name, "_") {
 				continue
