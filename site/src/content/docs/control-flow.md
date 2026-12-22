@@ -101,7 +101,7 @@ print(int.to-string(n)) # 3
 
 ## Clean up with defer
 
-`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes, and the call runs last-registered-first — on the normal tail, on an explicit `return`, when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
+`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes — omitted word-parameter defaults in a direct deferred word call evaluate there too, not at word exit, while ordinary calls keep lazy defaults — and the call runs last-registered-first — on the normal tail, on an explicit `return`, when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
 
 ```zhex
 word work(path: String) -> Result<Int, Error>
@@ -133,7 +133,7 @@ defer file.write(log-line, "app.log") catch e
 
 The handler may bind the error and read enclosing bindings; their values are captured when the `defer` executes, not when the handler runs. A plain non-`Unit` result is dropped. `return`, `break`, `continue`, nested `defer`, and `try` inside a defer are rejected at check time, and `defer` takes exactly one call — no block form, no partial, no constructor, and never a binding's right-hand side.
 
-At the top level, `defer` runs at script exit, before an unhandled failure is reported; in the REPL it runs at the end of its entry and never leaks into the next entry. `zhex compile` supports `defer` on both targets — WebAssembly keeps a per-invocation defer stack. One WebAssembly limitation applies: a wasm trap cannot unwind, so a runtime trap inside a deferred call aborts without running the remaining defers; an unhandled top-level `Result` still drains top-level defers before its trap. The Laws exporter fences `defer` as outside its subset.
+At the top level, `defer` runs at script exit, before an unhandled failure is reported; in the REPL it runs at the end of its entry and never leaks into the next entry. `zhex compile` supports `defer` on both targets — WebAssembly keeps a per-invocation defer stack. WebAssembly fences deferred calls that rely on omitted word-parameter defaults, and deferred built-ins outside the deferable subset (`file.close`, `file.write`, `buffer.add-line`, and the thunkable builtins), reporting `not-available-in-build` naming the construct. One WebAssembly limitation applies: a wasm trap cannot unwind, so a runtime trap anywhere in a word with active defers — in the word body or inside a deferred call — aborts without running them; an unhandled top-level `Result` still drains top-level defers before its trap. The Laws exporter fences `defer` as outside its subset.
 
 ## Repeat while a condition holds
 
