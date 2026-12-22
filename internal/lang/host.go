@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 	"zhex/internal/zhexrt"
 )
@@ -862,17 +861,17 @@ func formatValue(v value, typ valueType) string {
 	case fileType:
 		return fmt.Sprintf("file(%q)", v.file.path)
 	case dateType:
-		return v.moment.Format("2006-01-02")
+		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:
-		return v.moment.Format("15:04:05.999999999")
+		return zhexrt.TimeToString(zhexrt.Time(v.moment))
 	case durationType:
-		return time.Duration(v.number.AsInt64()).String()
+		return zhexrt.DurationToString(zhexrt.Duration(v.number.AsInt64()))
 	case instantType:
-		return v.moment.UTC().Format(time.RFC3339Nano)
+		return zhexrt.InstantToString(zhexrt.Instant(v.moment))
 	case timezoneType:
-		return v.zone.String()
+		return zhexrt.TimeZoneName(zhexrt.TimeZoneAt(v.zone))
 	case zonedType:
-		return formatZoned(v.moment)
+		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.moment))
 	}
 	if v.set != nil {
 		return fmt.Sprintf("set(%d members)", len(v.set.entries))

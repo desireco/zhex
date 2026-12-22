@@ -185,6 +185,53 @@ print(timezone.name(zone))
 	}
 }
 
+// TestTemporalAdapterErrorParity pins the shared-runtime adapter's contract:
+// caught parse/load failures keep their code, operation, and message, hard
+// constructor failures keep their details, and unhandled failures render the
+// exact positioned first line.
+func TestTemporalAdapterErrorParity(t *testing.T) {
+	source := `let a = date.parse("bad") catch e
+    print(error.code(e) + "|" + error.operation(e) + "|" + error.message(e))
+    date.new(2020, 1, 1)
+let b = time.parse("bad") catch e
+    print(error.code(e) + "|" + error.operation(e) + "|" + error.message(e))
+    time.new(0, 0, 0)
+let c = duration.parse("bad") catch e
+    print(error.code(e) + "|" + error.operation(e) + "|" + error.message(e))
+    duration.new(0)
+let d = instant.parse("bad") catch e
+    print(error.code(e) + "|" + error.operation(e) + "|" + error.message(e))
+    instant.now()
+let z = timezone.load("not/a/zone") catch e
+    print(error.code(e) + "|" + error.operation(e) + "|" + error.message(e))
+    timezone.load("UTC") try
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "date-parse|date.parse|invalid date\n" +
+		"time-parse|time.parse|invalid time\n" +
+		"duration-parse|duration.parse|invalid duration\n" +
+		"instant-parse|instant.parse|invalid instant\n" +
+		"timezone-load|timezone.load|unknown time zone\n"
+	if out.String() != want {
+		t.Fatalf("caught errors = %q, want %q", out.String(), want)
+	}
+	p, err := Compile("test.zhex", "let value = date.new(2023, 2, 29)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = p.RunWithOptions(strings.NewReader(""), &bytes.Buffer{}, RunOptions{})
+	if err == nil || !strings.HasPrefix(err.Error(), "test.zhex:1:13: invalid date components") {
+		t.Fatalf("unhandled date.new = %v", err)
+	}
+	d, ok := err.(*diagnostic)
+	if !ok || d.operation != "date.new" || d.details["year"] != "2023" || d.details["month"] != "2" || d.details["day"] != "29" {
+		t.Fatalf("date.new diagnostic = %#v", err)
+	}
+}
+
 // TestDurationBetweenRange pins the span fence: Time.Sub saturates at the
 // Duration bounds, so a span beyond the largest representable duration must
 // fail temporal-range instead of silently clamping, on both directions.

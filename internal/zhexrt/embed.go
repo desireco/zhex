@@ -10,7 +10,7 @@ import "embed"
 // apply where the copies compile: the movereplace trio's union builds for
 // every GOOS/GOARCH (embedding ignores the tags, so all three ship).
 //
-//go:embed int.go diag.go console.go value.go arith.go coll.go text.go files.go words.go json.go movereplace_unix.go movereplace_windows.go movereplace_other.go
+//go:embed int.go diag.go console.go value.go arith.go coll.go text.go temporal.go files.go words.go json.go movereplace_unix.go movereplace_windows.go movereplace_other.go
 var rtFS embed.FS
 
 // Files returns the runtime sources keyed by file name.

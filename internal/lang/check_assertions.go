@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 	"zhex/internal/zhexrt"
 )
 
@@ -212,10 +211,10 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 		}
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 	case timezoneType:
-		if a.zone.String() == b.zone.String() {
+		if zhexrt.TimeZoneName(zhexrt.TimeZoneAt(a.zone)) == zhexrt.TimeZoneName(zhexrt.TimeZoneAt(b.zone)) {
 			return true, ""
 		}
-		return false, diffAt(path, a.zone.String(), b.zone.String())
+		return false, diffAt(path, zhexrt.TimeZoneName(zhexrt.TimeZoneAt(a.zone)), zhexrt.TimeZoneName(zhexrt.TimeZoneAt(b.zone)))
 	case zonedType:
 		if a.moment.Equal(b.moment) && a.moment.Location().String() == b.moment.Location().String() {
 			return true, ""
@@ -441,17 +440,17 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 	case stringType:
 		return truncateQuote(v.text, maxLen)
 	case dateType:
-		return v.moment.Format("2006-01-02")
+		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:
-		return v.moment.Format("15:04:05.999999999")
+		return zhexrt.TimeToString(zhexrt.Time(v.moment))
 	case durationType:
-		return time.Duration(v.number.AsInt64()).String()
+		return zhexrt.DurationToString(zhexrt.Duration(v.number.AsInt64()))
 	case instantType:
-		return v.moment.UTC().Format(time.RFC3339Nano)
+		return zhexrt.InstantToString(zhexrt.Instant(v.moment))
 	case timezoneType:
-		return v.zone.String()
+		return zhexrt.TimeZoneName(zhexrt.TimeZoneAt(v.zone))
 	case zonedType:
-		return formatZoned(v.moment)
+		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.moment))
 	}
 	if fields, ok := inlineRecordFields(typ); ok {
 		if v.record == nil {

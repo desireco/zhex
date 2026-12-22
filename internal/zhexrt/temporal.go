@@ -1,0 +1,326 @@
+package zhexrt
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+// The temporal types and words, moved from the interpreter's host
+// functions: the same parsing, formatting, civil-time resolution, DST
+// rules, diagnostic codes, operations, and details.
+
+// Distinct named Go types; Date/Time/Instant/ZonedDateTime are defined over
+// time.Time so interpreter conversion is zero-allocation and native values
+// cannot be confused with each other.
+type Duration int64                        // signed 64-bit nanoseconds
+type Date time.Time                        // UTC midnight, Gregorian year 1..9999
+type Time time.Time                        // year-1 UTC, local time-of-day + ns
+type Instant time.Time                     // UTC instant
+type ZonedDateTime time.Time               // instant carrying its *time.Location
+type TimeZone struct{ loc *time.Location } // unexported; constructors below
+
+// TimeZoneAt wraps a loaded location as a TimeZone value.
+func TimeZoneAt(loc *time.Location) TimeZone { return TimeZone{loc: loc} }
+
+// Location returns the underlying location for interpreter storage.
+func (z TimeZone) Location() *time.Location { return z.loc }
+
+// Name returns the zone's loaded identity (UTC, America/New_York, ...).
+func (z TimeZone) Name() string {
+	if z.loc == nil {
+		return ""
+	}
+	return z.loc.String()
+}
+
+var dateText = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var instantText = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$`)
+var timeText = regexp.MustCompile(`^[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?$`)
+
+// The widest spans a Duration can hold; Time.Sub saturates at these bounds,
+// so duration.between fences against them before reading the span.
+const (
+	maxSpanDuration = time.Duration(math.MaxInt64)
+	minSpanDuration = time.Duration(math.MinInt64)
+)
+
+func temporalError(pos Pos, code, operation, message string, details map[string]string) *Error {
+	return &Error{Pos: pos, Code: code, Message: message, Operation: operation, Details: details}
+}
+
+func temporalResultError[T any](pos Pos, code, operation, message string) Result[T] {
+	return Result[T]{Err: temporalError(pos, code, operation, message, nil)}
+}
+
+func temporalComponents(pos Pos, code, operation, message string, a string, av Int, b string, bv Int, c string, cv Int) *Error {
+	return temporalError(pos, code, operation, message, map[string]string{a: Str(av), b: Str(bv), c: Str(cv)})
+}
+
+// DateNew is date.new.
+func DateNew(pos Pos, year, month, day Int) Date {
+	if !componentFits(year) || !componentFits(month) || !componentFits(day) ||
+		year.AsInt64() < 1 || year.AsInt64() > 9999 || month.AsInt64() < 1 || month.AsInt64() > 12 || day.AsInt64() < 1 || day.AsInt64() > 31 {
+		panic(temporalComponents(pos, "temporal-invalid", "date.new", "invalid date components", "year", year, "month", month, "day", day))
+	}
+	v := time.Date(int(year.AsInt64()), time.Month(month.AsInt64()), int(day.AsInt64()), 0, 0, 0, 0, time.UTC)
+	if v.Month() != time.Month(month.AsInt64()) {
+		panic(temporalComponents(pos, "temporal-invalid", "date.new", "invalid date components", "year", year, "month", month, "day", day))
+	}
+	return Date(v)
+}
+
+// DateParse is date.parse.
+func DateParse(pos Pos, text string) Result[Date] {
+	v, err := time.Parse("2006-01-02", text)
+	if err != nil || !dateText.MatchString(text) || v.Year() < 1 {
+		return temporalResultError[Date](pos, "date-parse", "date.parse", "invalid date")
+	}
+	return Ok(Date(v))
+}
+
+// DateToString is date.to-string.
+func DateToString(d Date) string { return time.Time(d).Format("2006-01-02") }
+
+// DateAddDays is date.add-days.
+func DateAddDays(pos Pos, d Date, days Int) Date {
+	if !componentFits(days) || days.AsInt64() < -3652059 || days.AsInt64() > 3652059 {
+		panic(temporalError(pos, "temporal-range", "date.add-days", "date arithmetic is outside the supported range", nil))
+	}
+	v := time.Time(d).AddDate(0, 0, int(days.AsInt64()))
+	if v.Year() < 1 || v.Year() > 9999 {
+		panic(temporalError(pos, "temporal-range", "date.add-days", "date arithmetic is outside the supported range", nil))
+	}
+	return Date(v)
+}
+
+// TimeNew is time.new.
+func TimeNew(pos Pos, hour, minute, second Int) Time {
+	if !componentFits(hour) || !componentFits(minute) || !componentFits(second) ||
+		hour.AsInt64() < 0 || hour.AsInt64() > 23 || minute.AsInt64() < 0 || minute.AsInt64() > 59 || second.AsInt64() < 0 || second.AsInt64() > 59 {
+		panic(temporalComponents(pos, "temporal-invalid", "time.new", "invalid time components", "hour", hour, "minute", minute, "second", second))
+	}
+	return Time(time.Date(1, 1, 1, int(hour.AsInt64()), int(minute.AsInt64()), int(second.AsInt64()), 0, time.UTC))
+}
+
+// TimeParse is time.parse.
+func TimeParse(pos Pos, text string) Result[Time] {
+	v, err := time.Parse("15:04:05", text)
+	if err != nil || !timeText.MatchString(text) {
+		return temporalResultError[Time](pos, "time-parse", "time.parse", "invalid time")
+	}
+	return Ok(Time(v))
+}
+
+// TimeToString is time.to-string.
+func TimeToString(t Time) string { return time.Time(t).Format("15:04:05.999999999") }
+
+// DurationNew is duration.new.
+func DurationNew(pos Pos, ns Int) Duration {
+	if !ns.Fits64() {
+		panic(temporalError(pos, "temporal-range", "duration.new", "duration is outside the supported range", nil))
+	}
+	return Duration(ns.AsInt64())
+}
+
+// DurationParse is duration.parse.
+func DurationParse(pos Pos, text string) Result[Duration] {
+	v, err := time.ParseDuration(text)
+	if err != nil {
+		return temporalResultError[Duration](pos, "duration-parse", "duration.parse", "invalid duration")
+	}
+	return Ok(Duration(int64(v)))
+}
+
+// DurationToString is duration.to-string.
+func DurationToString(d Duration) string { return time.Duration(d).String() }
+
+// DurationBetween is duration.between. Time.Sub saturates at the Duration
+// bounds, so the span is compared against the largest representable
+// duration before Sub runs; the clamp cannot mask an out-of-range result.
+func DurationBetween(pos Pos, start, end Instant) Duration {
+	s, e := time.Time(start), time.Time(end)
+	if e.After(s.Add(maxSpanDuration)) || e.Before(s.Add(minSpanDuration)) {
+		panic(temporalError(pos, "temporal-range", "duration.between", "duration is outside the supported range", nil))
+	}
+	return Duration(int64(e.Sub(s)))
+}
+
+// DurationToMilliseconds is duration.to-milliseconds.
+func DurationToMilliseconds(d Duration) Int {
+	return I64(time.Duration(d).Milliseconds())
+}
+
+// InstantNow is instant.now: the only impure temporal word.
+func InstantNow() Instant { return Instant(time.Now().UTC()) }
+
+// InstantParse is instant.parse.
+func InstantParse(pos Pos, text string) Result[Instant] {
+	valid := instantText.MatchString(text)
+	if valid && text[len(text)-1] != 'Z' {
+		h, _ := strconv.Atoi(text[len(text)-5 : len(text)-3])
+		m, _ := strconv.Atoi(text[len(text)-2:])
+		valid = h <= 23 && m <= 59
+	}
+	v, err := time.Parse(time.RFC3339Nano, text)
+	if !valid || err != nil || !validTemporal(v) {
+		return temporalResultError[Instant](pos, "instant-parse", "instant.parse", "invalid instant")
+	}
+	return Ok(Instant(v.UTC()))
+}
+
+// InstantToString is instant.to-string.
+func InstantToString(i Instant) string {
+	return time.Time(i).UTC().Format(time.RFC3339Nano)
+}
+
+// InstantAddDuration is instant.add-duration.
+func InstantAddDuration(pos Pos, i Instant, d Duration) Instant {
+	v := time.Time(i).Add(time.Duration(d))
+	if !validTemporal(v) {
+		panic(temporalError(pos, "temporal-range", "instant.add-duration", "instant is outside the supported range", nil))
+	}
+	return Instant(v.UTC())
+}
+
+// TimeZoneLoad is timezone.load.
+func TimeZoneLoad(pos Pos, name string) Result[TimeZone] {
+	if name == "" || name == "Local" {
+		return temporalResultError[TimeZone](pos, "timezone-load", "timezone.load", "invalid time zone")
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return temporalResultError[TimeZone](pos, "timezone-load", "timezone.load", "unknown time zone")
+	}
+	return Ok(TimeZoneAt(zone))
+}
+
+// TimeZoneName is timezone.name.
+func TimeZoneName(z TimeZone) string { return z.Name() }
+
+// ZonedNew is zoned.new.
+func ZonedNew(pos Pos, date Date, clock Time, zone TimeZone) ZonedDateTime {
+	d, t := time.Time(date), time.Time(clock)
+	v, err := resolveCivilTime(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), zone.Location())
+	if err != nil || !validTemporal(v) {
+		panic(temporalError(pos, "temporal-range", "zoned.new", "zoned time is outside the supported range", nil))
+	}
+	return ZonedDateTime(v)
+}
+
+// ZonedToString is zoned.to-string.
+func ZonedToString(z ZonedDateTime) string { return formatZoned(time.Time(z)) }
+
+// ZonedInstant is zoned.instant.
+func ZonedInstant(z ZonedDateTime) Instant { return Instant(time.Time(z).UTC()) }
+
+// ZonedInZone is zoned.in-zone.
+func ZonedInZone(pos Pos, z ZonedDateTime, zone TimeZone) ZonedDateTime {
+	v := time.Time(z).In(zone.Location())
+	if !validTemporal(v) {
+		panic(temporalError(pos, "temporal-range", "zoned.in-zone", "zoned time is outside the supported range", nil))
+	}
+	return ZonedDateTime(v)
+}
+
+// ZonedAddDays is zoned.add-days. Adding zero days preserves the original
+// instant, including the later occurrence of a repeated local time.
+func ZonedAddDays(pos Pos, z ZonedDateTime, days Int) ZonedDateTime {
+	if days.IsZero() {
+		return z
+	}
+	if !componentFits(days) || days.AsInt64() < -3652059 || days.AsInt64() > 3652059 {
+		panic(temporalError(pos, "temporal-range", "zoned.add-days", "zoned arithmetic is outside the supported range", nil))
+	}
+	old := time.Time(z)
+	civil := time.Date(old.Year(), old.Month(), old.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(days.AsInt64()))
+	v, err := resolveCivilTime(civil.Year(), civil.Month(), civil.Day(), old.Hour(), old.Minute(), old.Second(), old.Nanosecond(), old.Location())
+	if err != nil || !validTemporal(v) {
+		panic(temporalError(pos, "temporal-range", "zoned.add-days", "zoned arithmetic is outside the supported range", nil))
+	}
+	return ZonedDateTime(v)
+}
+
+// ZonedAddDuration is zoned.add-duration.
+func ZonedAddDuration(pos Pos, z ZonedDateTime, d Duration) ZonedDateTime {
+	v := time.Time(z).Add(time.Duration(d))
+	if !validTemporal(v) {
+		panic(temporalError(pos, "temporal-range", "zoned.add-duration", "zoned time is outside the supported range", nil))
+	}
+	return ZonedDateTime(v)
+}
+
+// componentFits reports whether an Int argument narrows to the int64
+// component ranges the temporal constructors accept.
+func componentFits(v Int) bool { return v.Fits64() }
+
+// Both representations must remain in the supported Gregorian range.
+func validTemporal(t time.Time) bool {
+	return t.Year() >= 1 && t.Year() <= 9999 && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999
+}
+
+// Historical zone offsets may contain seconds; preserve them instead of rounding.
+func formatZoned(t time.Time) string {
+	_, offset := t.Zone()
+	if offset%60 == 0 {
+		return t.Format(time.RFC3339Nano) + "[" + t.Location().String() + "]"
+	}
+	sign := "+"
+	if offset < 0 {
+		sign = "-"
+		offset = -offset
+	}
+	return t.Format("2006-01-02T15:04:05.999999999") + fmt.Sprintf("%s%02d:%02d:%02d[%s]", sign, offset/3600, offset%3600/60, offset%60, t.Location())
+}
+
+// resolveCivilTime chooses the earlier occurrence of an overlap and advances
+// a nonexistent local time by the transition's gap.
+func resolveCivilTime(year int, month time.Month, day, hour, minute, second, nanosecond int, zone *time.Location) (time.Time, error) {
+	if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || nanosecond < 0 || nanosecond >= 1e9 || zone == nil {
+		return time.Time{}, fmt.Errorf("invalid civil time")
+	}
+	wall := time.Date(year, month, day, hour, minute, second, nanosecond, time.UTC)
+	if wall.Year() != year || wall.Month() != month || wall.Day() != day {
+		return time.Time{}, fmt.Errorf("invalid civil date")
+	}
+	// Enumerating transitions, instead of sampling offsets, handles historical
+	// transitions that are not whole hours as well as date-line changes.
+	start, end := wall.Add(-72*time.Hour), wall.Add(72*time.Hour)
+	offsets := map[int]bool{}
+	for cursor := start; !cursor.After(end); {
+		local := cursor.In(zone)
+		_, offset := local.Zone()
+		offsets[offset] = true
+		_, next := local.ZoneBounds()
+		if next.IsZero() || next.After(end) || !next.After(cursor) {
+			break
+		}
+		cursor = next
+	}
+	var exact, shifted time.Time
+	var shift time.Duration
+	var hasExact, hasShifted bool
+	for offset := range offsets {
+		candidate := wall.Add(-time.Duration(offset) * time.Second)
+		local := candidate.In(zone)
+		localWall := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), local.Nanosecond(), time.UTC)
+		difference := localWall.Sub(wall)
+		if difference == 0 && (!hasExact || candidate.Before(exact)) {
+			exact = candidate
+			hasExact = true
+		}
+		if difference > 0 && (!hasShifted || difference < shift || (difference == shift && candidate.Before(shifted))) {
+			shifted, shift = candidate, difference
+			hasShifted = true
+		}
+	}
+	if hasExact {
+		return exact.In(zone), nil
+	}
+	if hasShifted {
+		return shifted.In(zone), nil
+	}
+	return time.Time{}, fmt.Errorf("cannot resolve civil time in zone")
+}
