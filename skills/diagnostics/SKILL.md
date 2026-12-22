@@ -236,7 +236,7 @@ Learn: https://desireco.github.io/zhex/errors.html#console-input
 
 ## console-output
 
-Writing to the output stream failed.
+Writing to the output stream failed — `print` and `console.write` both.
 
 Fix: Check that the output is writable (closed pipes fail this way).
 
@@ -801,6 +801,22 @@ Temporal arithmetic or construction produced a value outside the supported range
 Fix: `duration.new` and `duration.from-milliseconds` received a count a signed 64-bit nanosecond `Duration` cannot hold (`duration.from-milliseconds` accepts `-9223372036854` through `9223372036854`), or `date.add-days`, `duration.between`, `instant.add-duration`, and the zoned arithmetic left the supported range. The `operation` names the word. Keep counts within the range; the failure is a hard runtime diagnostic, not a `Result`.
 
 Learn: https://desireco.github.io/zhex/errors.html#temporal-range
+
+## terminal-raw
+
+A terminal operation failed: `terminal.enter-raw`, `terminal.leave-raw`, or `terminal.read-key`.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `not-a-tty` (standard input is not a terminal), `not-raw` (`terminal.read-key` requires raw mode; call `terminal.enter-raw` first), `invalid-argument` (a negative `read-key` timeout), `ioctl-failed` (the terminal syscall failed; the message carries the operating system's reason), or `other` (the platform has no terminal support). Check `terminal.stdin-is-tty()` before entering raw mode, pair `terminal.enter-raw() try` with `defer terminal.leave-raw()` (cooked mode is also restored automatically at program exit), and keep the timeout non-negative.
+
+Learn: https://desireco.github.io/zhex/errors.html#terminal-raw
+
+## terminal-size
+
+`terminal.size` could not read the terminal's dimensions.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `not-a-tty` (none of standard output, standard error, and standard input is a terminal — size tries them in that order), `ioctl-failed` (the window-size query failed; the message carries the operating system's reason), or `other` (the platform has no terminal support). Check `terminal.stdout-is-tty()` (or the stderr/stdin words) before querying, or handle the Result and fall back to default dimensions.
+
+Learn: https://desireco.github.io/zhex/errors.html#terminal-size
 
 ## test-failed
 

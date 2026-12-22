@@ -1,6 +1,6 @@
 ---
 title: Console input and output
-description: Print values, read lines, access program arguments, and choose an exit outcome.
+description: Print values, write raw text, read lines, access program arguments, and choose an exit outcome.
 section: Standard library
 order: 100
 ---
@@ -15,6 +15,26 @@ print("Hello, " + name + "!")
 ```
 
 The line keeps its spaces, and an empty line is valid. One final `LF`, and an immediately preceding `CR`, are removed. A final line without a newline is accepted. End of input before a line, invalid UTF-8, and input errors fail; they do not silently become an empty string. The end-of-input and read failures carry a `reason` detail — `end-of-file` for Ctrl-D or piped EOF, `read-failed` for a transport failure — readable with `error.detail`, so a `while` input loop can tell them apart.
+
+## Write raw text without a newline
+
+`console.write(text) -> Unit` writes the exact text to standard output with no trailing newline and flushes a buffered output stream before returning, so a prompt is visible before `read-line` reads:
+
+```zhex
+console.write("name> ")
+let name = read-line("") try
+print("Hello, " + name + "!")
+```
+
+`console.err-write(text) -> Unit` does the same on standard error — the diagnostics stream `console.err` and `console.fail` use — and ignores write failures like `console.err`:
+
+```zhex
+console.err-write("loading")
+console.err-write(".")
+print("done")
+```
+
+A failed or short write through `console.write` raises the hard `console-output` diagnostic with operation `console.write` (the same code `print` raises). Empty text is a valid write that still flushes. Both words return `Unit`. `console.write` compiles to every target, including compiled WebAssembly and the browser engine; `console.err-write` works in the interpreter, native target, and browser engine but is fenced with `not-available-in-build` in compiled WebAssembly, whose host contract has no stderr import. For raw-mode key input, window size, and TTY detection, see the [terminal reference](terminal.html).
 
 ## Interrupt a blocked read
 
