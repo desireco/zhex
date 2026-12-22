@@ -212,6 +212,49 @@ halt()
 defer cleanup()
 console.exit(4)
 `, "")
+	t.Run("function-value-call", func(t *testing.T) {
+		diffCase(t, "defer-function-value", `word note(s: String) -> Unit
+    print(s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    if n == 0
+        return err(error.new("zero", "zero is not allowed"))
+    print(int.to-string(n))
+    return ok(print("ok"))
+
+word work() -> Unit
+    let say = note(_)
+    defer say("value")
+    let guard = risky(_)
+    defer guard(0) catch e
+        print("caught " + error.code(e))
+    defer guard(5) catch e
+        print("caught " + error.code(e))
+    print("body")
+
+work()
+`, "")
+	})
+	t.Run("word-default", func(t *testing.T) {
+		diffCase(t, "defer-word-default", `word note(s: String, prefix: String = "> ") -> Unit
+    print(prefix + s)
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+`, "")
+	})
+	t.Run("top-level-try-failure", func(t *testing.T) {
+		diffCase(t, "defer-top-try", `word note(s: String) -> Unit
+    print(s)
+
+defer note("cleanup")
+let n = text.to-int("bad") try
+print(int.to-string(n))
+`, "")
+	})
 	t.Run("file-close-on-error", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "defer.txt")
 		if err := os.WriteFile(path, []byte("hi\n"), 0o644); err != nil {

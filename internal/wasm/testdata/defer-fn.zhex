@@ -1,0 +1,22 @@
+word note(s: String) -> Unit
+    print(s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    if n == 0
+        let x = text.to-int("bad") catch problem
+            return err(problem)
+        return ok(print("zero"))
+    print(int.to-string(n))
+    return ok(print("ok"))
+
+word via-value() -> Unit
+    let say = note(_)
+    defer say("value")
+    let guard = risky(_)
+    defer guard(0) catch e
+        print("caught")
+    defer guard(5) catch e
+        print("caught")
+    print("via-value")
+
+via-value()

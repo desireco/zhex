@@ -516,3 +516,82 @@ func TestDeferReservedKeyword(t *testing.T) {
 		}
 	}
 }
+
+func TestDeferFunctionValueCall(t *testing.T) {
+	src := `word note(s: String) -> Unit
+    print(s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    if n == 0
+        return err(error.new("zero", "zero is not allowed"))
+    print(int.to-string(n))
+    return ok(print("ok"))
+
+word work() -> Unit
+    let say = note(_)
+    defer say("value")
+    let guard = risky(_)
+    defer guard(0) catch e
+        print("caught " + error.code(e))
+    defer guard(5) catch e
+        print("caught " + error.code(e))
+    print("body")
+
+work()
+`
+	got, err := runDefer(t, src)
+	// LIFO: guard(5) prints 5 then ok, guard(0) fails and its handler runs,
+	// then say("value") prints value.
+	want := "body\n5\nok\ncaught zero\nvalue\n"
+	if err != nil || got != want {
+		t.Errorf("output %q, error %v; want %q", got, err, want)
+	}
+}
+
+func TestDeferFailurePropagates(t *testing.T) {
+	// A runtime diagnostic raised inside a deferred call propagates out of
+	// the word, replacing its pending result; every active defer still runs.
+	src := `word boom() -> Unit
+    print("boom-start")
+    let n = 1 / 0
+    print(int.to-string(n))
+
+word work() -> Int
+    defer print("still-runs")
+    defer boom()
+    print("body")
+    42
+
+print(int.to-string(work()))
+`
+	got, err := runDefer(t, src)
+	if err == nil {
+		t.Fatal("no diagnostic; want division-zero from the deferred call")
+	}
+	report, ok := Report(err)
+	if !ok || !strings.Contains(report, `"code":"division-zero"`) {
+		t.Fatalf("error %v; want division-zero", err)
+	}
+	want := "body\nboom-start\nstill-runs\n"
+	if got != want {
+		t.Errorf("output %q, want %q", got, want)
+	}
+}
+
+func TestDeferInModuleWord(t *testing.T) {
+	files := map[string]string{
+		"util.zhex": `word show(s: String) -> Unit
+    print(s)
+
+word wrapped() -> Int
+    defer show("module-cleanup")
+    show("module-body")
+    9
+`,
+	}
+	var out bytes.Buffer
+	err := RunWithModules("main.zhex", "use util\nprint(int.to-string(util.wrapped()))\n", strings.NewReader(""), &out, nil, nil, mapResolver(files))
+	if err != nil || out.String() != "module-body\nmodule-cleanup\n9\n" {
+		t.Fatalf("output %q, error %v; want module-body\\nmodule-cleanup\\n9\\n", out.String(), err)
+	}
+}
