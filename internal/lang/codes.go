@@ -139,6 +139,7 @@ const (
 	CodeFileDelete       Code = "file-delete"
 	CodeFileDeleteFolder Code = "file-delete-folder"
 	CodeFileMove         Code = "file-move"
+	CodeFileSync         Code = "file-sync"
 	CodeEnvRead          Code = "env-read"
 	CodeEnvParse         Code = "env-parse"
 	CodeArgumentMissing  Code = "argument-missing"
@@ -173,7 +174,7 @@ var diagnosticCodes = []Code{
 	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
 	CodeConsoleOutput, CodeConsoleInput, CodeTerminalRaw, CodeTerminalSize, CodeCancelled, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8, CodeBufferUTF8,
-	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileMakeFolder, CodeFileDelete, CodeFileDeleteFolder, CodeFileMove, CodeEnvRead, CodeEnvParse, CodeArgumentMissing,
+	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileMakeFolder, CodeFileDelete, CodeFileDeleteFolder, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
 	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,
 	CodeNotAvailableInBuild, CodeSourceUnreadable, CodeOutputUnwritable,

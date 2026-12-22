@@ -304,6 +304,9 @@ A file's content is not valid UTF-8. Zhex reads UTF-8 text only; re-save the fil
 ## file-move
 `file.move` could not rename the source to the target: the source is missing, the target exists (pass `overwrite: true` to replace an existing file), the target is a folder (never replaced in either mode), the two paths are on different devices (no copy fallback), or the process may not rename. The check-then-act window between the target check and the rename is inherent: a target that appears in between is left to the rename itself. The message names both paths and the reason; the failure lives inside the `Result` and surfaces through `try`.
 
+## file-sync
+`file.sync` could not flush the path to durable storage: the path is missing, the process may not open it, or the underlying sync failed. On Unix the file or directory is opened and synced; on Windows a regular file syncs and a directory sync is a documented no-op (returning `Ok(Unit)`), so the same durable commit sequence works on every platform. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+
 ## env-read
 `env.load` could not read the file: it is missing, or the process may not read it. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 

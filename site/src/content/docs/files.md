@@ -134,9 +134,26 @@ file.make-folder("out/reports", true) try
 file.move("draft.txt", "out/reports/report.txt") try
 ```
 
-Failures use `file-make-folder`, `file-delete`, `file-delete-folder`, and `file-move`, naming the path or paths and the operating system's reason. Failures leave earlier effects in place — no transaction promise.
+Failures use `file-make-folder`, `file-delete`, `file-delete-folder`, `file-move`, and `file-sync`, naming the path or paths and the operating system's reason. Failures leave earlier effects in place — no transaction promise.
 
 See the [file-work example](../examples/file-work.html), which builds a work folder, inspects it, and removes the whole tree.
+
+## Syncing
+
+| Signature | Result and behavior |
+| --- | --- |
+| `file.sync(String) -> Result<Unit, Error>` | On success, `Unit`: the path's bytes (or directory entries) reached durable storage. |
+
+`file.sync(path)` flushes a written file's bytes — or a folder's directory entries — to durable storage, so committed state survives both process crashes and power loss. A write plus an atomic rename survives a process crash, but without a sync the kernel can hold dirty pages for tens of seconds and lose the commit on power loss. On Unix the file or directory is opened and synced; on Windows a regular file syncs and a directory sync is a documented no-op returning `Ok(Unit)`, so the same commit sequence works identically on every platform:
+
+```zhex
+file.write(text, path + ".tmp") try
+file.sync(path + ".tmp") try
+file.move(path + ".tmp", path, true) try
+file.sync(file.directory-of(path)) try
+```
+
+A missing path fails `file-sync` with `reason` `not-found`; other failures carry `permission-denied` or `other`. Compiled WebAssembly fences the word with `not-available-in-build`.
 
 ## Lines and failures
 

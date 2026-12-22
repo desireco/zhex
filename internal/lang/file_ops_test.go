@@ -655,3 +655,61 @@ func TestFileDeleteRefusesTheFilesystemRoot(t *testing.T) {
 		t.Error("the filesystem root reached the operating system")
 	}
 }
+
+// TestFileSync pins #290: file.sync flushes a written file's bytes — or a
+// folder's directory entries — to durable storage. A missing path fails
+// file-sync with reason not-found, a written file and a folder both sync,
+// and the 4-line atomic durable commit leaves a readable state.
+func TestFileSync(t *testing.T) {
+	dir := t.TempDir()
+
+	// A missing path fails inside the Result with the standard reason.
+	missing := filepath.Join(dir, "absent.bin")
+	out, err := runFile(t, "let r = file.sync(\""+missing+"\") catch problem\n"+
+		"    print(error.code(problem) + \" \" + error.detail(problem, \"reason\"))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "file-sync not-found\n" {
+		t.Fatalf("missing path: got %q", out)
+	}
+
+	// A written file syncs and stays readable.
+	path := filepath.Join(dir, "state.json")
+	out, err = runFile(t, "file.write(\"{\\\"n\\\": 1}\", \""+path+"\") try\n"+
+		"file.sync(\""+path+"\") try\n"+
+		"print(file.read(\""+path+"\") try)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "{\"n\": 1}\n" {
+		t.Fatalf("written file: got %q", out)
+	}
+
+	// A folder's directory entries sync cross-platform per the portability
+	// contract (a documented no-op on Windows).
+	out, err = runFile(t, "file.sync(\""+dir+"\") try\nprint(\"synced\")\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "synced\n" {
+		t.Fatalf("directory: got %q", out)
+	}
+
+	// The 4-line atomic durable commit: write, sync, rename, sync the
+	// parent — the final state is readable and the temporary is gone.
+	tmp := filepath.Join(dir, "state.json.tmp")
+	out, err = runFile(t,
+		"file.write(\"v1\", \""+tmp+"\") try\n"+
+			"file.sync(\""+tmp+"\") try\n"+
+			"file.move(\""+tmp+"\", \""+path+"\", true) try\n"+
+			"file.sync(\""+filepath.Dir(path)+"\") try\n"+
+			"print(file.read(\""+path+"\") try)\n"+
+			"print(file.exists(\""+tmp+"\"))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "v1\nfalse\n" {
+		t.Fatalf("durable commit: got %q", out)
+	}
+}

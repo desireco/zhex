@@ -67,6 +67,7 @@ word expects(n: Int, result: Int) -> Bool
 `
 	for _, tc := range []struct{ name, dependency, want string }{
 		{"host call", "word target(n: Int) -> Int\n    console.args-count()\n", "call to console.args-count"},
+		{"host sync", "word target(n: Int) -> Int\n    file.sync(int.to-string(n)) try\n    1\n", "laws: expression type"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := CompileModules("law.zhex", entry, func(name string) (ModuleSource, bool) {

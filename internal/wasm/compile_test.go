@@ -1285,6 +1285,7 @@ func TestM3Fences(t *testing.T) {
 	for _, tc := range []struct{ name, source, construct string }{
 		{"free-space", "let free = file.free-space(\".\") try\nprint(int.to-string(free))\n", "file.free-space"},
 		{"err-write", "console.err-write(\"x\")\n", "console.err-write"},
+		{"file-sync", "file.sync(\"state.json\") try\nprint(\"ok\")\n", "file.sync"},
 		{"terminal-stdin-is-tty", "print(terminal.stdin-is-tty())\n", "terminal.stdin-is-tty"},
 		{"terminal-enter-raw", "let a = terminal.enter-raw() try\nprint(\"x\")\n", "terminal.enter-raw"},
 		{"terminal-leave-raw", "terminal.leave-raw()\n", "terminal.leave-raw"},

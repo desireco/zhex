@@ -26,6 +26,7 @@ var engineBoundaryWords = map[string]bool{
 	"file.delete":            true,
 	"file.delete-folder":     true,
 	"file.move":              true,
+	"file.sync":              true,
 	"console.arg":            true,
 	"env.load":               true,
 	"duration.sleep":         true,

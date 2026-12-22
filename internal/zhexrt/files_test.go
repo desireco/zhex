@@ -1,6 +1,7 @@
 package zhexrt
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -39,5 +40,33 @@ func TestFileDeleteRefusesTheFilesystemRoot(t *testing.T) {
 	}
 	if reached {
 		t.Error("the filesystem root reached the operating system")
+	}
+}
+
+// TestFileSync pins #290 on the native runtime: FileSync flushes a written
+// file (or a folder's directory entries) to durable storage, and a missing
+// path fails with the file-sync code and reason not-found.
+func TestFileSync(t *testing.T) {
+	dir := t.TempDir()
+	pos := At("f.zhex", 1, 1)
+
+	// A missing path fails with the reason taxonomy.
+	res := FileSync(pos, filepath.Join(dir, "absent.bin"))
+	if res.Err == nil || res.Err.Code != "file-sync" || res.Err.Details["reason"] != "not-found" {
+		t.Fatalf("missing path: %v; want file-sync with reason not-found", res.Err)
+	}
+
+	// A written file syncs.
+	path := filepath.Join(dir, "state.txt")
+	if err := os.WriteFile(path, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := FileSync(pos, path); res.Err != nil {
+		t.Fatalf("written file: %v", res.Err)
+	}
+
+	// A folder syncs (a documented no-op on Windows).
+	if res := FileSync(pos, dir); res.Err != nil {
+		t.Fatalf("directory: %v", res.Err)
 	}
 }

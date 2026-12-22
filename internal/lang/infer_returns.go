@@ -1329,6 +1329,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("file.delete", unitFileResultType, stringType)
 	add("file.make-folder file.delete-folder", unitFileResultType, stringType, boolType)
 	add("file.move", unitFileResultType, stringType, stringType, boolType)
+	add("file.sync", unitFileResultType, stringType)
 	add("read-line", stringResultType, stringType)
 	add("console.arg", stringResultType, intType)
 	add("console.args-count", intType)

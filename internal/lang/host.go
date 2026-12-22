@@ -933,6 +933,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return deleteFolder(x.pos, args[0].text, args[1].boolean), nil
 	case "file.move":
 		return movePath(x.pos, args[0].text, args[1].text, args[2].boolean), nil
+	case "file.sync":
+		return syncPath(x.pos, args[0].text), nil
 	case "console.fail":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
 		return value{}, &ExitError{Status: 1}

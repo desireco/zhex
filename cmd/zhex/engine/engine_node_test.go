@@ -542,6 +542,7 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"file.delete":        `let v = file.delete("x") try`,
 		"file.delete-folder": `let v = file.delete-folder("x") try`,
 		"file.move":          `let v = file.move("x", "y") try`,
+		"file.sync":          `let v = file.sync("x") try`,
 		"console.arg":        `let v = console.arg(0) try`,
 		"env.load":           `let v = env.load("x") try`,
 		// #334: a blocking timer would stall the synchronous worker, and no

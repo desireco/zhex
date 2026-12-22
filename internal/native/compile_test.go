@@ -260,6 +260,24 @@ func TestNativeFileWriteBytes(t *testing.T) {
 		"file.write-bytes(\""+filepath.Join(t.TempDir(), "no-such-dir", "x.bin")+"\", bytes.empty()) try\nprint(\"unreachable\")\n", "")
 }
 
+// TestNativeFileSync pins #290 on the native target: the 4-line atomic
+// durable commit runs through zhexrt.FileSync with the same output as the
+// interpreter, and a missing path fails file-sync with reason not-found —
+// every row differential against the interpreter.
+func TestNativeFileSync(t *testing.T) {
+	dir := t.TempDir()
+	tmp := filepath.Join(dir, "state.json.tmp")
+	path := filepath.Join(dir, "state.json")
+	diffCase(t, "file-sync-commit",
+		"file.write(\"v1\", \""+tmp+"\") try\n"+
+			"file.sync(\""+tmp+"\") try\n"+
+			"file.move(\""+tmp+"\", \""+path+"\", true) try\n"+
+			"file.sync(\""+dir+"\") try\n"+
+			"print(file.read(\""+path+"\") try)\n", "")
+	diffCase(t, "file-sync-missing",
+		"file.sync(\""+filepath.Join(dir, "absent.bin")+"\") try\nprint(\"unreachable\")\n", "")
+}
+
 // TestNativeTextSentences pins the #218 sentence layer on the native
 // target: the boundary law's output and the collection-limit diagnostic
 // render exactly as the interpreter's, the zhexrt body being the shared one.
