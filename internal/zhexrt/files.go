@@ -166,24 +166,16 @@ func writeErr(pos Pos, path, phase string, cause error) *Error {
 	return &Error{Pos: pos, Code: "file-write", Message: message, Details: map[string]string{"path": path, "reason": osFailureReason(cause), "phase": phase}}
 }
 
-// FileWriteBytes writes one byte per Int, 0..255, in one open-write-close
-// that always truncates (the lean #211 surface: no append). A value outside
-// 0..255 fails file-bytes-range inside the Result before the file is
-// opened; the message matches the interpreter's byte-for-byte.
-func FileWriteBytes(pos Pos, path string, bytes *List[Int]) Result[Unit] {
-	data := make([]byte, len(bytes.Items))
-	for i, item := range bytes.Items {
-		if item.Negative() || !item.Fits64() || item.AsInt64() > 255 {
-			return Result[Unit]{Err: &Error{Pos: pos, Code: "file-bytes-range", Message: fmt.Sprintf("file.write-bytes byte %s is outside 0..255", Str(item))}}
-		}
-		data[i] = byte(item.AsInt64())
-	}
+// FileWriteBytes writes an immutable Bytes value in one open-write-close
+// that always truncates (the lean #211 surface: no append). Bytes already
+// guarantees the 0..255 domain, so there is no per-call range check.
+func FileWriteBytes(pos Pos, path string, data Bytes) Result[Unit] {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return Result[Unit]{Err: writeErr(pos, path, "open", err)}
 	}
-	n, err := f.Write(data)
-	if err == nil && n != len(data) {
+	n, err := f.Write(data.data)
+	if err == nil && n != len(data.data) {
 		err = io.ErrShortWrite
 	}
 	if err != nil {
