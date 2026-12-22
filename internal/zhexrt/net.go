@@ -687,9 +687,9 @@ func (s *NetStream) processEvent(ev netPumpEvent) error {
 // netReadGate is the shared entry of the streaming readers: argument
 // validation, a pending cancellation (consumed before anything else — the
 // stream is untouched and the reader kind stays unlocked), the closed check,
-// the reader-kind lock, the sticky sticky-too-large and transport-error
-// states, and the lazy pump. The returned bool reports end of file already
-// reached; the caller finalizes it with its own payload shape.
+// the reader-kind lock, the sticky too-large and transport-error states, and
+// the lazy pump. The bool reports end of file already reached; the caller's
+// wait loop settles it with its own payload shape.
 func (s *NetStream) netReadGate(pos Pos, operation string, maxBytes, timeoutMS Int, maxHi int64, want netStreamKind, cancel *Cancel) (*Error, bool) {
 	if !timeoutMS.Fits64() || timeoutMS.AsInt64() <= 0 || timeoutMS.AsInt64() > maxNetTimeoutMS {
 		return netReadFailure(pos, operation, "invalid-argument",
