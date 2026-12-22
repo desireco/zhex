@@ -2,6 +2,7 @@ package lang
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -50,6 +51,16 @@ func copyInferScope(env inferScope) inferScope {
 	return out
 }
 func termFromType(typ valueType) *typeConstraint {
+	if fields, ok := inlineRecordFields(typ); ok {
+		sort.Slice(fields, func(i, j int) bool { return fields[i].name < fields[j].name })
+		names := make([]string, len(fields))
+		values := make([]*typeConstraint, len(fields))
+		for i, field := range fields {
+			names[i] = field.name
+			values[i] = termFromType(field.typ)
+		}
+		return namedType("@record:"+strings.Join(names, ","), values...)
+	}
 	if base, args, ok := typeApplication(typ); ok {
 		values := make([]*typeConstraint, len(args))
 		for i, arg := range args {
@@ -62,6 +73,16 @@ func termFromType(typ valueType) *typeConstraint {
 func templateTerm(typ valueType, name string, param *typeConstraint) *typeConstraint {
 	if string(typ) == name {
 		return param
+	}
+	if fields, ok := inlineRecordFields(typ); ok {
+		sort.Slice(fields, func(i, j int) bool { return fields[i].name < fields[j].name })
+		names := make([]string, len(fields))
+		values := make([]*typeConstraint, len(fields))
+		for i, field := range fields {
+			names[i] = field.name
+			values[i] = templateTerm(field.typ, name, param)
+		}
+		return namedType("@record:"+strings.Join(names, ","), values...)
 	}
 	if base, args, ok := typeApplication(typ); ok {
 		values := make([]*typeConstraint, len(args))
@@ -167,6 +188,9 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		if stmt.annotation != "" {
 			typ, ok := s.checker.normalizeType(stmt.annotation)
 			if ok {
+				if stmt.expr != nil && stmt.expr.kind == "inline-record" && isInlineRecordType(typ) {
+					s.validateInlineLiteralTerm(stmt.expr, value, typ)
+				}
 				s.equal(value, termFromType(typ), stmt.pos)
 			}
 		}
@@ -174,6 +198,10 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		if stmt.expr != nil && stmt.expr.kind == "name" && env["\x00error:"+stmt.expr.text] != nil {
 			env["\x00error:"+stmt.name] = env["\x00error:"+stmt.expr.text]
 		}
+		return namedType(string(unitType))
+	case "let-pattern":
+		value := s.expr(stmt.expr, env, false)
+		s.destructurePattern(stmt, value, env)
 		return namedType(string(unitType))
 	case "assign":
 		value := s.expr(stmt.expr, env, false)
@@ -346,6 +374,11 @@ func (s *returnInference) infer(words []*word) error {
 		}
 		value := s.block(w.body, env, wordBodyReads(w), true)
 		if value.root().name != string(neverType) && wordBodyReads(w) {
+			if w.result != "" && isInlineRecordType(w.result) && len(w.body) > 0 && w.body[len(w.body)-1].kind == "expression" {
+				if tail := w.body[len(w.body)-1].expr; tail != nil && tail.kind == "inline-record" {
+					s.validateInlineLiteralTerm(tail, value, w.result)
+				}
+			}
 			// A Unit word's body value drops, so it never constrains the
 			// declared Unit (#226).
 			s.equal(s.results[w], value, w.pos)
@@ -474,6 +507,20 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		return termFromType(x.typ)
 	case "hole":
 		return freshType()
+	case "inline-record":
+		terms := make(map[string]*typeConstraint, len(x.args))
+		names := make([]string, 0, len(x.args))
+		for i, arg := range x.args {
+			name := x.argNames[i]
+			terms[name] = s.expr(arg, env, false)
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		values := make([]*typeConstraint, len(names))
+		for i, name := range names {
+			values[i] = terms[name]
+		}
+		return namedType("@record:"+strings.Join(names, ","), values...)
 	case "int":
 		return namedType("Int")
 	case "string":
@@ -709,24 +756,192 @@ func (s *returnInference) recordField(record *typeConstraint, name string, pos p
 		if root.name == "" {
 			return false
 		}
-		declaration := s.checker.types.all[root.name]
-		if declaration == nil || declaration.choice || declaration.alias {
-			s.fail(pos, "type %s has no field %q", root.name, name)
+		if strings.HasPrefix(root.name, "@record:") {
+			names := strings.Split(strings.TrimPrefix(root.name, "@record:"), ",")
+			for i, fieldName := range names {
+				if fieldName == name {
+					if i < len(root.args) {
+						s.equal(out, root.args[i], pos)
+					}
+					return true
+				}
+			}
+			typ, ok := constraintType(root)
+			if !ok {
+				typ = valueType(root.name)
+			}
+			if s.err == nil {
+				s.err = withHint(errorAt(pos, CodeUnknownName, "type %s has no field %q", typ, name), suggestHint(name, names))
+			}
 			return true
 		}
-		for _, field := range declaration.fields {
+		declaration := s.checker.types.all[root.name]
+		if declaration == nil || declaration.choice || declaration.alias {
+			if s.err == nil {
+				s.err = errorAt(pos, CodeUnknownName, "type %s has no field %q", root.name, name)
+			}
+			return true
+		}
+		names := make([]string, len(declaration.fields))
+		for i, field := range declaration.fields {
+			names[i] = field.name
 			if field.name == name {
 				s.equal(out, termFromType(field.typ), pos)
 				return true
 			}
 		}
-		s.fail(pos, "type %s has no field %q", root.name, name)
+		if s.err == nil {
+			s.err = withHint(errorAt(pos, CodeUnknownName, "type %s has no field %q", root.name, name), suggestHint(name, names))
+		}
 		return true
 	}
 	if !resolve() {
 		s.pending = append(s.pending, resolve)
 	}
 	return out
+}
+
+// validateInlineLiteralTerm checks an inline record literal's field names and
+// field types against an expected inline record type with the checker's
+// diagnostics, so an inference-triggering probe cannot preempt them.
+func (s *returnInference) validateInlineLiteralTerm(x *expression, term *typeConstraint, expected valueType) {
+	if s.err != nil || x == nil || x.kind != "inline-record" {
+		return
+	}
+	fields, ok := inlineRecordFields(expected)
+	if !ok {
+		return
+	}
+	expectedFields := make(map[string]valueType, len(fields))
+	expectedNames := make([]string, 0, len(fields))
+	for _, field := range fields {
+		expectedFields[field.name] = field.typ
+		expectedNames = append(expectedNames, field.name)
+	}
+	seen := map[string]bool{}
+	for _, name := range x.argNames {
+		if _, ok := expectedFields[name]; !ok {
+			s.err = withHint(errorAt(x.pos, CodeArgumentType, "inline record has no field %q", name), suggestHint(name, expectedNames))
+			return
+		}
+		seen[name] = true
+	}
+	for _, field := range fields {
+		if !seen[field.name] {
+			s.err = withHint(errorAt(x.pos, CodeArgumentType, "inline record is missing field %q", field.name), fmt.Sprintf("inline record requires field %q", field.name))
+			return
+		}
+	}
+	root := term.root()
+	if root.name == "" || !strings.HasPrefix(root.name, "@record:") {
+		return
+	}
+	termNames := strings.Split(strings.TrimPrefix(root.name, "@record:"), ",")
+	termFields := make(map[string]*typeConstraint, len(termNames))
+	for i, name := range termNames {
+		if i < len(root.args) {
+			termFields[name] = root.args[i]
+		}
+	}
+	for i, arg := range x.args {
+		name := x.argNames[i]
+		want, ok := expectedFields[name]
+		if !ok {
+			continue
+		}
+		fieldTerm := termFields[name]
+		if fieldTerm == nil {
+			continue
+		}
+		found, concrete := constraintType(fieldTerm)
+		if !concrete || found == want {
+			continue
+		}
+		msg := fmt.Sprintf("field %q requires type %s, found %s", name, want, found)
+		s.err = valueError(arg.pos, arg, CodeArgumentType, msg, tryHint(found), arg)
+		return
+	}
+}
+
+// destructurePattern binds a let destructuring pattern's names to the RHS
+// inline record's field terms, deferring when the RHS root is still unbound.
+func (s *returnInference) destructurePattern(stmt *statement, value *typeConstraint, env inferScope) {
+	root := value.root()
+	if root.name == "" {
+		terms := make([]*typeConstraint, len(stmt.pattern))
+		for i, entry := range stmt.pattern {
+			terms[i] = freshType()
+			env[entry.name] = terms[i]
+		}
+		s.pending = append(s.pending, func() bool {
+			root := value.root()
+			if root.name == "" {
+				return false
+			}
+			s.resolveDestructure(stmt, root, env, terms)
+			return true
+		})
+		return
+	}
+	s.resolveDestructure(stmt, root, env, nil)
+}
+
+func (s *returnInference) resolveDestructure(stmt *statement, root *typeConstraint, env inferScope, bound []*typeConstraint) {
+	if !strings.HasPrefix(root.name, "@record:") {
+		typ, ok := constraintType(root)
+		if !ok {
+			typ = valueType(root.name)
+		}
+		if s.err == nil {
+			s.err = errorAt(stmt.pos, CodeArgumentType, "cannot destructure %s as an inline named record", typ)
+		}
+		return
+	}
+	names := strings.Split(strings.TrimPrefix(root.name, "@record:"), ",")
+	byName := make(map[string]int, len(names))
+	for i, name := range names {
+		byName[name] = i
+	}
+	seenField := map[string]bool{}
+	seenName := map[string]bool{}
+	for i, entry := range stmt.pattern {
+		if seenField[entry.field] {
+			if s.err == nil {
+				s.err = errorAt(entry.fieldPos, CodeDuplicateName, "field %q is defined more than once", entry.field)
+			}
+			return
+		}
+		seenField[entry.field] = true
+		if seenName[entry.name] {
+			if s.err == nil {
+				s.err = errorAt(entry.bindingPos, CodeDuplicateName, "name %q is bound more than once", entry.name)
+			}
+			return
+		}
+		seenName[entry.name] = true
+		idx, ok := byName[entry.field]
+		if !ok {
+			if s.err == nil {
+				s.err = withHint(errorAt(entry.fieldPos, CodeArgumentType, "inline record has no field %q", entry.field), suggestHint(entry.field, names))
+			}
+			return
+		}
+		if bound == nil {
+			if idx < len(root.args) {
+				env[entry.name] = root.args[idx]
+			}
+		} else if i < len(bound) && idx < len(root.args) {
+			s.equal(bound[i], root.args[idx], stmt.pos)
+		}
+	}
+	for _, name := range names {
+		if !seenField[name] {
+			if s.err == nil {
+				s.err = withHint(errorAt(stmt.pos, CodeArgumentType, "destructuring is missing field %q", name), fmt.Sprintf("inline record requires field %q", name))
+			}
+			return
+		}
+	}
 }
 
 func (s *returnInference) index(receiver *typeConstraint, indexes []*typeConstraint, pos position, checked, write bool) *typeConstraint {
@@ -1094,7 +1309,10 @@ func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i 
 	if s.err == nil {
 		found, foundOK := constraintType(actual)
 		required, requiredOK := constraintType(expected)
-		if foundOK && requiredOK && found != required {
+		if requiredOK && isInlineRecordType(required) && i >= offset && i-offset < len(x.args) && x.args[i-offset].kind == "inline-record" {
+			s.validateInlineLiteralTerm(x.args[i-offset], actual, required)
+		}
+		if s.err == nil && foundOK && requiredOK && found != required {
 			span := x
 			if i >= offset && i-offset < len(x.args) {
 				span = x.args[i-offset]
