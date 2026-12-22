@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -723,5 +724,128 @@ func TestSessionSleepCancellationKeepsSessionAlive(t *testing.T) {
 	}
 	if echo, err := s.Enter("2 + 2"); err != nil || echo != "4" {
 		t.Fatalf("session did not survive the unhandled cancellation: echo=%q err=%v", echo, err)
+	}
+}
+
+// TestSessionSynchronousInputKeepsReadsSyncButSleepWakes pins the interactive
+// REPL's wiring (#334 over #337): with SetSynchronousInput a program
+// read-line never goes through the line pump — none is ever created (the
+// editor stays the sole terminal reader) and a signal during the blocked
+// read only marks pending, so the typed line still returns — while
+// cancellation keeps its ordinary law on both words: a signal already
+// pending is consumed before the prompt or the early return, and
+// duration.sleep wakes on the same cancel.
+func TestSessionSynchronousInputKeepsReadsSyncButSleepWakes(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	defer pr.Close()
+	var out safeBuffer
+	s := NewSession(pr, &out, nil, nil)
+	defer s.Close()
+	cancel := zhexrt.NewCancel()
+	s.SetCancel(cancel)
+	s.SetSynchronousInput()
+	if !s.SynchronousInput() {
+		t.Fatal("SetSynchronousInput must be reported by SynchronousInput")
+	}
+
+	// a signal during a blocked read marks pending without waking it
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Enter("let line = read-line(\"wait> \") try\nprint(line)\n")
+		done <- err
+	}()
+	waitForOutput(t, &out, "wait> ")
+	cancel.Signal()
+	select {
+	case err := <-done:
+		t.Fatalf("a synchronous read must not be woken by a signal: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if !cancel.Pending() {
+		t.Fatal("the signal must stay pending through the synchronous read")
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(pw, "hello\n")
+		writeDone <- err
+	}()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-writeDone; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "hello\n") {
+		t.Fatalf("output = %q, want the typed line to return", out.String())
+	}
+
+	// the CLI clears a pending signal at the entry boundary; a sleep would
+	// otherwise consume it before its early return (pinned below)
+	cancel.Consume()
+	done = make(chan error, 1)
+	go func() {
+		_, err := s.Enter("duration.sleep(duration.from-milliseconds(5000)) catch problem\n    print(\"caught:\" + error.code(problem))\n")
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	cancel.Signal()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("sleep entry: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a synchronous-input session's sleep did not wake on the signal")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the sleep took %v to wake", elapsed)
+	}
+	if !strings.Contains(out.String(), "caught:cancelled") {
+		t.Fatalf("output = %q", out.String())
+	}
+	// a pending signal is consumed before a zero sleep's early return
+	cancel.Signal()
+	if _, err := s.Enter("duration.sleep(duration.new(0)) try\n"); err == nil {
+		t.Fatal("expected the pending cancellation to fail the zero sleep")
+	} else if d, ok := err.(*diagnostic); !ok || string(d.code) != "cancelled" || d.operation != "duration.sleep" {
+		t.Fatalf("diagnostic = %v", err)
+	}
+	if cancel.Pending() {
+		t.Fatal("the sleep must consume the pending cancellation")
+	}
+	// a signal already pending is consumed before a synchronous read, as
+	// before any read-line: no prompt, the cancelled error, the flag reset
+	cancel.Signal()
+	before := out.String()
+	if _, err := s.Enter("let line = read-line(\"next> \") try\nprint(line)\n"); err == nil {
+		t.Fatal("expected the pending cancellation to fail the synchronous read")
+	} else if d, ok := err.(*diagnostic); !ok || string(d.code) != "cancelled" || d.operation != "read-line" {
+		t.Fatalf("diagnostic = %v", err)
+	}
+	if cancel.Pending() {
+		t.Fatal("the read must consume the pending cancellation")
+	}
+	if got := out.String(); got != before {
+		t.Fatalf("a cancelled read must not prompt: output = %q", got)
+	}
+	// with nothing pending the synchronous read proceeds on the session's reader
+	writeDone = make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(pw, "later\n")
+		writeDone <- err
+	}()
+	if _, err := s.Enter("let line = read-line(\"next> \") try\nprint(line)\n"); err != nil {
+		t.Fatalf("synchronous read: %v", err)
+	}
+	if err := <-writeDone; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "later\n") {
+		t.Fatalf("output = %q, want the synchronous read to succeed", out.String())
+	}
+	if s.pump != nil && s.pump.pump != nil {
+		t.Fatal("synchronous input must never create a line pump")
 	}
 }

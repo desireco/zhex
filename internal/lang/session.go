@@ -83,7 +83,7 @@ type Session struct {
 	active      []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
 	seam        bool           // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
 	cancel      *zhexrt.Cancel // cooperative cancellation installed by the CLI around entries
-	syncInput   bool           // keep read-line synchronous on input (no LinePump), e.g. interactive raw-mode REPL
+	syncInput   bool           // program read-line stays synchronous with no line pump (SetSynchronousInput); waits like duration.sleep still see cancel
 	pump        *pumpSlot      // shared single-reader pump; nil until an interruptible read-line runs
 	recordOrder []string       // session-declared type names in adoption order, for Export
 	constOrder  []string       // session-declared const names in adoption order, for Export
@@ -132,12 +132,22 @@ func (s *Session) SetCancel(cancel *zhexrt.Cancel) {
 	s.cancel = cancel
 }
 
-// SetSyncInput keeps read-line synchronous on the session's reader instead of
-// spawning a LinePump when cancellation is installed. Interactive terminal
-// editors use this so they remain the sole synchronous terminal reader while
-// still exposing Session's cancel state to pending checks and other host seams.
-func (s *Session) SetSyncInput(sync bool) {
-	s.syncInput = sync
+// SetSynchronousInput keeps program read-line synchronous on the session's
+// reader instead of spawning a LinePump when cancellation is installed, for
+// hosts whose own editor owns the terminal reader (the interactive REPL, so
+// an abandoned pumped read can never race it). Cancellation applies to the
+// read as in any session — a pending signal is consumed before the prompt and
+// a raw-mode Ctrl-C during the read reports cancelled — and a cancel installed
+// with SetCancel also interrupts waits that never touch the terminal, such as
+// duration.sleep. It must be set before the first entry and stays for the
+// session's life.
+func (s *Session) SetSynchronousInput() {
+	s.syncInput = true
+}
+
+// SynchronousInput reports whether program reads stay synchronous.
+func (s *Session) SynchronousInput() bool {
+	return s.syncInput
 }
 
 // Close releases the session's line-pump worker, if one was created.

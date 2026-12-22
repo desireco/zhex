@@ -521,13 +521,15 @@ func replWithSignals(args []string, input io.Reader, output, diagnostics io.Writ
 	var cancel *zhexrt.Cancel
 	if signals {
 		cancel = zhexrt.NewCancel()
-		session.SetCancel(cancel)
 		// The interactive editor owns the terminal reader synchronously: keep
 		// program read-line off the line pump so an abandoned read cannot race
 		// the editor for the terminal, while still honoring pending
-		// cancellations, Ctrl-C at raw-mode prompts, and future blocking seams.
+		// cancellations, Ctrl-C at raw-mode prompts, and waits that never touch
+		// the terminal (duration.sleep), which wake on a signal. Piped sessions
+		// share one interruptible pump across prompts and programs.
+		session.SetCancel(cancel)
 		if editor != nil {
-			session.SetSyncInput(true)
+			session.SetSynchronousInput()
 			programInput.(*replProgramInput).cancel = cancel
 		}
 	}

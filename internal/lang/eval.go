@@ -153,7 +153,7 @@ type runtime struct {
 	records         map[string]*recordType
 	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
 	cancel          *zhexrt.Cancel
-	syncInput       bool
+	syncInput       bool // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
 	pump            *pumpSlot
 }
 
