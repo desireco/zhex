@@ -120,9 +120,12 @@ func Do(status int) { panic(&Exit{Status: status}) }
 // and stops signal handling before rendering or exiting, and lets Go defers
 // (Zhex defer) run during normal returns and panic unwinding.
 func Run(entry func() *Error) {
-	cancel := NewCancel()
-	activeCancel = cancel
-	stop := InstallSignals(cancel)
+	var stop func()
+	if signalsSupported {
+		cancel := NewCancel()
+		activeCancel = cancel
+		stop = InstallSignals(cancel)
+	}
 	var result *Error
 	var exit *Exit
 	func() {
@@ -141,7 +144,12 @@ func Run(entry func() *Error) {
 		result = entry()
 	}()
 	activeCancel = nil
-	stop()
+	if stop != nil {
+		stop()
+	}
+	if stdinPump != nil {
+		stdinPump.Close()
+	}
 	if exit != nil {
 		os.Exit(exit.Status)
 	}

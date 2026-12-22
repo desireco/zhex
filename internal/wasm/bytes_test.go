@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"zhex/internal/lang"
@@ -80,5 +81,27 @@ func TestWasmBytesDiagnostics(t *testing.T) {
 				t.Fatalf("code=%d stderr=%q, want 1 and %q", code, stderr, tc.stderr)
 			}
 		})
+	}
+}
+
+func TestWasmConstBytesExceedsV8ArrayNewFixedCap(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	payload := "A" + strings.Repeat("b", 12000) + "Z"
+	source := "const BIG = bytes.from-utf8(\"" + payload + "\")\n" +
+		"print(bytes.length(BIG))\n" +
+		"print(bytes.at(BIG, 0))\n" +
+		"print(bytes.at(BIG, -1))\n" +
+		"print(BIG[0:2] == bytes.from-utf8(\"Ab\"))\n"
+	wasmPath := filepath.Join(t.TempDir(), "big-const-bytes.wasm")
+	if err := Compile("big-const-bytes.zhex", source, wasmPath, nil, lang.WatSkinBrowser); err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	out, stderr, code := runNode(t, wasmPath)
+	if code != 0 || stderr != "" {
+		t.Fatalf("wasm run failed: code=%d stderr=%q out=%q", code, stderr, out)
+	}
+	want := "12002\n65\n90\ntrue\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
 	}
 }

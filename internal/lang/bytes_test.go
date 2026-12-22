@@ -358,3 +358,35 @@ check.equal(a, b)
 		t.Fatalf("check.equal diff = %v", err)
 	}
 }
+
+func TestBytesReverseSliceInferenceAndHints(t *testing.T) {
+	// Return annotation determines parameter type through slice even when uncalled.
+	for _, src := range []string{
+		"word tail-bytes(b) -> Bytes\n    b[1:]\n",
+		"word tail-ints(xs) -> List<Int>\n    xs[1:]\n",
+	} {
+		if _, err := Compile("t.zhex", src); err != nil {
+			t.Fatalf("compile %q failed: %v", src, err)
+		}
+	}
+	out, err := runFile(t, `word tail-bytes(b) -> Bytes
+    b[1:]
+
+word tail-ints(xs) -> List<Int>
+    xs[1:]
+
+print(bytes.to-utf8-lossy(tail-bytes(bytes.from-utf8("abcd"))))
+print(tail-ints([10, 20, 30])[0])
+`)
+	if err != nil || out != "bcd\n20\n" {
+		t.Fatalf("out=%q err=%v, want bcd\\n20\\n", out, err)
+	}
+	_, err = Compile("t.zhex", "let x = bytes.length(bytes.empty)\n")
+	if err == nil || !strings.Contains(err.Error(), "call bytes.empty()") {
+		t.Fatalf("bytes.empty hint = %v, want call bytes.empty()", err)
+	}
+	_, err = Compile("t.zhex", "let x = 1[0:1]\n")
+	if err == nil || !strings.Contains(err.Error(), "slicing requires a List or Bytes") {
+		t.Fatalf("slice diagnostic = %v, want slicing requires a List or Bytes", err)
+	}
+}

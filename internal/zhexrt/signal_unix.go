@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const signalsSupported = true
+
 // InstallSignals routes SIGINT and SIGTERM into c until the returned stop
 // function runs. The first signal marks cancellation pending; a second while
 // still pending restores the default disposition and re-delivers the signal so
@@ -17,6 +19,9 @@ import (
 // function is idempotent, ignores late queued signals, and waits for the
 // handler goroutine to exit.
 func InstallSignals(c *Cancel) func() {
+	if c == nil {
+		return func() {}
+	}
 	ch := make(chan os.Signal, 2)
 	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
 	done := make(chan struct{})

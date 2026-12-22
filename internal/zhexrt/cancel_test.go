@@ -266,6 +266,9 @@ func installTestStdin(t *testing.T, r io.Reader) *Cancel {
 	c := NewCancel()
 	activeCancel = c
 	t.Cleanup(func() {
+		if stdinPump != nil {
+			stdinPump.Close()
+		}
 		activeCancel = oldCancel
 		stdinPump = oldPump
 		stdin = oldStdin
@@ -388,6 +391,9 @@ func TestReadLinePumpPreservesEOFReadFailedAndUTF8(t *testing.T) {
 	c := NewCancel()
 	activeCancel = c
 	t.Cleanup(func() {
+		if stdinPump != nil {
+			stdinPump.Close()
+		}
 		os.Stdout = oldStdout
 		activeCancel = oldCancel
 		stdinPump = oldPump
@@ -395,6 +401,9 @@ func TestReadLinePumpPreservesEOFReadFailedAndUTF8(t *testing.T) {
 		_ = devnull.Close()
 	})
 	reset := func(r io.Reader) {
+		if stdinPump != nil {
+			stdinPump.Close()
+		}
 		stdin = bufio.NewReader(r)
 		stdinPump = nil
 	}
@@ -546,5 +555,73 @@ func TestInstallSignalsStopIsIdempotent(t *testing.T) {
 	stop()
 	if c.Pending() {
 		t.Fatal("stopping without a signal must leave cancellation unpending")
+	}
+}
+
+func TestInstallSignalsNilIsNoop(t *testing.T) {
+	stop := InstallSignals(nil)
+	stop()
+	stop()
+}
+
+func TestLinePumpConcurrentAbandonPreservesOrder(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	defer pw.Close()
+	p := NewLinePump(pr)
+	defer p.Close()
+
+	// Enqueue two abandoned reads while the pipe blocks, then deliver two lines
+	// and verify both lines arrive in strict FIFO order on live reads.
+	c1 := NewCancel()
+	done1 := make(chan bool, 1)
+	go func() {
+		_, _, cancelled := p.ReadLine(c1)
+		done1 <- cancelled
+	}()
+	time.Sleep(15 * time.Millisecond)
+	c1.Signal()
+	if !<-done1 {
+		t.Fatal("first read was not cancelled")
+	}
+	// Write two lines; the in-flight abandoned read receives line1 and must
+	// retain it for the next live read without losing line2.
+	go func() {
+		_, _ = io.WriteString(pw, "line1\nline2\n")
+	}()
+	// Repeatedly race cancel against delivery across several turns.
+	got := []string{}
+	for len(got) < 2 {
+		line, err, cancelled := p.ReadLine(nil)
+		if cancelled || err != nil {
+			t.Fatalf("live ReadLine: line=%q err=%v cancelled=%v", line, err, cancelled)
+		}
+		got = append(got, line)
+	}
+	if got[0] != "line1\n" || got[1] != "line2\n" {
+		t.Fatalf("lines = %v, want [line1\\n line2\\n]", got)
+	}
+}
+
+func TestReadLineUsesPumpAfterCancelCleared(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	defer pw.Close()
+	c := installTestStdin(t, pr)
+	_ = swapStdout(t)
+	done := make(chan Result[string], 1)
+	go func() { done <- ReadLine(At("f.zhex", 1, 1), "") }()
+	time.Sleep(15 * time.Millisecond)
+	c.Signal()
+	if res := <-done; res.Err == nil || res.Err.Code != "cancelled" {
+		t.Fatalf("first ReadLine = %+v, want cancelled", res.Err)
+	}
+	// Clear activeCancel while stdinPump is already active; the next ReadLine
+	// must still route through stdinPump and receive the abandoned read's line.
+	activeCancel = nil
+	go func() { _, _ = io.WriteString(pw, "after-clear\n") }()
+	res := ReadLine(At("f.zhex", 2, 1), "")
+	if res.Err != nil || res.Value != "after-clear" {
+		t.Fatalf("ReadLine after cancel cleared = %q, %v; want after-clear", res.Value, res.Err)
 	}
 }

@@ -635,18 +635,17 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			}
 		}
 		result := freshType()
+		s.equal(result, receiver, x.pos)
 		resolve := func() bool {
 			root := receiver.root()
 			if root.name == "" {
 				return false
 			}
 			if root.name == "Bytes" {
-				s.equal(result, namedType("Bytes"), x.pos)
 				return true
 			}
 			element := freshType()
 			s.equal(receiver, namedType("List", element), x.pos)
-			s.equal(result, namedType("List", element), x.pos)
 			return true
 		}
 		if !resolve() {

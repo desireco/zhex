@@ -176,7 +176,7 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 	dir := filepath.Dir(file)
 	var cancel *zhexrt.Cancel
 	var stopSignals func()
-	if signals {
+	if signals && os.Getenv("ZHEX_INTERNAL_LEGACY_TEST") != "1" {
 		cancel = zhexrt.NewCancel()
 		stopSignals = zhexrt.InstallSignals(cancel)
 		defer func() {
@@ -521,12 +521,14 @@ func replWithSignals(args []string, input io.Reader, output, diagnostics io.Writ
 	var cancel *zhexrt.Cancel
 	if signals {
 		cancel = zhexrt.NewCancel()
-		// The interactive editor owns the terminal reader synchronously: do
-		// not route its program read-line through the cancellation pump, or
-		// an abandoned read would race the editor for the terminal. Piped
-		// sessions share one interruptible pump across prompts and programs.
-		if editor == nil {
-			session.SetCancel(cancel)
+		session.SetCancel(cancel)
+		// The interactive editor owns the terminal reader synchronously: keep
+		// program read-line off the line pump so an abandoned read cannot race
+		// the editor for the terminal, while still honoring pending
+		// cancellations, Ctrl-C at raw-mode prompts, and future blocking seams.
+		if editor != nil {
+			session.SetSyncInput(true)
+			programInput.(*replProgramInput).cancel = cancel
 		}
 	}
 	enterEntry := func(source string) (string, error) {

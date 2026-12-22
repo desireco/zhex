@@ -65,7 +65,7 @@ func PrintBool(pos Pos, value bool) Unit {
 // cancellation, a pending signal consumes before the prompt or read and a
 // signal while blocked returns the cataloged cancelled error for read-line.
 func ReadLine(pos Pos, prompt string) Result[string] {
-	if activeCancel != nil {
+	if activeCancel != nil || stdinPump != nil {
 		return readLineCancel(pos, prompt, activeCancel)
 	}
 	if prompt != "" {
@@ -76,7 +76,7 @@ func ReadLine(pos Pos, prompt string) Result[string] {
 }
 
 func readLineCancel(pos Pos, prompt string, cancel *Cancel) Result[string] {
-	if cancel.Pending() {
+	if cancel != nil && cancel.Pending() {
 		cancel.Consume()
 		return CancelledResult[string](pos, "read-line")
 	}
@@ -88,7 +88,9 @@ func readLineCancel(pos Pos, prompt string, cancel *Cancel) Result[string] {
 	}
 	line, err, cancelled := stdinPump.ReadLine(cancel)
 	if cancelled {
-		cancel.Consume()
+		if cancel != nil {
+			cancel.Consume()
+		}
 		return CancelledResult[string](pos, "read-line")
 	}
 	return finishReadLine(pos, line, err)

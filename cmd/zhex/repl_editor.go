@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/term"
 	"zhex/internal/lang"
+	"zhex/internal/zhexrt"
 )
 
 // continuationIndent follows the current block depth and adds a level only
@@ -206,6 +207,7 @@ func (e *replEditor) readLine(prompt string, indent int, programInput bool) (str
 // while the editor is in raw mode cannot be stranded across a mode change.
 type replProgramInput struct {
 	editor    *replEditor
+	cancel    *zhexrt.Cancel
 	remaining []byte
 }
 
@@ -216,6 +218,9 @@ func (in *replProgramInput) Read(p []byte) (int, error) {
 	if len(in.remaining) == 0 {
 		line, cancelled, err := in.editor.readLine("", 0, true)
 		if cancelled {
+			if in.cancel != nil {
+				return 0, zhexrt.ErrInputCancelled
+			}
 			return 0, io.EOF
 		}
 		if err != nil {

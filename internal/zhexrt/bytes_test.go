@@ -239,3 +239,22 @@ func TestFileWriteBytesWritesRawBytes(t *testing.T) {
 		t.Fatalf("missing parent err = %v", missing.Err)
 	}
 }
+
+func TestBytesSliceCapsBackingAndUTF8Operation(t *testing.T) {
+	pos := At("t.zhex", 1, 1)
+	b := BytesFromList(pos, &List[Int]{Items: []Int{I64(10), I64(20), I64(30)}}).Value
+	sliced := BytesSlice(b, I64(0), I64(1))
+	raw := BytesData(sliced)
+	if cap(raw) != len(raw) {
+		t.Fatalf("BytesSlice cap = %d, want %d (must cap backing slice)", cap(raw), len(raw))
+	}
+	_ = append(raw, 99)
+	if got := BytesAt(pos, b, I64(1)).Value.AsInt64(); got != 20 {
+		t.Fatalf("parent byte mutated to %d, want 20", got)
+	}
+	bad := BytesFromBytes([]byte{0xff})
+	res := BytesToUTF8(pos, bad)
+	if res.Err == nil || res.Err.Code != "bytes-utf8" || res.Err.Operation != "bytes.to-utf8" {
+		t.Fatalf("BytesToUTF8 err = %+v, want code=bytes-utf8 operation=bytes.to-utf8", res.Err)
+	}
+}

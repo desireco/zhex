@@ -103,7 +103,7 @@ func BytesSlice(data Bytes, start, end Int) Bytes {
 	if s >= e {
 		return Bytes{}
 	}
-	return Bytes{data: data.data[s:e]}
+	return Bytes{data: data.data[s:e:e]}
 }
 
 // BytesSliceFrom returns a Bytes over the clamped range [start, len).
@@ -230,7 +230,7 @@ func UTF8DecodeLossy(data []byte) string {
 func BytesToUTF8(pos Pos, data Bytes) Result[string] {
 	text, ok := UTF8DecodeStrict(data.data)
 	if !ok {
-		return Result[string]{Err: &Error{Pos: pos, Code: "bytes-utf8", Message: "bytes.to-utf8 input is not valid UTF-8"}}
+		return collectionFailure[string](pos, "bytes-utf8", "bytes.to-utf8", "bytes.to-utf8 input is not valid UTF-8", nil)
 	}
 	return Ok(text)
 }

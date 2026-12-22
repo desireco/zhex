@@ -393,7 +393,18 @@ func TestReplPendingCancellationClearedAtEntryBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForProcOutput(t, p.out, "done\n")
-	waitForProcOutput(t, p.out, "zhex> ")
+	// Wait for the prompt that follows "done\n" (earlier prompts are already in p.out).
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		out := p.out.String()
+		if _, after, ok := strings.Cut(out, "done\n"); ok && strings.Contains(after, "zhex> ") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, after, ok := strings.Cut(p.out.String(), "done\n"); !ok || !strings.Contains(after, "zhex> ") {
+		t.Fatalf("timed out waiting for prompt after done\nstdout:\n%s", p.out.String())
+	}
 	p.write("let next = read-line(\"next> \") try\n")
 	waitForProcOutput(t, p.out, "next> ")
 	p.write("hello\n")
@@ -403,5 +414,42 @@ func TestReplPendingCancellationClearedAtEntryBoundary(t *testing.T) {
 	p.write("bye()\n")
 	if err := p.waitExit(5 * time.Second); err != nil {
 		t.Fatalf("REPL exit: %v\nstdout:\n%s\nstderr:\n%s", err, p.out.String(), p.diag.String())
+	}
+}
+
+func TestLegacyTestChildDoesNotInstallSignalHandlers(t *testing.T) {
+	requireTermSignal(t)
+	dir := t.TempDir()
+	file := writeZhex(t, dir, "legacy.test.zhex", caughtReadLine)
+	cmd := exec.Command(zhexBinary(t), "run", file)
+	cmd.Env = append(os.Environ(), "ZHEX_INTERNAL_LEGACY_TEST=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	out := &syncBuffer{}
+	cmd.Stdout = out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForProcOutput(t, out, "wait> ")
+	if err := cmd.Process.Signal(termSignal()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("legacy test child exited 0 after SIGTERM; signal handler should not be installed")
+		}
+		requireSignaledWith(t, err, termSignal())
+		if strings.Contains(out.String(), "cancelled") {
+			t.Fatalf("legacy test child caught cancellation instead of exiting on signal:\n%s", out.String())
+		}
+	case <-time.After(5 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("legacy test child ignored SIGTERM")
 	}
 }

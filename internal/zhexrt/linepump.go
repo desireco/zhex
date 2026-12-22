@@ -10,6 +10,11 @@ import (
 // ErrPumpClosed is returned by ReadLine when the pump has been closed.
 var ErrPumpClosed = errors.New("zhexrt: line pump closed")
 
+// ErrInputCancelled is returned by synchronous terminal readers (such as the
+// interactive REPL editor in raw mode) when the user cancels a read-line
+// prompt with Ctrl-C.
+var ErrInputCancelled = errors.New("zhexrt: input cancelled")
+
 type lineResult struct {
 	line string
 	err  error
@@ -23,20 +28,18 @@ type lineRequest struct {
 // LinePump is the sole reader of one input stream. Each ReadLine hands the
 // worker a request and selects between its result and the cancellation wait
 // channel; an abandoned read is never raced by a second reader. When an
-// abandoned read eventually completes, its line is kept in a one-line pending
-// slot and delivered to the next live request, so no input is lost across
-// turns.
+// abandoned read eventually completes, its line is kept in FIFO order and
+// delivered to the next live request, so no input is lost across turns.
 type LinePump struct {
-	reader     *bufio.Reader
-	mu         sync.Mutex
-	queue      []*lineRequest
-	wake       chan struct{}
-	pending    lineResult
-	hasPending bool
-	startOnce  sync.Once
-	closeOnce  sync.Once
-	closeCh    chan struct{}
-	done       chan struct{}
+	reader    *bufio.Reader
+	mu        sync.Mutex
+	queue     []*lineRequest
+	wake      chan struct{}
+	pending   []lineResult
+	startOnce sync.Once
+	closeOnce sync.Once
+	closeCh   chan struct{}
+	done      chan struct{}
 }
 
 // NewLinePump wraps r as a single-reader line pump. An already buffered reader
@@ -101,24 +104,18 @@ func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled b
 	}
 }
 
-// abandon marks a request abandoned. If its result already reached the
-// buffered result channel, that result moves to the pending slot so the next
-// live request receives it; otherwise the worker will retain it when its read
-// completes.
+// abandon marks a request abandoned. Holding p.mu across marking and draining
+// req.ch prevents a race with deliver; any already-delivered result is
+// prepended to the FIFO pending queue so stream order is preserved.
 func (p *LinePump) abandon(req *lineRequest) {
 	p.mu.Lock()
 	req.abandoned = true
-	p.mu.Unlock()
 	select {
 	case res := <-req.ch:
-		p.mu.Lock()
-		if !p.hasPending {
-			p.pending = res
-			p.hasPending = true
-		}
-		p.mu.Unlock()
+		p.pending = append([]lineResult{res}, p.pending...)
 	default:
 	}
+	p.mu.Unlock()
 }
 
 func (p *LinePump) run() {
@@ -136,52 +133,40 @@ func (p *LinePump) run() {
 			default:
 			}
 			p.mu.Lock()
-			if len(p.queue) == 0 {
+			var req *lineRequest
+			for len(p.queue) > 0 {
+				cand := p.queue[0]
+				p.queue = p.queue[1:]
+				if !cand.abandoned {
+					req = cand
+					break
+				}
+			}
+			if req == nil {
 				p.mu.Unlock()
 				break
 			}
-			req := p.queue[0]
-			p.queue = p.queue[1:]
-			abandoned := req.abandoned
-			hasPending := p.hasPending
-			var pending lineResult
-			if hasPending {
-				pending = p.pending
-				p.pending = lineResult{}
-				p.hasPending = false
+			if len(p.pending) > 0 {
+				res := p.pending[0]
+				p.pending = p.pending[1:]
+				req.ch <- res
+				p.mu.Unlock()
+				continue
 			}
 			p.mu.Unlock()
-			if abandoned {
-				if hasPending {
-					p.mu.Lock()
-					if !p.hasPending {
-						p.pending = pending
-						p.hasPending = true
-					}
-					p.mu.Unlock()
-				}
-				continue
-			}
-			if hasPending {
-				p.deliver(req, pending)
-				continue
-			}
 			line, err := p.reader.ReadString('\n')
 			p.deliver(req, lineResult{line: line, err: err})
 		}
 	}
 }
 
-// deliver hands a result to a live request, or keeps it in the pending slot
+// deliver hands a result to a live request, or appends it to the pending queue
 // when the request was abandoned while its read was in flight.
 func (p *LinePump) deliver(req *lineRequest, res lineResult) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if req.abandoned {
-		if !p.hasPending {
-			p.pending = res
-			p.hasPending = true
-		}
+		p.pending = append(p.pending, res)
 		return
 	}
 	req.ch <- res

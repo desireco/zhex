@@ -2567,7 +2567,8 @@ print(B == bytes.empty())
 `)
 	for _, want := range []string{
 		"(type $zhex_bytes (array (mut i8)))",
-		"array.new_fixed $zhex_bytes 5",
+		"array.new_data $zhex_bytes $zbytes_0",
+		`(data $zbytes_0 "caf\c3\a9")`,
 		"call " + watBytesFromList,
 		"call " + watBytesToList,
 		"call " + watBytesLength,

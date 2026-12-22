@@ -117,6 +117,8 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 			fill = "false"
 		case stringType:
 			fill = `""`
+		case bytesType:
+			fill = "bytes.empty()"
 		default:
 			return nil, false
 		}
@@ -151,6 +153,22 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 	return statements, true
 }
 
+// exportBytesChunk renders up to maxCollectionElements bytes as one lossless
+// bytes.from-list expression.
+func exportBytesChunk(data []byte) string {
+	var b strings.Builder
+	b.Grow(len("bytes.from-list([]) try") + len(data)*4)
+	b.WriteString("bytes.from-list([")
+	for i, c := range data {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Itoa(int(c)))
+	}
+	b.WriteString("]) try")
+	return b.String()
+}
+
 // literal renders a value as a Zhex expression of the given type; a Buffer
 // or Array nested inside another value has no reconstruction path and rejects.
 func (s *Session) literal(v value, typ valueType) (string, bool) {
@@ -165,11 +183,18 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 	case stringType:
 		return strconv.Quote(v.text), true
 	case bytesType:
-		parts := make([]string, len(v.data))
-		for i, b := range v.data {
-			parts[i] = strconv.Itoa(int(b))
+		if len(v.data) <= maxCollectionElements {
+			return exportBytesChunk(v.data), true
 		}
-		return "bytes.from-list([" + strings.Join(parts, ", ") + "]) try", true
+		var chunks []string
+		for off := 0; off < len(v.data); off += maxCollectionElements {
+			end := off + maxCollectionElements
+			if end > len(v.data) {
+				end = len(v.data)
+			}
+			chunks = append(chunks, exportBytesChunk(v.data[off:end]))
+		}
+		return "bytes.concat([" + strings.Join(chunks, ", ") + "]) try", true
 	case unitType, errorType, fileType, bufferType:
 		return "", false
 	case dateType:

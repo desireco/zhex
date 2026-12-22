@@ -182,7 +182,7 @@ func (c *checker) unknownNameHint(name string, names []string) string {
 	}
 	if HostWord(name) && name != "print" && name != "range" && name != "file.stream" {
 		args := "..."
-		if name == "buffer.new" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "instant.now" {
+		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "instant.now" {
 			args = ""
 		}
 		return fmt.Sprintf("call %s(%s)", name, args)
@@ -1717,7 +1717,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if receiver != bytesType {
 			kind, _, ok := collectionInner(receiver)
 			if !ok || kind != "List" {
-				return "", errorAt(x.pos, CodeArgumentType, "slicing requires a List")
+				return "", errorAt(x.pos, CodeArgumentType, "slicing requires a List or Bytes")
 			}
 		}
 		for _, arg := range x.args {

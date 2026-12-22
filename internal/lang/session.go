@@ -83,6 +83,7 @@ type Session struct {
 	active      []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
 	seam        bool           // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
 	cancel      *zhexrt.Cancel // cooperative cancellation installed by the CLI around entries
+	syncInput   bool           // keep read-line synchronous on input (no LinePump), e.g. interactive raw-mode REPL
 	pump        *pumpSlot      // shared single-reader pump; nil until an interruptible read-line runs
 	recordOrder []string       // session-declared type names in adoption order, for Export
 	constOrder  []string       // session-declared const names in adoption order, for Export
@@ -129,6 +130,14 @@ func (s *Session) SetDiagnostics(output io.Writer) {
 // cancellation, so no abandoned read can race a direct reader.
 func (s *Session) SetCancel(cancel *zhexrt.Cancel) {
 	s.cancel = cancel
+}
+
+// SetSyncInput keeps read-line synchronous on the session's reader instead of
+// spawning a LinePump when cancellation is installed. Interactive terminal
+// editors use this so they remain the sole synchronous terminal reader while
+// still exposing Session's cancel state to pending checks and other host seams.
+func (s *Session) SetSyncInput(sync bool) {
+	s.syncInput = sync
 }
 
 // Close releases the session's line-pump worker, if one was created.
@@ -274,10 +283,10 @@ func (s *Session) Enter(source string) (string, error) {
 		}
 	}
 	// A runtime per entry resets the recursion depth but keeps the session frame.
-	if s.cancel != nil && s.pump == nil {
+	if s.cancel != nil && !s.syncInput && s.pump == nil {
 		s.pump = &pumpSlot{}
 	}
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, pump: s.pump}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, syncInput: s.syncInput, pump: s.pump}
 	v, err := r.block(p.body, s.frame)
 	// A top-level defer runs at the end of its entry, normal or error, and
 	// never leaks into the next entry (#348).

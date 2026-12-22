@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -560,7 +561,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		var line string
 		var err error
 		pump := r.currentPump()
-		if pump == nil && r.cancel != nil {
+		if pump == nil && r.cancel != nil && !r.syncInput {
 			pump = r.ensurePump()
 		}
 		if pump != nil {
@@ -574,6 +575,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			}
 		} else {
 			line, err = r.input.ReadString('\n')
+			if errors.Is(err, zhexrt.ErrInputCancelled) {
+				if r.heartbeat != nil {
+					r.heartbeat.endWait()
+				}
+				return r.cancelledResult(x), nil
+			}
 		}
 		if r.heartbeat != nil {
 			r.heartbeat.endWait()

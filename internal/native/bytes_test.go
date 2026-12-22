@@ -163,3 +163,13 @@ print(PAIR)
 print(PAIR == (data: bytes.from-utf8("ab"), n: 1))
 `, "")
 }
+
+func TestNativeDeferBytesPlainFailure(t *testing.T) {
+	diffCase(t, "defer-bytes-at-oob", `word bad() -> Int
+    let b = bytes.from-utf8("hi")
+    defer bytes.at(b, 9)
+    1
+
+print(bad())
+`, "")
+}

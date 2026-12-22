@@ -300,3 +300,50 @@ func TestSessionExportRestoresBytesBindings(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionExportLargeBytesAndEmptyBytesArray(t *testing.T) {
+	s := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, nil)
+	if _, err := s.Enter("let emptyArr: Array<Bytes> = array.new([0], bytes.empty()) try\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Inject a Bytes value exceeding maxCollectionElements (1_000_000) directly
+	// to exercise chunked bytes.concat export without building a 1M list in Zhex.
+	large := make([]byte, maxCollectionElements+5)
+	large[0] = 0x00
+	large[maxCollectionElements-1] = 0x7f
+	large[maxCollectionElements] = 0x80
+	large[len(large)-1] = 0xff
+	if _, err := s.Enter("var big = bytes.empty()\n"); err != nil {
+		t.Fatal(err)
+	}
+	b := s.scope.bindings["big"]
+	s.frame[b] = value{data: large}
+
+	source, err := s.Export()
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if !strings.Contains(source, "array.new([0], bytes.empty()) try") {
+		t.Fatalf("export missing empty Array<Bytes> fill:\n%s", source[:min(len(source), 400)])
+	}
+	if !strings.Contains(source, "bytes.concat([") {
+		t.Fatal("export of >1M Bytes must chunk via bytes.concat")
+	}
+	fresh := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, nil)
+	if _, err := fresh.Enter(source); err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	for _, tc := range []struct{ expr, want string }{
+		{"array.length(emptyArr)", "0"},
+		{"bytes.length(big)", "1000005"},
+		{"bytes.at(big, 0)", "0"},
+		{"bytes.at(big, 999999)", "127"},
+		{"bytes.at(big, 1000000)", "128"},
+		{"bytes.at(big, -1)", "255"},
+	} {
+		echo, err := fresh.Enter(tc.expr + "\n")
+		if err != nil || echo != tc.want {
+			t.Fatalf("%s: echo=%q err=%v, want %q", tc.expr, echo, err, tc.want)
+		}
+	}
+}

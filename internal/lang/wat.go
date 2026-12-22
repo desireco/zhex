@@ -55,6 +55,14 @@ type watLoopLabel struct {
 	streamMark  int
 }
 
+// watBytesSeg is one deduplicated passive data segment holding a const Bytes
+// payload, materialized via array.new_data so large constants never exceed
+// V8's array.new_fixed element cap.
+type watBytesSeg struct {
+	name string
+	data []byte
+}
+
 // watEmitter walks a checked Program and writes WAT. Statements are
 // stack-neutral; a block pushes its tail statement's value (nothing for
 // Unit), mirroring eval.block. Locals are discovered during emission and
@@ -87,8 +95,10 @@ type watEmitter struct {
 	flowCursor     string         // flow step's incoming value local; "" for Unit
 	flowCursorType valueType      // the cursor value's Zhex type
 
-	thunks     []string // site-local closure thunk texts, appended after $zhex_main
-	thunkNames []string // the thunks' function names, for the elem declare
+	thunks       []string      // site-local closure thunk texts, appended after $zhex_main
+	thunkNames   []string      // the thunks' function names, for the elem declare
+	bytesData    []watBytesSeg // deduplicated passive data segments for const Bytes
+	bytesDataIdx map[string]string
 
 	inlineTypes    map[string]valueType // canonical inline type -> type
 	inlineOrder    []valueType          // deterministic type emission order
@@ -340,6 +350,12 @@ func (e *watEmitter) emit() string {
 			out.WriteString(t)
 		}
 		fmt.Fprintf(&out, "(elem declare func %s)\n", strings.Join(e.thunkNames, " "))
+	}
+	if len(e.bytesData) > 0 {
+		out.WriteString("\n;; const bytes data\n")
+		for _, seg := range e.bytesData {
+			fmt.Fprintf(&out, "(data %s %s)\n", seg.name, watQuoteBytes(seg.data))
+		}
 	}
 	out.WriteString(`
 	(export "memory" (memory $zhex_mem))
@@ -2302,10 +2318,10 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 			e.line("array.new_default " + watTypeBytes)
 			return
 		}
-		for _, b := range v.data {
-			e.linef("i32.const %d", b)
-		}
-		e.linef("array.new_fixed %s %d", watTypeBytes, len(v.data))
+		seg := e.addBytesData(v.data)
+		e.line("i32.const 0")
+		e.linef("i32.const %d", len(v.data))
+		e.linef("array.new_data %s %s", watTypeBytes, seg)
 		return
 	}
 	if base, args, ok := typeApplication(typ); ok && base == "Option" && len(args) == 1 {
@@ -4149,6 +4165,41 @@ func (e *watEmitter) flowStatement(s *statement) {
 			cur, curType = "", unitType
 		}
 	}
+}
+
+// addBytesData interns a non-empty const Bytes payload into a passive data
+// segment and returns its WAT identifier.
+func (e *watEmitter) addBytesData(data []byte) string {
+	if e.bytesDataIdx == nil {
+		e.bytesDataIdx = map[string]string{}
+	}
+	key := string(data)
+	if name, ok := e.bytesDataIdx[key]; ok {
+		return name
+	}
+	name := fmt.Sprintf("$zbytes_%d", len(e.bytesData))
+	e.bytesDataIdx[key] = name
+	e.bytesData = append(e.bytesData, watBytesSeg{name: name, data: append([]byte(nil), data...)})
+	return name
+}
+
+// watQuoteBytes formats raw bytes as a WAT byte string literal.
+func watQuoteBytes(data []byte) string {
+	const hex = "0123456789abcdef"
+	var b strings.Builder
+	b.Grow(len(data) + 2)
+	b.WriteByte('"')
+	for _, c := range data {
+		if c >= 0x20 && c <= 0x7e && c != '"' && c != '\\' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('\\')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&0x0f])
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // isUnitValue reports whether t is Unit (no WAT value).

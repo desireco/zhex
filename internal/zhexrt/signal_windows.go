@@ -8,11 +8,16 @@ import (
 	"sync"
 )
 
+const signalsSupported = true
+
 // InstallSignals routes Ctrl-C (os.Interrupt) into c until the returned stop
 // function runs. Windows does not deliver SIGTERM to console programs; a
 // second signal while cancellation is pending exits with status 130, the
 // conventional Ctrl-C status.
 func InstallSignals(c *Cancel) func() {
+	if c == nil {
+		return func() {}
+	}
 	ch := make(chan os.Signal, 2)
 	signal.Notify(ch, os.Interrupt)
 	done := make(chan struct{})

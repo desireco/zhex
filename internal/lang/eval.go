@@ -153,6 +153,7 @@ type runtime struct {
 	records         map[string]*recordType
 	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
 	cancel          *zhexrt.Cancel
+	syncInput       bool
 	pump            *pumpSlot
 }
 
