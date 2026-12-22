@@ -66,23 +66,26 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [bool-operand](https://desireco.github.io/zhex/errors.html#bool-operand): `and`/`or` need `Bool` on both sides.
 - [branch-type](https://desireco.github.io/zhex/errors.html#branch-type): The branches of an `if` or the cases of a `match` end in different types where the value is read.
 - [buffer-range](https://desireco.github.io/zhex/errors.html#buffer-range): `buffer.line` or `buffer.set-line` received an index outside the buffer's lines.
+- [bytes-limit](https://desireco.github.io/zhex/errors.html#bytes-limit): A `Bytes` allocation would exceed the 64 MiB limit: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, and a `const` bytes constructor folds the same cap at check time.
+- [bytes-range](https://desireco.github.io/zhex/errors.html#bytes-range): A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length ..
+- [bytes-utf8](https://desireco.github.io/zhex/errors.html#bytes-utf8): `bytes.to-utf8` received bytes that are not valid UTF-8.
 - [check-equal](https://desireco.github.io/zhex/errors.html#check-equal): `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
 - [check-fail](https://desireco.github.io/zhex/errors.html#check-fail): `check.fail(message)` triggered an explicit assertion failure.
 - [check-false](https://desireco.github.io/zhex/errors.html#check-false): `check.false(condition, label = "")` failed because the condition evaluated to `true`.
 - [check-not-equal](https://desireco.github.io/zhex/errors.html#check-not-equal): `check.not-equal(actual, unexpected, label = "")` failed because both values are structurally equal.
 - [check-true](https://desireco.github.io/zhex/errors.html#check-true): `check.true(condition, label = "")` failed because the condition evaluated to `false`.
 - [collection-iterating](https://desireco.github.io/zhex/errors.html#collection-iterating): An active iteration prevents mutation of the traversed collection.
-- [collection-limit](https://desireco.github.io/zhex/errors.html#collection-limit): A list or array would exceed the runtime limit of 1,000,000 elements.
-- [compare-type](https://desireco.github.io/zhex/errors.html#compare-type): Equality comparison needs matching `Int`, `Bool`, or `String` values, or matching inline named records whose fields are all equality-capable.
+- [collection-limit](https://desireco.github.io/zhex/errors.html#collection-limit): A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements.
+- [compare-type](https://desireco.github.io/zhex/errors.html#compare-type): Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records whose fields are all equality-capable.
 - [condition-type](https://desireco.github.io/zhex/errors.html#condition-type): An `if` condition must be `Bool`.
 - [console-exit-status](https://desireco.github.io/zhex/errors.html#console-exit-status): `console.exit` requires a status from 0 through 255.
 - [console-input](https://desireco.github.io/zhex/errors.html#console-input): Reading a line from the input stream failed, usually because the input ended.
 - [console-output](https://desireco.github.io/zhex/errors.html#console-output): Writing to the output stream failed.
 - [console-utf8](https://desireco.github.io/zhex/errors.html#console-utf8): The line read from the input stream is not valid UTF-8.
 - [const-cycle](https://desireco.github.io/zhex/errors.html#const-cycle): A `const` declaration depends on itself, directly or through other constants.
-- [const-expr](https://desireco.github.io/zhex/errors.html#const-expr): A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), and value-only record or choice constructors.
+- [const-expr](https://desireco.github.io/zhex/errors.html#const-expr): A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal or encoding decode; `bytes.from-list` returns a `Result` and is not a const expression).
 - [const-location](https://desireco.github.io/zhex/errors.html#const-location): `const` declarations are only allowed at the top level of a file or module, alongside `word`, `type`, and `use`.
-- [const-type](https://desireco.github.io/zhex/errors.html#const-type): A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
+- [const-type](https://desireco.github.io/zhex/errors.html#const-type): A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
 - [date-parse](https://desireco.github.io/zhex/errors.html#date-parse): A date string is invalid.
 - [defer-location](https://desireco.github.io/zhex/errors.html#defer-location): `defer` takes one call, not a bare expression, partial application, constructor, or nested `defer`, and `return`, `break`, and `continue` cannot appear inside a deferred call's `catch` handler.
 - [defer-result](https://desireco.github.io/zhex/errors.html#defer-result): A deferred call yields a `Result` or uses `try`, so an unhandled failure would escape at word exit.
@@ -139,7 +142,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [operand-types](https://desireco.github.io/zhex/errors.html#operand-types): A binary operator got two different operand types.
 - [ordering-type](https://desireco.github.io/zhex/errors.html#ordering-type): Ordering comparison (`< <= > >=`) needs `Int` operands.
 - [output-unwritable](https://desireco.github.io/zhex/errors.html#output-unwritable): The `--profile=pprof=<path>` output file could not be created because its folder is missing or not writable.
-- [print-type](https://desireco.github.io/zhex/errors.html#print-type): `print` accepts one `Int`, `String`, `Bool`, or `Set` value, or an inline named record whose fields are all printable.
+- [print-type](https://desireco.github.io/zhex/errors.html#print-type): `print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable.
 - [private-use](https://desireco.github.io/zhex/errors.html#private-use): A word, record, or inline named record field type beginning with an underscore is private to its module.
 - [range-context](https://desireco.github.io/zhex/errors.html#range-context): `range` and `file.stream` exist only inside a `for` loop header — `for n in range(start, end)` and `for line in file.stream(path)`.
 - [range-type](https://desireco.github.io/zhex/errors.html#range-type): The bounds of `range(start, end)` must both be `Int`; the path of `file.stream(path)` must be `String`.
@@ -164,14 +167,14 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [unexpected-character](https://desireco.github.io/zhex/errors.html#unexpected-character): A character cannot start any token.
 - [unhandled-result](https://desireco.github.io/zhex/errors.html#unhandled-result): Handle or propagate each Result with `catch` or `try`.
 - [unknown-name](https://desireco.github.io/zhex/errors.html#unknown-name): No binding, word, or record field has this name.
-- [unknown-type](https://desireco.github.io/zhex/errors.html#unknown-type): A type name is not one of `Int`, `Bool`, `String`, `Unit`, `Buffer`, or `File`.
+- [unknown-type](https://desireco.github.io/zhex/errors.html#unknown-type): A type name is not one of `Int`, `Bool`, `String`, `Bytes`, `Unit`, `Buffer`, or `File`, a known record, choice, or alias, or a valid collection/Result type.
 - [unknown-word](https://desireco.github.io/zhex/errors.html#unknown-word): No word with this name exists.
 - [unsupported-code](https://desireco.github.io/zhex/errors.html#unsupported-code): An internal invariant failed: the checker approved something the evaluator cannot run.
 - [unterminated-string](https://desireco.github.io/zhex/errors.html#unterminated-string): A string literal has no closing quote before the end of the line.
 - [use-cycle](https://desireco.github.io/zhex/errors.html#use-cycle): Modules import each other in a circle; the message spells the files in the cycle.
 - [use-location](https://desireco.github.io/zhex/errors.html#use-location): A `use` appears inside a word body or another block.
 - [use-missing](https://desireco.github.io/zhex/errors.html#use-missing): A `use` names a module that could not be loaded.
-- [use-reserved](https://desireco.github.io/zhex/errors.html#use-reserved): A module is named `text`, `int`, `buffer`, `file`, or `console`.
+- [use-reserved](https://desireco.github.io/zhex/errors.html#use-reserved): A module is named after a built-in namespace such as `text`, `int`, `buffer`, `bytes`, `file`, or `console`.
 - [with-location](https://desireco.github.io/zhex/errors.html#with-location): A `with` line did not directly follow the expression line it continues.
 - [with-seed](https://desireco.github.io/zhex/errors.html#with-seed): A `with` block's seed produces Unit, so no step can receive it.
 - [with-step](https://desireco.github.io/zhex/errors.html#with-step): A `with` step name resolved neither through the block's namespace nor as a word in scope.

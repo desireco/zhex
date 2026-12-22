@@ -106,6 +106,30 @@ Fix: The failure lives inside the `Result` and surfaces through `try`; check the
 
 Learn: https://desireco.github.io/zhex/errors.html#buffer-range
 
+## bytes-limit
+
+A `Bytes` allocation would exceed the 64 MiB limit: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, and a `const` bytes constructor folds the same cap at check time.
+
+Fix: Work in chunks or use a smaller input.
+
+Learn: https://desireco.github.io/zhex/errors.html#bytes-limit
+
+## bytes-range
+
+A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length ..
+
+Fix: length - 1` (negative indexes count from the end, and the details carry `index` and `length`). Validate the byte or check `bytes.length` first.
+
+Learn: https://desireco.github.io/zhex/errors.html#bytes-range
+
+## bytes-utf8
+
+`bytes.to-utf8` received bytes that are not valid UTF-8.
+
+Fix: Use `bytes.to-utf8-lossy` for the pinned maximal-subpart replacement decoding, or encode valid UTF-8 with `bytes.from-utf8`.
+
+Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
+
 ## check-equal
 
 `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
@@ -156,7 +180,7 @@ Learn: https://desireco.github.io/zhex/errors.html#collection-iterating
 
 ## collection-limit
 
-A list or array would exceed the runtime limit of 1,000,000 elements.
+A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements.
 
 Fix: Reduce its size.
 
@@ -164,7 +188,7 @@ Learn: https://desireco.github.io/zhex/errors.html#collection-limit
 
 ## compare-type
 
-Equality comparison needs matching `Int`, `Bool`, or `String` values, or matching inline named records whose fields are all equality-capable.
+Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records whose fields are all equality-capable.
 
 Fix: If one side is a `Result`, add postfix `try` to unwrap it. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
@@ -220,9 +244,9 @@ Learn: https://desireco.github.io/zhex/errors.html#const-cycle
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), and value-only record or choice constructors.
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal or encoding decode; `bytes.from-list` returns a `Result` and is not a const expression).
 
-Fix: Move calls, collections, control flow, or runtime bindings into a `word` or `let`.
+Fix: Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
 
 Learn: https://desireco.github.io/zhex/errors.html#const-expr
 
@@ -236,7 +260,7 @@ Learn: https://desireco.github.io/zhex/errors.html#const-location
 
 ## const-type
 
-A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
 
 Fix: Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
 
@@ -688,7 +712,7 @@ Learn: https://desireco.github.io/zhex/errors.html#output-unwritable
 
 ## print-type
 
-`print` accepts one `Int`, `String`, `Bool`, or `Set` value, or an inline named record whose fields are all printable.
+`print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable.
 
 Fix: If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
@@ -880,9 +904,9 @@ Learn: https://desireco.github.io/zhex/errors.html#unknown-name
 
 ## unknown-type
 
-A type name is not one of `Int`, `Bool`, `String`, `Unit`, `Buffer`, or `File`.
+A type name is not one of `Int`, `Bool`, `String`, `Bytes`, `Unit`, `Buffer`, or `File`, a known record, choice, or alias, or a valid collection/Result type.
 
-Fix: Check the spelling; there are no user-defined types yet.
+Fix: Check the spelling.
 
 Learn: https://desireco.github.io/zhex/errors.html#unknown-type
 
@@ -936,7 +960,7 @@ Learn: https://desireco.github.io/zhex/errors.html#use-missing
 
 ## use-reserved
 
-A module is named `text`, `int`, `buffer`, `file`, or `console`.
+A module is named after a built-in namespace such as `text`, `int`, `buffer`, `bytes`, `file`, or `console`.
 
 Fix: Those prefixes belong to the standard operations, so a module cannot take any of them. Rename the module file.
 

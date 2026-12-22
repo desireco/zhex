@@ -32,7 +32,7 @@ func (c *checker) registerConsts(consts []*constDecl) error {
 
 func isReservedTypeName(name string) bool {
 	switch name {
-	case "Map", "Set", "Option", "List", "Array", "Result", "Error":
+	case "Map", "Set", "Option", "List", "Array", "Result", "Error", "Bytes":
 		return true
 	}
 	return false
@@ -73,7 +73,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 		}
 		if !c.isConstType(typ) {
 			cd.state = 0
-			return errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", cd.name, typ)
+			return errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", cd.name, typ)
 		}
 		expected = typ
 	}
@@ -88,7 +88,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 	}
 	if !c.isConstType(typ) {
 		cd.state = 0
-		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", cd.name, typ), cd.expr)
+		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", cd.name, typ), cd.expr)
 	}
 	if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.module) {
 		cd.state = 0
@@ -106,7 +106,7 @@ func (c *checker) isConstType(typ valueType) bool {
 
 func (c *checker) isConstTypeSeen(typ valueType, seen map[valueType]bool) bool {
 	switch typ {
-	case intType, boolType, stringType:
+	case intType, boolType, stringType, bytesType:
 		return true
 	}
 	if fields, ok := inlineRecordFields(typ); ok {
@@ -274,7 +274,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			}
 			return value{boolean: lv.boolean || rv.boolean}, boolType, nil
 		case "==", "!=":
-			if left != intType && left != stringType && left != boolType {
+			if left != intType && left != stringType && left != boolType && left != bytesType {
 				return value{}, "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
 			}
 			typ = boolType
@@ -316,7 +316,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 				typ = valueType(choice.id() + "<" + string(x.typeArg) + ">")
 			}
 			if !c.isConstType(typ) {
-				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", typ), x)
+				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", typ), x)
 			}
 			x.typ = typ
 			return value{choice: &choiceValue{name: choice.id() + "." + choice.variants[variant].name, variant: variant}}, typ, nil
@@ -387,6 +387,9 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 		if record := c.types.visible[x.text]; record != nil && !record.alias && !record.choice {
 			return c.evalConstRecordCall(x, record, depth)
 		}
+		if x.text == "bytes.empty" || x.text == "bytes.from-utf8" {
+			return c.evalConstBytesCall(x, depth)
+		}
 		return value{}, "", withSpan(errorAt(x.pos, CodeConstExpr, "constant expression cannot call %q", x.text), x)
 	default:
 		return value{}, "", withSpan(errorAt(x.pos, CodeConstExpr, "constant initializer must be a compile-time constant expression"), x)
@@ -456,6 +459,38 @@ func (c *checker) evalConstInlineRecord(x *expression, expected valueType, depth
 	return value{record: &recordValue{name: string(canonical), fields: vals}}, canonical, nil
 }
 
+// evalConstBytesCall is the narrow const allowlist for Bytes constructors:
+// bytes.empty() and bytes.from-utf8(<const String>). Arbitrary byte constants
+// wait for a byte literal or encoding decode; bytes.from-list returns a
+// Result and is not a const expression.
+func (c *checker) evalConstBytesCall(x *expression, depth int) (value, valueType, error) {
+	if len(x.argNames) != 0 {
+		return value{}, "", errorAt(x.pos, CodeArgumentType, "named arguments require a record constructor")
+	}
+	if x.text == "bytes.empty" {
+		if len(x.args) != 0 {
+			return value{}, "", errorAt(x.pos, CodeArgumentCount, "bytes.empty requires 0 arguments, found %d", len(x.args))
+		}
+		x.typ = bytesType
+		return value{data: nil}, bytesType, nil
+	}
+	if len(x.args) != 1 {
+		return value{}, "", errorAt(x.pos, CodeArgumentCount, "bytes.from-utf8 requires 1 argument, found %d", len(x.args))
+	}
+	v, t, err := c.evalConstExpr(x.args[0], stringType, depth+1)
+	if err != nil {
+		return value{}, "", err
+	}
+	if t != stringType {
+		return value{}, "", errorAt(x.args[0].pos, CodeArgumentType, "bytes.from-utf8 argument 1 requires String, found %s", t)
+	}
+	if len(v.text) > zhexrt.MaxBytes {
+		return value{}, "", errorAt(x.pos, CodeBytesLimit, "bytes exceeds 64 MiB limit")
+	}
+	x.typ = bytesType
+	return value{data: []byte(v.text)}, bytesType, nil
+}
+
 func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant int, expected valueType, depth int) (value, valueType, error) {
 	if len(x.argNames) != 0 {
 		return value{}, "", errorAt(x.pos, CodeArgumentType, "named arguments require a record constructor")
@@ -506,7 +541,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 		}
 	}
 	if !c.isConstType(typ) {
-		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", typ), x)
+		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", typ), x)
 	}
 	x.record, x.variant, x.typ = choice, variant, typ
 	return value{choice: &choiceValue{name: choice.id() + "." + choice.variants[variant].name, variant: variant, fields: vals}}, typ, nil
@@ -515,7 +550,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth int) (value, valueType, error) {
 	recType := valueType(record.id())
 	if !c.isConstType(recType) {
-		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, or deeply immutable records, choices, or inline named records", recType), x)
+		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", recType), x)
 	}
 	if len(x.argNames) != 0 {
 		if err := c.prepareNamedRecordArguments(x); err != nil {

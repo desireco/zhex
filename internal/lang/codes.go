@@ -120,6 +120,9 @@ const (
 	CodeTextPadFill      Code = "text-pad-fill"
 	CodeTextRepeatCount  Code = "text-repeat-count"
 	CodeBufferRange      Code = "buffer-range"
+	CodeBytesLimit       Code = "bytes-limit"
+	CodeBytesRange       Code = "bytes-range"
+	CodeBytesUTF8        Code = "bytes-utf8"
 	CodeFileOpen         Code = "file-open"
 	CodeFileRead         Code = "file-read"
 	CodeFileWrite        Code = "file-write"
@@ -166,7 +169,7 @@ var diagnosticCodes = []Code{
 	CodeUseMissing, CodeUseCycle, CodeUseReserved, CodeUseLocation, CodeModuleBody, CodePrivateUse,
 	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
-	CodeConsoleOutput, CodeConsoleInput, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange,
+	CodeConsoleOutput, CodeConsoleInput, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8,
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileBytesRange, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileMakeFolder, CodeFileDelete, CodeFileDeleteFolder, CodeFileMove, CodeEnvRead, CodeEnvParse, CodeArgumentMissing,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
 	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,

@@ -75,6 +75,7 @@ var hostWords = []string{
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
+	"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at", "bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move",
@@ -185,7 +186,7 @@ type module struct {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
@@ -1514,6 +1515,24 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
+		if receiver == bytesType {
+			if len(x.args) != 1 {
+				return "", errorAt(x.pos, CodeArgumentCount, "Bytes indexing requires one index")
+			}
+			index, err := c.expressionExpected(x.args[0], env, intType)
+			if err != nil {
+				return "", err
+			}
+			if index != intType {
+				return "", errorAt(x.args[0].pos, CodeArgumentType, "index must have type Int")
+			}
+			if x.checkedIndex {
+				typ = intResultType
+			} else {
+				typ = intType
+			}
+			break
+		}
 		mapKey, mapValue, isMap := mapTypes(receiver)
 		if isMap {
 			if len(x.args) != 1 {
@@ -1555,9 +1574,11 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
-		kind, _, ok := collectionInner(receiver)
-		if !ok || kind != "List" {
-			return "", errorAt(x.pos, CodeArgumentType, "slicing requires a List")
+		if receiver != bytesType {
+			kind, _, ok := collectionInner(receiver)
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "slicing requires a List")
+			}
 		}
 		for _, arg := range x.args {
 			if arg == nil {
@@ -1593,6 +1614,9 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		indexed, err := c.expressionExpected(x.left, env, "")
 		if err != nil {
 			return "", err
+		}
+		if x.left.left.typ == bytesType {
+			return "", withHint(errorAt(x.left.pos, CodeArgumentType, "Bytes is immutable and cannot be assigned by index"), "build a new Bytes with bytes.concat or bytes.slice")
 		}
 		inner, _ := resultInner(indexed)
 		_, mapValue, isMap := mapTypes(x.left.left.typ)
@@ -1843,6 +1867,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if x.text == "file.write-bytes" && i == 1 {
 				expected = "List<Int>"
 			}
+			if x.text == "bytes.from-list" && i == 0 {
+				expected = "List<Int>"
+			}
+			if x.text == "bytes.concat" && i == 0 {
+				expected = "List<Bytes>"
+			}
 			if (x.text == "check.equal" || x.text == "check.not-equal") && len(x.args) >= 2 {
 				if i == 0 && needsExpectedType(arg) && !needsExpectedType(x.args[1]) {
 					t1, err := c.expressionExpected(x.args[1], env, "")
@@ -2072,7 +2102,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				return "", valueError(x.pos, x, CodeBoolOperand, fmt.Sprintf("operator %q requires type Bool", x.text), tryHint(left), x.left, x.right)
 			}
 		case "==", "!=":
-			if left != intType && left != stringType && left != boolType {
+			if left != intType && left != stringType && left != boolType && left != bytesType {
 				if isInlineRecordType(left) {
 					if path, bad, ok := c.equalityCapable(left, ""); !ok {
 						hint := fmt.Sprintf("field %q has type %s, which is not equality-capable", path, bad)
@@ -2935,6 +2965,35 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "text.sentences":
 			params = []valueType{stringType}
 			result = "List<String>"
+		case "bytes.empty":
+			result = bytesType
+		case "bytes.from-list":
+			params = []valueType{"List<Int>"}
+			result = bytesResultType
+		case "bytes.to-list":
+			params = []valueType{bytesType}
+			result = "List<Int>"
+		case "bytes.length":
+			params = []valueType{bytesType}
+			result = intType
+		case "bytes.at":
+			params = []valueType{bytesType, intType}
+			result = intResultType
+		case "bytes.slice":
+			params = []valueType{bytesType, intType, intType}
+			result = bytesType
+		case "bytes.concat":
+			params = []valueType{"List<Bytes>"}
+			result = bytesResultType
+		case "bytes.from-utf8":
+			params = []valueType{stringType}
+			result = bytesType
+		case "bytes.to-utf8":
+			params = []valueType{bytesType}
+			result = bytesStringResultType
+		case "bytes.to-utf8-lossy":
+			params = []valueType{bytesType}
+			result = stringType
 		case "buffer.new":
 			result = bufferType
 		case "buffer.add-line":
@@ -3157,7 +3216,7 @@ func (c *checker) equalityCapable(typ valueType, path string) (string, valueType
 // printable reports whether print accepts typ, recursively through inline
 // named record fields; on failure it names the field path and field type.
 func (c *checker) printable(typ valueType, path string) (string, valueType, bool) {
-	if _, isSet := setTypes(typ); typ == intType || typ == stringType || typ == boolType || isSet {
+	if _, isSet := setTypes(typ); typ == intType || typ == stringType || typ == boolType || typ == bytesType || isSet {
 		return "", "", true
 	}
 	if fields, ok := inlineRecordFields(typ); ok {

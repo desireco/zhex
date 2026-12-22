@@ -623,14 +623,30 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		return s.index(receiver, indexes, x.pos, checked, false)
 	case "slice":
 		receiver := s.expr(x.left, env, false)
-		element := freshType()
-		s.equal(receiver, namedType("List", element), x.pos)
 		for _, arg := range x.args {
 			if arg != nil {
 				s.equal(s.expr(arg, env, false), namedType("Int"), arg.pos)
 			}
 		}
-		return namedType("List", element)
+		result := freshType()
+		resolve := func() bool {
+			root := receiver.root()
+			if root.name == "" {
+				return false
+			}
+			if root.name == "Bytes" {
+				s.equal(result, namedType("Bytes"), x.pos)
+				return true
+			}
+			element := freshType()
+			s.equal(receiver, namedType("List", element), x.pos)
+			s.equal(result, namedType("List", element), x.pos)
+			return true
+		}
+		if !resolve() {
+			s.pending = append(s.pending, resolve)
+		}
+		return result
 	case "field":
 		result := s.expr(x.left, env, false)
 		for _, part := range strings.Split(x.text, ".") {
@@ -692,7 +708,7 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			if typ, ok := constraintType(left); ok && isInlineRecordType(typ) {
 				return namedType("Bool")
 			}
-			s.constrain(left, x.pos, "Int", "String", "Bool")
+			s.constrain(left, x.pos, "Int", "String", "Bool", "Bytes")
 			return namedType("Bool")
 		case "<", "<=", ">", ">=":
 			s.equal(left, namedType("Int"), x.pos)
@@ -970,6 +986,21 @@ func (s *returnInference) index(receiver *typeConstraint, indexes []*typeConstra
 			} else {
 				s.equal(result, element, pos)
 			}
+		case "Bytes":
+			for _, idx := range indexes {
+				s.equal(idx, namedType("Int"), pos)
+			}
+			if write {
+				if s.err == nil {
+					s.err = withHint(errorAt(pos, CodeArgumentType, "Bytes is immutable and cannot be assigned by index"), "build a new Bytes with bytes.concat or bytes.slice")
+				}
+				return true
+			}
+			if checked {
+				s.equal(result, namedType("Result", namedType("Int"), namedType("Error")), pos)
+			} else {
+				s.equal(result, namedType("Int"), pos)
+			}
 		case "Map":
 			if len(root.args) != 2 {
 				s.fail(pos, "invalid map type")
@@ -1195,6 +1226,7 @@ var inferenceArities = map[string][2]int{
 	"array.select": {2, 2}, "list.contains": {2, 2}, "list.insert": {3, 3},
 	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3},
 	"list.sort": {1, 1}, "list.sort-by": {2, 2}, "file.exists": {1, 1},
+	"bytes.at": {2, 2}, "bytes.concat": {1, 1},
 	"array.new": {2, 2}, "array.resize": {3, 3},
 	"array.shape": {1, 1}, "array.rank": {1, 1}, "array.length": {1, 1},
 	"map.length": {1, 1}, "map.keys": {1, 1}, "map.values": {1, 1},
@@ -1239,6 +1271,14 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("text.insert", stringType, stringType, intType, stringType)
 	add("text.remove", stringType, stringType, intType, intType)
 	add("text.sentences", "List<String>", stringType)
+	add("bytes.empty", bytesType)
+	add("bytes.from-list", bytesResultType, "List<Int>")
+	add("bytes.to-list", "List<Int>", bytesType)
+	add("bytes.length", intType, bytesType)
+	add("bytes.slice", bytesType, bytesType, intType, intType)
+	add("bytes.from-utf8", bytesType, stringType)
+	add("bytes.to-utf8", bytesStringResultType, bytesType)
+	add("bytes.to-utf8-lossy", stringType, bytesType)
 	add("buffer.new", bufferType)
 	add("buffer.add-line", bufferType, bufferType, stringType)
 	add("buffer.line-count", intType, bufferType)
@@ -1436,6 +1476,25 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			}
 		}
 		return result
+	case "bytes.at":
+		if len(args) > 0 {
+			s.equal(args[0], namedType("Bytes"), x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], namedType("Int"), x.pos)
+		}
+		if checked {
+			return namedType("Result", namedType("Int"), namedType("Error"))
+		}
+		return namedType("Int")
+	case "bytes.concat":
+		if len(args) > 0 {
+			s.equal(args[0], namedType("List", namedType("Bytes")), x.pos)
+		}
+		if checked {
+			return namedType("Result", namedType("Bytes"), namedType("Error"))
+		}
+		return namedType("Bytes")
 	case "list.new":
 		return namedType("List", freshType())
 	case "list.concat":

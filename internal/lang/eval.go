@@ -14,6 +14,7 @@ type value struct {
 	number   i128
 	boolean  bool
 	text     string
+	data     []byte
 	result   *inputResult
 	fault    error
 	buffer   *bufferValue
@@ -790,6 +791,22 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 				return value{}, err
 			}
 		}
+		if idx.left.typ == bytesType {
+			if x.kind == "index-write" {
+				return value{}, withHint(errorAt(x.pos, CodeArgumentType, "Bytes is immutable and cannot be assigned by index"), "build a new Bytes with bytes.concat or bytes.slice")
+			}
+			res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(receiver.data), indices[0])
+			result := value{result: &inputResult{}}
+			if res.Err != nil {
+				result.result.err = fromRT(res.Err)
+			} else {
+				result.result.value = value{number: res.Value}
+			}
+			if !x.checkedIndex {
+				return plainReadResult(result)
+			}
+			return result, nil
+		}
 		if receiver.mapping != nil {
 			if x.kind == "index-write" {
 				if err := receiver.mapping.guard(x.pos, "map.set"); err != nil {
@@ -841,6 +858,13 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			}
 			end = v.number
 			hasEnd = true
+		}
+		if x.left.typ == bytesType {
+			data := zhexrt.BytesFromBytes(receiver.data)
+			if hasEnd {
+				return value{data: zhexrt.BytesData(zhexrt.BytesSlice(data, start, end))}, nil
+			}
+			return value{data: zhexrt.BytesData(zhexrt.BytesSliceFrom(data, start))}, nil
 		}
 		return listSlice(receiver.list, start, end, hasEnd), nil
 	case "inline-record":
@@ -1225,6 +1249,8 @@ func equalTypedValue(a, b value, typ valueType) bool {
 		return a.boolean == b.boolean
 	case stringType:
 		return a.text == b.text
+	case bytesType:
+		return zhexrt.BytesEqual(zhexrt.BytesFromBytes(a.data), zhexrt.BytesFromBytes(b.data))
 	}
 	return false
 }
