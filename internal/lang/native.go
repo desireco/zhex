@@ -62,8 +62,7 @@ type nativeFunc struct {
 	pre          *strings.Builder
 	refs         map[*binding]bool // bindings the body reads
 	cleanups     []string          // statements run before early returns inside their scope
-	cleanupKinds []string          // parallel to cleanups: "" plain, "guard" or "stream" when break drains it
-	loopDepth    int               // enclosing loop count; break and continue need one
+	cleanupKinds []string          // parallel to cleanups: "" plain, "guard" or "stream" when the loop itself registers it
 }
 
 // nativeEmitter walks a checked Program and writes Go.
@@ -1240,18 +1239,13 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	e.popCleanup()
 }
 
-// emitLoopControl emits break and continue (#347) inside the innermost
-// loop. Go's own break/continue reach the right loop because the emitters
-// use real Go loops; a break out of a collection, map, or stream loop
-// first runs that loop's own cleanup — the traversal counter drop or the
-// file close — matching the interpreter's deferred release. Cleanups
-// belong to outer scopes stay registered: their loops' own epilogues pop
-// them on the normal path, and an early return inside the loop still
-// drains everything through emitCleanups.
+// emitLoopControl emits break and continue (#347): plain Go statements.
+// The Go loops the emitters write reach the right enclosing loop by
+// nesting, and each loop's cleanup (the traversal counter drop or the
+// stream close) is emitted after the loop's closing brace, so a break
+// falls through to it exactly like a normal exit — no drain needed. An
+// early return inside the body still drains through emitCleanups.
 func (e *nativeEmitter) emitLoopControl(kw string) {
-	if kw == "break" && len(e.fn.cleanups) > 0 && len(e.fn.cleanupKinds) > 0 && e.fn.cleanupKinds[len(e.fn.cleanupKinds)-1] != "" {
-		e.linef("%s", e.fn.cleanups[len(e.fn.cleanups)-1])
-	}
 	e.linef("%s", kw)
 }
 

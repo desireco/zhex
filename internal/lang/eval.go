@@ -306,8 +306,7 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			env[s.binding] = value{number: n}
 			r.traceBinding(s.pos, s.binding, value{number: n})
 			if _, err := r.block(s.body, env); err != nil {
-				if sig, ok := err.(*breakSignal); ok {
-					_ = sig
+				if _, ok := err.(*breakSignal); ok {
 					break
 				}
 				if _, ok := err.(*continueSignal); ok {
