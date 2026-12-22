@@ -49,7 +49,6 @@ func TestNumericLiteralBases(t *testing.T) {
 
 func TestNumericLiteralDiagnostics(t *testing.T) {
 	for _, src := range []string{
-		"print(0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)\n", // 2^128-1 is beyond the signed range
 		"print(0o8)\n",    // invalid octal digit
 		"print(0b2)\n",    // invalid binary digit
 		"print(0x)\n",     // prefix with no digits
@@ -57,17 +56,43 @@ func TestNumericLiteralDiagnostics(t *testing.T) {
 		"print(1_)\n",     // trailing separator
 		"print(1__0)\n",   // consecutive separators
 		"print(0x1_F_)\n", // trailing separator after prefix digits
+		"print(0x_1F)\n",  // separator directly after the prefix
 	} {
 		got, err := runNumericLiterals(t, src)
 		if err == nil {
 			t.Errorf("%q: no diagnostic; want an integer-literal diagnostic", src)
 			continue
 		}
-		if !strings.Contains(err.Error(), "integer-literal") {
-			t.Errorf("%q: error %v; want an integer-literal diagnostic", src, err)
+		report, ok := Report(err)
+		if !ok || !strings.Contains(report, `"code":"integer-literal"`) {
+			t.Errorf("%q: error %v (report %q); want code integer-literal", src, err, report)
 		}
 		if got != "" {
 			t.Errorf("%q: output %q with a diagnostic", src, got)
+		}
+	}
+}
+
+func TestNumericLiteralRangeBeyond128Bits(t *testing.T) {
+	// 2^128-1 in hex is past the signed 128-bit range: the range diagnostic,
+	// not the malformed-literal one.
+	got, err := runNumericLiterals(t, "print(0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)\n")
+	if err == nil || !strings.Contains(err.Error(), "outside the signed 128-bit range") {
+		t.Errorf("got %q, error %v; want the integer-literal-range diagnostic", got, err)
+	}
+	if got != "" {
+		t.Errorf("output %q with a diagnostic", got)
+	}
+}
+
+func TestTextToIntStaysDecimalOnly(t *testing.T) {
+	// Base prefixes and separators are source-literal sugar (#346); runtime
+	// text parsing keeps its decimal contract.
+	for _, text := range []string{"0xFF", "0o600", "0b10", "1_000"} {
+		src := "let n = text.to-int(\"" + text + "\") catch 0\nprint(n)\n"
+		got, err := runNumericLiterals(t, src)
+		if err != nil || got != "0\n" {
+			t.Errorf("text.to-int(%q): output %q, error %v; want the decimal fallback 0", text, got, err)
 		}
 	}
 }

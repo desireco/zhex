@@ -134,9 +134,19 @@ func lex(file, source string) ([]token, error) {
 						return r >= '0' && r <= '9'
 					}
 				}
-				// The leading digit (c) is already consumed: it is a valid digit
-				// in every base, so the count starts at one.
-				digits, lastWasUnderscore, firstWasUnderscore, doubleUnderscore := 1, false, false, false
+				// For a prefixed literal the leading 0 is the prefix, not a
+				// digit; for decimal it is one digit. firstUnderscore
+				// distinguishes a separator directly after the prefix from
+				// one between digits, and decimal keeps digits >= 1 because
+				// the loop consumed c as its first digit.
+				// For a prefixed literal the leading 0 is the prefix, not a
+				// digit; decimal counts it (the loop below never re-counts
+				// c), so digits stays 0 past a prefix and separators there
+				// report directly.
+				digits, lastWasUnderscore, firstWasUnderscore, doubleUnderscore := 0, false, false, false
+				if base == 0 {
+					digits = 1
+				}
 				for i < len(runes) {
 					r := runes[i]
 					if validDigit(r) {

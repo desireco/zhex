@@ -2,6 +2,7 @@ package lang
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 	"zhex/internal/zhexrt"
 )
@@ -1327,11 +1328,55 @@ func (p *parser) unary() *expression {
 }
 
 func (p *parser) number(t token) *expression {
-	n, ok := zhexrt.Parse(t.text)
+	text, ok := normalizeIntLiteral(t.text)
+	if !ok {
+		panic(errorAt(t.pos, CodeIntegerLiteralRange, "integer literal is outside the signed 128-bit range"))
+	}
+	n, ok := zhexrt.Parse(text)
 	if !ok {
 		panic(errorAt(t.pos, CodeIntegerLiteralRange, "integer literal is outside the signed 128-bit range"))
 	}
 	return &expression{kind: "int", number: n, pos: t.pos, end: t.end}
+}
+
+// normalizeIntLiteral turns a literal token's text into the signed decimal
+// spelling zhexrt.Parse accepts: base prefixes and _ separators are lexer
+// sugar (#346), stripped here so text.to-int and the JSON/XML codecs — the
+// other zhexrt.Parse callers — stay decimal-only. The lexer has already
+// rejected malformed spellings; ok stays false only past the signed
+// 128-bit range.
+func normalizeIntLiteral(text string) (string, bool) {
+	neg := strings.HasPrefix(text, "-")
+	body := strings.TrimPrefix(text, "-")
+	base := 10
+	if len(body) > 2 && body[0] == '0' {
+		switch body[1] {
+		case 'x', 'X':
+			base = 16
+		case 'o', 'O':
+			base = 8
+		case 'b', 'B':
+			base = 2
+		}
+		if base != 10 {
+			body = body[2:]
+		}
+	}
+	digits := strings.ReplaceAll(body, "_", "")
+	if base == 10 {
+		if neg {
+			return "-" + digits, true
+		}
+		return digits, true
+	}
+	n, ok := new(big.Int).SetString(digits, base)
+	if !ok {
+		return "", false
+	}
+	if neg {
+		return "-" + n.Text(10), true
+	}
+	return n.Text(10), true
 }
 
 func (p *parser) primary() *expression {
