@@ -58,6 +58,19 @@ var engineBoundaryWords = map[string]bool{
 	"net.headers":              true,
 	"net.response-stream":      true,
 	"net.close-response":       true,
+	"net.listen":               true,
+	"net.port":                 true,
+	"net.accept":               true,
+	"net.method":               true,
+	"net.request-url":          true,
+	"net.request-headers":      true,
+	"net.request-stream":       true,
+	"net.respond":              true,
+	"net.respond-stream":       true,
+	"net.write-chunk":          true,
+	"net.finish-response":      true,
+	"net.close-request":        true,
+	"net.close-listener":       true,
 }
 
 // engineBoundary is the coded capability fence shared by the js build's word

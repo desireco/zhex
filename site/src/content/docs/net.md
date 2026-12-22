@@ -1,6 +1,6 @@
 ---
-title: Network client
-description: Send HTTP requests with net.fetch, read the response metadata, and close the body stream.
+title: Network
+description: Send HTTP requests with net.fetch, read the response metadata, and close the body stream; serve HTTP with net.listen, net.accept, whole-Bytes net.respond, and flushed streaming responses.
 section: Standard library
 order: 102
 ---
@@ -98,3 +98,84 @@ Traces render the resources as `net-response(<status>)` and `net-stream(open)` o
 ## Targets
 
 The interpreter and the native target carry all seven words; native programs import only the Go standard library's `net/http` and `crypto/tls`, and the emitted `go.mod` gains no external requires. Compiled WebAssembly (browser and WASI) fences every `net.*` word and the `NetResponse`/`NetStream` types with `not-available-in-build`; the browser engine fences the seven words through its capability boundary. The Laws exporter fences the host surface as unsupported host code.
+
+## Serving HTTP
+
+The reserved `net` namespace's server words are the host seam for a minimal HTTP server: bind a socket, accept one request at a time as a distinct `NetRequest` resource, send either a whole `Bytes` response (`net.respond`) or a flushed streaming response (`net.respond-stream` / `net.write-chunk` / `net.finish-response`, powering server-side SSE), and close with `net.close-listener`. Everything is `Connection: close` in v1 — one request per exchange, no keep-alive, no pipelining, no TLS, no HTTP/2, no concurrency.
+
+The words work in the interpreter (`zhex run`) and the native target; compiled WebAssembly and the browser engine fence every `net.*` word with `not-available-in-build` — no server sockets in a browser.
+
+## Listen and accept
+
+`net.listen(host: String, port: Int) -> Result<NetListener, Error>` binds an explicit host (for example `"127.0.0.1"` — there is no implicit `0.0.0.0` default). `port = 0` binds an ephemeral port; `net.port(listener) -> Int` returns the bound port, cached at listen time, so it still works after close:
+
+```zhex
+let listener = net.listen("127.0.0.1", 0) try
+defer net.close-listener(listener)
+print("serving on " + net.port(listener))
+```
+
+`net.accept(listener, timeout-ms = 0) -> Result<Option<NetRequest>, Error>` waits for one connection, reads and parses its request head, and returns it. `timeout-ms = 0` (the default) waits forever; a positive timeout returns `Ok(Option.None)` when nothing arrives in time; a negative timeout fails `net-accept` with reason `invalid-argument`. Accept is interruptible: cancellation (#337) fails a blocked wait with the cataloged `cancelled` code, and `net.close-listener` unblocks one with reason `closed`.
+
+The head is fully read before accept returns — the body never buffers; it streams through `net.request-stream`. Request heads are bounded: a request line of at most 16 KiB and a total head of at most 1 MiB; oversized, malformed, or truncated heads fail `net-accept` with reason `other` (`net.accept: request read failed`), closing the failed connection deterministically.
+
+## Read a request
+
+`NetRequest` is a distinct resource from the streaming writer and the listener, so wrong-direction calls fail at check time. Four accessors, all safe to call after close (metadata is cached at accept time):
+
+- `net.method(request) -> String` — the method exactly as received (`GET`, `POST`, `PATCH`, custom tokens; no normalization).
+- `net.request-url(request) -> String` — `http://<host><request-uri>`, where `<host>` is the incoming `Host` header when present and non-empty, else the listener's bound `host:port`. The URI is taken verbatim — no decoding, no normalization.
+- `net.request-headers(request) -> Map<String, List<String>>` — lowercased keys in sorted order, values in wire order (multi-value headers stay separate list elements). Each call returns a fresh map; mutating it never affects the request.
+- `net.request-stream(request) -> NetStream` — the request's one body stream handle (the same handle on every call). Body-read words arrive with the stream story; after close or response completion the handle is in its closed state.
+
+## Respond with whole bytes
+
+`net.respond(request, status, status-text, headers, body: Bytes) -> Result<Unit, Error>` validates everything before writing a single byte — open request, not already responded, status in `100..599`, a valid reason phrase, valid headers — then writes the status line, your headers, `Content-Length`, and `Connection: close`, and closes the exchange. No header is added automatically: you supply `Content-Type` and anything else you want.
+
+Headers are `Map<String, List<String>>` preserving multi-value headers (`Set-Cookie`); empty value lists are skipped. `Content-Length`, `Transfer-Encoding`, and `Connection` are rejected (`invalid-header`) because the host owns response framing. A second response on the same request fails `net-respond` with reason `already-responded` — mixing `net.respond` and `net.respond-stream` fails the same way. A validation failure leaves the request respondable, so a corrected retry succeeds.
+
+```zhex
+var headers: Map<String, List<String>> = {}
+headers = map.put(headers, "Content-Type", ["text/plain"])
+headers = map.put(headers, "Set-Cookie", ["a=1", "b=2"])
+net.respond(req, 200, "OK", headers, bytes.from-utf8("hello")) try
+```
+
+## Stream flushed chunks (SSE)
+
+`net.respond-stream(request, status, status-text, headers) -> Result<NetResponseWriter, Error>` runs the same validation, writes the head with `Transfer-Encoding: chunked` and `Connection: close`, and **flushes immediately** — the client receives the head before the first chunk. Each `net.write-chunk(writer, data: Bytes) -> Result<Unit, Error>` writes one non-empty chunk and flushes right away (empty `Bytes` is a no-op), which is the whole point: server-side SSE and live event streams must not batch. `net.finish-response(writer) -> Result<Unit, Error>` writes the terminal zero-length chunk, closes the connection, and is idempotent — `defer` pairs cleanly with it:
+
+```zhex
+word finishQuietly(w: NetResponseWriter) -> Unit
+    net.finish-response(w) catch e
+        print("finish failed " + error.code(e))
+
+let w = net.respond-stream(req, 200, "OK", {}) try
+defer finishQuietly(w)
+net.write-chunk(w, bytes.from-utf8("data: one\n\n")) try
+net.write-chunk(w, bytes.from-utf8("data: two\n\n")) try
+```
+
+A peer disconnect surfaces on the next write as `net-respond` with reason `write-failed` (later writes report `closed`). Cancellation interrupts a blocked respond or chunk write with the cataloged `cancelled` code. Note the idiom: `net.finish-response` returns a `Result`, and a deferred call must be plain or handled, so the deferrable shape is a small `Unit` word (or `defer net.finish-response(w) catch …` with a `Unit` fallback).
+
+## Close
+
+`net.close-listener(listener) -> Unit` and `net.close-request(request) -> Unit` are idempotent `Unit` words. Closing a listener unblocks a blocked accept; closing a request abandons it without responding (the client sees the connection drop with zero response bytes) and discards any unread body.
+
+## Server errors
+
+All three codes share one `Error` family, and `error.detail(problem, "reason")` tells the cases apart:
+
+| Code | Reasons |
+| --- | --- |
+| `net-listen` | `invalid-argument` (bad host, port outside `0..65535`), `address-in-use`, `permission-denied`, `other` |
+| `net-accept` | `invalid-argument` (negative timeout), `closed` (listener closed), `other` (request read failed), plus `cancelled` |
+| `net-respond` | `invalid-argument` (status, status text), `invalid-header`, `already-responded`, `closed`, `write-failed`, `other` |
+
+Messages are built only from safe fields — the host, port, status, and timeout the caller supplied, plus fixed reason text. They never echo header names or values, body bytes, the request URI, or raw error strings.
+
+`error.operation` names the failing word: `net.write-chunk` and `net.finish-response` report their own operations under the shared `net-respond` code.
+
+## Later stories
+
+The pure-Zhex `std/http` server wrappers, `std/sse` event formatting, and the OAuth loopback-callback helper build on this seam; none are shipped yet. A client-side `net.fetch` is a separate story.

@@ -721,3 +721,55 @@ word expects(s: NetStream, result: Bool) -> Bool
 		})
 	}
 }
+
+// TestExportLeanLawRejectsNetServerTypes (#341): the net server seam is a
+// host socket surface — NetListener/NetRequest/NetResponseWriter/NetStream
+// parameters and net.* calls are refused with a position, like Lock; no
+// law example exists for a word the model cannot reason over.
+func TestExportLeanLawRejectsNetServerTypes(t *testing.T) {
+	const entry = `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    n == result
+
+word good(n: Int) -> Int
+    n + 1
+
+word holds(l: NetListener) -> Int
+    1
+
+word netRequires(l: NetListener) -> Bool
+    true
+
+word netExpects(l: NetListener, result: Int) -> Bool
+    true
+
+word grabs(n: Int) -> Int
+    let l = net.listen("127.0.0.1", 0) try
+    net.close-listener(l)
+    n
+`
+	p, err := Compile("law.zhex", entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, want string }{
+		{"net.listen call", "law.zhex:20:40: laws: expression type NetListener"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := p.ExportLeanLaw(Law{Word: "grabs", Requires: "requires", Expects: "expects"})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	if _, err := p.ExportLeanLaw(Law{Word: "holds", Requires: "netRequires", Expects: "netExpects"}); err == nil || !strings.Contains(err.Error(), "law.zhex:10:12: laws: parameter type NetListener in holds") {
+		t.Fatalf("a NetListener-typed parameter exported: %v", err)
+	}
+	good, err := p.ExportLeanLaw(Law{Word: "good", Requires: "requires", Expects: "expects"})
+	if err != nil || !strings.Contains(good, "def «word:good»") {
+		t.Fatalf("good export = %q, error = %v", good, err)
+	}
+
+}

@@ -28,7 +28,7 @@ Every expression has a checked type. Local binding types are inferred from their
 | `List<T>` / `Array<T>` | Homogeneous, shared mutable collections; lists build from literals, `collect` blocks, and comprehension expressions. They cannot be compared or printed directly. See [lists and arrays](collections.html). |
 | `Map<K, V>` | Shared mutable key/value collection with insertion-ordered iteration. Keys are `String`, `Int`, or `Bool`; lookup returns built-in `Option<V>`. Maps cannot be printed or compared directly. See [maps](maps.html). |
 
-`Buffer`, `File`, `NetResponse`, and `NetStream` are resource values. They are not copied when a name is bound, cannot be compared with `==` or `!=`, and are not accepted by `print`.
+`Buffer`, `File`, `Lock`, `NetResponse`, `NetStream`, `NetListener`, `NetRequest`, and `NetResponseWriter` are resource values. They are not copied when a name is bound, cannot be compared with `==` or `!=`, and are not accepted by `print`.
 
 The [JSON codec](json.html) supports typed records, lists, string-keyed maps, and `Option` values in addition to `Int`, `Bool`, and `String`.
 

@@ -668,11 +668,23 @@ print(1)
 		{"file-unlock", `word release(l: Lock) -> Unit
     file.unlock(l)
 `, "file.unlock is not available in this build"},
+		// #341: every net server word fences by name on both skins; a bare
+		// NetListener/NetRequest annotation still validates (never constructed)
+		{"net-listen", `net.listen("127.0.0.1", 0) try`, "net.listen is not available in this build"},
+		{"net-accept-partial", `let wait = net.accept _`, "net.accept is not available in this build"},
+		{"net-respond-partial", `let send = net.respond _, 200, "OK", {}, bytes.empty()`, "net.respond is not available in this build"},
+		{"net-close-listener", `word stop(l: NetListener) -> Unit
+    net.close-listener(l)
+`, "net.close-listener is not available in this build"},
 	}
 	// A Lock annotation alone validates: the Lock repr shares the File ref
 	// type and is never constructed (#340).
 	if _, err := CompileWat("repl", "word peek(l: Lock) -> Unit\n    let n = 1\n", nil, WatSkinBrowser); err != nil {
 		t.Fatalf("Lock annotation did not validate: %v", err)
+	}
+	// A NetListener annotation alone validates for the same reason (#341).
+	if _, err := CompileWat("repl", "word peek(l: NetListener) -> Unit\n    let n = 1\n", nil, WatSkinBrowser); err != nil {
+		t.Fatalf("NetListener annotation did not validate: %v", err)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -39,6 +39,39 @@ func boundaryError(x *expression, err error) (value, error) {
 	return value{}, err
 }
 
+// netResult adapts a zhexrt server Result into the interpreter's
+// Result-carrying value: a failure stays catchable inside the Result, a
+// success runs through map. A nil pointer success is Option.None
+// (net.accept's timeout), anything else the Some payload.
+func netResult[T any](x *expression, res zhexrt.Result[T], conv func(T) value) (value, error) {
+	if res.Err != nil {
+		return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+	}
+	return value{result: &inputResult{value: conv(res.Value)}}, nil
+}
+
+// headerMap converts a Map<String, List<String>> value into the runtime
+// header map the server words write.
+func headerMap(v value) *zhexrt.Map[string, *zhexrt.List[string]] {
+	if v.mapping == nil {
+		return nil
+	}
+	out := zhexrt.NewMap[string, *zhexrt.List[string]]()
+	for _, e := range v.mapping.entries {
+		list := &zhexrt.List[string]{}
+		for _, item := range e.value.list.items {
+			list.Items = append(list.Items, item.text)
+		}
+		zhexrt.MapPut(out, e.key.text, list)
+	}
+	return out
+}
+
+// bytesValue wraps the interpreter's byte slice into the runtime Bytes.
+func bytesValue(v value) zhexrt.Bytes {
+	return zhexrt.BytesFromBytes(v.data)
+}
+
 // builtin dispatches the built-in words. The pure text/int words call the
 // zhexrt implementations the native target shares (the M3 extraction);
 // operations over dynamic values (collections, buffers, files) or with
@@ -1006,6 +1039,49 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "file.unlock":
 		unlockLock(args[0].lock)
 		return value{}, nil
+	case "net.listen":
+		res := zhexrt.NetListen(rtPos(x.pos), args[0].text, args[1].number)
+		return netResult(x, res, func(l *zhexrt.NetListener) value {
+			return value{net: &netValue{listener: l}}
+		})
+	case "net.port":
+		return value{number: zhexrt.NetPort(args[0].net.listener)}, nil
+	case "net.accept":
+		res := zhexrt.NetAccept(rtPos(x.pos), args[0].net.listener, args[1].number, r.cancel)
+		return netResult(x, res, func(req *zhexrt.NetRequest) value {
+			if req == nil {
+				return value{choice: &choiceValue{name: "Option.None", variant: 0}} // Ok(Option.None): timeout
+			}
+			return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{net: &netValue{request: req}}}}}
+		})
+	case "net.method":
+		return value{text: zhexrt.NetMethod(args[0].net.request)}, nil
+	case "net.request-url":
+		return value{text: zhexrt.NetRequestURL(args[0].net.request)}, nil
+	case "net.request-headers":
+		return netHeadersValue(zhexrt.NetRequestHeaders(args[0].net.request)), nil
+	case "net.request-stream":
+		return value{net: &netValue{stream: zhexrt.NetRequestStream(args[0].net.request)}}, nil
+	case "net.respond":
+		res := zhexrt.NetRespond(rtPos(x.pos), args[0].net.request, args[1].number, args[2].text, headerMap(args[3]), bytesValue(args[4]), r.cancel)
+		return netResult(x, res, func(zhexrt.Unit) value { return value{} })
+	case "net.respond-stream":
+		res := zhexrt.NetRespondStream(rtPos(x.pos), args[0].net.request, args[1].number, args[2].text, headerMap(args[3]), r.cancel)
+		return netResult(x, res, func(w *zhexrt.NetResponseWriter) value {
+			return value{net: &netValue{writer: w}}
+		})
+	case "net.write-chunk":
+		res := zhexrt.NetWriteChunk(rtPos(x.pos), args[0].net.writer, bytesValue(args[1]), r.cancel)
+		return netResult(x, res, func(zhexrt.Unit) value { return value{} })
+	case "net.finish-response":
+		res := zhexrt.NetFinishResponse(rtPos(x.pos), args[0].net.writer)
+		return netResult(x, res, func(zhexrt.Unit) value { return value{} })
+	case "net.close-request":
+		zhexrt.NetCloseRequest(args[0].net.request)
+		return value{}, nil
+	case "net.close-listener":
+		zhexrt.NetCloseListener(args[0].net.listener)
+		return value{}, nil
 	case "console.fail":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
 		return value{}, &ExitError{Status: 1}
@@ -1101,6 +1177,12 @@ func formatValue(v value, typ valueType) string {
 		return zhexrt.NetResponseSummary(v.net.response)
 	case netStreamType:
 		return zhexrt.NetStreamSummary(v.net.stream)
+	case netListenerType:
+		return fmt.Sprintf("net-listener(%d)", zhexrt.NetPort(v.net.listener).AsInt64())
+	case netRequestType:
+		return "net-request(" + zhexrt.NetMethod(v.net.request) + ")"
+	case netResponseWriterType:
+		return "net-response-writer(" + zhexrt.NetWriterState(v.net.writer) + ")"
 	case dateType:
 		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:
