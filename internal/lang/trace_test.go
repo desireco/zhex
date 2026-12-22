@@ -406,3 +406,63 @@ work()
 		t.Fatalf("defer-run count = %d, want 1", counts[traceCountKey{"defer-run", "note"}])
 	}
 }
+
+// TestTraceOmittedTrailingDefaultRendering pins the appended trailing
+// constant default's word-call rendering for a direct call: the runtime
+// appends the default after the checked arguments, so its type comes from
+// the builtin's signature and the value renders as that constant — the
+// omitted timeout-ms of net.fetch renders "300000", never the empty string
+// an untyped argument produced.
+func TestTraceOmittedTrailingDefaultRendering(t *testing.T) {
+	source := "word probe() -> Int\n" +
+		"    let headers: Map<String, List<String>> = {}\n" +
+		"    let r = net.fetch(\"GET\", \"http://127.0.0.1:1/x\", headers, bytes.empty()) try\n" +
+		"    net.status(r)\n" +
+		"let n = probe() catch problem\n" +
+		"    -1\n" +
+		"print(n)\n" +
+		"print(text.pad-left(\"hi\", 6))\n"
+	var out, trace bytes.Buffer
+	if err := RunWithTrace("defaults.zhex", source, strings.NewReader(""), &out, &trace); err != nil {
+		t.Fatal(err)
+	}
+	stripped := stripTraceTimestamps(t, trace.String())
+	for _, want := range []string{
+		`{"event":"word-call","word":"net.fetch","file":"defaults.zhex","line":3,"args":["GET","http://127.0.0.1:1/x","map(0 entries)","bytes(0)","300000"]}`,
+		`{"event":"word-call","word":"text.pad-left","file":"defaults.zhex","line":8,"args":["hi","6"," "]}`,
+	} {
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("trace missing %s:\n%s", want, stripped)
+		}
+	}
+}
+
+// TestTraceFlowStepOmittedDefaultRendering pins the flow-step alignment: a
+// flow step's checked arguments start with the prepended flow-value seed at
+// index 0, so runtime argument i lines up with x.args[i] — including a step
+// whose trailing default was appended — and each argument renders with its
+// own type (the explicit width as "6", the omitted fill as " ").
+func TestTraceFlowStepOmittedDefaultRendering(t *testing.T) {
+	source := "let padded = flow \"hi\"\n" +
+		"    text.pad-left 6\n" +
+		"print(padded)\n" +
+		"let explicit = flow \"hi\"\n" +
+		"    text.pad-left 6, \"*\"\n" +
+		"print(explicit)\n"
+	var out, trace bytes.Buffer
+	if err := RunWithTrace("flow.zhex", source, strings.NewReader(""), &out, &trace); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "    hi\n****hi\n" {
+		t.Fatalf("output = %q", out.String())
+	}
+	stripped := stripTraceTimestamps(t, trace.String())
+	for _, want := range []string{
+		`{"event":"word-call","word":"text.pad-left","file":"flow.zhex","line":2,"args":["hi","6"," "]}`,
+		`{"event":"word-call","word":"text.pad-left","file":"flow.zhex","line":5,"args":["hi","6","*"]}`,
+	} {
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("trace missing %s:\n%s", want, stripped)
+		}
+	}
+}

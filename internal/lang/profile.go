@@ -301,6 +301,7 @@ var allocatingBuiltins = map[string]bool{
 	"json.parse":                true,
 	"json.decode":               true,
 	"xml.decode":                true,
+	"net.headers":               true,
 	"encoding.base64-encode":    true,
 	"encoding.base64-decode":    true,
 	"encoding.base64url-encode": true,

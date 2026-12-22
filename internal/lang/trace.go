@@ -171,22 +171,27 @@ func (r *runtime) traceBuiltinCall(x *expression, args []value) {
 	}
 	rendered := make([]string, len(args))
 	fnParams, _, isFn := functionTypeParts(x.typ)
-	declared, hasDeclared := inferenceBuiltins[x.text]
+	// Runtime argument i lines up with the checked expression x.args[i] for
+	// both direct calls and flow steps: a flow step's prepended flow-value
+	// expression at x.args[0] is the piped seed at runtime index 0. Trailing
+	// constant defaults the runtime appended have no checked expression, so
+	// they render from the builtin's signature (the check words' empty label,
+	// resolved by special case, renders as the empty String it is). The
+	// earlier length heuristic mistook an appended default for a piped seed
+	// and shifted every following argument's type by one.
 	for i, a := range args {
 		var typ valueType
 		switch {
 		case isFn && i < len(fnParams):
 			typ = fnParams[i]
 		case i < len(x.args):
-			// A flow step's first slot is its flow-value placeholder, whose
-			// type is the flowing value's.
 			typ = x.args[i].typ
-		case hasDeclared && i < len(declared.params):
-			// An appended constant default (builtinTrailingDefaults): typed
-			// by the declared parameter. Never by a neighbouring argument —
-			// guessing shifted the types by one and rendered a Bool or Int
-			// default as the first argument's type.
-			typ = declared.params[i]
+		case len(builtinTrailingDefaults[x.text].values) > 0:
+			if signature, ok := inferenceBuiltins[x.text]; ok && i < len(signature.params) {
+				typ = signature.params[i]
+			} else {
+				typ = stringType
+			}
 		}
 		rendered[i] = traceValue(a, typ)
 	}

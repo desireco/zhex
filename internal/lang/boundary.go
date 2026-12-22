@@ -5,10 +5,12 @@ package lang
 // env.all (no process environment snapshot), the process seam (#333 —
 // proc.run and proc.open-url), duration.sleep (#334 — Go's timer would
 // block the synchronous worker and the browser has no OS signals to
-// interrupt it), and the terminal.* vocabulary (#338 — a browser tab owns
-// no tty). The pure lexical path words (file.join, file.base,
-// file.extension, file.directory-of), read-line against the supplied stdin,
-// console.write and console.err-write against the engine's output streams,
+// interrupt it), the terminal.* vocabulary (#338 — a browser tab owns
+// no tty), and the net.* HTTP client seam (#331 — a compiled browser
+// build has no networking path). The pure lexical path words (file.join,
+// file.base, file.extension, file.directory-of), read-line against the
+// supplied stdin, console.write and console.err-write against the engine's
+// output streams,
 // console.args-count (always 0), env.get (always Option.None), and the pure
 // duration words keep working there.
 // Only the js build consults this set — boundary_js.go wires it,
@@ -49,6 +51,13 @@ var engineBoundaryWords = map[string]bool{
 	"terminal.leave-raw":       true,
 	"terminal.read-key":        true,
 	"terminal.size":            true,
+	"net.fetch":                true,
+	"net.status":               true,
+	"net.status-text":          true,
+	"net.url":                  true,
+	"net.headers":              true,
+	"net.response-stream":      true,
+	"net.close-response":       true,
 }
 
 // engineBoundary is the coded capability fence shared by the js build's word

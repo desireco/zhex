@@ -19,6 +19,8 @@ Every expression has a checked type. Local binding types are inferred from their
 | Temporal values | `Date`, `Time`, `Duration`, `Instant`, `TimeZone`, and `ZonedDateTime` represent distinct calendar and elapsed-time concepts. See [dates and time zones](temporal.html). |
 | `Buffer` | A mutable byte-backed accumulator for text and binary data, with line views over its bytes. See [buffers](buffers.html). |
 | `File` | An open file handle. See [files](files.html). |
+| `NetResponse` | One completed HTTP response: cached status and headers plus its body stream handle. See [network](net.html). |
+| `NetStream` | The body-only stream handle of a response. See [network](net.html). |
 | Result values | Input and parsing operations return `Result<T, E>`; selected collection operations also offer checked forms. User word success types may be inferred from the body or declared with a return annotation; an escaping `try` makes the checker infer the effective Result signature. Explicit `Result<T, E>` signatures remain supported, but Results cannot be word parameters, ordinary values, or discarded; handle them immediately with `try` or `catch`. User-defined error types are not supported. See [results](results.html). |
 | Records | Nominal named types with typed, immutable fields. Nominal records cannot be compared or printed directly. See [records](records.html). |
 | Inline named records | Structural product values with 2+ explicitly named fields, such as `(cols: Int, rows: Int)`. Identity is structural regardless of field order (canonical lexicographic order); fields are read by name or destructured with `let (cols, rows) = ...`; equality-capable when every field is, printable recursively, and const when every field is deeply immutable. See [records](records.html#inline-named-records-labeled-tuples). |
@@ -26,7 +28,7 @@ Every expression has a checked type. Local binding types are inferred from their
 | `List<T>` / `Array<T>` | Homogeneous, shared mutable collections; lists build from literals, `collect` blocks, and comprehension expressions. They cannot be compared or printed directly. See [lists and arrays](collections.html). |
 | `Map<K, V>` | Shared mutable key/value collection with insertion-ordered iteration. Keys are `String`, `Int`, or `Bool`; lookup returns built-in `Option<V>`. Maps cannot be printed or compared directly. See [maps](maps.html). |
 
-`Buffer` and `File` are resource values. They are not copied when a name is bound, cannot be compared with `==` or `!=`, and are not accepted by `print`.
+`Buffer`, `File`, `NetResponse`, and `NetStream` are resource values. They are not copied when a name is bound, cannot be compared with `==` or `!=`, and are not accepted by `print`.
 
 The [JSON codec](json.html) supports typed records, lists, string-keyed maps, and `Option` values in addition to `Int`, `Bool`, and `String`.
 
@@ -57,7 +59,7 @@ const banner: String = "Retries: " + max-retries
 
 `const` is allowed only at file top level; placing it inside a word or block is a `const-location` error. Assigning to a constant is an `immutable-name` error, and word parameters, `let`/`var` bindings, loop bindings, `match` arm bindings, and `catch` bindings cannot shadow a module constant (`duplicate-name`).
 
-A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
+A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`, `NetResponse`, `NetStream`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
 
 Constant initializers are checked and folded at compile time from pure constant expressions: literals, unary and binary operators (including string-context `Int` `+`), grouping parentheses, references to other constants (local or imported `mod.name`) and record field reads on them, value-only record or choice constructors with constant field defaults, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Word calls, other built-in calls, partials, collection literals, `if`, `match`, `flow`, `with`, `try`, `catch`, and runtime bindings are rejected (`const-expr`). Cyclic references between constants fail `const-cycle`, and division or remainder by zero and integer overflow fail at check time. See [modules](modules.html) for cross-module constants and privacy.
 

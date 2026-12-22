@@ -567,6 +567,9 @@ func TestEngineBoundaryWords(t *testing.T) {
 		// #334: a blocking timer would stall the synchronous worker, and no
 		// OS signal can interrupt it here
 		"duration.sleep": `let v = duration.sleep(duration.new(0)) try`,
+		// #331: the net HTTP client seam has no networking path in the browser
+		"net.fetch": `let empty: Map<String, List<String>> = {}
+let v = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try`,
 	}
 	for word, statement := range fenced {
 		t.Run(word, func(t *testing.T) {
@@ -613,6 +616,12 @@ func TestEngineBoundaryWords(t *testing.T) {
 		output, _, exit := run(t, "duration.sleep(duration.from-milliseconds(10)) catch problem\n    print(\"fenced:\" + error.code(problem))\nprint(\"after\")\n", "")
 		if output != "fenced:not-available-in-build\nafter\n" || exit != 0 {
 			t.Fatalf("caught sleep fence gave output %q exit %d", output, exit)
+		}
+	})
+	t.Run("a fenced net.fetch is catchable", func(t *testing.T) {
+		output, _, exit := run(t, "word status() -> Int\n    let empty: Map<String, List<String>> = {}\n    let r = net.fetch(\"GET\", \"http://127.0.0.1:1/x\", empty, bytes.empty()) try\n    net.status(r)\nlet code = status() catch problem\n    print(\"fenced:\" + error.code(problem))\n    -1\nprint(code)\nprint(\"after\")\n", "")
+		if output != "fenced:not-available-in-build\n-1\nafter\n" || exit != 0 {
+			t.Fatalf("caught net fence gave output %q exit %d", output, exit)
 		}
 	})
 	t.Run("the pure duration words keep working", func(t *testing.T) {

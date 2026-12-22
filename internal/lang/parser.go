@@ -308,7 +308,7 @@ func inlineRecordArityError(pos position) error {
 // because `field: Name` would be indistinguishable from a type annotation.
 var builtinTypeNames = map[string]bool{
 	"Int": true, "Bool": true, "String": true, "Unit": true,
-	"Buffer": true, "File": true, "Lock": true, "Error": true, "Json": true,
+	"Buffer": true, "File": true, "Lock": true, "NetResponse": true, "NetStream": true, "Error": true, "Json": true,
 	"Date": true, "Time": true, "Duration": true, "Instant": true,
 	"TimeZone": true, "ZonedDateTime": true,
 	"List": true, "Array": true, "Map": true, "Set": true,

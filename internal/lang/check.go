@@ -87,6 +87,7 @@ var hostWords = []string{
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
 	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
+	"net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
 	"env.get", "env.load", "env.all",
 	"proc.run", "proc.open-url",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
@@ -119,6 +120,8 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"check.true":        {arity: 2, values: []value{{text: ""}}, kind: stringType},
 	"check.false":       {arity: 2, values: []value{{text: ""}}, kind: stringType},
 	"terminal.read-key": {arity: 1, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
+	// #331: net.fetch's request timeout in milliseconds.
+	"net.fetch": {arity: 5, values: []value{{number: zhexrt.I64(300000)}}, kind: intType},
 }
 
 type builtinDefault struct {
@@ -237,7 +240,7 @@ func (m *module) key() string {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "encoding", "hash", "random", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal", "proc"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "encoding", "hash", "random", "net", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal", "proc"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
@@ -3312,6 +3315,24 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			result = terminalReadKeyResultType
 		case "terminal.size":
 			result = terminalSizeResultType
+		case "net.fetch":
+			params = []valueType{stringType, stringType, netHeadersType, bytesType, intType}
+			result = netResponseResultType
+		case "net.status":
+			params = []valueType{netResponseType}
+			result = intType
+		case "net.status-text", "net.url":
+			params = []valueType{netResponseType}
+			result = stringType
+		case "net.headers":
+			params = []valueType{netResponseType}
+			result = netHeadersType
+		case "net.response-stream":
+			params = []valueType{netResponseType}
+			result = netStreamType
+		case "net.close-response":
+			params = []valueType{netResponseType}
+			result = unitType
 		case "console.arg":
 			params = []valueType{intType}
 			result = stringResultType
