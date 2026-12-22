@@ -192,6 +192,8 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"bytes-range", "let b = bytes.from-list([256]) try\n", "", nil, nil},
 		{"bytes-utf8", "let b = bytes.from-list([255]) try\nprint(bytes.to-utf8(b) try)\n", "", nil, nil},
 		{"bytes-limit", "let b = bytes.from-utf8(text.repeat(\"a\", 67108865))\n", "", nil, nil},
+		{"encoding-decode", "let b = encoding.hex-decode(\"zz\") try\n", "", nil, nil},
+		{"random-error", "let b = random.secure-bytes(-1) try\n", "", nil, nil},
 		{"file-open", "let t = file.read(\"/nonexistent-zhex\") try\n", "", nil, nil},
 		{"file-utf8", "let t = file.read(\"" + utf8Path + "\") try\n", "", nil, nil},
 		{"file-read", "let f = file.open(\"" + eofPath + "\") try\nlet l = file.read-line(f) try\n", "", nil, nil},

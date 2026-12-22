@@ -23,6 +23,14 @@ A byte value or byte index is out of range: `bytes.from-list` received an elemen
 ## buffer-utf8
 A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text. This follows `buffer.append-bytes` or binary `buffer.set-line` data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
 
+## encoding-decode
+
+`encoding.base64-decode`, `encoding.base64url-decode`, `encoding.hex-decode`, `encoding.url-decode`, or `encoding.form-decode` received malformed input. The failure lives inside the `Result`, the operation names the word, and `error.detail(problem, "reason")` tells the cases apart: `invalid-character` (whitespace or a character outside the alphabet, with an `offset` detail), `bad-padding` (a length or padding shape the alphabet cannot have, or non-canonical trailing bits), `odd-length` (hex text of odd length, with a `length` detail), `invalid-escape` (a `%` not followed by two hex digits, with an `offset` detail), `invalid-utf8` (percent-decoded bytes that are not valid UTF-8), `too-large` (the decoded `Bytes` would exceed the 64 MiB cap, checked before allocation; the `limit` detail carries it), or `other` (a decode failure outside the classified cases). Fix the input, or handle the failure with `catch`.
+
+## random-error
+
+`random.secure-bytes`, `random.secure-int`, or `random.uuid` failed inside the `Result`; the operation names the word and `error.detail(problem, "reason")` carries the case. `invalid-argument`: `random.secure-bytes(n)` with `n` below 0 or above 1,048,576 (the `limit` detail carries the bound), or `random.secure-int(min, max)` with `min` greater than `max`. `entropy`: the operating system's secure random source could not be read — retry or handle the failure; a random value is never fabricated from a weaker source.
+
 ## collection-iterating
 An active iteration prevents mutation of the traversed collection. Mutate a different collection or wait until traversal finishes.
 
@@ -200,7 +208,7 @@ A standard module imports only via `use std/<name>`; a plain `use` inside a stan
 Modules import each other in a circle; the message spells the files in the cycle. A circle has no first file to check, so one `use` in the cycle must be removed.
 
 ## use-reserved
-A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`. Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`. Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 
 ## use-location
 A `use` appears inside a word body or another block. `use` is a top-level statement; move it to the top level of the file.
@@ -434,7 +442,7 @@ A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of it
 
 ## not-available-in-build
 
-The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem, console arguments, terminal access, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation), and compiled WebAssembly (browser and WASI) does not carry the `encoding.*`, `hash.*`, and `random.*` words; the browser engine build has no filesystem, console arguments, terminal access, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
 
 ## const-location
 
@@ -446,7 +454,7 @@ A `const` declaration depends on itself, directly or through other constants. Br
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal or encoding decode; `bytes.from-list` returns a `Result` and is not a const expression). Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
 
 ## const-type
 

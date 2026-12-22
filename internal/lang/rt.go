@@ -44,3 +44,20 @@ func rtFail[T any](fn func() T) (v T, err error) {
 	}()
 	return fn(), nil
 }
+
+// rtBytesResult and rtStringResult adapt a zhexrt Result into the
+// interpreter's inputResult: a failure keeps its operation and details
+// through fromRT, a success hands the value over without a copy.
+func rtBytesResult(res zhexrt.Result[zhexrt.Bytes]) value {
+	if res.Err != nil {
+		return value{result: &inputResult{err: fromRT(res.Err)}}
+	}
+	return value{result: &inputResult{value: value{data: zhexrt.BytesData(res.Value)}}}
+}
+
+func rtStringResult(res zhexrt.Result[string]) value {
+	if res.Err != nil {
+		return value{result: &inputResult{err: fromRT(res.Err)}}
+	}
+	return value{result: &inputResult{value: value{text: res.Value}}}
+}

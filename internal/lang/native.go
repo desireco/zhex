@@ -3376,6 +3376,52 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		need(1)
 		return fmt.Sprintf("zhexrt.BytesToUTF8Lossy(%s)", args[0])
 
+	// encoding, hash, and random words (#336)
+	case "encoding.base64-encode":
+		need(1)
+		return fmt.Sprintf("zhexrt.Base64Encode(%s)", args[0])
+	case "encoding.base64-decode":
+		need(1)
+		return fmt.Sprintf("zhexrt.Base64Decode(%s, %s)", pos, args[0])
+	case "encoding.base64url-encode":
+		need(1)
+		return fmt.Sprintf("zhexrt.Base64URLEncode(%s)", args[0])
+	case "encoding.base64url-decode":
+		need(1)
+		return fmt.Sprintf("zhexrt.Base64URLDecode(%s, %s)", pos, args[0])
+	case "encoding.hex-encode":
+		need(1)
+		return fmt.Sprintf("zhexrt.HexEncode(%s)", args[0])
+	case "encoding.hex-decode":
+		need(1)
+		return fmt.Sprintf("zhexrt.HexDecode(%s, %s)", pos, args[0])
+	case "encoding.url-encode":
+		need(1)
+		return fmt.Sprintf("zhexrt.URLEncode(%s)", args[0])
+	case "encoding.url-decode":
+		need(1)
+		return fmt.Sprintf("zhexrt.URLDecode(%s, %s)", pos, args[0])
+	case "encoding.form-encode":
+		need(1)
+		return fmt.Sprintf("zhexrt.FormEncode(%s)", args[0])
+	case "encoding.form-decode":
+		need(1)
+		return fmt.Sprintf("zhexrt.FormDecode(%s, %s)", pos, args[0])
+	case "hash.sha256":
+		need(1)
+		return fmt.Sprintf("zhexrt.SHA256(%s)", args[0])
+	case "hash.hmac-sha256":
+		need(2)
+		return fmt.Sprintf("zhexrt.HMACSHA256(%s, %s)", args[0], args[1])
+	case "random.secure-bytes":
+		need(1)
+		return fmt.Sprintf("zhexrt.SecureBytes(%s, %s)", pos, args[0])
+	case "random.secure-int":
+		need(2)
+		return fmt.Sprintf("zhexrt.SecureInt(%s, %s, %s)", pos, args[0], args[1])
+	case "random.uuid":
+		return fmt.Sprintf("zhexrt.UUID(%s)", pos)
+
 	// buffer words (#342): the shared byte-backed zhexrt.Buffer; every
 	// mutation returns its receiver, and the words that can fail carry pos
 	// (the cap on the growing ones, UTF-8 on the line views and to-text).

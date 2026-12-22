@@ -805,6 +805,42 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: value{text: res.Value}}}, nil
 	case "bytes.to-utf8-lossy":
 		return value{text: zhexrt.BytesToUTF8Lossy(zhexrt.BytesFromBytes(args[0].data))}, nil
+	// encoding, hash, and random words (#336)
+	case "encoding.base64-encode":
+		return value{text: zhexrt.Base64Encode(zhexrt.BytesFromBytes(args[0].data))}, nil
+	case "encoding.base64-decode":
+		return rtBytesResult(zhexrt.Base64Decode(rtPos(x.pos), args[0].text)), nil
+	case "encoding.base64url-encode":
+		return value{text: zhexrt.Base64URLEncode(zhexrt.BytesFromBytes(args[0].data))}, nil
+	case "encoding.base64url-decode":
+		return rtBytesResult(zhexrt.Base64URLDecode(rtPos(x.pos), args[0].text)), nil
+	case "encoding.hex-encode":
+		return value{text: zhexrt.HexEncode(zhexrt.BytesFromBytes(args[0].data))}, nil
+	case "encoding.hex-decode":
+		return rtBytesResult(zhexrt.HexDecode(rtPos(x.pos), args[0].text)), nil
+	case "encoding.url-encode":
+		return value{text: zhexrt.URLEncode(args[0].text)}, nil
+	case "encoding.url-decode":
+		return rtStringResult(zhexrt.URLDecode(rtPos(x.pos), args[0].text)), nil
+	case "encoding.form-encode":
+		return value{text: zhexrt.FormEncode(args[0].text)}, nil
+	case "encoding.form-decode":
+		return rtStringResult(zhexrt.FormDecode(rtPos(x.pos), args[0].text)), nil
+	case "hash.sha256":
+		return value{data: zhexrt.BytesData(zhexrt.SHA256(zhexrt.BytesFromBytes(args[0].data)))}, nil
+	case "hash.hmac-sha256":
+		return value{data: zhexrt.BytesData(zhexrt.HMACSHA256(zhexrt.BytesFromBytes(args[0].data), zhexrt.BytesFromBytes(args[1].data)))}, nil
+	case "random.secure-bytes":
+		return rtBytesResult(zhexrt.SecureBytes(rtPos(x.pos), args[0].number)), nil
+	case "random.secure-int":
+		res := zhexrt.SecureInt(rtPos(x.pos), args[0].number, args[1].number)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{number: res.Value}}}, nil
+	case "random.uuid":
+		return rtStringResult(zhexrt.UUID(rtPos(x.pos))), nil
+
 	// buffer words (#342): one byte-backed zhexrt.Buffer shared with the
 	// native target; the receiver comes back from every mutation word.
 	case "buffer.new":

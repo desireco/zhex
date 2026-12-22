@@ -78,6 +78,9 @@ var hostWords = []string{
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 	"buffer.append", "buffer.append-bytes", "buffer.clear", "buffer.byte-length", "buffer.to-bytes", "buffer.to-text-lossy",
 	"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at", "bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
+	"encoding.base64-encode", "encoding.base64-decode", "encoding.base64url-encode", "encoding.base64url-decode", "encoding.hex-encode", "encoding.hex-decode", "encoding.url-encode", "encoding.url-decode", "encoding.form-encode", "encoding.form-decode",
+	"hash.sha256", "hash.hmac-sha256",
+	"random.secure-bytes", "random.secure-int", "random.uuid",
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
@@ -185,7 +188,7 @@ func (c *checker) unknownNameHint(name string, names []string) string {
 	}
 	if HostWord(name) && name != "print" && name != "range" && name != "file.stream" {
 		args := "..."
-		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "instant.now" {
+		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "instant.now" || name == "random.uuid" {
 			args = ""
 		}
 		return fmt.Sprintf("call %s(%s)", name, args)
@@ -223,7 +226,7 @@ func (m *module) key() string {
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
 // one of them would shadow every qualified host word.
-var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal"}
+var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "encoding", "hash", "random", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal"}
 
 func reservedModule(name string) bool {
 	for _, prefix := range reservedModulePrefixes {
@@ -3142,6 +3145,32 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "bytes.to-utf8-lossy":
 			params = []valueType{bytesType}
 			result = stringType
+		case "encoding.base64-encode", "encoding.base64url-encode", "encoding.hex-encode":
+			params = []valueType{bytesType}
+			result = stringType
+		case "encoding.base64-decode", "encoding.base64url-decode", "encoding.hex-decode":
+			params = []valueType{stringType}
+			result = bytesResultType
+		case "encoding.url-encode", "encoding.form-encode":
+			params = []valueType{stringType}
+			result = stringType
+		case "encoding.url-decode", "encoding.form-decode":
+			params = []valueType{stringType}
+			result = stringResultType
+		case "hash.sha256":
+			params = []valueType{bytesType}
+			result = bytesType
+		case "hash.hmac-sha256":
+			params = []valueType{bytesType, bytesType}
+			result = bytesType
+		case "random.secure-bytes":
+			params = []valueType{intType}
+			result = bytesResultType
+		case "random.secure-int":
+			params = []valueType{intType, intType}
+			result = intResultType
+		case "random.uuid":
+			params, result = nil, stringResultType
 		case "buffer.new":
 			result = bufferType
 		case "buffer.add-line":
