@@ -148,6 +148,10 @@ These built-in operations return a `Result` directly:
 | `file.open(path)` | `Result<File, Error>` | File cannot be opened. |
 | `file.read-line(file)` | `Result<String, Error>` | End of file, closed file, or read failure. |
 | `file.write(contents, path, append = false)` | `Result<Unit, Error>` | The path cannot be opened for writing, the write fails, or closing fails; a partial or truncated file may remain. |
+| `file.set-mode(path, mode)` | `Result<Unit, Error>` | Mode outside `0..0o777` (`file-mode` `invalid-argument`, rejected before the syscall), or the chmod fails (`not-found`, `permission-denied`, or `other`). |
+| `file.write-private(contents, path)` | `Result<Unit, Error>` | The path cannot be opened for writing (`file-write`, phase `open`), the write fails, or closing fails; the file is created at `0o600` and chmodded `0o600`. |
+| `file.make-folder-private(path, parents = false)` | `Result<Unit, Error>` | Missing parent with `parents = false` (`file-mode` `not-found`), the leaf exists and is not a folder or already exists without `parents = true` (`file-mode` `other`), or the process may not create the folder. |
+| `file.lock(path, shared = false, blocking = false)` | `Result<Lock, Error>` | Another holder owns the lock and `blocking = false` (`file-lock` `busy`), the path is a symbolic link (`file-lock` `other`), or the lock file cannot be opened or created; a blocking wait interrupted by SIGINT/SIGTERM fails with `cancelled`. |
 | `buffer.line(buffer, i)` | `Result<String, Error>` | Index is outside the buffer's `\n`-delimited lines (`buffer-range`), or the buffer holds bytes that are not valid UTF-8 (`buffer-utf8`). |
 | `buffer.set-line(buffer, i, line)` | `Result<Buffer, Error>` | Index is outside the buffer's lines (`buffer-range`), the bytes are not valid UTF-8 (`buffer-utf8`), or the replacement would pass the 64 MiB cap (`bytes-limit`); success returns the buffer. |
 | `buffer.to-text(buffer)` | `Result<String, Error>` | The buffer holds bytes that are not valid UTF-8 (`buffer-utf8`); use `buffer.to-text-lossy` for the replacement decoding. |

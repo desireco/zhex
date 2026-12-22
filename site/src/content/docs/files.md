@@ -1,6 +1,6 @@
 ---
 title: Files
-description: Read UTF-8 files all at once or stream their lines with automatic loop cleanup.
+description: Read and write UTF-8 files, stream lines with automatic loop cleanup, set permission bits, and coordinate processes with advisory locks.
 section: Standard library
 order: 90
 ---
@@ -134,7 +134,7 @@ file.make-folder("out/reports", true) try
 file.move("draft.txt", "out/reports/report.txt") try
 ```
 
-Failures use `file-make-folder`, `file-delete`, `file-delete-folder`, `file-move`, and `file-sync`, naming the path or paths and the operating system's reason. Failures leave earlier effects in place — no transaction promise.
+Failures use `file-make-folder`, `file-mode`, `file-delete`, `file-delete-folder`, `file-move`, and `file-sync`, naming the path or paths and the operating system's reason. Failures leave earlier effects in place — no transaction promise.
 
 See the [file-work example](../examples/file-work.html), which builds a work folder, inspects it, and removes the whole tree.
 
@@ -154,6 +154,59 @@ file.sync(file.directory-of(path)) try
 ```
 
 A missing path fails `file-sync` with `reason` `not-found`; other failures carry `permission-denied` or `other`. Compiled WebAssembly fences the word with `not-available-in-build`.
+
+## Permissions and private files
+
+| Signature | Result and behavior |
+| --- | --- |
+| `file.set-mode(String, Int) -> Result<Unit, Error>` | On success, `Unit`: the path carries exactly the given permission bits. |
+| `file.write-private(String, String) -> Result<Unit, Error>` | On success, `Unit`: the file holds the contents at mode `0o600`. |
+| `file.make-folder-private(String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the folder exists at mode `0o700`. |
+
+`file.set-mode(path, mode)` applies exact permission bits with `chmod` — umask-independent, on files and folders alike. The mode is a plain `Int`, so the `0o600`/`0o700` octal literals read naturally:
+
+```zhex
+file.set-mode("secrets/token", 0o600) try
+file.set-mode("secrets", 0o700) try
+```
+
+The mode is validated `0..0o777` before the operating system is asked: an out-of-range value (including setuid/setgid/sticky bits) fails `file-mode` with `reason` `invalid-argument` and touches nothing; other failures carry `not-found`, `permission-denied`, or `other`. On Windows the bits map only onto the read-only attribute — real privacy there needs profile/ACL tooling.
+
+`file.write-private(contents, path)` writes create-or-truncate contents-first like `file.write`, but the file is opened at `0o600` and chmodded `0o600` immediately, so it never exists with group or other bits — there is no `0o644` window, whatever the process umask is. It shares `file.write`'s phase taxonomy (`file-write` with the `open`/`write`/`close` phase) and follows symlinks like `file.write`. It is never atomic: compose a temporary file with `file.move(temp, target, true)` for atomic replacement, and `file.sync` the temp before the move for durability.
+
+`file.make-folder-private(path, parents)` creates a folder race-free at `0o700`: every level the call creates is made at `0o700` and immediately chmodded `0o700`, so no `0o755` window ever exists. With `parents = true` missing ancestors are created at `0o700` while pre-existing ancestors are left untouched, and the leaf always ends `0o700` — an existing leaf folder is tightened, an existing leaf file (or an existing leaf with `parents = false`) fails `file-mode` with `reason` `other`. `file.make-folder` is unchanged and keeps its own `file-make-folder` code.
+
+All three words are interpreter- and native-only; compiled WebAssembly and the browser engine fence them with `not-available-in-build`.
+
+## Advisory locking
+
+| Signature | Result and behavior |
+| --- | --- |
+| `file.lock(String, Bool = false, Bool = false) -> Result<Lock, Error>` | On success, a held advisory lock. `shared` selects a shared lock (default exclusive); `blocking` waits for release instead of failing on contention. |
+| `file.unlock(Lock) -> Unit` | Release the lock. Calling it more than once is safe. |
+
+`file.lock(path)` takes an advisory lock over a lock file created if missing at `0o600` (pre-existing lock files keep their mode). Locks are advisory and per open file description: locking the same path twice from one process contends exactly like two processes. Non-blocking contention fails `file-lock` with `reason` `busy`:
+
+```zhex
+let l = file.lock("session.lock") catch e
+    print("another session is active: " + error.detail(e, "reason"))
+    ""
+if l != ""
+    file.unlock(l)
+```
+
+`blocking = true` retries a non-blocking attempt every 25 ms and is interruptible like the other blocking words: a pending cancellation fails it with `cancelled`, operation `file.lock`, message `file.lock was cancelled`. Symlinks are refused: the path is never followed through a symlink (`reason` `other`).
+
+The held `Lock` is a resource like `File` and `Buffer`: it cannot be printed or compared. `file.unlock(lock)` releases it idempotently and returns plain `Unit`, so it composes with `defer`:
+
+```zhex
+word rotate(path: String) -> Result<Unit, Error>
+    let l = file.lock(path, false, true) try
+    defer file.unlock(l)
+    return ok(())
+```
+
+Lock files remain on disk after unlock — advisory locks do not unlink files — and the operating system releases the lock when the process exits. Unix locks through `flock`, Windows through `LockFileEx` (the symlink pre-check is best-effort there). The interpreter and native target carry both words; compiled WebAssembly and the browser engine fence them with `not-available-in-build`.
 
 ## Lines and failures
 
