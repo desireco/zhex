@@ -1,0 +1,107 @@
+package lang
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+// Numeric literals (#346): 0x/0o/0b base prefixes and _ digit separators are
+// pure lexer sugar producing ordinary signed 128-bit Int values.
+
+func runNumericLiterals(t *testing.T, source string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := Run("numeric-literals.zhex", source, strings.NewReader(""), &out)
+	return out.String(), err
+}
+
+func TestNumericLiteralBases(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"hex", "print(0xFF)\n", "255\n"},
+		{"hex lowercase digits", "print(0xdead_beef)\n", "3735928559\n"},
+		{"hex uppercase prefix", "print(0X1F)\n", "31\n"},
+		{"octal", "print(0o600)\n", "384\n"},
+		{"octal uppercase prefix", "print(0O17)\n", "15\n"},
+		{"binary", "print(0b1010_0101)\n", "165\n"},
+		{"binary uppercase prefix", "print(0B11)\n", "3\n"},
+		{"decimal separators", "print(10_000_000)\n", "10000000\n"},
+		{"zero in every base", "print(0x0)\nprint(0o0)\nprint(0b0)\n", "0\n0\n0\n"},
+		{"negative hex", "print(-0xFF)\n", "-255\n"},
+		{"negative min in hex", "print(-0x80000000000000000000000000000000)\n", "-170141183460469231731687303715884105728\n"},
+		{"max in hex", "print(0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)\n", "170141183460469231731687303715884105727\n"},
+		{"hex in const folds", "const mask = 0xFF\nprint(mask)\n", "255\n"},
+		{"separators in const", "const big = 1_000_000_000_000\nprint(big)\n", "1000000000000\n"},
+		{"comparison across bases", "print(0xFF == 255 and 0o600 == 384 and 0b1010 == 10)\n", "true\n"},
+		{"prefix arithmetic", "print(0x10 * 2)\n", "32\n"},
+	}
+	for _, c := range cases {
+		got, err := runNumericLiterals(t, c.src)
+		if err != nil || got != c.want {
+			t.Errorf("%s: output %q, error %v; want %q", c.name, got, err, c.want)
+		}
+	}
+}
+
+func TestNumericLiteralDiagnostics(t *testing.T) {
+	for _, src := range []string{
+		"print(0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)\n", // 2^128-1 is beyond the signed range
+		"print(0o8)\n",    // invalid octal digit
+		"print(0b2)\n",    // invalid binary digit
+		"print(0x)\n",     // prefix with no digits
+		"print(0xG)\n",    // prefix with no digits before a name
+		"print(1_)\n",     // trailing separator
+		"print(1__0)\n",   // consecutive separators
+		"print(0x1_F_)\n", // trailing separator after prefix digits
+	} {
+		got, err := runNumericLiterals(t, src)
+		if err == nil {
+			t.Errorf("%q: no diagnostic; want an integer-literal diagnostic", src)
+			continue
+		}
+		if !strings.Contains(err.Error(), "integer-literal") {
+			t.Errorf("%q: error %v; want an integer-literal diagnostic", src, err)
+		}
+		if got != "" {
+			t.Errorf("%q: output %q with a diagnostic", src, got)
+		}
+	}
+}
+
+func TestNumericLiteralWasm64FenceParity(t *testing.T) {
+	// The full-width hex literal is the same 128-bit value the decimal
+	// literal fences: beyond the signed 64-bit range the WAT lane refuses
+	// it exactly as it refuses the decimal spelling.
+	src := "print(0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)\n" // 2^128-1 is beyond the signed range
+	if _, err := CompileWat("fence.zhex", src, nil, WatSkinBrowser); err == nil {
+		t.Errorf("wide hex literal compiled; want the 64-bit wasm fence")
+	}
+	if _, err := CompileWat("fence.zhex", "print(0x7FFFFFFFFFFFFFFF)\n", nil, WatSkinBrowser); err != nil {
+		t.Errorf("in-width hex literal failed the fence: %v", err)
+	}
+}
+
+func TestFormatPreservesNumericLiterals(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"hex kept", "let x=0xFF\n", "let x = 0xFF\n"},
+		{"octal kept", "let m=0o600\n", "let m = 0o600\n"},
+		{"binary kept", "let b=0b1010_0101\n", "let b = 0b1010_0101\n"},
+		{"separators kept", "let n=10_000_000\n", "let n = 10_000_000\n"},
+		{"uppercase prefix normalized", "let x=0X1F\nlet o=0O17\nlet b=0B1\n", "let x = 0x1F\nlet o = 0o17\nlet b = 0b1\n"},
+		{"spacing around operators", "let x=0xFF+1\n", "let x = 0xFF + 1\n"},
+	}
+	for _, c := range cases {
+		got, err := Format("fmt.zhex", c.in)
+		if err != nil {
+			t.Errorf("%s: Format error %v", c.name, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: formatted %q, want %q", c.name, got, c.want)
+		}
+	}
+}

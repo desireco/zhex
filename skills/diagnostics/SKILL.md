@@ -526,6 +526,14 @@ Fix: Keep the count below 64 there, or use the interpreter or a native build, wh
 
 Learn: https://desireco.github.io/zhex/errors.html#int-shift-width
 
+## integer-literal
+
+An integer literal is malformed: invalid digits for its base, a base prefix with no digits, or a digit separator that is not between two digits.
+
+Fix: Write hex as `0xFF`, octal as `0o600`, binary as `0b1010_0101`, and keep separators between digits, as in `1_000_000`.
+
+Learn: https://desireco.github.io/zhex/errors.html#integer-literal
+
 ## integer-literal-range
 
 An integer literal is outside the signed 128-bit range.

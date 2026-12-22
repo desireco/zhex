@@ -214,10 +214,42 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 		}
 		if c >= '0' && c <= '9' {
 			i++
-			for i < len(runes) && runes[i] >= '0' && runes[i] <= '9' {
+			// Base prefixes mirror the lexer (#346): the number token
+			// carries its prefix and separators verbatim so a formatted
+			// line keeps 0x, 0o, 0b, and _ spellings unchanged.
+			base := 0
+			if c == '0' && i < len(runes) {
+				switch p := runes[i]; {
+				case p == 'x' || p == 'X':
+					base, i = 16, i+1
+				case p == 'o' || p == 'O':
+					base, i = 8, i+1
+				case p == 'b' || p == 'B':
+					base, i = 2, i+1
+				}
+			}
+			validDigit := func(r rune) bool {
+				switch base {
+				case 16:
+					return r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F'
+				case 8:
+					return r >= '0' && r <= '7'
+				case 2:
+					return r == '0' || r == '1'
+				default:
+					return r >= '0' && r <= '9'
+				}
+			}
+			for i < len(runes) && (validDigit(runes[i]) || runes[i] == '_') {
 				i++
 			}
-			toks = append(toks, fmtToken{kind: "number", text: string(runes[start:i])})
+			text := string(runes[start:i])
+			// Normalize an uppercase base prefix to lowercase; the literal
+			// itself is never rewritten into another base.
+			if base != 0 && len(text) > 1 && text[1] >= 'A' && text[1] <= 'Z' {
+				text = text[:1] + strings.ToLower(string(text[1])) + text[2:]
+			}
+			toks = append(toks, fmtToken{kind: "number", text: text})
 			continue
 		}
 		if c == '"' {

@@ -256,12 +256,35 @@ func (v Int) String() string { return Str(v) }
 // reporting success only inside [−2^127, 2^127−1].
 func Parse(text string) (Int, bool) {
 	trimmed := strings.TrimSpace(text)
-	if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+	neg := false
+	if len(trimmed) > 0 && (trimmed[0] == '-') {
+		neg = true
+		trimmed = trimmed[1:]
+	}
+	base := 10
+	if len(trimmed) > 2 && trimmed[0] == '0' {
+		switch trimmed[1] {
+		case 'x', 'X':
+			base, trimmed = 16, trimmed[2:]
+		case 'o', 'O':
+			base, trimmed = 8, trimmed[2:]
+		case 'b', 'B':
+			base, trimmed = 2, trimmed[2:]
+		}
+	}
+	trimmed = strings.ReplaceAll(trimmed, "_", "")
+	if n, err := strconv.ParseInt(trimmed, base, 64); err == nil {
+		if neg {
+			n = -n
+		}
 		return I64(n), true
 	}
-	n, ok := new(big.Int).SetString(trimmed, 10)
+	n, ok := new(big.Int).SetString(trimmed, base)
 	if !ok {
 		return Int{}, false
+	}
+	if neg {
+		n.Neg(n)
 	}
 	limit := new(big.Int).Lsh(big.NewInt(1), 127)
 	if n.Cmp(limit) >= 0 || n.Cmp(new(big.Int).Neg(limit)) < 0 {
