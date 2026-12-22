@@ -775,6 +775,128 @@ func TestNetServerCancellation(t *testing.T) {
 	}
 }
 
+// TestNetWriteCancellationPendingBeforeWrite pins the write-path
+// cancellation law with the established pending-before-call idiom: a signal
+// armed before the call is consumed and the word returns the cataloged
+// cancelled error without a byte reaching the client. respond and
+// respond-stream leave the request respondable; write-chunk closes its
+// writer. (A loopback write cannot be made to block deterministically, so
+// the pre-write consumption path is the testable half of the contract,
+// matching how the client seam pins fetch cancellation.)
+func TestNetWriteCancellationPendingBeforeWrite(t *testing.T) {
+	pos := At("t.zhex", 1, 1)
+
+	t.Run("respond", func(t *testing.T) {
+		l := mustListen(t)
+		silence := make(chan int, 1)
+		release := make(chan struct{})
+		go func() {
+			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+			if err != nil {
+				silence <- 2
+				return
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			buf := make([]byte, 32)
+			n, _ := conn.Read(buf)
+			silence <- n
+			<-release
+			_ = conn.Close()
+		}()
+		r := acceptOne(t, l)
+		cancel := NewCancel()
+		cancel.Signal()
+		rr := NetRespond(pos, r, I64(200), "OK", nil, BytesEmpty(), cancel)
+		if rr.Err == nil || rr.Err.Code != "cancelled" || rr.Err.Operation != "net.respond" {
+			t.Fatalf("pending-cancel respond = %+v, want cancelled net.respond", rr.Err)
+		}
+		if cancel.Pending() {
+			t.Fatal("cancellation must be consumed")
+		}
+		if seen := <-silence; seen > 0 {
+			t.Fatalf("client observed %d bytes, want zero", seen)
+		}
+		// Nothing was written, so the request is still respondable.
+		if good := NetRespond(pos, r, I64(200), "OK", nil, BytesEmpty(), nil); good.Err != nil {
+			t.Fatalf("respond after the cancelled attempt = %+v, want success", good.Err)
+		}
+		release <- struct{}{}
+	})
+
+	t.Run("respond-stream", func(t *testing.T) {
+		l := mustListen(t)
+		silence := make(chan int, 1)
+		release := make(chan struct{})
+		go func() {
+			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+			if err != nil {
+				silence <- 2
+				return
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			buf := make([]byte, 32)
+			n, _ := conn.Read(buf)
+			silence <- n
+			<-release
+			_ = conn.Close()
+		}()
+		r := acceptOne(t, l)
+		cancel := NewCancel()
+		cancel.Signal()
+		wr := NetRespondStream(pos, r, I64(200), "OK", nil, cancel)
+		if wr.Err == nil || wr.Err.Code != "cancelled" || wr.Err.Operation != "net.respond-stream" {
+			t.Fatalf("pending-cancel respond-stream = %+v, want cancelled net.respond-stream", wr.Err)
+		}
+		if cancel.Pending() {
+			t.Fatal("cancellation must be consumed")
+		}
+		if seen := <-silence; seen > 0 {
+			t.Fatalf("client observed %d bytes, want zero", seen)
+		}
+		// The cancelled attempt wrote nothing and left the request respondable.
+		if good := NetRespondStream(pos, r, I64(200), "OK", nil, nil); good.Err != nil {
+			t.Fatalf("respond-stream after the cancelled attempt = %+v, want success", good.Err)
+		}
+		release <- struct{}{}
+	})
+
+	t.Run("write-chunk", func(t *testing.T) {
+		l := mustListen(t)
+		clientErr := make(chan error, 1)
+		go func() {
+			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+			if err == nil {
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				buf := make([]byte, 256)
+				_, _ = conn.Read(buf) // hold the conn open; absorb the flushed head
+				_ = conn.Close()
+			}
+			clientErr <- err
+		}()
+		r := acceptOne(t, l)
+		if err := <-clientErr; err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		wr := NetRespondStream(pos, r, I64(200), "OK", nil, nil)
+		if wr.Err != nil {
+			t.Fatalf("respond-stream failed: %v", wr.Err)
+		}
+		cancel := NewCancel()
+		cancel.Signal()
+		c := NetWriteChunk(pos, wr.Value, BytesFromUTF8(pos, "x"), cancel)
+		if c.Err == nil || c.Err.Code != "cancelled" || c.Err.Operation != "net.write-chunk" {
+			t.Fatalf("pending-cancel write-chunk = %+v, want cancelled net.write-chunk", c.Err)
+		}
+		if cancel.Pending() {
+			t.Fatal("cancellation must be consumed")
+		}
+		// The cancelled write closes the writer.
+		if later := NetWriteChunk(pos, wr.Value, BytesFromUTF8(pos, "x"), nil); later.Err == nil || later.Err.Details["reason"] != "closed" {
+			t.Fatalf("chunk after the cancelled write = %+v, want closed", later.Err)
+		}
+	})
+}
+
 func TestNetServerCloseListenerUnblocksAccept(t *testing.T) {
 	l := mustListen(t)
 	done := make(chan *Error, 1)
