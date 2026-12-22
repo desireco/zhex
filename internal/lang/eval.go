@@ -89,16 +89,6 @@ type lockValue struct {
 	closed bool
 }
 
-// netResourceValue is one pointer in value for every net server resource
-// (#341) — exactly one of the fields is set per value, mirroring the
-// File/Buffer/Lock resource precedent. Two names observe one socket.
-type netResourceValue struct {
-	listener *zhexrt.NetListener
-	request  *zhexrt.NetRequest
-	writer   *zhexrt.NetResponseWriter
-	stream   *zhexrt.NetStream
-}
-
 type errorOccurrence struct {
 	reported bool
 	id       string
