@@ -176,12 +176,21 @@ type ModuleSource struct {
 type module struct {
 	name        string
 	path        string
+	std         bool
 	words       map[string]*word
 	order       []*word // source order, so the first broken body reports first
 	consts      map[string]*constDecl
 	constOrder  []*constDecl
 	recordOrder []*recordType
 	uses        []string
+}
+
+// key identifies a loaded module's import origin, matching use.key.
+func (m *module) key() string {
+	if m.std {
+		return "std/" + m.name
+	}
+	return m.name
 }
 
 // reservedModulePrefixes are the host operations' prefixes; a module named
@@ -331,28 +340,38 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 	var load func(uses []use, path string) error
 	load = func(uses []use, path string) error {
 		for _, u := range uses {
-			for i, name := range stack {
-				if name != u.name {
-					continue
+			if existing := byName[u.name]; existing != nil {
+				if existing.std != u.std {
+					return withSpanRange(withHint(errorAt(u.pos, CodeDuplicateName,
+						"module name %q is already bound by use %s", u.name, existing.key()),
+						fmt.Sprintf("import it once — use std/<name> and use <name> both bind the name %s", u.name)), u.pos, u.end)
 				}
-				chain := make([]string, 0, len(stack)-i+1)
-				for _, n := range stack[i:] {
-					chain = append(chain, byName[n].path)
+				for i, name := range stack {
+					if name != u.name {
+						continue
+					}
+					chain := make([]string, 0, len(stack)-i+1)
+					for _, n := range stack[i:] {
+						chain = append(chain, byName[n].path)
+					}
+					return withSpanRange(errorAt(u.pos, CodeUseCycle, "module cycle: %s", strings.Join(append(chain, byName[u.name].path), " -> ")), u.pos, u.end)
 				}
-				return withSpanRange(errorAt(u.pos, CodeUseCycle, "module cycle: %s", strings.Join(append(chain, byName[u.name].path), " -> ")), u.pos, u.end)
-			}
-			if byName[u.name] != nil {
 				continue // already loaded; a duplicate use is a no-op
 			}
 			if reservedModule(u.name) {
+				if u.std {
+					return withSpanRange(withHint(errorAt(u.pos, CodeUseReserved,
+						"standard module %q cannot use reserved host namespace %q", "std/"+u.name, u.name),
+						"rename the standard module — a standard module cannot use a built-in namespace such as text, json, date, time, or duration"), u.pos, u.end)
+				}
 				return withSpanRange(withHint(errorAt(u.pos, CodeUseReserved, "module name %q is reserved", u.name),
 					"rename the module file — a module cannot use a built-in namespace such as text, json, date, time, or duration"), u.pos, u.end)
 			}
-			src, ok := ModuleSource{}, false
-			if resolve != nil {
-				src, ok = resolve(u.name)
-			}
+			src, ok := resolveUse(u, resolve)
 			if !ok {
+				if u.std {
+					return missingStdModule(u)
+				}
 				return missing(u, path)
 			}
 			for i, active := range paths {
@@ -371,7 +390,7 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 					"imported files declare words only; move the statements into the file you run"),
 					"move the run logic into a zero-argument word main in the file you run — zhex run and zhex compile invoke it as the entry point"), mp.body[0].pos, mp.body[0].expr.end)
 			}
-			m := &module{name: u.name, path: src.Path, words: make(map[string]*word), consts: make(map[string]*constDecl)}
+			m := &module{name: u.name, path: src.Path, std: u.std, words: make(map[string]*word), consts: make(map[string]*constDecl)}
 			for _, record := range mp.records {
 				record.module = m.name
 				m.recordOrder = append(m.recordOrder, record)

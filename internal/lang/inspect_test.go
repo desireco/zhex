@@ -425,3 +425,83 @@ func TestKeywordsIncludeDefer(t *testing.T) {
 		t.Fatal("Reserved(\"defer\") = false, want true")
 	}
 }
+
+func TestInspectStdModuleHoverDefinitionCompletions(t *testing.T) {
+	src := "use std/math\nlet n = math.min(3, 5)\n"
+	info, err := Inspect("main.zhex", src, nil)
+	if err != nil {
+		t.Fatalf("Inspect: %v", err)
+	}
+	// Hover on math.min shows signature and doc.
+	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(a: Int, b: Int) -> Int") || !strings.Contains(h.Contents, "The smaller of two integers.") {
+		t.Errorf("hover on math.min: ok=%v contents=%q", ok, h.Contents)
+	}
+	// Hover on the use directive shows the std path.
+	if h, ok := info.HoverAt(1, 6); !ok || !strings.Contains(h.Contents, "use std/math") || !strings.Contains(h.Contents, "std/math.zhex") {
+		t.Errorf("hover on use std/math: ok=%v contents=%q", ok, h.Contents)
+	}
+	// Definition of math.min points into the embedded module.
+	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 9 {
+		t.Errorf("definition of math.min: ok=%v loc=%+v", ok, loc)
+	}
+	// Definition of the use directive points at std/math.zhex line 1.
+	if loc, ok := info.DefinitionAt(1, 6); !ok || loc.File != "std/math.zhex" || loc.Line != 1 || loc.Column != 1 {
+		t.Errorf("definition of use std/math: ok=%v loc=%+v", ok, loc)
+	}
+	// math. completions include public words and exclude private _less.
+	labels := map[string]CompletionItemInfo{}
+	for _, item := range info.CompletionsAt(2, 1, "math.") {
+		labels[item.Label] = item
+	}
+	for _, want := range []string{"min", "max", "clamp"} {
+		if _, ok := labels[want]; !ok {
+			t.Errorf("math. completions missing %q: %+v", want, info.CompletionsAt(2, 1, "math."))
+		}
+	}
+	if _, ok := labels["_less"]; ok {
+		t.Errorf("math. completions must exclude private _less")
+	}
+	// std/ prefix completions include the shipped modules.
+	stdItems := info.CompletionsAt(1, 1, "std/")
+	if len(stdItems) != 1 || stdItems[0].Label != "std/math" || stdItems[0].Detail != "standard module" {
+		t.Errorf("std/ completions = %+v, want std/math", stdItems)
+	}
+	partial := info.CompletionsAt(1, 1, "std/ma")
+	if len(partial) != 1 || partial[0].Label != "std/math" {
+		t.Errorf("std/ma completions = %+v, want std/math", partial)
+	}
+}
+
+func TestInspectStdModuleUncheckedFallback(t *testing.T) {
+	// Type error after a std use: parse fallback still routes through the embedded FS.
+	src := "use std/math\nlet n = math.min(1, 2)\nlet bad: Int = \"x\"\n"
+	info, err := Inspect("main.zhex", src, nil)
+	if err == nil {
+		t.Fatal("expected type error")
+	}
+	if info == nil {
+		t.Fatal("expected non-nil FileInfo on type error")
+	}
+	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(a: Int, b: Int) -> Int") {
+		t.Errorf("fallback hover on math.min: ok=%v contents=%q", ok, h.Contents)
+	}
+	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 9 {
+		t.Errorf("fallback definition of math.min: ok=%v loc=%+v", ok, loc)
+	}
+
+	// Parse failure: scanned uses still find the embedded module for completions.
+	broken := "use std/math\nlet x = (1\n"
+	info, err = Inspect("main.zhex", broken, nil)
+	if err == nil || info == nil {
+		t.Fatalf("expected parse error with non-nil info, err=%v info=%v", err, info)
+	}
+	found := false
+	for _, item := range info.CompletionsAt(2, 1, "math.") {
+		if item.Label == "min" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("parse-fallback math. completions missing min: %+v", info.CompletionsAt(2, 1, "math."))
+	}
+}

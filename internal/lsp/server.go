@@ -171,7 +171,7 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 				HoverProvider:              true,
 				DefinitionProvider:         true,
 				DocumentSymbolProvider:     true,
-				CompletionProvider:         &completionOptions{TriggerCharacters: []string{"."}},
+				CompletionProvider:         &completionOptions{TriggerCharacters: []string{".", "/"}},
 				DocumentFormattingProvider: true,
 			},
 			ServerInfo: &serverInfo{Name: "zhex-lsp"},
@@ -290,8 +290,11 @@ func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, 
 }
 
 // textForPath returns the current text for path, preferring open in-memory
-// documents over disk ("" when neither reads).
+// documents over disk, then embedded standard modules ("" when none reads).
 func (s *Server) textForPath(path string) string {
+	if source, ok := lang.StdSourceByPath(path); ok {
+		return source
+	}
 	clean := filepath.Clean(path)
 	for uri, text := range s.docs {
 		if filepath.Clean(uriToPath(uri)) == clean {
@@ -577,7 +580,7 @@ func completionPrefix(source string, line, character int) string {
 	start := end
 	for start > 0 {
 		r := runes[start-1]
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == '/' {
 			start--
 			continue
 		}

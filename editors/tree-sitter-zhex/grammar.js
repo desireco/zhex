@@ -19,7 +19,7 @@ module.exports = grammar({
     choice_definition: $ => seq('type', field('name', $.identifier), optional(seq('<', $.identifier, '>')), '=', 'choice'),
     variant_definition: $ => seq(field('name', $.identifier), group($, '(', ')', $.parameter)),
     field_definition: $ => seq(field('name', $.identifier), ':', field('type', $.type), optional(seq('=', field('default', $._expression)))),
-    use_statement: $ => seq('use', field('name', $.identifier)),
+    use_statement: $ => seq('use', field('name', $.identifier), optional(seq('/', field('module', $.identifier)))),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $.type)),
     word_parameter: $ => seq(field('name', $.identifier), optional(seq(':', field('type', $.type))), optional(seq('=', field('default', $._expression)))),
     type: $ => choice('Int', 'Bool', 'String', 'Unit', 'Buffer', 'File', 'Error', $.identifier, $.inline_record_type, $.function_type, seq(choice('List', 'Array', 'Map', 'Option', $.identifier), '<', $.type, repeat(seq(',', $.type)), '>')),

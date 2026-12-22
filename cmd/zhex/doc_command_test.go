@@ -224,3 +224,21 @@ word area(s: (cols: Int, rows: Int)) -> Int
 		}
 	}
 }
+
+func TestDocCommandReadsStdModules(t *testing.T) {
+	dir := t.TempDir()
+	file := writeZhex(t, dir, "main.zhex", "use std/math\n\n## Clamps a value.\n## > clamped(12)\n## 10\nword clamped(n: Int) -> Int\n    math.clamp(n, 0, 10)\n")
+	code, out, diagnostics := runZhexDoc(t, file)
+	if code != 0 || diagnostics != "" {
+		t.Fatalf("code %d stdout %q stderr %q", code, out, diagnostics)
+	}
+	if !strings.Contains(out, "## `main.clamped(n: Int) -> Int`\n") || !strings.Contains(out, "Clamps a value.") {
+		t.Fatalf("stdout missing word or doc:\n%s", out)
+	}
+
+	bad := writeZhex(t, dir, "bad.zhex", "use std/a/b\n")
+	code, out, diagnostics = runZhexDoc(t, bad)
+	if code != 1 || out != "" || !strings.Contains(diagnostics, "expected a module name") || !strings.Contains(diagnostics, "expected-name") {
+		t.Fatalf("bad path: code %d stdout %q stderr %q", code, out, diagnostics)
+	}
+}

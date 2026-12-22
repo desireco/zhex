@@ -289,11 +289,22 @@ func (r *recordType) id() string {
 	return r.module + "." + r.name
 }
 
-// A use directive imports a module: use math.
+// A use directive imports a module: use math, or use std/math for an embedded
+// standard module. name is the bound name in both forms.
 type use struct {
 	name string
+	std  bool     // use std/<name> rather than a sibling <name>.zhex
 	pos  position // the use token
 	end  position // end of the module name, for the caret span
+}
+
+// key identifies the import source for dedup and collision checks: std/math
+// and math are different imports that bind the same local name.
+func (u use) key() string {
+	if u.std {
+		return "std/" + u.name
+	}
+	return u.name
 }
 
 type constDecl struct {

@@ -137,8 +137,9 @@ func TestLSPServerEndToEnd(t *testing.T) {
 		!initRes.Capabilities.DocumentSymbolProvider ||
 		!initRes.Capabilities.DocumentFormattingProvider ||
 		initRes.Capabilities.CompletionProvider == nil ||
-		len(initRes.Capabilities.CompletionProvider.TriggerCharacters) != 1 ||
-		initRes.Capabilities.CompletionProvider.TriggerCharacters[0] != "." {
+		len(initRes.Capabilities.CompletionProvider.TriggerCharacters) != 2 ||
+		initRes.Capabilities.CompletionProvider.TriggerCharacters[0] != "." ||
+		initRes.Capabilities.CompletionProvider.TriggerCharacters[1] != "/" {
 		t.Fatalf("unexpected capabilities: %+v", initRes.Capabilities)
 	}
 	client.notify("initialized", map[string]any{})
@@ -566,5 +567,163 @@ func TestLSPServerDeferKeywordCompletionAndFormatting(t *testing.T) {
 	res := <-done
 	if res.err != nil {
 		t.Fatalf("Serve returned error: %v", res.err)
+	}
+}
+
+func TestLSPServerStdModule(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+	client.request("initialize", map[string]any{"capabilities": map[string]any{}})
+	resp := client.read()
+	if resp.Error != nil {
+		t.Fatalf("initialize error: %+v", resp.Error)
+	}
+	client.notify("initialized", map[string]any{})
+
+	dir := t.TempDir()
+	mainURI := pathToURI(filepath.Join(dir, "main.zhex"))
+	source := "use std/math\nprint(int.to-string(math.min(1, 2)))\n"
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: mainURI, LanguageID: "zhex", Version: 1, Text: source},
+	})
+	notif := client.read()
+	if notif.Method != "textDocument/publishDiagnostics" {
+		t.Fatalf("expected publishDiagnostics, got %q", notif.Method)
+	}
+	var diagParams publishDiagnosticsParams
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if len(diagParams.Diagnostics) != 0 {
+		t.Fatalf("expected no diagnostics for use std/math, got %+v", diagParams.Diagnostics)
+	}
+
+	// Hover on math.min.
+	client.request("textDocument/hover", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 1, Character: 26},
+	})
+	resp = client.read()
+	var hover lspHover
+	if err := json.Unmarshal(resp.Result, &hover); err != nil {
+		t.Fatalf("unmarshal hover: %v", err)
+	}
+	if !strings.Contains(hover.Contents.Value, "word math.min(a: Int, b: Int) -> Int") {
+		t.Fatalf("unexpected hover: %+v", hover)
+	}
+
+	// Definition on math.min points into std/math.zhex line 9 (0-based 8).
+	client.request("textDocument/definition", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 1, Character: 26},
+	})
+	resp = client.read()
+	var loc lspLocation
+	if err := json.Unmarshal(resp.Result, &loc); err != nil {
+		t.Fatalf("unmarshal definition: %v", err)
+	}
+	if !strings.HasSuffix(loc.URI, "/std/math.zhex") || loc.Range.Start.Line != 8 || loc.Range.Start.Character != 5 {
+		t.Fatalf("unexpected std definition: %+v", loc)
+	}
+
+	// Completion at math.
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: "use std/math\nmath.\n"}},
+	})
+	_ = client.read()
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 1, Character: 5},
+	})
+	resp = client.read()
+	var items []lspCompletionItem
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal completions: %v", err)
+	}
+	hasMin := false
+	for _, it := range items {
+		if it.Label == "min" {
+			hasMin = true
+		}
+	}
+	if !hasMin {
+		t.Fatalf("math. completions missing min: %+v", items)
+	}
+
+	// Completion at use std/ offers shipped standard modules.
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: "use std/"}},
+	})
+	_ = client.read()
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+		Position:     lspPosition{Line: 0, Character: 7},
+	})
+	resp = client.read()
+	items = nil
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal std completions: %v", err)
+	}
+	if len(items) != 1 || items[0].Label != "std/math" || items[0].Detail != "standard module" {
+		t.Fatalf("std/ completions = %+v", items)
+	}
+
+	// Missing std module publishes use-missing with a learn URL.
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: "use std/mathx\nprint(1)\n"}},
+	})
+	notif = client.read()
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal missing diagnostics: %v", err)
+	}
+	if len(diagParams.Diagnostics) != 1 {
+		t.Fatalf("expected 1 diagnostic for missing std module, got %+v", diagParams.Diagnostics)
+	}
+	d := diagParams.Diagnostics[0]
+	if d.Code != "use-missing" || d.CodeDescription == nil || !strings.Contains(d.CodeDescription.Href, "#use-missing") {
+		t.Fatalf("unexpected missing diagnostic: %+v", d)
+	}
+
+	// Formatting canonicalizes use std / math.
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: mainURI},
+		ContentChanges: []contentChangeEvent{{Text: "use std / math\nprint(1)\n"}},
+	})
+	_ = client.read()
+	client.request("textDocument/formatting", documentFormattingParams{
+		TextDocument: textDocumentIdentifier{URI: mainURI},
+	})
+	resp = client.read()
+	var edits []lspTextEdit
+	if err := json.Unmarshal(resp.Result, &edits); err != nil {
+		t.Fatalf("unmarshal formatting: %v", err)
+	}
+	if len(edits) != 1 || edits[0].NewText != "use std/math\nprint(1)\n" {
+		t.Fatalf("unexpected formatting edits: %+v", edits)
+	}
+
+	client.request("shutdown", nil)
+	resp = client.read()
+	if resp.Error != nil || string(resp.Result) != "null" {
+		t.Fatalf("unexpected shutdown response: %+v", resp)
+	}
+	client.notify("exit", nil)
+	_ = inW.Close()
+	res := <-done
+	if res.err != nil || res.exitWithoutShutdown {
+		t.Fatalf("Serve result: %+v", res)
 	}
 }

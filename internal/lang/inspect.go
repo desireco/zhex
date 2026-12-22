@@ -325,8 +325,8 @@ func (f *FileInfo) HoverAt(line, col int) (HoverInfo, bool) {
 		// 1. Check declarations directly.
 		for _, u := range f.program.uses {
 			if u.pos.line == line && col >= u.pos.column && col < u.end.column {
-				content := fmt.Sprintf("```zhex\nuse %s\n```", u.name)
-				if path, ok := f.modulePath(u.name); ok && path != "" {
+				content := fmt.Sprintf("```zhex\nuse %s\n```", u.key())
+				if path, ok := f.modulePath(u); ok && path != "" {
 					content += "\n\nModule file: `" + path + "`"
 				}
 				return HoverInfo{
@@ -687,8 +687,8 @@ func (f *FileInfo) hoverForExpr(x *expression) (string, bool) {
 }
 
 func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
-	if f.program != nil {
-		if modName, member, hasDot := strings.Cut(ident, "."); hasDot {
+	if modName, member, hasDot := strings.Cut(ident, "."); hasDot {
+		if f.program != nil {
 			if m := f.program.modules[modName]; m != nil {
 				if w := m.words[member]; w != nil {
 					return formatWordHover(w), true
@@ -702,21 +702,47 @@ func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 					}
 				}
 			}
-		} else {
-			for _, w := range f.program.words {
-				if w.name == ident {
-					return formatWordHover(w), true
+		}
+		// Fallback for unchecked files: parse the used module directly.
+		if f.usesModule(modName) {
+			if parsedMod := f.parseModule(modName); parsedMod != nil {
+				for _, w := range parsedMod.words {
+					if w.name == member {
+						return formatWordHoverNamed(w, modName), true
+					}
+				}
+				for _, c := range parsedMod.consts {
+					if c.name == member {
+						previous := c.module
+						c.module = modName
+						content := formatConstHover(c, f.checked, f.constHoverRecords())
+						c.module = previous
+						return content, true
+					}
+				}
+				for _, r := range parsedMod.records {
+					if !r.builtin && r.name == member {
+						return formatRecordHover(r), true
+					}
 				}
 			}
-			for _, c := range f.program.consts {
-				if c.name == ident {
-					return formatConstHover(c, f.checked, f.constHoverRecords()), true
-				}
+		}
+		return "", false
+	}
+	if f.program != nil {
+		for _, w := range f.program.words {
+			if w.name == ident {
+				return formatWordHover(w), true
 			}
-			for _, r := range f.program.records {
-				if !r.builtin && r.name == ident {
-					return formatRecordHover(r), true
-				}
+		}
+		for _, c := range f.program.consts {
+			if c.name == ident {
+				return formatConstHover(c, f.checked, f.constHoverRecords()), true
+			}
+		}
+		for _, r := range f.program.records {
+			if !r.builtin && r.name == ident {
+				return formatRecordHover(r), true
 			}
 		}
 	}
@@ -736,7 +762,7 @@ func (f *FileInfo) DefinitionAt(line, col int) (LocationInfo, bool) {
 		// 1. use <mod> -> sibling module file line 1, col 1.
 		for _, u := range f.program.uses {
 			if u.pos.line == line && col >= u.pos.column && col < u.end.column {
-				if path, ok := f.modulePath(u.name); ok && path != "" {
+				if path, ok := f.modulePath(u); ok && path != "" {
 					return LocationInfo{File: path, Line: 1, Column: 1}, true
 				}
 				return LocationInfo{}, false
@@ -1048,6 +1074,9 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 	if f == nil {
 		return nil
 	}
+	if strings.HasPrefix(prefix, "std/") || prefix == "std" {
+		return f.stdCompletions(prefix)
+	}
 	if ns, part, hasDot := strings.Cut(prefix, "."); hasDot {
 		return f.dotCompletions(ns, part, line)
 	}
@@ -1104,9 +1133,9 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 			})
 		}
 	} else {
-		for _, modName := range f.scannedUses() {
+		for _, u := range f.scannedUses() {
 			add(CompletionItemInfo{
-				Label:  modName,
+				Label:  u.name,
 				Kind:   "module",
 				Detail: "module",
 			})
@@ -1128,6 +1157,25 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 		})
 	}
 
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].Label < items[j].Label
+	})
+	return items
+}
+
+// stdCompletions lists the shipped standard modules for a use std/ prefix.
+func (f *FileInfo) stdCompletions(prefix string) []CompletionItemInfo {
+	var items []CompletionItemInfo
+	for _, name := range StdModuleNames() {
+		label := "std/" + name
+		if strings.HasPrefix(label, prefix) {
+			items = append(items, CompletionItemInfo{
+				Label:  label,
+				Kind:   "module",
+				Detail: "standard module",
+			})
+		}
+	}
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].Label < items[j].Label
 	})
@@ -1452,16 +1500,14 @@ func (f *FileInfo) lineInsideBlock(line int, gate position) bool {
 	return len(text)-len(strings.TrimLeft(text, " ")) >= gate.column
 }
 
-func (f *FileInfo) modulePath(modName string) (string, bool) {
+func (f *FileInfo) modulePath(u use) (string, bool) {
 	if f.program != nil && f.program.modules != nil {
-		if m := f.program.modules[modName]; m != nil && m.path != "" {
+		if m := f.program.modules[u.name]; m != nil && m.path != "" && m.std == u.std {
 			return m.path, true
 		}
 	}
-	if f.resolve != nil {
-		if ms, ok := f.resolve(modName); ok && ms.Path != "" {
-			return ms.Path, true
-		}
+	if ms, ok := resolveUse(u, f.resolve); ok && ms.Path != "" {
+		return ms.Path, true
 	}
 	return "", false
 }
@@ -1475,16 +1521,23 @@ func (f *FileInfo) usesModule(modName string) bool {
 		}
 		return false
 	}
-	for _, u := range f.scannedUses() {
-		if u == modName {
-			return true
-		}
-	}
-	return false
+	_, ok := f.scannedUse(modName)
+	return ok
 }
 
-func (f *FileInfo) scannedUses() []string {
-	var out []string
+func (f *FileInfo) scannedUse(modName string) (use, bool) {
+	for _, u := range f.scannedUses() {
+		if u.name == modName {
+			return u, true
+		}
+	}
+	return use{}, false
+}
+
+// scannedUses reads use directives from source text for error-tolerant
+// fallbacks when compilation failed before producing a program.
+func (f *FileInfo) scannedUses() []use {
+	var out []use
 	for _, line := range f.lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "use ") {
@@ -1492,19 +1545,39 @@ func (f *FileInfo) scannedUses() []string {
 			if idx := strings.IndexAny(rest, " \t#"); idx >= 0 {
 				rest = rest[:idx]
 			}
-			if rest != "" {
-				out = append(out, rest)
+			if rest == "" {
+				continue
 			}
+			if name, ok := strings.CutPrefix(rest, "std/"); ok && name != "" {
+				out = append(out, use{name: name, std: true})
+				continue
+			}
+			out = append(out, use{name: rest})
 		}
 	}
 	return out
 }
 
 func (f *FileInfo) parseModule(modName string) *Program {
-	if f.resolve == nil {
+	var u use
+	found := false
+	if f.program != nil {
+		for _, cand := range f.program.uses {
+			if cand.name == modName {
+				u, found = cand, true
+				break
+			}
+		}
+	}
+	if !found {
+		if cand, ok := f.scannedUse(modName); ok {
+			u, found = cand, true
+		}
+	}
+	if !found {
 		return nil
 	}
-	ms, ok := f.resolve(modName)
+	ms, ok := resolveUse(u, f.resolve)
 	if !ok {
 		return nil
 	}
@@ -1643,9 +1716,13 @@ func formatWordDetail(w *word) string {
 }
 
 func formatWordHover(w *word) string {
+	return formatWordHoverNamed(w, w.module)
+}
+
+func formatWordHoverNamed(w *word, module string) string {
 	name := w.name
-	if w.module != "" {
-		name = w.module + "." + w.name
+	if module != "" {
+		name = module + "." + w.name
 	}
 	md := fmt.Sprintf("```zhex\nword %s%s\n```", name, formatWordDetail(w))
 	if w.doc != "" {

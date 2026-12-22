@@ -418,6 +418,12 @@ func isTypeFollower(toks []fmtToken, closeIdx int) bool {
 }
 
 func formatLineTokens(toks []fmtToken) string {
+	// Canonical use std/<name> spacing: the slash joins the prefix and name.
+	if len(toks) == 4 && toks[0].kind == "name" && toks[0].text == "use" &&
+		toks[1].kind == "name" && toks[1].text == "std" &&
+		toks[2].kind == "/" && toks[3].kind == "name" {
+		return "use std/" + toks[3].text
+	}
 	var b strings.Builder
 	for i, tok := range toks {
 		if i > 0 && needSpace(toks[i-1], tok) {

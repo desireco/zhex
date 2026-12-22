@@ -644,6 +644,7 @@ func TestDifferential(t *testing.T) {
 		"comprehension", "comprehension-limit", "comprehension-guard",
 		"loop-control",
 		"defer", "defer-top-try", "defer-fn", "defer-lazy",
+		"std-module",
 	} {
 		t.Run(name, func(t *testing.T) {
 			wasmPath := compileFixture(t, name, lang.WatSkinBrowser)
