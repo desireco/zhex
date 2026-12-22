@@ -503,8 +503,6 @@ func NetWriterState(w *NetResponseWriter) string {
 	return "open"
 }
 
-
-
 // NetCloseRequest is net.close-request: idempotent; closes the
 // connection without responding, discarding any unread body.
 func NetCloseRequest(r *NetRequest) {
