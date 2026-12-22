@@ -3,6 +3,9 @@ package lang
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -718,5 +721,41 @@ func TestBufferReplSession(t *testing.T) {
 	}
 	if _, err := s.Enter("buffer.to-text(b)"); err == nil {
 		t.Fatal("a naked Result must be handled in the same entry")
+	}
+}
+
+// TestBufferToTextCallersHandleTheResult guards the #342 caller migration:
+// every repository program that calls buffer.to-text handles its Result on
+// the same line (postfix try or catch), so no shipped caller regresses to
+// the retired plain String form.
+func TestBufferToTextCallersHandleTheResult(t *testing.T) {
+	for _, root := range []string{"../../examples", "../../aoc", "../../performance", "../wasm/testdata"} {
+		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				if entry.Name() == "build" || entry.Name() == "node_modules" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".zhex") {
+				return nil
+			}
+			source, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for n, line := range strings.Split(string(source), "\n") {
+				if code, _, _ := strings.Cut(line, "#"); strings.Contains(code, "buffer.to-text(") && !strings.Contains(code, " try") && !strings.Contains(code, " catch") {
+					t.Errorf("%s:%d calls buffer.to-text without handling its Result: %s", path, n+1, strings.TrimSpace(line))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
