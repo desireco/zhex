@@ -465,3 +465,63 @@ word expects(n: Int, result: Int) -> Bool
 		})
 	}
 }
+
+// TestExportLeanLawRejectsEncodingHashRandom classifies the #336 words for
+// Laws: they are host words over Bytes, percent codecs, digests, and the OS
+// CSPRNG, none of which the Lean model carries, so a law that reaches one
+// is refused with a positioned unsupported-code fence naming the call — or
+// the Bytes type it would have to carry. Unrelated pure words still export.
+func TestExportLeanLawRejectsEncodingHashRandom(t *testing.T) {
+	const textEntry = `word requires(s: String) -> Bool
+    true
+
+word expects(s: String, result: String) -> Bool
+    s == result
+
+word good(s: String) -> String
+    s + "!"
+
+`
+	const bytesEntry = `word requires(b: Bytes) -> Bool
+    true
+
+word expects(b: Bytes, result: Int) -> Bool
+    true
+
+`
+	for _, tc := range []struct{ name, entry, target, want string }{
+		{"string encoder", textEntry, "word target(s: String) -> String\n    encoding.url-encode(s)\n", "call to encoding.url-encode"},
+		{"string decoder under try", textEntry, "word target(s: String) -> String\n    encoding.form-decode(s) try\n", "call to encoding.form-decode"},
+		{"zero-argument host call", textEntry, "word target(s: String) -> String\n    let id = random.uuid() try\n    id\n", "call to random.uuid"},
+		{"bytes-producing call", textEntry, "word target(s: String) -> String\n    encoding.hex-encode(hash.sha256(bytes.from-utf8(s)))\n", "call to encoding.hex-encode"},
+		{"flow step", textEntry, "word target(s: String) -> String\n    flow s\n        encoding.url-encode\n", "call to encoding.url-encode"},
+		{"bytes parameter", bytesEntry, "word target(b: Bytes) -> Int\n    text.length(encoding.hex-encode(b))\n", "parameter type Bytes in target"},
+		{"bytes result", textEntry + "word requires2(n: Int) -> Bool\n    true\n\nword expects2(n: Int, result: Bytes) -> Bool\n    true\n\n", "word target(n: Int) -> Bytes\n    hash.sha256(bytes.from-utf8(\"a\"))\n", "return type Bytes in target"},
+		{"result of bytes result", textEntry + "word requires2(n: Int) -> Bool\n    true\n\nword expects2(n: Int, result: Bytes) -> Bool\n    true\n\n", "word target(n: Int) -> Bytes\n    random.secure-bytes(16) try\n", "return type Result<Bytes, Error> in target"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", tc.entry+tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			law := Law{Word: "target", Requires: "requires", Expects: "expects"}
+			if tc.name == "bytes result" || tc.name == "result of bytes result" {
+				law.Requires, law.Expects = "requires2", "expects2"
+			}
+			out, err := p.ExportLeanLaw(law)
+			if out != "" || err == nil || !strings.Contains(err.Error(), "laws: "+tc.want) || !strings.Contains(err.Error(), "law.zhex:") {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+			if code, _ := codeOf(t, err); code != "unsupported-code" {
+				t.Fatalf("code = %s, want unsupported-code", code)
+			}
+			// The unrelated pure word still exports.
+			if tc.name == "string encoder" || tc.name == "flow step" {
+				good, err := p.ExportLeanLaw(Law{Word: "good", Requires: "requires", Expects: "expects"})
+				if err != nil || !strings.Contains(good, "def «word:good»") {
+					t.Fatalf("good export = %q, error = %v", good, err)
+				}
+			}
+		})
+	}
+}

@@ -7,7 +7,7 @@ order: 75
 
 `Bytes` is Zhex's immutable binary value type — the binary twin of `String`. It stores one byte per byte and is backed by `[]byte` in the interpreter and native runtime and a packed `i8` array in WebAssembly. There is no literal syntax in v1: values come from the `bytes.*` constructors and conversions below.
 
-`Bytes` is deeply immutable. It supports `==` and `!=` (byte-for-byte), `check.equal` and `check.not-equal` (with byte-offset and byte-length diffs), and `const`. It is safe in records, choices, `List<Bytes>`, `Map<String, Bytes>`, `Option<Bytes>`, and function parameters, returns, and partials. `Bytes` is **not** ordered (`< <= > >=` stay `Int`-only), **not** a `Map` key or `Set` element, and **not** iterable with `for`: convert small data with `bytes.to-list` (subject to the one-million-element cap) or loop large data with `bytes.length` plus `bytes.at`/indexing. `json.encode`, `json.decode`, and `xml.decode` reject `Bytes` at check time (`argument-type`); encode explicitly (for example base64 or hex) first.
+`Bytes` is deeply immutable. It supports `==` and `!=` (byte-for-byte), `check.equal` and `check.not-equal` (with byte-offset and byte-length diffs), and `const`. It is safe in records, choices, `List<Bytes>`, `Map<String, Bytes>`, `Option<Bytes>`, and function parameters, returns, and partials. `Bytes` is **not** ordered (`< <= > >=` stay `Int`-only), **not** a `Map` key or `Set` element, and **not** iterable with `for`: convert small data with `bytes.to-list` (subject to the one-million-element cap) or loop large data with `bytes.length` plus `bytes.at`/indexing. `json.encode`, `json.decode`, and `xml.decode` reject `Bytes` at check time (`argument-type`); encode explicitly first with the [encoding](encoding.html) words (`encoding.base64-encode`, `encoding.hex-encode`), which also carry [hashing](hash.html) digests and [random](random.html) tokens into text.
 
 `print` accepts `Bytes` and renders the bounded summary `bytes(<length>)` — `bytes(5)`, `bytes(0)` — in every target, the REPL echo, trace output, and `formatValue`.
 
@@ -52,7 +52,7 @@ print(data[:])
 - `bytes.empty()`;
 - `bytes.from-utf8(<const String expression>)`.
 
-Arbitrary non-UTF-8 byte constants are not expressible in v1 (a byte literal or encoding decode is the later upgrade path). `bytes.from-list` returns a `Result` and is not a const expression. The 64 MiB cap is enforced at check time for folded constants.
+Arbitrary non-UTF-8 byte constants are not expressible in v1 (a byte literal is the later upgrade path). `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions. The 64 MiB cap is enforced at check time for folded constants.
 
 ```zhex
 const EMPTY: Bytes = bytes.empty()
