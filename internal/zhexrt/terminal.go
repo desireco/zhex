@@ -204,3 +204,8 @@ func NewStdinKeySource(reader *bufio.Reader) KeySource {
 // StdinPollSupported reports whether the platform can poll stdin before
 // reading, so a line pump can return to idle between reads.
 func StdinPollSupported() bool { return stdinPollSupported() }
+
+// PlatformConsoleSource returns the platform's whole-event key source
+// (Windows console input events), or nil when key reads come from the byte
+// stream (Unix).
+func PlatformConsoleSource() KeySource { return platformConsoleSource() }

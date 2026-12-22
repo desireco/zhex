@@ -117,19 +117,17 @@ print("awake")
 
 func TestNativeSIGTERMInterruptsSleep(t *testing.T) {
 	requireTermSignal(t)
-	binary := compileAndBuild(t, "sleepsigterm", `duration.sleep(duration.from-milliseconds(5000)) catch problem
+	binary := compileAndBuild(t, "sleepsigterm", `print("sleeping")
+duration.sleep(duration.from-milliseconds(5000)) catch problem
     print("caught:" + error.code(problem))
 `)
 	p := startNativeCancelProc(t, binary)
-	// never signal before the entry installed its handler; 300 ms is far
-	// inside the five second wait
-	if p.stillRunning(300 * time.Millisecond) {
-		p.signal(termSignal())
-	}
+	waitForNativeOutput(t, p.out, "sleeping\n")
+	p.signal(termSignal())
 	if err := p.waitExit(5 * time.Second); err != nil {
 		t.Fatalf("exit: %v\nstdout:\n%s\nstderr:\n%s", err, p.out.String(), p.diag.String())
 	}
-	if got, want := p.out.String(), "caught:cancelled\n"; got != want {
+	if got, want := p.out.String(), "sleeping\ncaught:cancelled\n"; got != want {
 		t.Fatalf("stdout = %q, want %q", got, want)
 	}
 }
@@ -255,6 +253,7 @@ run()
 
 word run() -> Result<Int, Error>
     defer cleanup()
+    print("sleeping")
     duration.sleep(duration.from-milliseconds(5000)) try
     return ok(0)
 
@@ -262,14 +261,13 @@ let value = run() try
 print(value)
 `)
 		p := startNativeCancelProc(t, binary)
-		if p.stillRunning(300 * time.Millisecond) {
-			p.signal(os.Interrupt)
-		}
+		waitForNativeOutput(t, p.out, "sleeping\n")
+		p.signal(os.Interrupt)
 		err := p.waitExit(5 * time.Second)
 		if nativeExitCode(err) != 1 {
 			t.Fatalf("exit: %v\nstdout:\n%s\nstderr:\n%s", err, p.out.String(), p.diag.String())
 		}
-		if got, want := p.out.String(), "cleanup\n"; got != want {
+		if got, want := p.out.String(), "sleeping\ncleanup\n"; got != want {
 			t.Fatalf("stdout = %q, want %q", got, want)
 		}
 		if !strings.Contains(p.diag.String(), "duration.sleep was cancelled") {

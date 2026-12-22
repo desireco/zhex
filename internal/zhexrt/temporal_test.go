@@ -502,17 +502,17 @@ func TestTemporalDurationFromMillisecondsBoundsAndRoundTrip(t *testing.T) {
 		}
 	}
 	if minDurationMillis != math.MinInt64/1_000_000 || maxDurationMillis != math.MaxInt64/1_000_000 {
-		t.Fatalf("millisecond bounds = %d..%d, want %d..%d", minDurationMillis, maxDurationMillis, math.MinInt64/1_000_000, math.MaxInt64/1_000_000)
+		t.Fatalf("millisecond bounds = %d..%d, want %d..%d", minDurationMillis, maxDurationMillis, int64(math.MinInt64/1_000_000), int64(math.MaxInt64/1_000_000))
 	}
 	if minDurationMillis != -9223372036854 || maxDurationMillis != 9223372036854 {
 		t.Fatalf("millisecond bounds = %d..%d, want -9223372036854..9223372036854", minDurationMillis, maxDurationMillis)
 	}
 	// the boundary products fit int64 exactly
 	if int64(DurationFromMilliseconds(temporalPos, I64(maxDurationMillis))) != math.MaxInt64-775807 {
-		t.Fatalf("max product = %d, want %d", int64(DurationFromMilliseconds(temporalPos, I64(maxDurationMillis))), math.MaxInt64-775807)
+		t.Fatalf("max product = %d, want %d", int64(DurationFromMilliseconds(temporalPos, I64(maxDurationMillis))), int64(math.MaxInt64-775807))
 	}
 	if int64(DurationFromMilliseconds(temporalPos, I64(minDurationMillis))) != math.MinInt64+775808 {
-		t.Fatalf("min product = %d, want %d", int64(DurationFromMilliseconds(temporalPos, I64(minDurationMillis))), math.MinInt64+775808)
+		t.Fatalf("min product = %d, want %d", int64(DurationFromMilliseconds(temporalPos, I64(minDurationMillis))), int64(math.MinInt64+775808))
 	}
 	// a whole-millisecond Duration round-trips back through the constructor
 	for _, ns := range []int64{0, 1_000_000, -1_000_000, 250_000_000, math.MaxInt64 / 1_000_000 * 1_000_000} {

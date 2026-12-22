@@ -161,7 +161,11 @@ func TestRunTerminalReadKeyPinned(t *testing.T) {
 	s := startRunPTY(t, source)
 	s.until(t, "R")
 	s.send(t, strings.Join(keys, ""))
-	s.until(t, "D")
+	got := s.until(t, "D")
+	wantMarks := strings.Repeat("+", len(keys))
+	if !strings.Contains(got, wantMarks) || strings.Contains(got, "!") {
+		t.Fatalf("read-key marks = %q, want %q with no mismatch", got, wantMarks)
+	}
 	if code := runWaitExit(t, s); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
@@ -193,6 +197,45 @@ func TestReplTerminalRawRestoredAfterEntry(t *testing.T) {
 	got := s.until(t, "zhex> ")
 	if !strings.Contains(got, "true\r\n") {
 		t.Fatalf("entry after raw restore failed: %q", got)
+	}
+	s.send(t, "bye\r")
+	if code := runWaitExit(t, s); code != 0 {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+// TestReplTerminalReadKey pins terminal.read-key inside an interactive REPL
+// entry: key reads use the underlying raw reader rather than the line editor,
+// return single keypresses without waiting for Enter, and restore cooked mode
+// when the entry ends.
+func TestReplTerminalReadKey(t *testing.T) {
+	s := startPTY(t)
+	sameDef := `word same(k: Option<String>, expected: String) -> Bool
+    match k
+        case Option.Some(key)
+            key == expected
+        case Option.None
+            false`
+	s.send(t, "\x1b[200~"+strings.ReplaceAll(sameDef, "\n", "\r")+"\x1b[201~\r\r")
+	s.until(t, "\x1b[?2004hzhex> ")
+	probeDef := `word probe() -> Unit
+    let _ = terminal.enter-raw() try
+    console.write("READY")
+    let k1 = terminal.read-key(2000) try
+    let k2 = terminal.read-key(2000) try
+    terminal.leave-raw()
+    if same(k1, "a") and same(k2, "\x1b[A")
+        console.write("OK")
+    else
+        console.write("BAD")`
+	s.send(t, "\x1b[200~"+strings.ReplaceAll(probeDef, "\n", "\r")+"\x1b[201~\r\r")
+	s.until(t, "\x1b[?2004hzhex> ")
+	s.send(t, "probe() try\r")
+	s.until(t, "\x1b[?2004lREADY")
+	s.send(t, "a\x1b[A")
+	got := s.until(t, "\x1b[?2004hzhex> ")
+	if !strings.Contains(got, "OK") || strings.Contains(got, "BAD") {
+		t.Fatalf("REPL read-key output = %q, want OK", got)
 	}
 	s.send(t, "bye\r")
 	if code := runWaitExit(t, s); code != 0 {

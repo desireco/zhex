@@ -154,12 +154,9 @@ func TestRunUnhandledSleepCancellationExitsNonzero(t *testing.T) {
 
 func TestRunUnhandledSleepCancellationReportsJSON(t *testing.T) {
 	dir := t.TempDir()
-	file := writeZhex(t, dir, "unhandled.zhex", "duration.sleep(duration.from-milliseconds(5000)) try\n")
+	file := writeZhex(t, dir, "unhandled.zhex", "print(\"sleeping\")\nduration.sleep(duration.from-milliseconds(5000)) try\n")
 	p := startCancelProc(t, "run", "--report=json", file)
-	// nothing prints before the sleep; give the process a moment to reach it,
-	// where the signal wakes it (a signal landing earlier would be consumed
-	// as pending — the same diagnostic either way)
-	time.Sleep(300 * time.Millisecond)
+	waitForProcOutput(t, p.out, "sleeping\n")
 	p.signal(os.Interrupt)
 	err := p.waitExit(5 * time.Second)
 	if code := exitCode(err); code != 1 {
@@ -184,7 +181,7 @@ func TestRunUnhandledSleepCancellationReportsJSON(t *testing.T) {
 	if report.Code != "cancelled" || report.Message != "duration.sleep was cancelled" || report.URL != "https://desireco.github.io/zhex/errors.html#cancelled" {
 		t.Fatalf("report = %+v", report)
 	}
-	if report.Line != 1 || report.Column != 1 || !strings.HasSuffix(report.File, "unhandled.zhex") {
+	if report.Line != 2 || report.Column != 1 || !strings.HasSuffix(report.File, "unhandled.zhex") {
 		t.Fatalf("report position = %s:%d:%d", report.File, report.Line, report.Column)
 	}
 }
@@ -232,8 +229,9 @@ print("done")
 func TestReplSIGINTCancelsSleepAndSurvives(t *testing.T) {
 	p := startCancelProc(t, "repl")
 	waitForProcOutput(t, p.out, "zhex> ")
-	p.write("let x = duration.sleep(duration.from-milliseconds(5000)) catch problem\n    print(\"caught:\" + error.code(problem))\n\n")
-	time.Sleep(300 * time.Millisecond)
+	p.write("word nap() -> Unit\n    print(\"sleeping\")\n    duration.sleep(duration.from-milliseconds(5000)) catch problem\n        print(\"caught:\" + error.code(problem))\n\n")
+	p.write("nap()\n")
+	waitForProcOutput(t, p.out, "sleeping\n")
 	p.signal(os.Interrupt)
 	waitForProcOutput(t, p.out, "caught:cancelled")
 	if !p.stillRunning(100 * time.Millisecond) {
@@ -253,8 +251,9 @@ func TestReplSIGINTCancelsSleepAndSurvives(t *testing.T) {
 func TestReplUncaughtSleepCancellationKeepsSessionAlive(t *testing.T) {
 	p := startCancelProc(t, "repl")
 	waitForProcOutput(t, p.out, "zhex> ")
-	p.write("duration.sleep(duration.from-milliseconds(5000)) try\n")
-	time.Sleep(300 * time.Millisecond)
+	p.write("word nap() -> Unit\n    print(\"sleeping\")\n    duration.sleep(duration.from-milliseconds(5000)) try\n\n")
+	p.write("nap() try\n")
+	waitForProcOutput(t, p.out, "sleeping\n")
 	p.signal(os.Interrupt)
 	waitForProcOutput(t, p.diag, "duration.sleep was cancelled")
 	if !p.stillRunning(100 * time.Millisecond) {

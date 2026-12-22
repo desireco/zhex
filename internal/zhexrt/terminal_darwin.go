@@ -61,16 +61,15 @@ func platformLeaveRaw(fd int, saved savedTerminalState) error {
 }
 
 // waitReadable waits for fd to become readable within timeout using select.
-// Only descriptors below 64 are supported — the terminal words inspect the
-// process's standard descriptors.
 func waitReadable(fd int, timeout time.Duration) bool {
-	if fd < 0 || fd >= 64 {
+	var empty syscall.FdSet
+	if fd < 0 || fd >= int(unsafe.Sizeof(empty)*8) {
 		return false
 	}
 	deadline := time.Now().Add(timeout)
 	for {
 		var set syscall.FdSet
-		raw := (*[64]byte)(unsafe.Pointer(&set))
+		raw := unsafe.Slice((*byte)(unsafe.Pointer(&set)), unsafe.Sizeof(set))
 		raw[fd/8] |= 1 << (uint(fd) % 8)
 		wait := time.Until(deadline)
 		if wait < 0 {
@@ -84,7 +83,7 @@ func waitReadable(fd int, timeout time.Duration) bool {
 			}
 			continue
 		}
-		return err == nil
+		return err == nil && (raw[fd/8]&(1<<(uint(fd)%8))) != 0
 	}
 }
 

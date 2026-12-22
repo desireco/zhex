@@ -110,7 +110,7 @@ Learn: https://desireco.github.io/zhex/errors.html#buffer-range
 
 A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text.
 
-Fix: This follows `buffer.append-bytes` or binary `buffer.set-line` data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
+Fix: This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
 
 Learn: https://desireco.github.io/zhex/errors.html#buffer-utf8
 

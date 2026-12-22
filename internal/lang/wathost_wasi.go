@@ -849,7 +849,7 @@ const watWasiCore = `
 // watWasiFailTextsMap is the WASI skin's fixed fail-code text table (M1
 // §6a + M2 §2c), held in lockstep with the browser runner's failMessages
 // table in internal/wasm/testdata/run.mjs by TestWasiFailTextsMatchRunner;
-// codes 12, 15, 16, 17, 18, and 26 stage dynamic messages via
+// codes 12, 15, 16, 17, 18, and 27 stage dynamic messages via
 // $zhex_fail_msg and stay out of both tables.
 var watWasiFailTextsMap = map[int]string{
 	1:  "integer overflow",

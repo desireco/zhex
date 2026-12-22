@@ -51,6 +51,7 @@ func InstallSignals(c *Cancel) func() {
 }
 
 func forceExit(sig os.Signal) {
+	RestoreTerminalBestEffort()
 	signal.Reset(sig)
 	os.Exit(130)
 }

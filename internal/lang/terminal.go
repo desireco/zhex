@@ -33,12 +33,27 @@ func (r *runtime) terminalBuiltin(x *expression, args []value) (value, error) {
 		return value{}, nil
 	case "terminal.read-key":
 		var src zhexrt.KeySource
-		if pump := r.currentPump(); pump != nil {
-			src = zhexrt.NewPumpKeySource(pump)
-		} else {
-			src = zhexrt.NewStdinKeySource(r.input)
+		if r.inputIsStdin {
+			src = zhexrt.PlatformConsoleSource()
+		}
+		if src == nil {
+			if pump := r.currentPump(); pump != nil {
+				src = zhexrt.NewPumpKeySource(pump)
+			} else {
+				in := r.rawInput
+				if in == nil {
+					in = r.input
+				}
+				src = zhexrt.NewStdinKeySource(in)
+			}
+		}
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
 		}
 		res := zhexrt.TerminalReadKey(rtPos(x.pos), args[0].number, r.cancel, src)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
 		if res.Err != nil {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
