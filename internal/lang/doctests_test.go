@@ -305,3 +305,24 @@ word parse-doc(s: String) -> Int
 		t.Fatalf("a catch example evaluates to its fallback: %q", doctestTexts(got))
 	}
 }
+
+// TestDoctestTopLevelDeferRunsAtExit (#348): each `## >` example is its own
+// entry, so a top-level defer in one runs at that example's exit — its
+// output lands before the next example's, and the defer never leaks into a
+// later example.
+func TestDoctestTopLevelDeferRunsAtExit(t *testing.T) {
+	var out strings.Builder
+	failures := RunDoctests("main.zhex", `## > defer print("bye")
+## > print("entry")
+## > doc()
+## 7
+word doc() -> Int
+    7
+`, strings.NewReader(""), &out, nil)
+	if len(failures) != 0 {
+		t.Fatalf("doctest failed: %q", doctestTexts(failures))
+	}
+	if out.String() != "bye\nentry\n" {
+		t.Fatalf("output %q, want the defer's bye at its own exit, then entry", out.String())
+	}
+}
