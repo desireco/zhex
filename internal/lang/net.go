@@ -9,6 +9,9 @@ import "zhex/internal/zhexrt"
 type netValue struct {
 	response *zhexrt.NetResponse
 	stream   *zhexrt.NetStream
+	listener *zhexrt.NetListener
+	request  *zhexrt.NetRequest
+	writer   *zhexrt.NetResponseWriter
 }
 
 // netBuiltin evaluates the net.* host words. The HTTP transport, URL and

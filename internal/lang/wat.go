@@ -830,6 +830,11 @@ func (e *watEmitter) watValueType(t valueType) string {
 		// value exists, so the Lock repr shares the File ref struct type and
 		// a source that merely annotates Lock still validates.
 		return "(ref " + watTypeFile + ")"
+	case netListenerType, netRequestType, netResponseWriterType, netStreamType:
+		// Never constructed in this build: every net.* word (#341) fences
+		// before any of these values exists, so the reprs share the File
+		// ref struct type and a source that merely annotates them validates.
+		return "(ref " + watTypeFile + ")"
 	case errorType:
 		// Errors are the caught Result payload, an opaque eq reference in
 		// this build (DESIGN-M2 §2d); nothing compiles can read one yet.

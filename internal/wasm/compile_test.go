@@ -1318,6 +1318,11 @@ func TestM3Fences(t *testing.T) {
 		{"net-fetch", "let empty: Map<String, List<String>> = {}\nlet r = net.fetch(\"GET\", \"http://127.0.0.1:1/x\", empty, bytes.empty()) try\nprint(\"x\")\n", "net.fetch"},
 		{"net-status", "word f(r: NetResponse) -> Int\n    net.status(r)\nprint(\"x\")\n", "NetResponse"},
 		{"net-stream-type", "word f(s: NetStream) -> Bool\n    true\nprint(\"x\")\n", "NetStream"},
+
+		// #341: the net server seam fences by name; no wasm sockets
+		{"net-listen", "let l = net.listen(\"127.0.0.1\", 0) try\nprint(\"ok\")\n", "net.listen"},
+		{"net-accept-partial", "let wait = net.accept _\n", "net.accept"},
+		{"net-close-listener", "word stop(l: NetListener) -> Unit\n    net.close-listener(l)\nprint(\"ok\")\n", "net.close-listener"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Compile(tc.name+".zhex", tc.source, filepath.Join(t.TempDir(), "out.wasm"), nil, lang.WatSkinBrowser)

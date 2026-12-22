@@ -90,6 +90,7 @@ var hostWords = []string{
 	"net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
 	"env.get", "env.load", "env.all",
 	"proc.run", "proc.open-url",
+	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 
@@ -122,6 +123,8 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"terminal.read-key": {arity: 1, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 	// #331: net.fetch's request timeout in milliseconds.
 	"net.fetch": {arity: 5, values: []value{{number: zhexrt.I64(300000)}}, kind: intType},
+	// #341: net.accept's wait timeout in milliseconds.
+	"net.accept": {arity: 2, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 }
 
 type builtinDefault struct {
@@ -2030,6 +2033,9 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if x.text == "file.write-bytes" && i == 1 {
 				expected = bytesType
 			}
+			if (x.text == "net.respond" || x.text == "net.respond-stream") && i == 3 {
+				expected = netHeadersType // {} needs the header-map type
+			}
 			if x.text == "bytes.from-list" && i == 0 {
 				expected = "List<Int>"
 			}
@@ -3352,6 +3358,45 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "proc.run":
 			params = []valueType{valueType("List<String>"), stringType, intType, stringType, intType, boolType, boolType, valueType("Map<String, String>")}
 			result = valueType("Result<Json, Error>")
+		case "net.listen":
+			params = []valueType{stringType, intType}
+			result = netListenerResultType
+		case "net.port":
+			params = []valueType{netListenerType}
+			result = intType
+		case "net.accept":
+			params = []valueType{netListenerType, intType}
+			result = netRequestOptionResultType
+		case "net.method":
+			params = []valueType{netRequestType}
+			result = stringType
+		case "net.request-url":
+			params = []valueType{netRequestType}
+			result = stringType
+		case "net.request-headers":
+			params = []valueType{netRequestType}
+			result = netHeadersType
+		case "net.request-stream":
+			params = []valueType{netRequestType}
+			result = netStreamType
+		case "net.respond":
+			params = []valueType{netRequestType, intType, stringType, netHeadersType, bytesType}
+			result = valueTypeResultUnitError
+		case "net.respond-stream":
+			params = []valueType{netRequestType, intType, stringType, netHeadersType}
+			result = netWriterResultType
+		case "net.write-chunk":
+			params = []valueType{netResponseWriterType, bytesType}
+			result = valueTypeResultUnitError
+		case "net.finish-response":
+			params = []valueType{netResponseWriterType}
+			result = valueTypeResultUnitError
+		case "net.close-request":
+			params = []valueType{netRequestType}
+			result = unitType
+		case "net.close-listener":
+			params = []valueType{netListenerType}
+			result = unitType
 		case "check.equal", "check.not-equal":
 			if len(args) < 2 || len(args) > 3 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 to 3 arguments, found %d", x.text, len(args)), x)

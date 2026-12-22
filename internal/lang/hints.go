@@ -136,6 +136,18 @@ func printHint(typ valueType) string {
 	if typ == jsonType {
 		return "a Json value is a tree, not text; encode it with json.encode first, as in print(json.encode(doc) try)"
 	}
+	if typ == netListenerType {
+		return "a NetListener is a bound server socket; read it with net.port"
+	}
+	if typ == netRequestType {
+		return "a NetRequest is a server request; read it with net.method, net.request-url, net.request-headers, or net.request-stream"
+	}
+	if typ == netResponseWriterType {
+		return "a NetResponseWriter is an open streaming response; finish it with net.finish-response"
+	}
+	if typ == netStreamType {
+		return "a NetStream is a body reader handle; keep it and read it with the stream words"
+	}
 	return tryHint(typ)
 }
 

@@ -224,6 +224,15 @@ const (
 	// header map: Map<String, List<String>> over multi-value headers.
 	netHeadersType        valueType = "Map<String, List<String>>"
 	netResponseResultType valueType = "Result<NetResponse, Error>"
+
+	// Net server seam (#341): the listener/request/writer resources,
+	// distinct from each other so wrong-direction calls fail at check time.
+	netListenerType            valueType = "NetListener"
+	netRequestType             valueType = "NetRequest"
+	netResponseWriterType      valueType = "NetResponseWriter"
+	netListenerResultType      valueType = "Result<NetListener, Error>"
+	netRequestOptionResultType valueType = "Result<Option<NetRequest>, Error>"
+	netWriterResultType        valueType = "Result<NetResponseWriter, Error>"
 )
 
 type binding struct {

@@ -286,6 +286,12 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		return "*zhexrt.Lock"
 	case netResponseType:
 		return "*zhexrt.NetResponse"
+	case netListenerType:
+		return "*zhexrt.NetListener"
+	case netRequestType:
+		return "*zhexrt.NetRequest"
+	case netResponseWriterType:
+		return "*zhexrt.NetResponseWriter"
 	case netStreamType:
 		return "*zhexrt.NetStream"
 	case jsonType:
@@ -3562,6 +3568,48 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "file.unlock":
 		need(1)
 		return fmt.Sprintf("zhexrt.LockUnlock(%s)", args[0])
+	case "net.listen":
+		need(2)
+		return fmt.Sprintf("zhexrt.NetListen(%s, %s, %s)", pos, args[0], args[1])
+	case "net.port":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetPort(%s)", args[0])
+	case "net.accept":
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.NetAcceptActiveOption(%s, %s, zhexrt.I64(0))", pos, args[0])
+		}
+		return fmt.Sprintf("zhexrt.NetAcceptActiveOption(%s, %s, %s)", pos, args[0], args[1])
+	case "net.method":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetMethod(%s)", args[0])
+	case "net.request-url":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetRequestURL(%s)", args[0])
+	case "net.request-headers":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetRequestHeaders(%s)", args[0])
+	case "net.request-stream":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetRequestStream(%s)", args[0])
+	case "net.respond":
+		need(5)
+		return fmt.Sprintf("zhexrt.NetRespondActive(%s, %s, %s, %s, %s, %s)", pos, args[0], args[1], args[2], args[3], args[4])
+	case "net.respond-stream":
+		need(4)
+		return fmt.Sprintf("zhexrt.NetRespondStreamActive(%s, %s, %s, %s, %s)", pos, args[0], args[1], args[2], args[3])
+	case "net.write-chunk":
+		need(2)
+		return fmt.Sprintf("zhexrt.NetWriteChunkActive(%s, %s, %s)", pos, args[0], args[1])
+	case "net.finish-response":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetFinishResponse(%s, %s)", pos, args[0])
+	case "net.close-request":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetCloseRequest(%s)", args[0])
+	case "net.close-listener":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetCloseListener(%s)", args[0])
 	case "file.write":
 		need(2)
 		if len(args) == 2 {
