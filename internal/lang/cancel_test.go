@@ -82,12 +82,16 @@ print("caught:" + line)
 	var parsed struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
+		URL     string `json:"url"`
 	}
 	if jsonErr := json.Unmarshal([]byte(report), &parsed); jsonErr != nil {
 		t.Fatal(jsonErr)
 	}
-	if parsed.Code != "cancelled" || parsed.Message != "read-line was cancelled" {
+	if parsed.Code != "cancelled" || parsed.Message != "read-line was cancelled" || parsed.URL != "https://desireco.github.io/zhex/errors.html#cancelled" {
 		t.Fatalf("report = %s", report)
+	}
+	if !strings.HasSuffix(err.Error(), "learn: https://desireco.github.io/zhex/errors.html#cancelled") {
+		t.Fatalf("rendered error missing learn line: %q", err.Error())
 	}
 }
 
@@ -192,11 +196,12 @@ func TestReadLineUnhandledCancellationDiagnostic(t *testing.T) {
 	}
 	var parsed struct {
 		Code string `json:"code"`
+		URL  string `json:"url"`
 	}
 	if jsonErr := json.Unmarshal([]byte(report), &parsed); jsonErr != nil {
 		t.Fatal(jsonErr)
 	}
-	if parsed.Code != "cancelled" {
+	if parsed.Code != "cancelled" || parsed.URL != "https://desireco.github.io/zhex/errors.html#cancelled" {
 		t.Fatalf("report = %s", report)
 	}
 }
@@ -429,4 +434,54 @@ print(value)
 			t.Fatalf("output = %q, want %q", got, want)
 		}
 	})
+}
+
+func TestCancelledCodeIsCatalogedAndReported(t *testing.T) {
+	found := false
+	for _, code := range DiagnosticCodes() {
+		if code == "cancelled" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("DiagnosticCodes must include cancelled")
+	}
+	prose := ""
+	for _, entry := range CatalogEntries() {
+		if entry.Code == "cancelled" {
+			prose = entry.Text
+		}
+	}
+	if prose == "" {
+		t.Fatal("CatalogEntries must have a cancelled entry")
+	}
+	for _, want := range []string{"operation", "SIGINT", "SIGTERM", "catch", "second signal", "browser", "WASI"} {
+		if !strings.Contains(prose, want) {
+			t.Errorf("cancelled catalog prose missing %q: %s", want, prose)
+		}
+	}
+	cancel := zhexrt.NewCancel()
+	cancel.Signal()
+	var out safeBuffer
+	err := RunWithModulesOptions("cancel.zhex", "let line = read-line(\"\") try\n", strings.NewReader(""), &out, RunOptions{Cancel: cancel}, nil)
+	if err == nil {
+		t.Fatal("expected unhandled cancellation")
+	}
+	report, ok := Report(err)
+	if !ok {
+		t.Fatal("Report failed")
+	}
+	var parsed struct {
+		Code string `json:"code"`
+		URL  string `json:"url"`
+	}
+	if jsonErr := json.Unmarshal([]byte(report), &parsed); jsonErr != nil {
+		t.Fatal(jsonErr)
+	}
+	if parsed.Code != "cancelled" || parsed.URL != "https://desireco.github.io/zhex/errors.html#cancelled" {
+		t.Fatalf("report = %s", report)
+	}
+	if !strings.Contains(err.Error(), "learn: https://desireco.github.io/zhex/errors.html#cancelled") {
+		t.Fatalf("rendered error missing learn line: %q", err.Error())
+	}
 }

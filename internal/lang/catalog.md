@@ -232,6 +232,9 @@ Reading a line from the input stream failed, usually because the input ended. Th
 ## console-utf8
 The line read from the input stream is not valid UTF-8. Zhex reads UTF-8 text; supply the input as UTF-8.
 
+## cancelled
+A blocking host operation was interrupted by SIGINT or SIGTERM. The `operation` names the interrupted word (`read-line`, and later blocking host words), and the message names it too: `read-line was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error. Local `file.*` reads and writes are not interruptible in v1.
+
 ## text-to-int
 The text given to `text.to-int` is not a signed 128-bit decimal integer. It accepts only digits, with an optional sign; surrounding whitespace is ignored.
 

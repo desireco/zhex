@@ -249,6 +249,9 @@ func TestRunUnhandledCancellationExitsNonzero(t *testing.T) {
 	if !strings.Contains(stderr, "read-line was cancelled") {
 		t.Fatalf("stderr missing cancellation message:\n%s", stderr)
 	}
+	if !strings.Contains(stderr, "learn: https://desireco.github.io/zhex/errors.html#cancelled") {
+		t.Fatalf("stderr missing learn URL:\n%s", stderr)
+	}
 	if strings.Contains(stderr, "goroutine ") || strings.Contains(stderr, "panic:") {
 		t.Fatalf("raw Go panic leaked:\n%s", stderr)
 	}
@@ -271,11 +274,12 @@ func TestRunUnhandledCancellationReportsJSON(t *testing.T) {
 	var report struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
+		URL     string `json:"url"`
 	}
 	if err := json.Unmarshal([]byte(lines[0]), &report); err != nil {
 		t.Fatalf("report JSON: %v\n%s", err, lines[0])
 	}
-	if report.Code != "cancelled" || report.Message != "read-line was cancelled" {
+	if report.Code != "cancelled" || report.Message != "read-line was cancelled" || report.URL != "https://desireco.github.io/zhex/errors.html#cancelled" {
 		t.Fatalf("report = %+v", report)
 	}
 }
@@ -330,5 +334,39 @@ func TestReplSecondSignalWhilePendingForceExits(t *testing.T) {
 	err := p.waitExit(5 * time.Second)
 	if err == nil || exitCode(err) == 0 {
 		t.Fatalf("second signal while pending must force-exit, got %v", err)
+	}
+}
+
+func TestErrorsCommandCancelled(t *testing.T) {
+	var out, diag strings.Builder
+	code := run([]string{"errors", "cancelled"}, strings.NewReader(""), &out, &diag)
+	if code != 0 || diag.String() != "" {
+		t.Fatalf("code=%d stderr=%q", code, diag.String())
+	}
+	text := out.String()
+	for _, want := range []string{"cancelled", "SIGINT", "SIGTERM", "catch", "https://desireco.github.io/zhex/errors.html#cancelled"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("zhex errors cancelled missing %q:\n%s", want, text)
+		}
+	}
+	var jsonOut, jsonDiag strings.Builder
+	if code := run([]string{"errors", "--json"}, strings.NewReader(""), &jsonOut, &jsonDiag); code != 0 {
+		t.Fatalf("errors --json code=%d stderr=%q", code, jsonDiag.String())
+	}
+	var rows []struct {
+		Code string `json:"code"`
+		URL  string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(jsonOut.String()), &rows); err != nil {
+		t.Fatalf("errors --json: %v", err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.Code == "cancelled" && row.URL == "https://desireco.github.io/zhex/errors.html#cancelled" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("errors --json missing cancelled row with learn URL")
 	}
 }

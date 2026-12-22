@@ -72,6 +72,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [bytes-limit](https://desireco.github.io/zhex/errors.html#bytes-limit): A `Bytes` allocation would exceed the 64 MiB limit: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, and a `const` bytes constructor folds the same cap at check time.
 - [bytes-range](https://desireco.github.io/zhex/errors.html#bytes-range): A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length ..
 - [bytes-utf8](https://desireco.github.io/zhex/errors.html#bytes-utf8): `bytes.to-utf8` received bytes that are not valid UTF-8.
+- [cancelled](https://desireco.github.io/zhex/errors.html#cancelled): A blocking host operation was interrupted by SIGINT or SIGTERM.
 - [check-equal](https://desireco.github.io/zhex/errors.html#check-equal): `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
 - [check-fail](https://desireco.github.io/zhex/errors.html#check-fail): `check.fail(message)` triggered an explicit assertion failure.
 - [check-false](https://desireco.github.io/zhex/errors.html#check-false): `check.false(condition, label = "")` failed because the condition evaluated to `true`.
