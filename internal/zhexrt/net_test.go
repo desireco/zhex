@@ -647,3 +647,42 @@ func TestNetFetchResponseHeaderLimit(t *testing.T) {
 		t.Fatalf("message = %q", failure.Message)
 	}
 }
+
+// TestNetFetchPostHeadersSignalStaysPending pins the post-headers rule: a
+// signal arriving after the response headers were received never cancels the
+// returned response and is not consumed by the fetch — it stays pending for
+// the next interruptible call.
+func TestNetFetchPostHeadersSignalStaysPending(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte("still-readable"))
+	}))
+	defer server.Close()
+	cancel := NewCancel()
+	res := NetFetch(netPos(), "GET", server.URL, nil, BytesEmpty(), I64(5000), cancel)
+	if res.Err != nil {
+		t.Fatalf("fetch failed: %s", res.Err.Message)
+	}
+	resp := res.Value
+	cancel.Signal()
+	if !cancel.Pending() {
+		t.Fatal("a signal after the headers was consumed by the fetch")
+	}
+	stream := NetResponseStream(resp)
+	if NetStreamClosed(stream) {
+		t.Fatal("post-headers signal closed the returned response's stream")
+	}
+	data, err := io.ReadAll(stream.body)
+	if err != nil || string(data) != "still-readable" {
+		t.Fatalf("body after a post-headers signal = %q, err = %v", data, err)
+	}
+	NetCloseResponse(resp)
+	// The pending signal is still there for the next interruptible call.
+	slept := DurationSleep(netPos(), Duration(0), cancel)
+	if slept.Err == nil || slept.Err.Code != CodeCancelled || slept.Err.Operation != "duration.sleep" {
+		t.Fatalf("next interruptible call = %+v, want cancelled duration.sleep", slept.Err)
+	}
+	if cancel.Pending() {
+		t.Fatal("the pending flag survived the next interruptible call")
+	}
+}

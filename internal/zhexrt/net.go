@@ -266,18 +266,34 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 	})
 	defer timer.Stop()
 
-	// The watcher cancels the request context when a signal arrives in flight
-	// and exits when the fetch finishes or the signal already woke it.
+	// The watcher cancels the request context while the fetch is in flight —
+	// before the response headers arrive — and stops acting once they have.
+	// The headers-arrived flag is the ordering point: a signal processed
+	// before it is an in-flight cancellation (the fetch returns cancelled);
+	// a signal processed after it is a post-headers signal, which never
+	// cancels a completed response and stays pending for the next
+	// interruptible call.
+	var netState struct {
+		mu       sync.Mutex
+		inFlight bool
+	}
+	netState.inFlight = true
 	var signalWoke atomic.Bool
 	watcherDone := make(chan struct{})
 	if cancel != nil {
 		wait := cancel.Wait()
+		done := watcherDone
 		go func() {
 			select {
 			case <-wait:
-				signalWoke.Store(true)
-				cancelCtx()
-			case <-watcherDone:
+				netState.mu.Lock()
+				inFlight := netState.inFlight
+				netState.mu.Unlock()
+				if inFlight {
+					signalWoke.Store(true)
+					cancelCtx()
+				}
+			case <-done:
 			}
 		}()
 	} else {
@@ -289,6 +305,11 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 			close(watcherDone)
 			watcherDone = nil
 		}
+	}
+	headersArrived := func() {
+		netState.mu.Lock()
+		netState.inFlight = false
+		netState.mu.Unlock()
 	}
 
 	var bodyReader io.Reader
@@ -310,6 +331,7 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 		}
 	}
 	resp, err := netClient().Do(req)
+	headersArrived()
 	stopWatcher()
 	timer.Stop()
 	if err != nil {
@@ -325,9 +347,11 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 		reason, text := classifyNetError(err)
 		return netFail[*NetResponse](pos, reason, prefix+": "+text)
 	}
-	// A signal that raced the headers wins the race: consume it and abort the
-	// response before returning. A signal arriving after this point stays
-	// pending for the next interruptible call.
+	// A signal that raced the headers while the fetch was still in flight
+	// wins that race: consume it and abort the response before returning. A
+	// signal processed after the headers arrived is post-headers — it never
+	// cancels the completed response, and because nothing consumes it, it
+	// stays pending for the next interruptible call.
 	if signalWoke.Load() && cancel.Consume() {
 		_ = resp.Body.Close()
 		cancelCtx()
