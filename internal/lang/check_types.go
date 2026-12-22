@@ -200,7 +200,7 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 		return valueType("Result<" + string(normalized) + ", " + resultFamily(typ) + ">"), true
 	}
 	switch typ {
-	case intType, boolType, stringType, unitType, bufferType, fileType, errorType, dateType, timeType, durationType, instantType, timezoneType, zonedType:
+	case intType, boolType, stringType, bytesType, unitType, bufferType, fileType, errorType, dateType, timeType, durationType, instantType, timezoneType, zonedType:
 		return typ, true
 	}
 	if record := c.types.visible[string(typ)]; record != nil && record.typeParam == "" {
@@ -308,7 +308,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 		}
 	}
 	for _, record := range records {
-		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Array" || record.name == "Result" || record.name == "Error" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.consts[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
+		if record.name == "Map" || record.name == "Set" || record.name == "Option" || record.name == "List" || record.name == "Array" || record.name == "Result" || record.name == "Error" || record.name == "Bytes" || strings.Contains(record.name, ".") || c.types.visible[record.name] != nil || c.words[record.name] != nil || c.consts[record.name] != nil || c.validType(valueType(record.name)) || HostWord(record.name) {
 			return errorAt(record.pos, CodeDuplicateName, "type %q is invalid or already defined", record.name)
 		}
 		c.types.visible[record.name], c.types.visible[record.id()], c.types.all[record.id()] = record, record, record
@@ -330,7 +330,7 @@ func (c *checker) registerRecords(records []*recordType) error {
 		}
 	}
 	for _, record := range records {
-		if record.typeParam != "" && (record.typeParam == "_" || strings.Contains(record.typeParam, ".") || record.typeParam == record.name || c.types.visible[record.typeParam] != nil || c.validType(valueType(record.typeParam)) || record.typeParam == "Map" || record.typeParam == "Set" || record.typeParam == "List" || record.typeParam == "Array" || record.typeParam == "Result" || record.typeParam == "Error") {
+		if record.typeParam != "" && (record.typeParam == "_" || strings.Contains(record.typeParam, ".") || record.typeParam == record.name || c.types.visible[record.typeParam] != nil || c.validType(valueType(record.typeParam)) || record.typeParam == "Map" || record.typeParam == "Set" || record.typeParam == "List" || record.typeParam == "Array" || record.typeParam == "Result" || record.typeParam == "Error" || record.typeParam == "Bytes") {
 			return errorAt(record.pos, CodeDuplicateName, "invalid type parameter %q", record.typeParam)
 		}
 		variants := make(map[string]bool)

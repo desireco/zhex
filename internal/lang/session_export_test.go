@@ -260,3 +260,43 @@ func TestSessionExportEmpty(t *testing.T) {
 		t.Fatalf("empty export %q", out)
 	}
 }
+
+func TestSessionExportRestoresBytesBindings(t *testing.T) {
+	s := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, nil)
+	for _, entry := range []string{
+		"let raw = bytes.from-list([0, 255, 65, 128]) try\n",
+		"let empty = bytes.empty()\n",
+		"let text = bytes.from-utf8(\"café\")\n",
+	} {
+		if _, err := s.Enter(entry); err != nil {
+			t.Fatalf("%q: %v", entry, err)
+		}
+	}
+	source, err := s.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "let empty: Bytes = bytes.from-list([]) try\n" +
+		"let raw: Bytes = bytes.from-list([0, 255, 65, 128]) try\n" +
+		"let text: Bytes = bytes.from-list([99, 97, 102, 195, 169]) try\n"
+	if !strings.Contains(source, want) {
+		t.Fatalf("export missing Bytes literals:\n%s\nwant substring:\n%s", source, want)
+	}
+	var out bytes.Buffer
+	fresh := NewSession(strings.NewReader(""), &out, nil, nil)
+	if _, err := fresh.Enter(source); err != nil {
+		t.Fatalf("load failed: %v", err)
+	}
+	for _, expr := range []struct{ code, want string }{
+		{"raw", "bytes(4)"},
+		{"empty", "bytes(0)"},
+		{"text", "bytes(5)"},
+		{"bytes.to-list(raw)[1]", "255"},
+		{"bytes.to-utf8-lossy(text)", "café"},
+	} {
+		echo, err := fresh.Enter(expr.code + "\n")
+		if err != nil || echo != expr.want {
+			t.Fatalf("%s: echo=%q err=%v, want %q", expr.code, echo, err, expr.want)
+		}
+	}
+}

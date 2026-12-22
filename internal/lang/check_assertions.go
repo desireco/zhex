@@ -42,7 +42,7 @@ func (c *checker) checkComparable(pos position, span *expression, op string, typ
 	}
 	seen[typ] = true
 	switch typ {
-	case intType, boolType, stringType,
+	case intType, boolType, stringType, bytesType,
 		dateType, timeType, durationType, instantType, timezoneType, zonedType, jsonType:
 		return nil
 	case unitType, fileType, bufferType, errorType:
@@ -186,6 +186,25 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 			return true, ""
 		}
 		return false, diffAt(path, truncateQuote(a.text, checkMaxValueChars), truncateQuote(b.text, checkMaxValueChars))
+	case bytesType:
+		shared := len(a.data)
+		if len(b.data) < shared {
+			shared = len(b.data)
+		}
+		for i := 0; i < shared; i++ {
+			if a.data[i] != b.data[i] {
+				label := fmt.Sprintf("byte %d", i)
+				if path != "" {
+					label = fmt.Sprintf("%s[%d]", path, i)
+				}
+				return false, fmt.Sprintf("first difference at %s: got %d, expected %d", label, a.data[i], b.data[i])
+			}
+		}
+		if len(a.data) != len(b.data) {
+			msg := fmt.Sprintf("length mismatch: got %d bytes, expected %d bytes", len(a.data), len(b.data))
+			return false, prependPath(path, msg)
+		}
+		return true, ""
 	case dateType:
 		ay, am, ad := a.moment.Date()
 		by, bm, bd := b.moment.Date()
@@ -439,6 +458,8 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 		return strconv.FormatBool(v.boolean)
 	case stringType:
 		return truncateQuote(v.text, maxLen)
+	case bytesType:
+		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.data))
 	case dateType:
 		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:

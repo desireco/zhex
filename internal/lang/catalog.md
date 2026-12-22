@@ -9,7 +9,16 @@ and `hint:` line are additive detail. Machine readers use
 The list index is outside `-length .. length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element. Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
 
 ## collection-limit
-A list or array would exceed the runtime limit of 1,000,000 elements. Reduce its size.
+A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements. Reduce its size.
+
+## bytes-limit
+A `Bytes` allocation would exceed the 64 MiB limit: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, and a `const` bytes constructor folds the same cap at check time. Work in chunks or use a smaller input.
+
+## bytes-range
+A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length .. length - 1` (negative indexes count from the end, and the details carry `index` and `length`). Validate the byte or check `bytes.length` first.
+
+## bytes-utf8
+`bytes.to-utf8` received bytes that are not valid UTF-8. Use `bytes.to-utf8-lossy` for the pinned maximal-subpart replacement decoding, or encode valid UTF-8 with `bytes.from-utf8`.
 
 ## collection-iterating
 An active iteration prevents mutation of the traversed collection. Mutate a different collection or wait until traversal finishes.
@@ -48,7 +57,7 @@ The parser expected a specific token and found something else. The message names
 A keyword appears where a name is required, or a declared name contains a dot. `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
 
 ## unknown-type
-A type name is not one of `Int`, `Bool`, `String`, `Unit`, `Buffer`, or `File`. Check the spelling; there are no user-defined types yet.
+A type name is not one of `Int`, `Bool`, `String`, `Bytes`, `Unit`, `Buffer`, or `File`, a known record, choice, or alias, or a valid collection/Result type. Check the spelling.
 
 ## inline-record-arity
 An inline named record type, literal, or destructuring pattern needs at least two fields. Write grouping `(x)` for values, or add a second named field such as `(cols: Int, rows: Int)`.
@@ -143,7 +152,7 @@ When the checker can trace the value to the word that produced it, the message s
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## compare-type
-Equality comparison needs matching `Int`, `Bool`, or `String` values, or matching inline named records whose fields are all equality-capable. If one side is a `Result`, add postfix `try` to unwrap it.
+Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records whose fields are all equality-capable. If one side is a `Result`, add postfix `try` to unwrap it.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## ordering-type
@@ -169,7 +178,7 @@ When the checker can trace the value to the word that produced it, the message s
 No word with this name exists. The hint suggests the closest known word; check the spelling or define it.
 
 ## print-type
-`print` accepts one `Int`, `String`, `Bool`, or `Set` value, or an inline named record whose fields are all printable. If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer.
+`print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable. If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## range-context
@@ -185,7 +194,7 @@ A `use` names a module that could not be loaded. The message names the module an
 Modules import each other in a circle; the message spells the files in the cycle. A circle has no first file to check, so one `use` in the cycle must be removed.
 
 ## use-reserved
-A module is named `text`, `int`, `buffer`, `file`, or `console`. Those prefixes belong to the standard operations, so a module cannot take any of them. Rename the module file.
+A module is named after a built-in namespace such as `text`, `int`, `buffer`, `bytes`, `file`, or `console`. Those prefixes belong to the standard operations, so a module cannot take any of them. Rename the module file.
 
 ## use-location
 A `use` appears inside a word body or another block. `use` is a top-level statement; move it to the top level of the file.
@@ -254,10 +263,7 @@ A read from an open file failed: the stream was drained ("end of file") or the f
 A file's content is not valid UTF-8. Zhex reads UTF-8 text only; re-save the file as UTF-8.
 
 ## file-write
-`file.write` could not open, write, or close the path; the message names the path, the failing phase, and the operating system's reason. The failure lives inside the `Result` and surfaces through `try`; a failed write may leave a partial or truncated file, and a missing parent directory is never created.
-
-## file-bytes-range
-`file.write-bytes` received a byte value outside 0 through 255; the message names the first offending value. The failure lives inside the `Result`, is checked before the file is opened, and never creates or truncates a file.
+`file.write` or `file.write-bytes` could not open, write, or close the path; the message names the path, the failing phase, and the operating system's reason. The failure lives inside the `Result` and surfaces through `try`; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` writes an immutable `Bytes` value directly, so it has no per-call byte-range check.
 
 ## file-exists
 `file.exists` could not answer for the path: the message names the path and the operating system's reason, and the failure carries the not-found/permission-denied/other taxonomy in its details. A missing path is not this failure — it is the answer `false`; apply `try` or `catch` to inspect the checked form's failures.
@@ -422,11 +428,11 @@ A `const` declaration depends on itself, directly or through other constants. Br
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), and value-only record or choice constructors. Move calls, collections, control flow, or runtime bindings into a `word` or `let`.
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal or encoding decode; `bytes.from-list` returns a `Result` and is not a const expression). Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
 
 ## const-type
 
-A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
 
 ## source-unreadable
 

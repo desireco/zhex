@@ -8,6 +8,10 @@
 use epub
 use zip
 
+word _bytes(values: List<Int>) -> Bytes
+    bytes.from-list(values) catch problem
+        console.fail(error.message(problem))
+
 word _chapters() -> List<epub.Chapter>
     [
         epub.Chapter("ch1.xhtml", "First", "<p>Hello, <em>reader</em>.</p>"),
@@ -17,11 +21,11 @@ word _chapters() -> List<epub.Chapter>
 word test-utf8-vectors()
     # UTF-8 vectors: ASCII passes through, café's é is the two-byte form,
     # the euro sign three bytes, the G clef outside the BMP four
-    check.equal(epub.utf8(""), [], "empty text encodes to no bytes")
-    check.equal(epub.utf8("az09"), [97, 122, 48, 57], "ASCII is one byte per character")
-    check.equal(epub.utf8("café"), [99, 97, 102, 195, 169], "café encodes é as two bytes")
-    check.equal(epub.utf8("€"), [226, 130, 172], "euro sign encodes as three bytes")
-    check.equal(epub.utf8("𝄞"), [240, 157, 132, 158], "G clef encodes as four bytes")
+    check.equal(epub.utf8(""), bytes.empty(), "empty text encodes to no bytes")
+    check.equal(epub.utf8("az09"), _bytes([97, 122, 48, 57]), "ASCII is one byte per character")
+    check.equal(epub.utf8("café"), _bytes([99, 97, 102, 195, 169]), "café encodes é as two bytes")
+    check.equal(epub.utf8("€"), _bytes([226, 130, 172]), "euro sign encodes as three bytes")
+    check.equal(epub.utf8("𝄞"), _bytes([240, 157, 132, 158]), "G clef encodes as four bytes")
 
 word test-container-xml()
     check.equal(epub.container-xml(), text.join([
@@ -106,19 +110,13 @@ word test-chapter-xhtml()
     ], "\n"), "all five XML entities escape, the body keeps its raw ampersand")
 
 word test-book-archive()
-    # mimetype-first ordering, read from the archive bytes: the first local
+    # mimetype-first ordering, read from the archive Bytes: the first local
     # header is PK\x03\x04 with method 0 (stored), the name at offset 30 is
     # mimetype, and its data follows uncompressed
     let book = epub.book("A Tiny Book", "Ada", _chapters())
     check.equal([book[0], book[1], book[2], book[3]], [80, 75, 3, 4], "the archive opens with a local file header")
     check.true(book[8] == 0 and book[9] == 0, "the first entry is stored (method 0)")
-    var name: List<Int> = []
-    for j in range(0, 8)
-        name = list.append(name, book[30 + j])
-    check.equal(name, epub.utf8("mimetype"), "the first entry name is mimetype")
-    var payload: List<Int> = []
-    for k in range(0, 20)
-        payload = list.append(payload, book[38 + k])
-    check.equal(payload, epub.utf8("application/epub+zip"), "the mimetype content follows the header verbatim")
-    check.equal(list.length(book), 2453, "two-chapter book has the pinned length")
+    check.equal(book[30:38], epub.utf8("mimetype"), "the first entry name is mimetype")
+    check.equal(book[38:58], epub.utf8("application/epub+zip"), "the mimetype content follows the header verbatim")
+    check.equal(bytes.length(book), 2453, "two-chapter book has the pinned length")
     check.equal(zip.crc32(book), 183584265, "two-chapter book CRC pins the layout")

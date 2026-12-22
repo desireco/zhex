@@ -103,19 +103,11 @@ func writeTextFile(pos position, contents, path string, appendMode bool) value {
 	return writeFileData(pos, path, []byte(contents), appendMode)
 }
 
-// writeBytesFile writes one byte per Int in one internal open-write-close
-// that always truncates (#211's lean surface: no append). Values outside
-// 0..255 fail file-bytes-range before the file is opened, so a range
-// failure never creates or truncates anything.
-func writeBytesFile(pos position, path string, items []value) value {
-	data := make([]byte, len(items))
-	for i, item := range items {
-		n := item.number
-		if n.Negative() || !n.Fits64() || n.AsInt64() > 255 {
-			return value{result: &inputResult{err: errorAt(pos, CodeFileBytesRange, "file.write-bytes byte %s is outside 0..255", zhexrt.Str(n))}}
-		}
-		data[i] = byte(n.AsInt64())
-	}
+// writeBytesFile writes an immutable Bytes value in one internal
+// open-write-close that always truncates (#211's lean surface: no append).
+// Bytes already guarantees the 0..255 domain, so there is no per-call range
+// check.
+func writeBytesFile(pos position, path string, data []byte) value {
 	return writeFileData(pos, path, data, false)
 }
 

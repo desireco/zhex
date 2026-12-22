@@ -233,6 +233,9 @@ func allocValueBytes(v value) int64 {
 	if v.buffer != nil {
 		return slotBytes
 	}
+	if v.data != nil {
+		return int64(len(v.data))
+	}
 	if v.text != "" {
 		return int64(len(v.text))
 	}
@@ -261,6 +264,12 @@ var allocatingBuiltins = map[string]bool{
 	"text.insert":           true,
 	"text.remove":           true,
 	"text.sentences":        true,
+	"bytes.from-list":       true,
+	"bytes.to-list":         true,
+	"bytes.concat":          true,
+	"bytes.from-utf8":       true,
+	"bytes.to-utf8":         true,
+	"bytes.to-utf8-lossy":   true,
 	"list.new":              true,
 	"list.slice":            true,
 	"list.concat":           true,

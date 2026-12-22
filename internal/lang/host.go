@@ -694,6 +694,67 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			items[i] = value{text: sentence}
 		}
 		return value{list: &listValue{items: items}}, nil
+	case "bytes.empty":
+		return value{}, nil
+	case "bytes.from-list":
+		items := make([]zhexrt.Int, len(args[0].list.items))
+		for i, item := range args[0].list.items {
+			items[i] = item.number
+		}
+		res := zhexrt.BytesFromList(rtPos(x.pos), &zhexrt.List[zhexrt.Int]{Items: items})
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{data: zhexrt.BytesData(res.Value)}}}, nil
+	case "bytes.to-list":
+		list, err := rtFail(func() *zhexrt.List[zhexrt.Int] {
+			return zhexrt.BytesToList(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].data))
+		})
+		if err != nil {
+			return value{}, err
+		}
+		items := make([]value, len(list.Items))
+		for i, n := range list.Items {
+			items[i] = value{number: n}
+		}
+		return value{list: &listValue{items: items}}, nil
+	case "bytes.length":
+		return value{number: zhexrt.BytesLength(zhexrt.BytesFromBytes(args[0].data))}, nil
+	case "bytes.at":
+		res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].data), args[1].number)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{number: res.Value}}}, nil
+	case "bytes.slice":
+		sliced := zhexrt.BytesSlice(zhexrt.BytesFromBytes(args[0].data), args[1].number, args[2].number)
+		return value{data: zhexrt.BytesData(sliced)}, nil
+	case "bytes.concat":
+		chunks := make([]zhexrt.Bytes, len(args[0].list.items))
+		for i, item := range args[0].list.items {
+			chunks[i] = zhexrt.BytesFromBytes(item.data)
+		}
+		res := zhexrt.BytesConcat(rtPos(x.pos), &zhexrt.List[zhexrt.Bytes]{Items: chunks})
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{data: zhexrt.BytesData(res.Value)}}}, nil
+	case "bytes.from-utf8":
+		data, err := rtFail(func() zhexrt.Bytes {
+			return zhexrt.BytesFromUTF8(rtPos(x.pos), args[0].text)
+		})
+		if err != nil {
+			return value{}, err
+		}
+		return value{data: zhexrt.BytesData(data)}, nil
+	case "bytes.to-utf8":
+		res := zhexrt.BytesToUTF8(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].data))
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{text: res.Value}}}, nil
+	case "bytes.to-utf8-lossy":
+		return value{text: zhexrt.BytesToUTF8Lossy(zhexrt.BytesFromBytes(args[0].data))}, nil
 	case "buffer.new":
 		return value{buffer: &bufferValue{}}, nil
 	case "buffer.add-line":
@@ -736,7 +797,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "file.write":
 		return writeTextFile(x.pos, args[0].text, args[1].text, args[2].boolean), nil
 	case "file.write-bytes":
-		return writeBytesFile(x.pos, args[0].text, args[1].list.items), nil
+		return writeBytesFile(x.pos, args[0].text, args[1].data), nil
 	case "file.list":
 		folder := args[0].text
 		entries, err := osReadDir(folder)
@@ -852,6 +913,8 @@ func formatValue(v value, typ valueType) string {
 		return strconv.FormatBool(v.boolean)
 	case stringType:
 		return v.text
+	case bytesType:
+		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.data))
 	case unitType:
 		return ""
 	case errorType:

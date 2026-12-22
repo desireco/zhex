@@ -164,6 +164,12 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		return strconv.FormatBool(v.boolean), true
 	case stringType:
 		return strconv.Quote(v.text), true
+	case bytesType:
+		parts := make([]string, len(v.data))
+		for i, b := range v.data {
+			parts[i] = strconv.Itoa(int(b))
+		}
+		return "bytes.from-list([" + strings.Join(parts, ", ") + "]) try", true
 	case unitType, errorType, fileType, bufferType:
 		return "", false
 	case dateType:

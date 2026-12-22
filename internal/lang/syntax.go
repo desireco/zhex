@@ -182,6 +182,7 @@ const (
 	intType                  valueType = "Int"
 	boolType                 valueType = "Bool"
 	stringType               valueType = "String"
+	bytesType                valueType = "Bytes"
 	unitType                 valueType = "Unit"
 	valueTypeResultUnitError valueType = "Result<Unit, Error>"
 	bufferType               valueType = "Buffer"
@@ -197,6 +198,8 @@ const (
 	neverType                valueType = "<never>"
 	intResultType            valueType = "Result<Int, Error>"
 	stringResultType         valueType = "Result<String, Error>"
+	bytesResultType          valueType = "Result<Bytes, Error>"
+	bytesStringResultType    valueType = "Result<String, Error>"
 	intParseResultType       valueType = "Result<Int, Error>"
 	// inputResult is the runtime repr for every Result, whatever its error type.
 	stringBufferResultType   valueType = "Result<String, Error>"

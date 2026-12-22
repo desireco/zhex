@@ -246,3 +246,49 @@ func TestNativeEmissionIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// TestNativeBytesEmission pins the native Go emitted for Bytes values and
+// the bytes.* vocabulary: const emission, equality through BytesEqual,
+// summary print, indexed reads/slices, and each zhexrt helper call.
+func TestNativeBytesEmission(t *testing.T) {
+	source := `const B = bytes.from-utf8("café")
+let b = bytes.from-list([1, 2, 3]) try
+print(b)
+print(bytes.length(b))
+print(bytes.at(b, 0))
+print(b[1])
+print(b[0:2])
+print(b[1:])
+print(b[:])
+print(bytes.slice(b, 0, 1))
+print(bytes.concat([b]) try)
+print(bytes.to-utf8(b) catch "x")
+print(bytes.to-utf8-lossy(b))
+print(bytes.to-list(b)[0])
+print(bytes.from-utf8("hi"))
+print(B == bytes.empty())
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.BytesFromBytes([]byte{99, 97, 102, 195, 169})",
+		"zhexrt.BytesFromList(",
+		"zhexrt.BytesToList(",
+		"zhexrt.BytesLength(",
+		"zhexrt.BytesAt(",
+		"zhexrt.BytesSlice(",
+		"zhexrt.BytesSliceFrom(",
+		"zhexrt.BytesConcat(",
+		"zhexrt.BytesFromUTF8(",
+		"zhexrt.BytesToUTF8(",
+		"zhexrt.BytesToUTF8Lossy(",
+		"zhexrt.BytesSummary(",
+		"zhexrt.BytesEqual(",
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+}

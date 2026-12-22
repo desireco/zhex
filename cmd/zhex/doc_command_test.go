@@ -106,17 +106,17 @@ func TestDocCommandRendersShippedModules(t *testing.T) {
 		{
 			"epub-book/zip.zhex",
 			[]string{
-				"## `zip.crc32(bytes: List<Int>) -> Int`\n\n",
-				"```text\n> crc32(text.to-code-points(\"123456789\"))\n3421780262\n```\n",
-				"## `zip.archive(entries: List<Entry>) -> List<Int>`\n",
+				"## `zip.crc32(data: Bytes) -> Int`\n\n",
+				"```text\n> crc32(bytes.from-utf8(\"123456789\"))\n3421780262\n```\n",
+				"## `zip.archive(entries: List<Entry>) -> Bytes`\n",
 			},
 			[]string{"_table-row", "_local-header"},
 		},
 		{
 			"epub-book/epub.zhex",
 			[]string{
-				"## `epub.utf8(text: String) -> List<Int>`\n",
-				"## `epub.book(title: String, author: String, chapters: List<Chapter>) -> List<Int>`\n",
+				"## `epub.utf8(text: String) -> Bytes`\n",
+				"## `epub.book(title: String, author: String, chapters: List<Chapter>) -> Bytes`\n",
 			},
 			[]string{"_xml-esc"},
 		},

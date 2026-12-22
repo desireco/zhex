@@ -5,7 +5,7 @@ section: Language
 order: 35
 ---
 
-Lists and arrays are mutable, homogeneous collections. Their element type is checked and their variables hold shared references: assigning a collection to another name does not copy its storage. `let` prevents rebinding that name, while collection operations can still change the shared collection. List and array size is limited to 1,000,000 elements; maps have no fixed entry-count limit (see [maps](maps.html)).
+Lists and arrays are mutable, homogeneous collections. Their element type is checked and their variables hold shared references: assigning a collection to another name does not copy its storage. `let` prevents rebinding that name, while collection operations can still change the shared collection. List and array size is limited to 1,000,000 elements; maps have no fixed entry-count limit (see [maps](maps.html)). Immutable [Bytes](bytes.html) values mirror list bracket indexing and slicing (`data[i]`, `data[start:end]`) but reject indexed assignment and are not iterable with `for`.
 
 ## Lists
 
