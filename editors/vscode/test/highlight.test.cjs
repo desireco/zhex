@@ -47,6 +47,7 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('use math', 0, 'keyword.control.zhex');
   expectScope('catch problem', 0, 'keyword.control.zhex');
   expectScope('return err', 0, 'keyword.control.zhex');
+  expectScope('defer print', 0, 'keyword.control.zhex');
   expectScope('Result<Int', 0, 'support.type.builtin.zhex');
   expectScope('ParseError>', 0, 'support.type.builtin.zhex');
   expectScope('error.wrap(', 0, 'support.function.builtin.zhex');

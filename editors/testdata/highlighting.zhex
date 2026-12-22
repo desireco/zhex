@@ -44,6 +44,7 @@ word recover(value: Error) -> Result<Int, ParseError>
     ok(n)
 console.exit(0)
 console.fail("bad")
+defer print("cleanup")
 type Customer = record
     values: List<Int>
 type Names = List<String>
