@@ -100,6 +100,48 @@ print(instant.to-string(instant.now()))
 	}
 }
 
+// TestNativeTemporalSleepEmission (#334) pins the two duration words' Go:
+// from-milliseconds routes to the shared range-checked constructor and sleep
+// to the active-cancellation seam, its Result typed zhexrt.Result[zhexrt.Unit]
+// and wrapped for operation provenance, with nothing fenced and no tzdata.
+func TestNativeTemporalSleepEmission(t *testing.T) {
+	source := `word snooze(ms: Int) -> Result<Unit, Error>
+    ok(duration.sleep(duration.from-milliseconds(ms)) try)
+
+let nap = duration.sleep _
+let ms = duration.from-milliseconds _
+duration.sleep(duration.from-milliseconds(250)) try
+nap(ms(1)) try
+let woken = snooze(500) catch problem
+    print(error.code(problem))
+duration.sleep(duration.new(-1)) catch problem
+    print(error.operation(problem))
+print("done")
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.DurationFromMilliseconds(",
+		"zhexrt.DurationSleepActive(",
+		"zhexrt.WithOperation(zhexrt.DurationSleepActive(",
+		`zhexrt.Result[zhexrt.Unit]`,
+		"func snooze(ms zhexrt.Int, __site zhexrt.Pos) zhexrt.Result[zhexrt.Unit] {",
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+	if strings.Contains(goSource, "not available in this build") || strings.Contains(goSource, `_ "time/tzdata"`) {
+		t.Fatalf("sleep program fenced or imports tzdata:\n%s", goSource)
+	}
+	// the generated program builds: the emitted closure types are valid Go
+	if !strings.Contains(goSource, "func(__a0 zhexrt.Duration) zhexrt.Result[zhexrt.Unit]") {
+		t.Fatalf("sleep partial closure shape:\n%s", goSource)
+	}
+}
+
 // TestNativeTemporalTZDataImportOnlyWhenNeeded pins the bundled zone data
 // cost: only a program that calls timezone.load imports time/tzdata.
 func TestNativeTemporalTZDataImportOnlyWhenNeeded(t *testing.T) {
@@ -243,6 +285,21 @@ func TestNativeEmissionIsDeterministic(t *testing.T) {
 		}
 		if again != firstTemporal {
 			t.Fatalf("temporal emission is not deterministic:\n%s\n---\n%s", firstTemporal, again)
+		}
+	}
+	// A sleeping program stays deterministic too (#334).
+	sleeping := "let ms = duration.from-milliseconds _\nduration.sleep(ms(250)) try\nlet nap = duration.sleep _\nnap(duration.new(-1)) try\nprint(\"done\")\n"
+	firstSleep, err := CompileNativeSource("sleep.zhex", sleeping, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		again, err := CompileNativeSource("sleep.zhex", sleeping, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again != firstSleep {
+			t.Fatalf("sleep emission is not deterministic:\n%s\n---\n%s", firstSleep, again)
 		}
 	}
 }
