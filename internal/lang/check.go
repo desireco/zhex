@@ -3192,7 +3192,7 @@ func unknownFieldError(pos position, typ valueType, part string, names []string)
 // failure it names the offending field path and type.
 func (c *checker) equalityCapable(typ valueType, path string) (string, valueType, bool) {
 	switch typ {
-	case intType, boolType, stringType:
+	case intType, boolType, stringType, bytesType:
 		return "", "", true
 	}
 	if fields, ok := inlineRecordFields(typ); ok {

@@ -275,7 +275,14 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			return value{boolean: lv.boolean || rv.boolean}, boolType, nil
 		case "==", "!=":
 			if left != intType && left != stringType && left != boolType && left != bytesType {
-				return value{}, "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
+				if isInlineRecordType(left) {
+					if path, bad, ok := c.equalityCapable(left, ""); !ok {
+						hint := fmt.Sprintf("field %q has type %s, which is not equality-capable", path, bad)
+						return value{}, "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), hint, x.left, x.right)
+					}
+				} else {
+					return value{}, "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
+				}
 			}
 			typ = boolType
 		case "<", "<=", ">", ">=":

@@ -2274,9 +2274,12 @@ func (e *nativeEmitter) inlineEqualityExpr(left, right string, typ valueType) st
 	for i, field := range fields {
 		l := left + "." + names[i]
 		r := right + "." + names[i]
-		if isInlineRecordType(field.typ) {
+		switch {
+		case isInlineRecordType(field.typ):
 			parts[i] = "(" + e.inlineEqualityExpr(l, r, field.typ) + ")"
-		} else {
+		case field.typ == bytesType:
+			parts[i] = "zhexrt.BytesEqual(" + l + ", " + r + ")"
+		default:
 			parts[i] = l + " == " + r
 		}
 	}
@@ -2307,6 +2310,8 @@ func (e *nativeEmitter) inlineFieldPrintExpr(access string, typ valueType) strin
 		return "zhexrt.BoolString(" + access + ")"
 	case stringType:
 		return "zhexrt.Quote(" + access + ")"
+	case bytesType:
+		return "zhexrt.BytesSummary(" + access + ")"
 	}
 	if elem, ok := setTypes(typ); ok {
 		show := map[valueType]string{intType: "zhexrt.SetStringInt", stringType: "zhexrt.SetStringString", boolType: "zhexrt.SetStringBool"}[elem]

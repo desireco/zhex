@@ -144,3 +144,22 @@ func TestNativeBytesRuntimeDiagnostics(t *testing.T) {
 			"file.write-bytes(\""+path+"\", b) try\n"+
 			"print(\"size: \" + file.size(\""+path+"\") try)\n", "")
 }
+
+func TestNativeBytesInlineRecords(t *testing.T) {
+	diffCase(t, "bytes-inline-records", `const PAIR = (data: bytes.from-utf8("ab"), n: 1)
+let b = bytes.from-utf8("abc")
+print((data: b, n: 1))
+print((inner: (data: bytes.empty(), flag: true), n: 2))
+let a = (data: bytes.from-utf8("ab"), n: 1)
+let b2 = (data: bytes.from-utf8("ab"), n: 1)
+let c = (data: bytes.from-utf8("ac"), n: 1)
+print(a == b2)
+print(a != b2)
+print(a == c)
+print(a != c)
+print((inner: (data: bytes.from-utf8("ab"), flag: true), n: 2) == (inner: (data: bytes.from-utf8("ab"), flag: true), n: 2))
+print((inner: (data: bytes.from-utf8("ab"), flag: true), n: 2) != (inner: (data: bytes.from-utf8("ac"), flag: true), n: 2))
+print(PAIR)
+print(PAIR == (data: bytes.from-utf8("ab"), n: 1))
+`, "")
+}

@@ -522,6 +522,8 @@ func (e *watEmitter) watInlineEqExpr(t valueType, a, b string) string {
 			part = "(i32.eq " + getA + " " + getB + ")"
 		case stringType:
 			part = "(call " + watStrEq + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
+		case bytesType:
+			part = "(call " + watBytesEq + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
 		default:
 			if isInlineRecordType(field.typ) {
 				part = "(call " + watInlineEqName(field.typ) + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
@@ -570,6 +572,8 @@ func (e *watEmitter) watInlineFieldPrintExpr(access string, typ valueType, pos p
 		return "(if (result (ref " + watTypeString + ")) " + access + " (then " + watStringExpr("true") + ") (else " + watStringExpr("false") + "))"
 	case stringType:
 		return "(call $zhex_quote (ref.as_non_null " + access + "))"
+	case bytesType:
+		return "(call " + watBytesSummary + " (ref.as_non_null " + access + "))"
 	}
 	watFence(pos, "print of "+string(typ))
 	return ""

@@ -107,6 +107,7 @@ func TestBytesDiagnostics(t *testing.T) {
 		{"wrong arg type", "print(bytes.length(\"x\"))\n", "argument-type", "argument 1 of bytes.length requires type Bytes, found String"},
 		{"wrong slice bounds", "print(bytes.slice(bytes.empty(), \"a\", 0))\n", "argument-type", "argument 2 of bytes.slice requires type Int, found String"},
 		{"concat element type", "print(bytes.concat([\"a\"]))\n", "argument-type", "list element has type String; expected Bytes"},
+		{"for loop rejected", "let b = bytes.empty()\nfor x in b\n    print(x)\n", "range-type", "collection loop requires a List, Array, or Map"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -312,5 +313,48 @@ func TestReplBytesSession(t *testing.T) {
 	echo, err = s.Enter("B\n")
 	if err != nil || echo != "bytes(2)" {
 		t.Fatalf("const echo = %q, err = %v", echo, err)
+	}
+}
+
+func TestBytesInlineRecords(t *testing.T) {
+	out, err := runFile(t, `let b = bytes.from-utf8("abc")
+print((data: b, n: 1))
+print((inner: (data: bytes.empty(), flag: true), n: 2))
+let a = (data: bytes.from-utf8("ab"), n: 1)
+let b2 = (data: bytes.from-utf8("ab"), n: 1)
+let c = (data: bytes.from-utf8("ac"), n: 1)
+print(a == b2)
+print(a != b2)
+print(a == c)
+print(a != c)
+print((inner: (data: bytes.from-utf8("ab"), flag: true), n: 2) == (inner: (data: bytes.from-utf8("ab"), flag: true), n: 2))
+print((inner: (data: bytes.from-utf8("ab"), flag: true), n: 2) != (inner: (data: bytes.from-utf8("ac"), flag: true), n: 2))
+const PAIR = (data: bytes.from-utf8("ab"), n: 1)
+const SAME = PAIR == (data: bytes.from-utf8("ab"), n: 1)
+print(PAIR)
+print(SAME)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "(data: bytes(3), n: 1)\n(inner: (data: bytes(0), flag: true), n: 2)\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\n(data: bytes(2), n: 1)\ntrue\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	// check.equal diffs inline-record Bytes fields with .field[byte] paths.
+	out, err = runFile(t, `let a = (data: bytes.from-utf8("ab"), n: 1)
+let b = (data: bytes.from-utf8("ab"), n: 1)
+check.equal(a, b)
+print("ok")
+`)
+	if err != nil || out != "ok\n" {
+		t.Fatalf("check.equal pass: out=%q err=%v", out, err)
+	}
+	_, err = runFile(t, `let a = (data: bytes.from-utf8("ab"), n: 1)
+let b = (data: bytes.from-utf8("ac"), n: 1)
+check.equal(a, b)
+`)
+	if err == nil || !strings.Contains(err.Error(), "first difference at .data[1]: got 98, expected 99") || !strings.Contains(err.Error(), "(data: bytes(2), n: 1)") {
+		t.Fatalf("check.equal diff = %v", err)
 	}
 }
