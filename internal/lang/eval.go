@@ -512,10 +512,11 @@ func collectLimitError(pos position) error {
 	return errorAt(pos, CodeCollectionLimit, "collect exceeds element limit")
 }
 
-// pushDefer registers one executed defer statement: arguments evaluate
-// eagerly in source order, the callee closure value (when the call invokes a
-// binding) and the catch handler's enclosing bindings are snapshotted now,
-// and the call itself runs at the enclosing word's exit (#348).
+// pushDefer registers one executed defer statement: supplied arguments and
+// omitted word defaults evaluate eagerly in source order, the callee closure
+// value (when the call invokes a binding) and the catch handler's enclosing
+// bindings are snapshotted now, and the call itself runs at the enclosing
+// word's exit (#348).
 func (r *runtime) pushDefer(s *statement, env frame) error {
 	call := s.expr
 	var catch *expression
@@ -530,6 +531,19 @@ func (r *runtime) pushDefer(s *statement, env frame) error {
 			return err
 		}
 		args[i] = v
+	}
+	if call.word != nil {
+		// Omitted word defaults evaluate eagerly with the supplied
+		// arguments, in the same declaring-module environment r.call uses,
+		// so nothing is re-evaluated at word exit (#348). Ordinary calls
+		// keep lazy defaults.
+		for i := len(args); i < len(call.word.params); i++ {
+			v, err := r.expression(call.word.params[i].defaultExpr, make(frame))
+			if err != nil {
+				return err
+			}
+			args = append(args, v)
+		}
 	}
 	d := deferredCall{call: call, args: args, catch: catch, pos: s.pos}
 	if call.binding != nil {
