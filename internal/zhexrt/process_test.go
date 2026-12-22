@@ -105,6 +105,19 @@ func TestProcHelper(t *testing.T) {
 		writePIDFile(os.Getenv("ZHEX_PROC_READY"), os.Getpid())
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
+	case "stdin-holder":
+		// spawn a detached grandchild that inherits the stdin pipe's read
+		// end and never reads, then exit without touching stdin
+		child := exec.Command(os.Args[0], "-test.run=^TestProcHelper$")
+		child.Env = append(os.Environ(), "ZHEX_PROC_HELPER=1", "ZHEX_PROC_MODE=sleep")
+		child.Stdin = os.Stdin
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+		if err := child.Start(); err != nil {
+			os.Exit(3)
+		}
+		writePIDFile(os.Getenv("ZHEX_PROC_PIDFILE"), child.Process.Pid)
+		os.Exit(0)
 	case "create-marker":
 		_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("launched"), 0o600)
 		os.Exit(0)
@@ -506,6 +519,40 @@ func TestProcRunLossyUTF8PinnedVectors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProcRunStdinHeldByDetachedGrandchildReturnsPromptly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("detached grandchild check is Unix-only")
+	}
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "pid")
+	// 200,000 bytes of stdin against a child that exits immediately after
+	// handing the pipe to a detached grandchild which never reads: the
+	// writer parks on the full pipe, and proc.run must still return once
+	// the child is reaped.
+	large := strings.Repeat("0123456789abcdef", 12500)
+	start := time.Now()
+	res := ProcRun(At("p.zhex", 1, 1), procHelperArgv(), dir, I64(5000), large, I64(1000), false, false, procEnv("stdin-holder", "ZHEX_PROC_PIDFILE", pidfile), nil)
+	elapsed := time.Since(start)
+	if res.Err != nil {
+		t.Fatalf("proc.run failed: %v", res.Err)
+	}
+	if got := jsonNumber(t, res.Value, "exit-code"); got != 0 {
+		t.Fatalf("exit-code = %d, want 0", got)
+	}
+	if got := jsonText(t, res.Value, "stdout"); got != "" {
+		t.Fatalf("stdout = %q, want empty", got)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("a grandchild holding a full stdin pipe blocked the call for %v", elapsed)
+	}
+	pid := waitPIDFile(t, pidfile)
+	t.Cleanup(func() { killPID(pid) })
+	if !processAlive(pid) {
+		t.Fatal("the grandchild must survive while it holds the pipe")
+	}
+	killPID(pid)
 }
 
 func TestProcRunStdinTextClosedAndLarge(t *testing.T) {

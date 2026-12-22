@@ -252,8 +252,15 @@ func ProcRun(pos Pos, argv *List[string], workdir string, timeoutMS Int, stdin s
 			_, _ = stdinWrite.Write([]byte(stdin))
 		}()
 		defer func() {
+			// Closing unblocks a writer parked on a full pipe, but a
+			// detached grandchild can hold the read end past the child's
+			// exit, so the join is bounded: the writer goroutine is
+			// abandoned rather than letting proc.run block on it.
 			_ = stdinWrite.Close()
-			<-stdinDone
+			select {
+			case <-stdinDone:
+			case <-time.After(time.Second):
+			}
 		}()
 	}
 
