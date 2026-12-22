@@ -133,6 +133,9 @@ func wrapWordResult(w *word, body string) string {
 }
 
 func (e *leanLawEmitter) emitNonRecursiveWord(w *word) error {
+	if inline, ok := inlineRecordInType(w.result); ok {
+		return lawUnsupported(w.pos, "inline named record type %s in return of %s", inline, w.name)
+	}
 	result := e.leanType(w.result)
 	if result == "" {
 		return lawUnsupported(w.pos, "return type %s in %s", w.result, w.name)
@@ -140,6 +143,9 @@ func (e *leanLawEmitter) emitNonRecursiveWord(w *word) error {
 	env := make(map[*binding]string)
 	var params strings.Builder
 	for i, param := range w.params {
+		if inline, ok := inlineRecordInType(param.typ); ok {
+			return lawUnsupported(param.pos, "inline named record type %s in parameter of %s", inline, w.name)
+		}
 		typ := e.leanType(param.typ)
 		if typ == "" {
 			return lawUnsupported(param.pos, "parameter type %s in %s", param.typ, w.name)
@@ -217,6 +223,11 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 			return leanBind(value, "_", body), err
 		case "defer":
 			return "", lawUnsupported(s.pos, "defer statement")
+		case "let-pattern":
+			if inline, ok := inlineRecordInType(s.expr.typ); ok {
+				return "", lawUnsupported(s.pos, "inline named record type %s in destructuring", inline)
+			}
+			return "", lawUnsupported(s.pos, "statement %q here", s.kind)
 		}
 	}
 	if len(block) == 1 {
@@ -247,6 +258,9 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (string, error) {
 	if x.kind == "collect" {
 		return "", lawUnsupported(x.pos, "expression %q", x.kind)
+	}
+	if inline, ok := inlineRecordInType(x.typ); ok {
+		return "", lawUnsupported(x.pos, "inline named record type %s in expression", inline)
 	}
 	if e.leanType(x.typ) == "" {
 		return "", lawUnsupported(x.pos, "expression type %s", x.typ)

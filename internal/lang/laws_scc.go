@@ -166,6 +166,9 @@ func (e *leanLawEmitter) emitSCC(scc []*word, edgeSet map[*word]map[*word]bool) 
 		fuelDefs.WriteString("mutual\n")
 	}
 	for _, w := range scc {
+		if inline, ok := inlineRecordInType(w.result); ok {
+			return lawUnsupported(w.pos, "inline named record type %s in return of %s", inline, w.name)
+		}
 		result := e.leanType(w.result)
 		if result == "" {
 			return lawUnsupported(w.pos, "return type %s in %s", w.result, w.name)
@@ -173,6 +176,9 @@ func (e *leanLawEmitter) emitSCC(scc []*word, edgeSet map[*word]map[*word]bool) 
 		env := make(map[*binding]string, len(w.params))
 		var sigTypes, zeroPats, succPats, wrapperParams, wrapperArgs strings.Builder
 		for i, param := range w.params {
+			if inline, ok := inlineRecordInType(param.typ); ok {
+				return lawUnsupported(param.pos, "inline named record type %s in parameter of %s", inline, w.name)
+			}
 			typ := e.leanType(param.typ)
 			if typ == "" {
 				return lawUnsupported(param.pos, "parameter type %s in %s", param.typ, w.name)

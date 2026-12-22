@@ -179,3 +179,27 @@ func typeContainsInlineRecord(typ valueType) bool {
 	}
 	return false
 }
+
+// inlineRecordInType returns the first inline named record type mentioned in
+// typ, recursing through function and generic types.
+func inlineRecordInType(typ valueType) (valueType, bool) {
+	if _, ok := inlineRecordFields(typ); ok {
+		return typ, true
+	}
+	if params, result, ok := functionTypeParts(typ); ok {
+		for _, param := range params {
+			if found, ok := inlineRecordInType(param); ok {
+				return found, true
+			}
+		}
+		return inlineRecordInType(result)
+	}
+	if _, args, ok := typeApplication(typ); ok {
+		for _, arg := range args {
+			if found, ok := inlineRecordInType(arg); ok {
+				return found, true
+			}
+		}
+	}
+	return "", false
+}
