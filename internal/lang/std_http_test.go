@@ -713,7 +713,7 @@ match picked
 			t.Fatalf("gate response = %q, want the default reason-phrase substitution", gateBuf)
 		}
 		deadline := time.Now().Add(3 * time.Second)
-		for !strings.Contains(string(got), "chunk-two") {
+		for !strings.Contains(string(got), "chunk-two") || !strings.Contains(string(got), "0\r\n\r\n") {
 			_ = conn.SetReadDeadline(deadline)
 			n, rerr := conn.Read(buf)
 			got = append(got, buf[:n]...)
@@ -723,9 +723,6 @@ match picked
 		}
 		if !strings.Contains(string(got), "Transfer-Encoding: chunked") {
 			t.Fatalf("streamed response head = %q", got)
-		}
-		if !strings.Contains(string(got), "0\r\n\r\n") {
-			t.Fatalf("terminal chunk missing: %q", got)
 		}
 	})
 }
