@@ -195,6 +195,64 @@ word exp(a: Int, b: Int, r: Int) -> Bool
 	}
 }
 
+// TestExportLeanLawFoldsIntegerLiterals (#346): every integer literal
+// spelling — the 0x/0o/0b prefixes and `_` separators, uppercase prefixes
+// included — reaches the model as the decimal Int the lexer folded it to,
+// in a word body and in a top-level const alike.
+func TestExportLeanLawFoldsIntegerLiterals(t *testing.T) {
+	const src = `const MASK: Int = 0xFF
+
+word literal(n: Int) -> Int
+    if n == 0
+        0xFF
+    elif n == 1
+        0o600
+    elif n == 2
+        0b1010_0101
+    else
+        10_000_000
+
+word req(n: Int) -> Bool
+    true
+
+word exp(n: Int, r: Int) -> Bool
+    r == MASK + 0Xff + 0O17 + 0B101 + 1_000
+`
+	p, err := Compile("literal-law.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := p.ExportLeanLaw(Law{Word: "literal", Requires: "req", Expects: "exp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"def «word:literal» (depth : Nat) (_arg0 : Int) : Laws.Outcome Int :=",
+		"def «word:exp» (depth : Nat) (_arg0 : Int) (_arg1 : Int) : Laws.Outcome Bool :=",
+	} {
+		if !strings.Contains(model, want) {
+			t.Errorf("model missing %q:\n%s", want, model)
+		}
+	}
+	for _, tc := range []struct{ spelled, folded string }{
+		{"0xFF", "(255 : Int)"},
+		{"0Xff", "(255 : Int)"},
+		{"0o600", "(384 : Int)"},
+		{"0O17", "(15 : Int)"},
+		{"0b1010_0101", "(165 : Int)"},
+		{"0B101", "(5 : Int)"},
+		{"10_000_000", "(10000000 : Int)"},
+		{"1_000", "(1000 : Int)"},
+	} {
+		if !strings.Contains(model, tc.folded) {
+			t.Errorf("%s did not fold to %s in the model:\n%s", tc.spelled, tc.folded, model)
+		}
+		if strings.Contains(model, tc.spelled) {
+			t.Errorf("the spelling %s leaked into the model:\n%s", tc.spelled, model)
+		}
+	}
+}
+
 func TestExportLeanLawWaveB(t *testing.T) {
 	const src = `type Bounds = record
     lo: Int

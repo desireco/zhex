@@ -22,7 +22,7 @@ func TestLeanLaws(t *testing.T) {
 	}
 	project := t.TempDir()
 	guide := readLawFixture(t, "../../site/src/content/docs/laws.md")
-	for _, name := range []string{"abs-law.zhex", "count-law.zhex", "counts.zhex", "record-law.zhex", "record-limits.zhex", "record-option-law.zhex", "shift-law.zhex", "AbsProof.lean", "CountProof.lean", "RecordProof.lean", "RecordOptionProof.lean"} {
+	for _, name := range []string{"abs-law.zhex", "count-law.zhex", "counts.zhex", "literal-law.zhex", "record-law.zhex", "record-limits.zhex", "record-option-law.zhex", "shift-law.zhex", "AbsProof.lean", "CountProof.lean", "LiteralProof.lean", "RecordProof.lean", "RecordOptionProof.lean"} {
 		fixture := readLawFixture(t, filepath.Join(library, "examples", name))
 		if strings.HasSuffix(name, ".zhex") && !strings.Contains(guide, "```zhex\n"+fixture+"```") {
 			t.Fatalf("website guide does not show the checked %s example", name)
@@ -58,6 +58,7 @@ func TestLeanLaws(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ name, source, word, requires, expects, proof string }{
+		{"integer literal spellings", "literal-law.zhex", "literal", "literal-requires", "literal-expects", "LiteralProof.lean"},
 		{"nominal record", "record-law.zhex", "record-limits.normalize", "normalize-requires", "normalize-expects", "RecordProof.lean"},
 		{"scalar option", "record-option-law.zhex", "nonnegative", "option-requires", "option-expects", "RecordOptionProof.lean"},
 	} {
@@ -604,6 +605,25 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 		output, log, err = invoke(t, absArgs, "unrestricted.zhex", "AbsProof.lean")
 		if err == nil || output != "" || !strings.Contains(log, "Proof.lean:") {
 			t.Fatalf("changed precondition: %v\n%s\n%s", err, log, output)
+		}
+	})
+	t.Run("changed literal spelling", func(t *testing.T) {
+		// The law pins the Int each spelling folds to: a spelling that folds
+		// to another value, or a decimal expectation naming another value,
+		// breaks the proof the way a changed implementation does.
+		law := readLawFixture(t, filepath.Join(project, "literal-law.zhex"))
+		literalArgs := []string{"-library", library, "-word", "literal", "-requires", "literal-requires", "-expects", "literal-expects"}
+		for _, tc := range []struct{ name, changed string }{
+			{"spelling", strings.Replace(law, "0o600", "0o601", 1)},
+			{"expectation", strings.Replace(law, "answer == 255", "answer == 256", 1)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				writeLawFixture(t, project, "changed-literal.zhex", tc.changed)
+				output, log, err := invoke(t, literalArgs, "changed-literal.zhex", "LiteralProof.lean")
+				if err == nil || output != "" || !strings.Contains(log, "Proof.lean:") {
+					t.Fatalf("changed %s: %v\n%s\n%s", tc.name, err, log, output)
+				}
+			})
 		}
 	})
 	t.Run("invalid proofs", func(t *testing.T) {

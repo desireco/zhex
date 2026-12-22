@@ -76,8 +76,9 @@ func TestLeanProject(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		if err := run([]string{"-project", example, "-library", library}, &stdout, &stderr); err != nil ||
 			!strings.Contains(stdout.String(), `Law "clamp-count": Verified counts.clamp-count`) ||
+			!strings.Contains(stdout.String(), `Law "literal-spellings-fold": Verified literal`) ||
 			!strings.Contains(stdout.String(), `Law "shift-right-floors": rejected as expected`) ||
-			!strings.HasSuffix(stdout.String(), "2 of 2 project laws as expected\n") {
+			!strings.HasSuffix(stdout.String(), "3 of 3 project laws as expected\n") {
 			t.Fatalf("documented manifest: %v\n%s\n%s", err, &stderr, &stdout)
 		}
 	})
