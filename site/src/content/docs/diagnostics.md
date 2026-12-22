@@ -50,7 +50,7 @@ The event vocabulary is:
 | `flow-step` | Word name, the value passed to it, source file and line, and `t`. |
 | `word-return` | Word or built-in name, returned value, source file and line, and `t`. |
 
-Values use the checked type for rendering: integers as digits, booleans as `true` or `false`, strings verbatim, Unit as an empty string, buffers as `buffer(n lines)`, and files as `file("path")`. Module word names are qualified. REPL traces use `"file":"repl"`.
+Values use the checked type for rendering: integers as digits, booleans as `true` or `false`, strings verbatim, Unit as an empty string, buffers as `buffer(n bytes)` (the byte-backed accumulator's length, which never needs a UTF-8 decode), and files as `file("path")`. Module word names are qualified. REPL traces use `"file":"repl"`.
 
 Tracing can be combined with `--report=json`: step events go to standard error before the final report. A trace write failure does not fail a run. Without `--trace`, normal program output is unchanged.
 
@@ -81,10 +81,12 @@ let value = text.to-int("bad") catch problem
 print(value)
 ```
 
-Use `error.detail` for structured fields such as a failed file path and normalized reason (`path`, `reason`), a bad buffer index (`index`, `length`), an array coordinate (`axis`, `index`, `extent`), a wrong array rank (`rank`, `expected_rank`), a bad shape (`axis`, `extent`), an element limit (`limit`), or an out-of-range argument (`index`, `argument-count`). File open reasons are `not-found`, `permission-denied`, or `other`; read reasons are `invalid-utf8`, `closed`, `read-failed`, or `end-of-file`. Missing detail keys return the empty string. `error.new(code, message)` creates a cause-less application error at that call site. `error.wrap(code, message, cause)` converts an existing error to the common `Error` family while preserving its origin and cause. Use `error.cause(problem) try` when a cause is required, or catch `error-no-cause` when it is optional.
+Use `error.detail` for structured fields such as a failed file path and normalized reason (`path`, `reason`), a bad buffer line index (`index`, `line-count`), a bad byte index (`index`, `length`), an array coordinate (`axis`, `index`, `extent`), a wrong array rank (`rank`, `expected_rank`), a bad shape (`axis`, `extent`), an element limit (`limit`), or an out-of-range argument (`index`, `argument-count`). File open reasons are `not-found`, `permission-denied`, or `other`; read reasons are `invalid-utf8`, `closed`, `read-failed`, or `end-of-file`. Missing detail keys return the empty string. `error.new(code, message)` creates a cause-less application error at that call site. `error.wrap(code, message, cause)` converts an existing error to the common `Error` family while preserving its origin and cause. Use `error.cause(problem) try` when a cause is required, or catch `error-no-cause` when it is optional.
 
 `Error` is the common built-in error type — the one error family — not a user-defined record. `cancelled` is a cataloged runtime error in that family: a SIGINT or SIGTERM interrupted a blocking host word (`error.operation` names the word, `read-line` or `duration.sleep`, and the message names it too as `read-line was cancelled` or `duration.sleep was cancelled`). Handle it with `catch`; an unhandled cancellation prints its diagnostic and exits `1`. See [console input](console.html#interrupt-a-blocked-read) for the multi-turn and force-exit rules.
 
 ## Handled and unhandled failures
+
+A buffer that accumulated bytes which are not valid UTF-8 fails the text words with `buffer-utf8` — inside the `Result` for `buffer.line`, `buffer.set-line`, and `buffer.to-text`, and as a runtime diagnostic for the plain `buffer.line-count` — while `buffer.to-bytes` and `buffer.to-text-lossy` still succeed (see [buffers](buffers.html)); growing a buffer past 64 MiB fails `bytes-limit` without changing it.
 
 A failure that escapes the program prints its diagnostic and exits nonzero. A failure the program handled in a `catch` body is the application's to log — `console.err` writes one line to standard error without ending the run, and `error.wrap(code, message, problem)` builds a fresh error that preserves the cause when a handled failure needs re-raising with context.

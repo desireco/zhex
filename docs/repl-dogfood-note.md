@@ -90,8 +90,10 @@ use math                 every direct use, in adoption order
 <type source slices>     session-declared types, adoption order
 <word source slices>     own words, adoption order, current bodies
 let b: Buffer = buffer.new()      bindings, sorted by name, always
-buffer.add-line(b, "one")         annotated, let/var kept; buffers add
-let grid: Array<Int> = array.new([2, 2], 0) try   one line per; arrays
+buffer.add-line(b, "one")         annotated, let/var kept; a text buffer
+                                  rebuilds one add-line per \n segment and a
+                                  binary one chunked buffer.append-bytes
+let grid: Array<Int> = array.new([2, 2], 0) try   over bytes.from-list; arrays
 grid[0, 1] = 5                   rebuild with fill + indexed writes
 var count: Int = 4
 error.set-reporter(report)       when a reporter is installed

@@ -211,3 +211,25 @@ print(sum)
 | `sum = sum + i % 97 + i / 7` | 604 ns | **31.9 ns** | 1,114 ns | **469 ns** |
 
 Division and remainder fall from 43× an addition pass to about 6× compiled (near a multiplication pass) and from 5.3× to 1.7× interpreted. `internal/zhexrt/int_test.go` pins `DivMod` against a `math/big` oracle over the limb edges, powers of two, and 3,000,000 seeded random 128-bit pairs, plus a zero-allocation pin for the 64-bit divisor path.
+
+
+## Byte-backed Buffer accumulation (#342)
+
+Measured on 2026-12-21 on the #278 machine (Intel Xeon W-2140B, go1.27.5 linux/amd64, node v26.13.1, wasmtime 50.0.0), one warm-up run and five measured runs, median wall time in seconds including process start. The program appends one constant 8-byte text through `buffer.append` and one 16-byte `Bytes` through `buffer.append-bytes` per loop pass, so the buffer never gains a newline, then reads `byte-length`, `line-count`, `to-text try`, and `to-bytes` once. Doubling growth copies once per reallocation, so each further 100,000 chunk pairs cost the same as the previous ones — linear in the byte count, where a copy per append would have been quadratic:
+
+```zhex
+let b = buffer.new()
+let chunk = bytes.from-utf8("0123456789abcdef")
+for i in range(0, 100000)
+    buffer.append(b, "chunk-0-")
+    buffer.append-bytes(b, chunk)
+print(buffer.byte-length(b))
+```
+
+| chunk pairs | bytes | interpreted (`zhex run`) | wasm (node) | wasm (wasmtime, WASI) | native |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 240,000 | 0.105 | 0.069 | — | 0.003 |
+| 100,000 | 2,400,000 | 0.214 | 0.109 | 0.105 | 0.015 |
+| 200,000 | 4,800,000 | 0.325 | 0.158 | — | 0.030 |
+
+The interpreter's in-process `zhex bench` on the 100,000-row program reports a 257 ms median (109 ms min), 9.3 MB peak heap, and `buffer.append-bytes` as the top word (100,000 calls); the Go side appends through `zhexrt.Buffer`'s `[]byte` doubling, the wasm side through the M8 `$zhex_buffer_reserve` doubling of a packed `i8` array. `TestBufferLinearScalingAppendAndAppendBytes`, `TestNativeBufferLinearScaling`, `buffer-grow.zhex`, and the M8 prelude suite pin the shape (a bounded time for 100,000 appends that a per-append copy could not meet).

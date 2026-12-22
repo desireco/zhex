@@ -176,7 +176,7 @@ byte-match.
   read by the compiled `error.detail`; every other err value keeps null details,
   and the file family's `path`/`reason` details stay envelope-only per M4 §4's
   precedent until a fixture needs them.)
-- **`buffer.*`** (pure runtime, no imports): `$zhex_buffer {lines: (mut (ref null
+- **`buffer.*`** (pure runtime, no imports; superseded 2026-12-21 by #342 — the user Buffer is now the byte-backed M8 `$zhex_buffer {data, len, empty-line}` in `watprelude_m8.go`, and the line-based suite below was removed; the type this section describes survives as the JSON runtime's `$zhex_refvec {items, len}` with `$zhex_refvec_new`/`$zhex_refvec_push`): `$zhex_buffer {lines: (mut (ref null
   $zhex_arr_str))}`. `new` empty; `add-line` appends (no limit — Surprises 10); `line-count` =
   length; `line(i)` / `set-line(i, text)` are bounds-checked Results (BufferError = 4) with
   `buffer index <i> is outside 0..<n-1>` (rendered with `$zhex_int_to_string`; empty buffer
