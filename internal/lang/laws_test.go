@@ -617,3 +617,40 @@ word expects(n: Int, result: Int) -> Bool
 		})
 	}
 }
+
+// The #335 byte reads are host effects over File and Bytes, outside the
+// Laws model, so no law can reach them: the exporter refuses every program
+// that touches one of the four words with a positioned laws diagnostic and
+// exports nothing — by call name where the surrounding types are modeled
+// (file.read-lossy), and by the unmodeled Bytes or File type otherwise.
+func TestExportLeanLawRejectsFileBytesReads(t *testing.T) {
+	const predicates = `word requires() -> Bool
+    true
+
+word expects(result: Option<Int>) -> Bool
+    true
+
+word requires-file(f: File) -> Bool
+    true
+
+word expects-file(f: File, result: Option<Int>) -> Bool
+    true
+`
+	for _, tc := range []struct{ name, target, requires, expects, want string }{
+		{"read-bytes", "word target() -> Int\n    let b = file.read-bytes(\"p\") try\n    0\n", "requires", "expects", "laws: expression type Bytes"},
+		{"read-lossy", "word target() -> Int\n    text.length(file.read-lossy(\"p\") try)\n", "requires", "expects", "laws: call to file.read-lossy"},
+		{"open-bytes", "word target() -> Int\n    let f = file.open-bytes(\"p\") try\n    0\n", "requires", "expects", "laws: expression type File"},
+		{"read-chunk", "word target(f: File) -> Int\n    let c = file.read-chunk(f) try\n    0\n", "requires-file", "expects-file", "laws: parameter type File in target"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", predicates+tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: tc.requires, Expects: tc.expects})
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "law.zhex:1") {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+		})
+	}
+}

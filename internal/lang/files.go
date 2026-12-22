@@ -13,13 +13,41 @@ import (
 	"zhex/internal/zhexrt"
 )
 
-// openFile opens path for reading, reporting failures as file-open.
+// fileMode is a File handle's read mode. A handle is opened in exactly one
+// mode and the two never mix on it: line mode (file.open, file.stream)
+// reads chomped UTF-8 lines through a bufio reader, byte mode
+// (file.open-bytes) reads raw chunks straight from the handle.
+type fileMode uint8
+
+const (
+	fileModeLine fileMode = iota // the zero value: the existing openers
+	fileModeBytes
+)
+
+// openFile opens path for reading in line mode, reporting failures as
+// file-open.
 func openFile(pos position, path string) (*fileValue, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fileOpenError(pos, path, err)
 	}
-	return &fileValue{path: path, handle: f, reader: bufio.NewReader(f)}, nil
+	return &fileValue{path: path, handle: f, reader: bufio.NewReader(f), mode: fileModeLine}, nil
+}
+
+// openBytesFile opens path for reading in byte mode — the handle
+// file.read-chunk reads — with openFile's file-open failures.
+func openBytesFile(pos position, path string) (*fileValue, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fileOpenError(pos, path, err)
+	}
+	return &fileValue{path: path, handle: f, mode: fileModeBytes}, nil
+}
+
+// fileReadError is a file-read failure carrying the path and the read-side
+// reason taxonomy.
+func fileReadError(pos position, path, reason, format string, args ...any) error {
+	return fileReason(errorAt(pos, CodeFileRead, format, args...), path, reason)
 }
 
 func fileOpenError(pos position, path string, cause error) error {
@@ -290,11 +318,57 @@ func readFile(pos position, path string) (string, error) {
 	return string(content), nil
 }
 
+// readLossyFile is file.read-lossy: the whole file as text with every
+// invalid UTF-8 sequence replaced by U+FFFD under #350's pinned
+// maximal-subpart rule (zhexrt.UTF8DecodeLossy). It never fails
+// file-utf8; a path that cannot be read fails file-open exactly like
+// readFile.
+func readLossyFile(pos position, path string) (string, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", fileOpenError(pos, path, err)
+	}
+	return zhexrt.UTF8DecodeLossy(content), nil
+}
+
+// readBytesFile is file.read-bytes: the whole file as one immutable Bytes
+// value with no UTF-8 validation, holding at most maxBytes. The read goes
+// through io.LimitReader(handle, max+1) and never through Stat().Size(),
+// so pipes, FIFOs, and procfs files that report a zero size stay bounded.
+// maxBytes is valid in 0..zhexrt.MaxBytes (invalid-argument, checked
+// before the path is opened); a directory opens but fails read-failed on
+// the read, and a file over the bound fails too-large with no partial
+// Bytes. The same body as zhexrt.FileReadBytes.
+func readBytesFile(pos position, path string, maxBytes i128) value {
+	if maxBytes.Negative() || !maxBytes.Fits64() || maxBytes.AsInt64() > zhexrt.MaxBytes {
+		return value{result: &inputResult{err: fileReadError(pos, path, "invalid-argument", "max-bytes must be between 0 and %d, found %s", zhexrt.MaxBytes, zhexrt.Str(maxBytes))}}
+	}
+	limit := maxBytes.AsInt64()
+	f, err := os.Open(path)
+	if err != nil {
+		return value{result: &inputResult{err: fileOpenError(pos, path, err)}}
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return value{result: &inputResult{err: fileReadError(pos, path, "read-failed", "reading %q failed: %v", path, err)}}
+	}
+	if int64(len(data)) > limit {
+		return value{result: &inputResult{err: fileReadError(pos, path, "too-large", "file %q exceeds %d bytes", path, limit)}}
+	}
+	return value{result: &inputResult{value: value{data: data}}}
+}
+
 // nextLine returns the next chomped, UTF-8-validated line; ok is false at
-// end of file, which the for-in loop treats as normal exhaustion.
+// end of file, which the for-in loop treats as normal exhaustion. A closed
+// handle fails closed and a byte-mode handle fails wrong-mode, closed
+// first.
 func (f *fileValue) nextLine(pos position) (line string, ok bool, err error) {
 	if f.closed {
-		return "", false, fileReason(errorAt(pos, CodeFileRead, "file %q is closed", f.path), f.path, "closed")
+		return "", false, fileReadError(pos, f.path, "closed", "file %q is closed", f.path)
+	}
+	if f.mode != fileModeLine {
+		return "", false, fileReadError(pos, f.path, "wrong-mode", "file %q is not open in line mode", f.path)
 	}
 	raw, rerr := f.reader.ReadString('\n')
 	if rerr != nil && rerr != io.EOF {
@@ -308,6 +382,66 @@ func (f *fileValue) nextLine(pos position) (line string, ok bool, err error) {
 		return "", false, fileReason(errorAt(pos, CodeFileUTF8, "file %q is not valid UTF-8", f.path), f.path, "invalid-utf8")
 	}
 	return line, true, nil
+}
+
+// readChunk is file.read-chunk on a byte-mode handle: Option.Some with the
+// next available bytes (1..maxBytes, possibly fewer — a single Read into a
+// max-sized buffer, never waiting to fill one) or Option.None at end of
+// file, which then stays sticky on the handle. maxBytes is valid in
+// 1..zhexrt.MaxReadChunkBytes and checked first; then closed wins over
+// wrong-mode (a line-mode handle). The same body as zhexrt.FileReadChunk,
+// so the native target agrees byte for byte.
+func (f *fileValue) readChunk(pos position, maxBytes i128) value {
+	if maxBytes.Negative() || !maxBytes.Fits64() || maxBytes.IsZero() || maxBytes.AsInt64() > zhexrt.MaxReadChunkBytes {
+		return value{result: &inputResult{err: fileReadError(pos, f.path, "invalid-argument", "max-bytes must be between 1 and %d, found %s", zhexrt.MaxReadChunkBytes, zhexrt.Str(maxBytes))}}
+	}
+	if f.closed {
+		return value{result: &inputResult{err: fileReadError(pos, f.path, "closed", "file %q is closed", f.path)}}
+	}
+	if f.mode != fileModeBytes {
+		return value{result: &inputResult{err: fileReadError(pos, f.path, "wrong-mode", "file %q is not open in byte mode", f.path)}}
+	}
+	if f.readErr != nil {
+		return value{result: &inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, f.readErr)}}
+	}
+	if f.eof {
+		return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
+	}
+	buf := make([]byte, int(maxBytes.AsInt64()))
+	for attempts := 0; ; attempts++ {
+		n, rerr := f.handle.Read(buf)
+		if n > 0 {
+			switch {
+			case rerr == io.EOF:
+				f.eof = true
+			case rerr != nil:
+				f.readErr = rerr // the bytes go out now; the error reports next call
+			}
+			// A full buffer is the Bytes value itself; a short one is
+			// copied to its exact size so a small final chunk never
+			// retains the whole buffer.
+			if n < len(buf) {
+				chunk := make([]byte, n)
+				copy(chunk, buf[:n])
+				buf = chunk
+			}
+			return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{data: buf[:n]}}}}}}
+		}
+		if rerr == io.EOF {
+			f.eof = true
+			return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
+		}
+		if rerr != nil {
+			f.readErr = rerr
+			return value{result: &inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, rerr)}}
+		}
+		// No bytes and no error: the handle made no progress. Retry a
+		// bounded number of times, then report it as the failure it is.
+		if attempts >= 100 {
+			f.readErr = io.ErrNoProgress
+			return value{result: &inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, io.ErrNoProgress)}}
+		}
+	}
 }
 
 // readLine reads one line as a Result; end of file fails inside the Result.

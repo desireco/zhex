@@ -898,14 +898,30 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: err}}, nil
 		}
 		return value{result: &inputResult{value: value{text: text}}}, nil
+	case "file.read-bytes":
+		return readBytesFile(x.pos, args[0].text, args[1].number), nil
+	case "file.read-lossy":
+		text, err := readLossyFile(x.pos, args[0].text)
+		if err != nil {
+			return value{result: &inputResult{err: err}}, nil
+		}
+		return value{result: &inputResult{value: value{text: text}}}, nil
 	case "file.open":
 		f, err := openFile(x.pos, args[0].text)
 		if err != nil {
 			return value{result: &inputResult{err: err}}, nil
 		}
 		return value{result: &inputResult{value: value{file: f}}}, nil
+	case "file.open-bytes":
+		f, err := openBytesFile(x.pos, args[0].text)
+		if err != nil {
+			return value{result: &inputResult{err: err}}, nil
+		}
+		return value{result: &inputResult{value: value{file: f}}}, nil
 	case "file.read-line":
 		return args[0].file.readLine(x.pos), nil
+	case "file.read-chunk":
+		return args[0].file.readChunk(x.pos, args[1].number), nil
 	case "file.close":
 		args[0].file.close()
 		return value{}, nil

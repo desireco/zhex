@@ -585,7 +585,7 @@ func TestFileOpsDefaultsAndPartials(t *testing.T) {
 // checked minimum and maximum, and both must match the eval-time table. A
 // drift would otherwise append defaults from a negative index and panic.
 func TestBuiltinTrailingDefaultArity(t *testing.T) {
-	for _, word := range []string{"file.write", "file.make-folder", "file.delete-folder", "file.move"} {
+	for _, word := range []string{"file.write", "file.make-folder", "file.delete-folder", "file.move", "file.read-bytes", "file.read-chunk"} {
 		d := builtinTrailingDefaults[word]
 		if len(d.values) == 0 {
 			t.Fatalf("%s: trailing-default entry carries no values", word)

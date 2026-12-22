@@ -67,12 +67,17 @@ type recordValue struct {
 type bufferValue struct{ zhexrt.Buffer }
 
 // fileValue keeps the handle so close can release it; closed makes close
-// idempotent and read-after-close a file-read failure.
+// idempotent and read-after-close a file-read failure. mode is the
+// handle's read mode (fileModeLine or fileModeBytes, see files.go); eof and
+// readErr are byte mode's sticky end-of-file and recorded read failure.
 type fileValue struct {
-	path   string
-	handle *os.File
-	reader *bufio.Reader
-	closed bool
+	path    string
+	handle  *os.File
+	reader  *bufio.Reader
+	closed  bool
+	mode    fileMode
+	eof     bool
+	readErr error
 }
 
 // lockValue keeps the handle so unlock can release it; closed makes unlock
@@ -1158,9 +1163,9 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 				case "console.arg":
 					d.details["index"] = zhexrt.Str(args[0].number)
 					d.details["argument-count"] = strconv.Itoa(len(r.args))
-				case "file.read", "file.open":
+				case "file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes":
 					d.details["path"] = args[0].text
-				case "file.read-line":
+				case "file.read-line", "file.read-chunk":
 					d.details["path"] = args[0].file.path
 				}
 			}
