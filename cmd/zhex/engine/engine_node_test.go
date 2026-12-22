@@ -552,8 +552,11 @@ func TestEngineBoundaryWords(t *testing.T) {
 		// file.unlock cannot be reached at runtime here: file.lock fences
 		// first, so no Lock value can exist in this build — the word stays
 		// in engineBoundaryWords with the other #340 fences.
-		"console.arg": `let v = console.arg(0) try`,
-		"env.load":    `let v = env.load("x") try`,
+		"console.arg":   `let v = console.arg(0) try`,
+		"env.load":      `let v = env.load("x") try`,
+		"env.all":       `let v = env.all()`,
+		"proc.open-url": `let v = proc.open-url("https://example.com") try`,
+		"proc.run":      "let m: Map<String, String> = {}\nlet v = proc.run([\"true\"], \".\", 1000, \"\", 1000, false, true, m) try",
 		// #334: a blocking timer would stall the synchronous worker, and no
 		// OS signal can interrupt it here
 		"duration.sleep": `let v = duration.sleep(duration.new(0)) try`,
@@ -576,6 +579,21 @@ func TestEngineBoundaryWords(t *testing.T) {
 		output, _, exit := run(t, "let t = file.read(\"x\") catch \"none\"\nprint(t)\n", "")
 		if output != "none\n" || exit != 0 {
 			t.Fatalf("catch run gave output %q exit %d", output, exit)
+		}
+	})
+	t.Run("env.all is a hard diagnostic", func(t *testing.T) {
+		output, report, exit := run(t, "let m = env.all()\nprint(map.length(m))\n", "")
+		if output != "" || exit != 1 {
+			t.Fatalf("env.all gave output %q exit %d, want a failed run", output, exit)
+		}
+		if code := reportCode(t, report); code != "not-available-in-build" {
+			t.Fatalf("report code = %q, want not-available-in-build", code)
+		}
+	})
+	t.Run("proc.open-url fence is catchable", func(t *testing.T) {
+		output, _, exit := run(t, "let u = proc.open-url(\"https://example.com\") catch problem\n    print(\"fenced:\" + error.code(problem))\n", "")
+		if output != "fenced:not-available-in-build\n" || exit != 0 {
+			t.Fatalf("caught proc.open-url fence gave output %q exit %d", output, exit)
 		}
 	})
 	t.Run("lexical path words work", func(t *testing.T) {

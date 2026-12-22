@@ -76,7 +76,7 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 			return []string{"Error"}
 		case "buffer.line", "buffer.set-line", "buffer.to-text":
 			return []string{"Error"}
-		case "list.append", "list.insert", "list.concat", "list.append-all", "list.remove-at", "list.first", "list.last", "array.new", "array.resize", "bytes.from-list", "bytes.to-utf8", "bytes.at", "bytes.concat", "encoding.base64-decode", "encoding.base64url-decode", "encoding.hex-decode", "encoding.url-decode", "encoding.form-decode", "random.secure-bytes", "random.secure-int", "random.uuid", "error.cause", "json.decode", "json.encode", "json.parse", "xml.decode", "date.parse", "time.parse", "duration.parse", "instant.parse", "timezone.load", "env.load", "terminal.enter-raw", "terminal.read-key", "terminal.size":
+		case "list.append", "list.insert", "list.concat", "list.append-all", "list.remove-at", "list.first", "list.last", "array.new", "array.resize", "bytes.from-list", "bytes.to-utf8", "bytes.at", "bytes.concat", "encoding.base64-decode", "encoding.base64url-decode", "encoding.hex-decode", "encoding.url-decode", "encoding.form-decode", "random.secure-bytes", "random.secure-int", "random.uuid", "error.cause", "json.decode", "json.encode", "json.parse", "xml.decode", "date.parse", "time.parse", "duration.parse", "instant.parse", "timezone.load", "env.load", "terminal.enter-raw", "terminal.read-key", "terminal.size", "proc.run", "proc.open-url":
 			return []string{"Error"}
 		}
 		if w, _ := c.resolveWord(x.text); w != nil {

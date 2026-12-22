@@ -94,6 +94,9 @@ func TestEngineBoundaryPlainWordsReturnDiagnostic(t *testing.T) {
 		{"size", &expression{kind: "call", text: "terminal.size", typ: terminalSizeResultType}, false},
 		{"read-key", &expression{kind: "call", text: "terminal.read-key", typ: terminalReadKeyResultType}, false},
 		{"file.read still Results", &expression{kind: "call", text: "file.read", typ: stringFileResultType}, false},
+		{"env.all is a plain Map", &expression{kind: "call", text: "env.all", typ: valueType("Map<String, String>")}, true},
+		{"proc.run still Results", &expression{kind: "call", text: "proc.run", typ: valueType("Result<Json, Error>")}, false},
+		{"proc.open-url still Results", &expression{kind: "call", text: "proc.open-url", typ: valueTypeResultUnitError}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fence := errorAt(position{file: "playground", line: 1, column: 1}, CodeNotAvailableInBuild, "%s is not available in this build", tc.x.text)

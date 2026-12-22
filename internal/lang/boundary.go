@@ -2,15 +2,15 @@ package lang
 
 // engineBoundaryWords names the host words the browser engine build cannot
 // honor: every filesystem word, console.arg, env.load (itself a file read),
-// engineBoundaryWords names the host words the browser engine build cannot
-// honor: every filesystem word, console.arg, env.load (itself a file read),
-// duration.sleep (#334 — Go's timer would block the synchronous worker and
-// the browser has no OS signals to interrupt it), and the terminal.*
-// vocabulary (#338 — a browser tab owns no tty). The pure lexical path
-// words (file.join, file.base, file.extension, file.directory-of), read-line
-// against the supplied stdin, console.write and console.err-write against
-// the engine's output streams, console.args-count (always 0), env.get
-// (always Option.None), and the pure duration words keep working there.
+// env.all (no process environment snapshot), the process seam (#333 —
+// proc.run and proc.open-url), duration.sleep (#334 — Go's timer would
+// block the synchronous worker and the browser has no OS signals to
+// interrupt it), and the terminal.* vocabulary (#338 — a browser tab owns
+// no tty). The pure lexical path words (file.join, file.base,
+// file.extension, file.directory-of), read-line against the supplied stdin,
+// console.write and console.err-write against the engine's output streams,
+// console.args-count (always 0), env.get (always Option.None), and the pure
+// duration words keep working there.
 // Only the js build consults this set — boundary_js.go wires it,
 // boundary_other.go keeps every other build unfenced.
 var engineBoundaryWords = map[string]bool{
@@ -34,6 +34,9 @@ var engineBoundaryWords = map[string]bool{
 	"file.unlock":              true,
 	"console.arg":              true,
 	"env.load":                 true,
+	"env.all":                  true,
+	"proc.run":                 true,
+	"proc.open-url":            true,
 	"duration.sleep":           true,
 	"terminal.stdin-is-tty":    true,
 	"terminal.stdout-is-tty":   true,

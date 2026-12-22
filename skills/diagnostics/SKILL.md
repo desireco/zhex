@@ -142,7 +142,7 @@ Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
 
 A blocking host operation was interrupted by SIGINT or SIGTERM.
 
-Fix: The `operation` names the interrupted word — `read-line`, `duration.sleep`, and a blocking `file.lock` — and the message names it too: `read-line was cancelled`, `duration.sleep was cancelled`, `file.lock was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when `duration.sleep` is called fails it at once, even for a zero or negative duration. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error (`duration.sleep` is fenced there). Local `file.*` reads and writes are not interruptible in v1.
+Fix: The `operation` names the interrupted word — `read-line`, `duration.sleep`, `proc.run`, and a blocking `file.lock` — and the message names it too: `read-line was cancelled`, `duration.sleep was cancelled`, `proc.run was cancelled`, `file.lock was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when `duration.sleep` or `proc.run` is called fails it at once, even for a zero or negative duration or before any child is launched. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. A cancelled `proc.run` kills the whole process group before returning the error. Compiled browser and WASI builds have no OS signal handling and never raise this error (`duration.sleep` and `proc.run` are fenced there). Local `file.*` reads and writes and `proc.open-url` are not interruptible in v1.
 
 Learn: https://desireco.github.io/zhex/errors.html#cancelled
 
@@ -722,7 +722,7 @@ Learn: https://desireco.github.io/zhex/errors.html#nesting-limit
 
 The build that ran the program does not provide this construct.
 
-Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation), and compiled WebAssembly (browser and WASI) does not carry the `encoding.*`, `hash.*`, and `random.*` words; the browser engine build has no filesystem, console arguments, terminal access, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation), and compiled WebAssembly (browser and WASI) does not carry the `encoding.*`, `hash.*`, and `random.*` words, nor the process and environment snapshot words `proc.run`, `proc.open-url`, and `env.all`; the browser engine build has no filesystem, console arguments, terminal access, process launching, full environment snapshot, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `env.all`, `proc.run`, `proc.open-url`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
 
 Learn: https://desireco.github.io/zhex/errors.html#not-available-in-build
 
@@ -765,6 +765,22 @@ A word, record, or inline named record field type beginning with an underscore i
 Fix: Public declarations cannot expose a private record type, including inside inline named record fields. Make the declaration private or use a public type.
 
 Learn: https://desireco.github.io/zhex/errors.html#private-use
+
+## process-open-url
+
+`proc.open-url` rejected the URL or could not launch the platform opener.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `invalid-argument` (the URL contains a control character, or is not an `http://` or `https://` URL with a non-empty host — `file://`, flag-like arguments, and bare paths are all rejected), `launch` (the platform opener could not be started or exited nonzero), or `other` (the platform has no opener). The message never echoes control characters back. When the opener is unavailable, print the URL for manual opening; handle the Result with `try` or `catch`.
+
+Learn: https://desireco.github.io/zhex/errors.html#process-open-url
+
+## process-run
+
+`proc.run` could not validate its arguments, use the working directory, launch the executable, or capture output.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `invalid-argument` (an empty `argv` or empty `argv[0]`, a NUL byte in an argv element, a non-positive or out-of-range `timeout-ms`, a negative `max-bytes`, or an invalid `env` key or value), `workdir` (the working directory is missing or not a folder — `proc.run` never creates it), `launch` (the executable could not be started), `capture` (a capture file could not be created or read), or `other` (an unexpected wait or setup failure). A nonzero exit is data, not this error: `proc.run` returns `Ok` with `exit-code` set, so check `exit-code` instead of catching. Fix the arguments or the path, or handle the Result with `try` or `catch`.
+
+Learn: https://desireco.github.io/zhex/errors.html#process-run
 
 ## random-error
 
@@ -1026,7 +1042,7 @@ Learn: https://desireco.github.io/zhex/errors.html#use-missing
 
 ## use-reserved
 
-A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, `terminal`, or `proc`.
 
 Fix: Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 

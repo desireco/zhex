@@ -8,8 +8,8 @@ import (
 )
 
 // engineBoundaryWords is pinned exactly: the browser engine build fences the
-// engineBoundaryWords is pinned exactly: the browser engine build fences the
-// filesystem words, console.arg, env.load (itself a file read),
+// filesystem words, console.arg, env.load (itself a file read), env.all,
+// the process seam proc.run and proc.open-url (#333),
 // duration.sleep (#334: a blocking timer would stall the synchronous worker
 // and there are no OS signals to interrupt it), and the terminal.*
 // vocabulary (#338: a browser tab owns no tty), and nothing else. The pure
@@ -18,7 +18,7 @@ import (
 // console.err-write against the engine's output streams, console.args-count
 // (always 0), env.get (always Option.None), and the pure duration words keep
 // working there, so a fence on any of them would break working programs.
-const wantBoundaryWords = "console.arg duration.sleep env.load file.delete file.delete-folder file.exists file.free-space file.list file.lock file.make-folder file.make-folder-private file.move file.open file.read file.set-mode file.size file.sync file.unlock file.write file.write-bytes file.write-private terminal.enter-raw terminal.leave-raw terminal.read-key terminal.size terminal.stderr-is-tty terminal.stdin-is-tty terminal.stdout-is-tty"
+const wantBoundaryWords = "console.arg duration.sleep env.all env.load file.delete file.delete-folder file.exists file.free-space file.list file.lock file.make-folder file.make-folder-private file.move file.open file.read file.set-mode file.size file.sync file.unlock file.write file.write-bytes file.write-private proc.open-url proc.run terminal.enter-raw terminal.leave-raw terminal.read-key terminal.size terminal.stderr-is-tty terminal.stdin-is-tty terminal.stdout-is-tty"
 
 func TestEngineBoundaryWordsPinned(t *testing.T) {
 	names := make([]string, 0, len(engineBoundaryWords))

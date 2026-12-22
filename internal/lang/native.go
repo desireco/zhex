@@ -2985,6 +2985,15 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "env.load":
 		need(1)
 		return fmt.Sprintf("zhexrt.EnvLoad(%s, %s)", pos, args[0])
+	case "env.all":
+		return "zhexrt.EnvAll()"
+	case "proc.open-url":
+		need(1)
+		return fmt.Sprintf("zhexrt.ProcOpenURL(%s, %s)", pos, args[0])
+	case "proc.run":
+		need(8)
+		return fmt.Sprintf("zhexrt.ProcRunActive(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+			pos, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
 
 	// error words
 	case "error.new":
