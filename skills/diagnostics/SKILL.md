@@ -734,6 +734,14 @@ Fix: The message names only the host and port the caller supplied; the failure l
 
 Learn: https://desireco.github.io/zhex/errors.html#net-listen
 
+## net-read
+
+A streaming body read over a `NetStream` failed: `net.read-line` or `net.read-chunk`.
+
+Fix: The `operation` names the reader and the `reason` detail names which case, read it with `error.detail`: `invalid-argument` (`max-bytes` must be positive for `net.read-line` and within `1..16777216` for `net.read-chunk`, and `timeout-ms` must be a positive number of milliseconds within the supported range), `timeout` (the stall watchdog elapsed with no bytes — the idle clock resets on every byte — leaving the stream open with the buffered partial bytes intact for a retry), `too-large` (`net.read-line`'s line exceeded `max-bytes`; the failure is sticky for the stream, whose line channel cannot recover — close it), `used` (the stream was already read as lines or as chunks; the reader kind locks on the first read attempt, and switching fails), `closed` (the stream was closed by `net.close` or `net.close-response`, aborting any pending read), or `other` (the body's transport failed mid-stream; the failure is sticky). Messages name the operation, the rejected argument number, and fixed reason text — never a URL, header, or body byte. `Option.None` is end of file and it is sticky. Cancellation ends a blocked read with the `cancelled` error instead (operation `net.read-line` or `net.read-chunk`), leaving the stream open.
+
+Learn: https://desireco.github.io/zhex/errors.html#net-read
+
 ## net-request
 
 An HTTP client operation failed: `net.fetch`.

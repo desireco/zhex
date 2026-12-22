@@ -88,6 +88,7 @@ var hostWords = []string{
 	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
 	"net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
+	"net.read-line", "net.read-chunk", "net.used", "net.close",
 	"env.get", "env.load", "env.all",
 	"proc.run", "proc.open-url",
 	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
@@ -130,7 +131,10 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	// wait-forever zero.
 	"proc.read-line": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
 	"proc.wait":      {arity: 2, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
-}
+	// #332: the streaming readers' stall-watchdog timeout and size caps,
+	// each word in its own settled parameter order.
+	"net.read-line":  {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
+	"net.read-chunk": {arity: 3, values: []value{{number: zhexrt.I64(65536)}, {number: zhexrt.I64(300000)}}, kind: intType}}
 
 type builtinDefault struct {
 	arity  int
@@ -3343,6 +3347,18 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			result = netStreamType
 		case "net.close-response":
 			params = []valueType{netResponseType}
+			result = unitType
+		case "net.read-line":
+			params = []valueType{netStreamType, intType, intType}
+			result = terminalReadKeyResultType
+		case "net.read-chunk":
+			params = []valueType{netStreamType, intType, intType}
+			result = optionBytesFileResultType
+		case "net.used":
+			params = []valueType{netStreamType}
+			result = boolType
+		case "net.close":
+			params = []valueType{netStreamType}
 			result = unitType
 		case "console.arg":
 			params = []valueType{intType}

@@ -50,14 +50,49 @@ type NetResponse struct {
 	closeOnce  sync.Once
 }
 
-// NetStream is the shared body-only resource: the response's body reader and
-// a closed flag. net.response-stream returns the one handle a response owns,
-// so repeated calls share read position; net.close-response closes it.
+// NetStream is the shared body-only resource: the response's body reader,
+// a closed flag, and the #332 streaming state — the lazily started pump
+// goroutine, the locked reader kind, the pending raw bytes, and the sticky
+// end-of-file, transport-error, and over-cap flags. net.response-stream
+// returns the one handle a response owns, so repeated calls share read
+// position; net.close and net.close-response close it.
 type NetStream struct {
 	mu     sync.Mutex
 	body   io.ReadCloser
 	closed bool
+
+	readMu   sync.Mutex    // serializes streaming read attempts; close skips it
+	kind     netStreamKind // locked on the first read attempt
+	used     bool          // true once data was consumed or EOF reached
+	started  bool          // the lazy pump goroutine exists
+	overCap  bool          // a line exceeded the cap; line reads stay failing
+	eof      bool          // the pump reached end of body
+	pumpErr  error         // the pump hit a transport error (sticky)
+	buf      []byte        // pending raw bytes (partial line, chunk remainder)
+	chunks   chan netPumpEvent
+	closedCh chan struct{}
 }
+
+// netStreamKind is the reader family locked by the first read attempt:
+// lines or chunks; switching fails net-read reason=used.
+type netStreamKind int8
+
+const (
+	netKindNone netStreamKind = iota
+	netKindLine
+	netKindChunk
+)
+
+// netPumpEvent is one pump step: a block of body bytes, or the terminal
+// event carrying the transport error (io.EOF ends the body).
+type netPumpEvent struct {
+	data []byte
+	err  error
+}
+
+// errNetStreamClosed is processEvent's sentinel for a stream closed under an
+// in-flight attempt; the callers translate it to the closed failure.
+var errNetStreamClosed = errors.New("net stream closed")
 
 // NetStreamClosed reports whether the stream has been closed.
 func NetStreamClosed(s *NetStream) bool {
@@ -66,7 +101,8 @@ func NetStreamClosed(s *NetStream) bool {
 	return s.closed
 }
 
-// Close closes the underlying body once and marks the stream closed.
+// Close closes the underlying body once, marks the stream closed, and wakes
+// the pump goroutine and any pending read.
 func (s *NetStream) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,6 +112,9 @@ func (s *NetStream) Close() {
 	s.closed = true
 	if s.body != nil {
 		_ = s.body.Close()
+	}
+	if s.closedCh != nil {
+		close(s.closedCh)
 	}
 }
 
@@ -357,7 +396,7 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 		cancelCtx()
 		return CancelledResult[*NetResponse](pos, "net.fetch")
 	}
-	stream := &NetStream{body: resp.Body}
+	stream := &NetStream{body: resp.Body, closedCh: make(chan struct{})}
 	return Ok(&NetResponse{
 		status:     resp.StatusCode,
 		statusText: netStatusText(resp.Status),
@@ -535,4 +574,451 @@ func NetStreamSummary(s *NetStream) string {
 		return "net-stream(closed)"
 	}
 	return "net-stream(open)"
+}
+
+// ------------------------------------------------------------ body reads
+// The #332 streaming body readers: net.read-line, net.read-chunk,
+// net.used, and net.close. The lazy pump goroutine starts on the first read
+// attempt and reads the body in blocks; the stall watchdog (any byte resets
+// the clock), the sticky EOF, the reader-kind lock, and the cancellation
+// wake live in the attempt loop below.
+
+const (
+	// DefaultNetReadTimeoutMS is the streaming readers' stall-watchdog
+	// default: five minutes with no bytes.
+	DefaultNetReadTimeoutMS int64 = 300_000
+	// DefaultNetReadLineBytes is net.read-line's default line cap: 1 MiB.
+	DefaultNetReadLineBytes int64 = 1_048_576
+	// DefaultNetReadChunkBytes is net.read-chunk's default chunk: 64 KiB.
+	DefaultNetReadChunkBytes int64 = 65_536
+	// MaxNetReadChunkBytes caps one net.read-chunk call at 16 MiB.
+	MaxNetReadChunkBytes int64 = 16_777_216
+
+	netPumpBlockSize = 32 * 1024
+	netPumpQueue     = 16
+)
+
+// netReadFailure builds one streaming-reader failure: code net-read, the
+// reader's operation, reason detail, and a message built only from safe
+// fields — the operation, the rejected argument number, and fixed reason
+// text, never a URL, header, or body byte.
+func netReadFailure(pos Pos, operation, reason, message string) *Error {
+	return &Error{
+		Pos:       pos,
+		Code:      "net-read",
+		Operation: operation,
+		Message:   message,
+		Details:   map[string]string{"reason": reason},
+	}
+}
+
+func netReadFail[T any](pos Pos, operation, reason, message string) Result[T] {
+	return Result[T]{Err: netReadFailure(pos, operation, reason, message)}
+}
+
+// startPumpLocked launches the lazy reader goroutine on the first read
+// attempt; unconsumed streams never start one.
+func (s *NetStream) startPumpLocked() {
+	if s.started || s.closed {
+		return
+	}
+	s.started = true
+	chunks := make(chan netPumpEvent, netPumpQueue)
+	s.chunks = chunks
+	closedCh := s.closedCh
+	body := s.body
+	if body == nil {
+		// Defensive: a stream without a body is already at end of file.
+		s.eof = true
+		close(chunks)
+		return
+	}
+	go s.netPump(body, chunks, closedCh)
+}
+
+// netPump is the lazy reader goroutine: it reads the body in blocks and
+// queues one event per block, then the terminal event. It exits cleanly when
+// the stream closes, at end of body, or on a transport error.
+func (s *NetStream) netPump(body io.ReadCloser, chunks chan<- netPumpEvent, closedCh <-chan struct{}) {
+	defer close(chunks)
+	for {
+		block := make([]byte, netPumpBlockSize)
+		n, err := body.Read(block)
+		if n > 0 {
+			select {
+			case chunks <- netPumpEvent{data: block[:n]}:
+			case <-closedCh:
+				return
+			}
+		}
+		if err != nil {
+			select {
+			case chunks <- netPumpEvent{err: err}:
+			case <-closedCh:
+			}
+			return
+		}
+	}
+}
+
+// processEvent commits one pump event under the state lock. A non-nil error
+// is the attempt's failure (the stream was closed under the read).
+func (s *NetStream) processEvent(ev netPumpEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errNetStreamClosed
+	}
+	if len(ev.data) > 0 {
+		s.buf = append(s.buf, ev.data...)
+		s.used = true
+	}
+	if ev.err != nil {
+		if errors.Is(ev.err, io.EOF) {
+			s.eof = true
+			s.used = true
+		} else {
+			s.pumpErr = ev.err
+		}
+	}
+	return nil
+}
+
+// netReadGate is the shared entry of the streaming readers: argument
+// validation, a pending cancellation (consumed before anything else — the
+// stream is untouched and the reader kind stays unlocked), the closed check,
+// the reader-kind lock, the sticky sticky-too-large and transport-error
+// states, and the lazy pump. The returned bool reports end of file already
+// reached; the caller finalizes it with its own payload shape.
+func (s *NetStream) netReadGate(pos Pos, operation string, maxBytes, timeoutMS Int, maxHi int64, want netStreamKind, cancel *Cancel) (*Error, bool) {
+	if !timeoutMS.Fits64() || timeoutMS.AsInt64() <= 0 || timeoutMS.AsInt64() > maxNetTimeoutMS {
+		return netReadFailure(pos, operation, "invalid-argument",
+			fmt.Sprintf("%s: invalid timeout-ms %s", operation, Str(timeoutMS))), false
+	}
+	if !maxBytes.Fits64() || maxBytes.AsInt64() <= 0 || (maxHi > 0 && maxBytes.AsInt64() > maxHi) {
+		return netReadFailure(pos, operation, "invalid-argument",
+			fmt.Sprintf("%s: invalid max-bytes %s", operation, Str(maxBytes))), false
+	}
+	if cancel != nil && cancel.Pending() {
+		cancel.Consume()
+		return CancelledError(pos, operation), false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return netReadFailure(pos, operation, "closed", operation+": stream is closed"), false
+	}
+	if s.kind != netKindNone && s.kind != want {
+		lockedAs := "lines"
+		if s.kind == netKindChunk {
+			lockedAs = "chunks"
+		}
+		return netReadFailure(pos, operation, "used",
+			fmt.Sprintf("%s: stream already read as %s", operation, lockedAs)), false
+	}
+	s.kind = want
+	if want == netKindLine && s.overCap {
+		return netReadFailure(pos, operation, "too-large",
+			fmt.Sprintf("%s: line exceeds max-bytes %s", operation, Str(maxBytes))), false
+	}
+	if s.pumpErr != nil {
+		return netReadFailure(pos, operation, "other", operation+": body read failed"), false
+	}
+	s.startPumpLocked()
+	return nil, s.eof
+}
+
+// netWaitAction is what the blocking wait observed.
+type netWaitAction int
+
+const (
+	netWaitEvent netWaitAction = iota
+	netWaitTimeout
+	netWaitCancel
+	netWaitClosed
+	netWaitPumpGone
+)
+
+// netWaitOnce blocks for the next wait-relevant fact, bytes first: a pump
+// event queued before the stall deadline beats the timer that raced it.
+func netWaitOnce(chunks <-chan netPumpEvent, closedCh <-chan struct{}, cancelWait <-chan struct{}, timer *time.Timer) (netWaitAction, netPumpEvent) {
+	select {
+	case ev, ok := <-chunks:
+		if !ok {
+			return netWaitPumpGone, netPumpEvent{}
+		}
+		return netWaitEvent, ev
+	case <-closedCh:
+		return netWaitClosed, netPumpEvent{}
+	case <-cancelWait:
+		return netWaitCancel, netPumpEvent{}
+	case <-timer.C:
+		select {
+		case ev, ok := <-chunks:
+			if ok {
+				return netWaitEvent, ev
+			}
+			return netWaitPumpGone, netPumpEvent{}
+		default:
+			return netWaitTimeout, netPumpEvent{}
+		}
+	}
+}
+
+// chompCRLF strips one trailing CR from a line split before its LF.
+func chompCRLF(line []byte) []byte {
+	if n := len(line); n > 0 && line[n-1] == '\r' {
+		return line[:n-1]
+	}
+	return line
+}
+
+// overCapBytes is a partial line's counted length: a single trailing CR may
+// still be the carriage return of a CRLF pair, so it does not count.
+func overCapBytes(buf []byte) int {
+	n := len(buf)
+	if n > 0 && buf[n-1] == '\r' {
+		return n - 1
+	}
+	return n
+}
+
+// NetReadLine is net.read-line: one chomped line (split on \n, one trailing
+// \r stripped), UTF-8 decoded across internal read boundaries with the #350
+// maximal-subpart rule, or Option.None at end of file — sticky. timeout-ms
+// is the stall watchdog (any byte resets the clock; the default is 300_000);
+// max-bytes caps the line at 1_048_576 by default and a longer line fails
+// net-read reason=too-large without buffering past the cap. A timeout leaves
+// the stream open with the partial bytes buffered for a retry; the reader
+// kind locks on the first read attempt.
+func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel) Result[Option[string]] {
+	const op = "net.read-line"
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	gateErr, _ := s.netReadGate(pos, op, maxBytes, timeoutMS, 0, netKindLine, cancel)
+	if gateErr != nil {
+		return Result[Option[string]]{Err: gateErr}
+	}
+	max64 := maxBytes.AsInt64()
+	s.mu.Lock()
+	chunks := s.chunks
+	closedCh := s.closedCh
+	s.mu.Unlock()
+	// End of file already reached settles in the loop below: the buffer may
+	// still hold a complete line or a trailing partial.
+
+	var cancelWait <-chan struct{}
+	if cancel != nil {
+		cancelWait = cancel.Wait()
+	}
+	stall := time.Duration(timeoutMS.AsInt64()) * time.Millisecond
+	timer := time.NewTimer(stall)
+	defer timer.Stop()
+	for {
+		// Drain everything queued, then settle the attempt's state.
+		draining := true
+		for draining {
+			select {
+			case ev, ok := <-chunks:
+				if !ok {
+					draining = false
+					break
+				}
+				if perr := s.processEvent(ev); perr != nil {
+					return netReadFail[Option[string]](pos, op, "closed", op+": stream is closed")
+				}
+				timer.Reset(stall)
+			default:
+				draining = false
+			}
+		}
+		s.mu.Lock()
+		if i := bytes.IndexByte(s.buf, '\n'); i >= 0 {
+			line := chompCRLF(s.buf[:i])
+			if int64(len(line)) > max64 {
+				s.overCap = true
+				if int64(len(s.buf)) > max64 {
+					s.buf = s.buf[:max64]
+				}
+				s.mu.Unlock()
+				return netReadFail[Option[string]](pos, op, "too-large",
+					fmt.Sprintf("%s: line exceeds max-bytes %s", op, Str(maxBytes)))
+			}
+			s.buf = s.buf[i+1:]
+			s.mu.Unlock()
+			return Ok(Some(UTF8DecodeLossy(line)))
+		}
+		if int64(overCapBytes(s.buf)) > max64 {
+			s.overCap = true
+			if int64(len(s.buf)) > max64 {
+				s.buf = s.buf[:max64]
+			}
+			s.mu.Unlock()
+			return netReadFail[Option[string]](pos, op, "too-large",
+				fmt.Sprintf("%s: line exceeds max-bytes %s", op, Str(maxBytes)))
+		}
+		eof := s.eof
+		perr := s.pumpErr
+		closedNow := s.closed
+		s.mu.Unlock()
+		switch {
+		case closedNow:
+			return netReadFail[Option[string]](pos, op, "closed", op+": stream is closed")
+		case perr != nil:
+			return netReadFail[Option[string]](pos, op, "other", op+": body read failed")
+		case eof && len(s.buf) == 0:
+			s.mu.Lock()
+			s.used = true
+			s.mu.Unlock()
+			return Ok(None[string]())
+		case eof:
+			s.mu.Lock()
+			buf := s.buf
+			s.buf = nil
+			s.used = true
+			s.mu.Unlock()
+			return Ok(Some(UTF8DecodeLossy(chompCRLF(buf))))
+		}
+		// Nothing settleable: block for the next fact.
+		switch act, ev := netWaitOnce(chunks, closedCh, cancelWait, timer); act {
+		case netWaitEvent:
+			if perr := s.processEvent(ev); perr != nil {
+				return netReadFail[Option[string]](pos, op, "closed", op+": stream is closed")
+			}
+			timer.Reset(stall)
+		case netWaitTimeout:
+			return netReadFail[Option[string]](pos, op, "timeout",
+				fmt.Sprintf("%s: timed out after %s ms", op, Str(timeoutMS)))
+		case netWaitCancel:
+			if cancel.Consume() {
+				return CancelledResult[Option[string]](pos, op)
+			}
+			cancelWait = cancel.Wait() // the flag was taken elsewhere; re-arm
+		case netWaitClosed:
+			return netReadFail[Option[string]](pos, op, "closed", op+": stream is closed")
+		case netWaitPumpGone:
+			// The pump exited without a processed terminal event; the next
+			// round settles from the sticky state or reports the close.
+		}
+	}
+}
+
+// NetReadChunk is net.read-chunk: the next available Bytes, up to max-bytes
+// (1..16_777_216, 65_536 by default) — what has arrived returns without
+// waiting to fill, and Option.None at end of file is sticky. timeout-ms is
+// the stall watchdog with the same 300_000 default; the reader kind locks on
+// the first read attempt.
+func NetReadChunk(pos Pos, s *NetStream, maxBytes, timeoutMS Int, cancel *Cancel) Result[Option[Bytes]] {
+	const op = "net.read-chunk"
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	gateErr, _ := s.netReadGate(pos, op, maxBytes, timeoutMS, MaxNetReadChunkBytes, netKindChunk, cancel)
+	if gateErr != nil {
+		return Result[Option[Bytes]]{Err: gateErr}
+	}
+	max64 := maxBytes.AsInt64()
+	s.mu.Lock()
+	chunks := s.chunks
+	closedCh := s.closedCh
+	s.mu.Unlock()
+	// End of file already reached settles in the loop below.
+
+	var cancelWait <-chan struct{}
+	if cancel != nil {
+		cancelWait = cancel.Wait()
+	}
+	stall := time.Duration(timeoutMS.AsInt64()) * time.Millisecond
+	timer := time.NewTimer(stall)
+	defer timer.Stop()
+	for {
+		draining := true
+		for draining {
+			select {
+			case ev, ok := <-chunks:
+				if !ok {
+					draining = false
+					break
+				}
+				if perr := s.processEvent(ev); perr != nil {
+					return netReadFail[Option[Bytes]](pos, op, "closed", op+": stream is closed")
+				}
+				timer.Reset(stall)
+			default:
+				draining = false
+			}
+		}
+		s.mu.Lock()
+		buf := s.buf
+		eof := s.eof
+		perr := s.pumpErr
+		closedNow := s.closed
+		s.mu.Unlock()
+		switch {
+		case closedNow:
+			return netReadFail[Option[Bytes]](pos, op, "closed", op+": stream is closed")
+		case len(buf) > 0:
+			// Everything that has arrived returns now, up to max-bytes; the
+			// remainder stays buffered for the next call.
+			take := buf
+			if int64(len(take)) > max64 {
+				take = take[:max64]
+			}
+			s.mu.Lock()
+			s.buf = buf[len(take):]
+			s.mu.Unlock()
+			return Ok(Some(BytesFromBytes(take)))
+		case perr != nil:
+			return netReadFail[Option[Bytes]](pos, op, "other", op+": body read failed")
+		case eof:
+			s.mu.Lock()
+			s.used = true
+			s.mu.Unlock()
+			return Ok(None[Bytes]())
+		}
+		switch act, ev := netWaitOnce(chunks, closedCh, cancelWait, timer); act {
+		case netWaitEvent:
+			if perr := s.processEvent(ev); perr != nil {
+				return netReadFail[Option[Bytes]](pos, op, "closed", op+": stream is closed")
+			}
+			timer.Reset(stall)
+		case netWaitTimeout:
+			return netReadFail[Option[Bytes]](pos, op, "timeout",
+				fmt.Sprintf("%s: timed out after %s ms", op, Str(timeoutMS)))
+		case netWaitCancel:
+			if cancel.Consume() {
+				return CancelledResult[Option[Bytes]](pos, op)
+			}
+			cancelWait = cancel.Wait()
+		case netWaitClosed:
+			return netReadFail[Option[Bytes]](pos, op, "closed", op+": stream is closed")
+		case netWaitPumpGone:
+			// The next round settles from the sticky state or the close.
+		}
+	}
+}
+
+// NetUsed is net.used: true once a read attempt consumed data or reached end
+// of file — never after a zero-byte timeout before any bytes.
+func NetUsed(s *NetStream) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.used
+}
+
+// NetClose is net.close: idempotent; closes the body, wakes the pump
+// goroutine, and fails any pending read with the closed reason.
+func NetClose(s *NetStream) Unit {
+	s.Close()
+	return Unit{}
+}
+
+// NetReadLineActive is net.read-line in a compiled native program: the
+// active cancellation installed by Run, nil in library embedders.
+func NetReadLineActive(pos Pos, s *NetStream, timeoutMS, maxBytes Int) Result[Option[string]] {
+	return NetReadLine(pos, s, timeoutMS, maxBytes, activeCancel)
+}
+
+// NetReadChunkActive is net.read-chunk in a compiled native program.
+func NetReadChunkActive(pos Pos, s *NetStream, maxBytes, timeoutMS Int) Result[Option[Bytes]] {
+	return NetReadChunk(pos, s, maxBytes, timeoutMS, activeCancel)
 }

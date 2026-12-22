@@ -589,7 +589,18 @@ let v = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try`,
 		// NetListener/NetRequest value can exist), and all stay in
 		// engineBoundaryWords with the other fences.
 		"net.listen": `let v = net.listen("127.0.0.1", 0) try`,
-	}
+		// #332: the streaming body readers fence with the seam. A NetStream
+		// can only come from a fenced fetch, so each reader row reaches the
+		// fence through one; partial creation itself dispatches nothing (the
+		// pinned boundary list proves each name).
+		"net.read-line": `let empty: Map<String, List<String>> = {}
+let v = net.read-line(net.response-stream(net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try)) try`,
+		"net.read-chunk": `let empty: Map<String, List<String>> = {}
+let v = net.read-chunk(net.response-stream(net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try)) try`,
+		"net.used": `let empty: Map<String, List<String>> = {}
+let v = net.used(net.response-stream(net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try))`,
+		"net.close": `let empty: Map<String, List<String>> = {}
+net.close(net.response-stream(net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try))`}
 	for word, statement := range fenced {
 		t.Run(word, func(t *testing.T) {
 			_, report, _ := run(t, statement+"\n", "")

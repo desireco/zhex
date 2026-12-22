@@ -22,6 +22,11 @@ func TestWatNetWordsFence(t *testing.T) {
 		{"response-stream", "word f(r: NetResponse) -> NetStream\n    net.response-stream(r)\nprint(\"x\")\n", "NetStream"},
 		{"close-response", "word f(r: NetResponse)\n    net.close-response(r)\nprint(\"x\")\n", "NetResponse"},
 		{"stream parameter", "word f(s: NetStream) -> Bool\n    true\nprint(\"x\")\n", "NetStream"},
+		{"read-line partial", "let take = net.read-line _\nprint(\"x\")\n", "net.read-line"},
+		{"read-line through a stream word", "word f(s: NetStream) -> Bool\n    net.read-line(s) try\n    true\nprint(\"x\")\n", "NetStream"},
+		{"read-chunk partial", "let take = net.read-chunk _\nprint(\"x\")\n", "net.read-chunk"},
+		{"used partial", "let flag = net.used _\nprint(\"x\")\n", "net.used"},
+		{"close partial", "let closer = net.close _\nprint(\"x\")\n", "net.close"},
 		{"response result", "word f() -> Result<NetResponse, Error>\n    ok(net.fetch(\"GET\", \"http://127.0.0.1:1/x\", {\"X\": [\"v\"]}, bytes.empty()) try)\nprint(\"x\")\n", "net.fetch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

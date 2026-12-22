@@ -6,8 +6,8 @@ package lang
 // proc.run and proc.open-url), duration.sleep (#334 — Go's timer would
 // block the synchronous worker and the browser has no OS signals to
 // interrupt it), the terminal.* vocabulary (#338 — a browser tab owns
-// no tty), and the net.* HTTP client seam (#331 — a compiled browser
-// build has no networking path). The pure lexical path words (file.join,
+// no tty), and the net.* HTTP client seam with its streaming body readers
+// (#331, #332 — a compiled browser build has no networking path). The pure lexical path words (file.join,
 // file.base, file.extension, file.directory-of), read-line against the
 // supplied stdin, console.write and console.err-write against the engine's
 // output streams,
@@ -78,7 +78,10 @@ var engineBoundaryWords = map[string]bool{
 	"net.finish-response":      true,
 	"net.close-request":        true,
 	"net.close-listener":       true,
-}
+	"net.read-line":            true,
+	"net.read-chunk":           true,
+	"net.used":                 true,
+	"net.close":                true}
 
 // engineBoundary is the coded capability fence shared by the js build's word
 // and stream seams: not-available-in-build naming the word, catchable inside
