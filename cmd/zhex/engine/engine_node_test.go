@@ -1229,6 +1229,35 @@ print(jsonrpc.id-equal(jsonrpc.Id.Int(1), jsonrpc.Id.Text("1")))
 	}
 }
 
+// TestEngineHTTP pins std/http in the browser engine (#343): the engine is
+// the full interpreter, so the pure Headers/Body model works with no
+// sibling http.zhex beside the probe, while every word that reaches the
+// net.* seams fences with the engine's not-available-in-build boundary —
+// catchable inside its own Result, like the net.* rows.
+func TestEngineHTTP(t *testing.T) {
+	engineModule(t)
+	source := "use std/http\n" + `let h = http.header-append(http.header-set(http.headers-new(), "Set-Cookie", "a=1"), "set-cookie", "b=2")
+print(text.join(http.header-values(h, "SET-COOKIE"), "|"))
+print(http.status-ok(http.Response(204)))
+print(http.body-text(http.body-from-text("hi")) try)
+let refused = http.fetch(http.Request("http://127.0.0.1:1/x")) catch problem
+    print("fenced:" + error.code(problem))
+    http.Response(0)
+let l = http.listen("127.0.0.1", 0) catch problem
+    print("fenced:" + error.code(problem))
+    console.exit(0)
+`
+	result := runProbe(t, source, "")
+	want := "a=1|b=2\n" +
+		"true\n" +
+		"hi\n" +
+		"fenced:not-available-in-build\n" +
+		"fenced:not-available-in-build\n"
+	if result.Output != want || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d, want %q exit 0", result.Output, result.Diagnostics, result.Exit, want)
+	}
+}
+
 func TestEngineConsoleWritesAndTerminalFence(t *testing.T) {
 	t.Run("console writes stream without newlines", func(t *testing.T) {
 		result := runProbe(t, "console.write(\"a\")\nconsole.err-write(\"b\")\nconsole.write(\"\")\nprint(\"c\")\n", "")
