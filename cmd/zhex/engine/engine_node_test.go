@@ -570,6 +570,12 @@ func TestEngineBoundaryWords(t *testing.T) {
 		// #331: the net HTTP client seam has no networking path in the browser
 		"net.fetch": `let empty: Map<String, List<String>> = {}
 let v = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try`,
+		// #341: no server sockets in the browser engine — the seam words
+		// fence by name. net.listen is the one word reachable without a
+		// listener or request; the rest cannot be constructed here (no
+		// NetListener/NetRequest value can exist), and all stay in
+		// engineBoundaryWords with the other fences.
+		"net.listen": `let v = net.listen("127.0.0.1", 0) try`,
 	}
 	for word, statement := range fenced {
 		t.Run(word, func(t *testing.T) {
@@ -604,6 +610,12 @@ let v = net.fetch("GET", "http://127.0.0.1:1/x", empty, bytes.empty()) try`,
 		output, _, exit := run(t, "let u = proc.open-url(\"https://example.com\") catch problem\n    print(\"fenced:\" + error.code(problem))\n", "")
 		if output != "fenced:not-available-in-build\n" || exit != 0 {
 			t.Fatalf("caught proc.open-url fence gave output %q exit %d", output, exit)
+		}
+	})
+	t.Run("a fenced net.listen is catchable", func(t *testing.T) {
+		output, _, exit := run(t, "let l = net.listen(\"127.0.0.1\", 0) catch problem\n    print(\"fenced:\" + error.code(problem))\n    console.exit(0)\n", "")
+		if output != "fenced:not-available-in-build\n" || exit != 0 {
+			t.Fatalf("caught net.listen fence gave output %q exit %d", output, exit)
 		}
 	})
 	t.Run("lexical path words work", func(t *testing.T) {

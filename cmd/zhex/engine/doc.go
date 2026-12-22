@@ -38,7 +38,7 @@
 //
 // The capability boundary is coded: the filesystem words, file.stream,
 // console.arg, env.load, env.all, proc.run, proc.open-url, duration.sleep,
-// the terminal.* vocabulary, and the net.* HTTP client seam fail with
+// the terminal.* vocabulary, the net.* HTTP client seam, and every net.* server word (listen, accept, respond, respond-stream — no server sockets in a browser) fail with
 // not-available-in-build diagnostics
 // (internal/lang/boundary.go); the lexical path words, read-line against the
 // supplied stdin or the delivered interactive stream, console.args-count,
