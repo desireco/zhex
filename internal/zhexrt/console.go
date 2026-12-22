@@ -13,6 +13,11 @@ import (
 // single input: read-line and file reads never interleave mid-line.
 var stdin = bufio.NewReader(os.Stdin)
 
+// processStdin identifies the package's reader over the process's standard
+// input; tests swap stdin for synthetic readers, which keep the pump's
+// blocking path because no descriptor backs them.
+var processStdin = stdin
+
 // stdinPump is the lazy single-reader pump used only when cancellation is
 // installed; the nil-cancel path reads stdin directly as before.
 var stdinPump *LinePump
@@ -29,10 +34,31 @@ func Chomp(line string) string {
 	return line
 }
 
-func write(pos Pos, text string) {
-	if _, err := io.WriteString(os.Stdout, text); err != nil {
-		FailOp(pos, "console-output", "print", "console output failed: %v", err)
+func write(pos Pos, text string) { writeOp(pos, "print", text) }
+
+// writeOp writes raw text to stdout under the operation's name; a write or
+// short-write failure is the hard console-output diagnostic.
+func writeOp(pos Pos, operation, text string) {
+	n, err := io.WriteString(os.Stdout, text)
+	if err == nil && n != len(text) {
+		err = io.ErrShortWrite
 	}
+	if err != nil {
+		FailOp(pos, "console-output", operation, "console output failed: %v", err)
+	}
+}
+
+// ConsoleWrite is console.write: raw stdout text with no newline.
+func ConsoleWrite(pos Pos, text string) Unit {
+	writeOp(pos, "console.write", text)
+	return Unit{}
+}
+
+// ConsoleErrWrite is console.err-write: raw stderr text with no newline,
+// errors ignored like ConsoleErr.
+func ConsoleErrWrite(text string) Unit {
+	_, _ = io.WriteString(os.Stderr, text)
+	return Unit{}
 }
 
 // Print writes one line of text; PrintInt renders an Int the way
@@ -84,7 +110,14 @@ func readLineCancel(pos Pos, prompt string, cancel *Cancel) Result[string] {
 		write(pos, prompt)
 	}
 	if stdinPump == nil {
-		stdinPump = NewLinePump(stdin)
+		// The process's own stdin gets the poll-driven pump so an abandoned
+		// cancelled read-line returns to idle beside raw key reads; a
+		// synthetic stdin (tests, embedders) keeps blocking reads.
+		if stdin == processStdin {
+			stdinPump = NewStdinLinePump(stdin)
+		} else {
+			stdinPump = NewLinePump(stdin)
+		}
 	}
 	line, err, cancelled := stdinPump.ReadLine(cancel)
 	if cancelled {

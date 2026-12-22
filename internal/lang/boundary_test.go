@@ -8,15 +8,17 @@ import (
 )
 
 // engineBoundaryWords is pinned exactly: the browser engine build fences the
-// filesystem words plus console.arg, env.load (itself a file read), and
+// engineBoundaryWords is pinned exactly: the browser engine build fences the
+// filesystem words, console.arg, env.load (itself a file read),
 // duration.sleep (#334: a blocking timer would stall the synchronous worker
-// and there are no OS signals to interrupt it), and nothing else. The pure
+// and there are no OS signals to interrupt it), and the terminal.*
+// vocabulary (#338: a browser tab owns no tty), and nothing else. The pure
 // lexical path words (file.join, file.base, file.extension,
-// file.directory-of), read-line against the supplied stdin,
-// console.args-count (always 0), env.get (always Option.None), and the pure
-// duration words keep working there, so a fence on any of them would break
-// working programs.
-const wantBoundaryWords = "console.arg duration.sleep env.load file.delete file.delete-folder file.exists file.free-space file.list file.make-folder file.move file.open file.read file.size file.write file.write-bytes"
+// file.directory-of), read-line against the supplied stdin, console.write and
+// console.err-write against the engine's output streams, console.args-count
+// (always 0), env.get (always Option.None), and the pure duration words keep
+// working there, so a fence on any of them would break working programs.
+const wantBoundaryWords = "console.arg duration.sleep env.load file.delete file.delete-folder file.exists file.free-space file.list file.make-folder file.move file.open file.read file.size file.write file.write-bytes terminal.enter-raw terminal.leave-raw terminal.read-key terminal.size terminal.stderr-is-tty terminal.stdin-is-tty terminal.stdout-is-tty"
 
 func TestEngineBoundaryWordsPinned(t *testing.T) {
 	names := make([]string, 0, len(engineBoundaryWords))
@@ -32,7 +34,7 @@ func TestEngineBoundaryWordsPinned(t *testing.T) {
 			t.Errorf("%q is not a host word", name)
 		}
 	}
-	for _, working := range []string{"file.join", "file.base", "file.extension", "file.directory-of", "read-line", "console.args-count", "env.get", "file.read-line", "file.close", "duration.new", "duration.parse", "duration.to-string", "duration.from-milliseconds", "duration.to-milliseconds", "duration.between", "instant.now"} {
+	for _, working := range []string{"file.join", "file.base", "file.extension", "file.directory-of", "read-line", "console.write", "console.err-write", "console.args-count", "env.get", "file.read-line", "file.close", "duration.new", "duration.parse", "duration.to-string", "duration.from-milliseconds", "duration.to-milliseconds", "duration.between", "instant.now"} {
 		if engineBoundaryWords[working] {
 			t.Errorf("%q is fenced; it works in the browser engine build", working)
 		}

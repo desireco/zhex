@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
@@ -66,28 +67,29 @@ func LastStatementIndent(source string) (int, bool) {
 // without locking, so a driver that works across goroutines serializes the
 // calls itself.
 type Session struct {
-	input       *bufio.Reader
-	output      io.Writer
-	diagnostics io.Writer
-	trace       io.Writer // nil disables the JSONL step-event stream
-	scope       *scope
-	records     map[string]*recordType
-	consts      map[string]*constDecl
-	words       map[string]*word   // own words plus adopted words under qualified names
-	modules     map[string]*module // adopted modules, keyed by use name
-	uses        []use              // the use directives named directly; a module's own imports do not count
-	sources     map[string]string  // every adopted module's text, for annotated errors
-	frame       frame
-	reporter    *expression
-	resolve     func(name string) (ModuleSource, bool)
-	active      []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
-	seam        bool           // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
-	cancel      *zhexrt.Cancel // cooperative cancellation installed by the CLI around entries
-	syncInput   bool           // program read-line stays synchronous with no line pump (SetSynchronousInput); waits like duration.sleep still see cancel
-	pump        *pumpSlot      // shared single-reader pump; nil until an interruptible read-line runs
-	recordOrder []string       // session-declared type names in adoption order, for Export
-	constOrder  []string       // session-declared const names in adoption order, for Export
-	wordOrder   []string       // own word names in adoption order, for Export
+	input        *bufio.Reader
+	output       io.Writer
+	diagnostics  io.Writer
+	trace        io.Writer // nil disables the JSONL step-event stream
+	scope        *scope
+	records      map[string]*recordType
+	consts       map[string]*constDecl
+	words        map[string]*word   // own words plus adopted words under qualified names
+	modules      map[string]*module // adopted modules, keyed by use name
+	uses         []use              // the use directives named directly; a module's own imports do not count
+	sources      map[string]string  // every adopted module's text, for annotated errors
+	frame        frame
+	reporter     *expression
+	resolve      func(name string) (ModuleSource, bool)
+	active       []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
+	seam         bool           // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
+	cancel       *zhexrt.Cancel // cooperative cancellation installed by the CLI around entries
+	syncInput    bool           // program read-line stays synchronous with no line pump (SetSynchronousInput); waits like duration.sleep still see cancel
+	inputIsStdin bool           // the session's reader wraps the process's standard input
+	pump         *pumpSlot      // shared single-reader pump; nil until an interruptible read-line runs
+	recordOrder  []string       // session-declared type names in adoption order, for Export
+	constOrder   []string       // session-declared const names in adoption order, for Export
+	wordOrder    []string       // own word names in adoption order, for Export
 }
 
 // NewSession shares input's buffer when it is already buffered, mirroring
@@ -101,18 +103,19 @@ func NewSession(input io.Reader, output, trace io.Writer, resolve func(name stri
 		reader = bufio.NewReader(input)
 	}
 	return &Session{
-		input:       reader,
-		output:      output,
-		diagnostics: io.Discard,
-		trace:       trace,
-		scope:       newScope(nil),
-		records:     make(map[string]*recordType),
-		consts:      make(map[string]*constDecl),
-		words:       make(map[string]*word),
-		modules:     make(map[string]*module),
-		sources:     make(map[string]string),
-		frame:       make(frame),
-		resolve:     resolve,
+		input:        reader,
+		inputIsStdin: input == os.Stdin,
+		output:       output,
+		diagnostics:  io.Discard,
+		trace:        trace,
+		scope:        newScope(nil),
+		records:      make(map[string]*recordType),
+		consts:       make(map[string]*constDecl),
+		words:        make(map[string]*word),
+		modules:      make(map[string]*module),
+		sources:      make(map[string]string),
+		frame:        make(frame),
+		resolve:      resolve,
 	}
 }
 
@@ -297,7 +300,10 @@ func (s *Session) Enter(source string) (string, error) {
 	if s.cancel != nil && !s.syncInput && s.pump == nil {
 		s.pump = &pumpSlot{}
 	}
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, syncInput: s.syncInput, pump: s.pump}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, syncInput: s.syncInput, pump: s.pump, inputIsStdin: s.inputIsStdin}
+	// A raw-mode entry restores cooked mode at its end, normal or error, so
+	// the next prompt starts from the same terminal state.
+	defer zhexrt.RestoreTerminalBestEffort()
 	v, err := r.block(p.body, s.frame)
 	// A top-level defer runs at the end of its entry, normal or error, and
 	// never leaks into the next entry (#348).

@@ -8,6 +8,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"zhex/internal/zhexrt"
 )
 
 // PublicWord is one public word of a compiled file, with whether its doc
@@ -132,6 +134,9 @@ func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestC
 	if !ok {
 		reader = bufio.NewReader(input)
 	}
+	// A test word that entered raw mode restores cooked mode at the end of
+	// the run, normal or error.
+	defer zhexrt.RestoreTerminalBestEffort()
 	var outBuf, diagBuf bytes.Buffer
 	r := runtime{
 		input:       reader,

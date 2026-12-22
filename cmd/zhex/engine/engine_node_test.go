@@ -1112,3 +1112,71 @@ func TestEngineStdModule(t *testing.T) {
 		t.Fatalf("missing report %+v", report)
 	}
 }
+
+// TestEngineConsoleWritesAndTerminalFence pins the terminal story in the
+// browser engine (#338): console.write and console.err-write reach the
+// engine's output and diagnostics buffers with no newline, while every
+// terminal.* word fences with not-available-in-build — the plain Bool/Unit
+// words as hard runtime diagnostics, the Result words catchable inside
+// their own Result.
+func TestEngineConsoleWritesAndTerminalFence(t *testing.T) {
+	t.Run("console writes stream without newlines", func(t *testing.T) {
+		result := runProbe(t, "console.write(\"a\")\nconsole.err-write(\"b\")\nconsole.write(\"\")\nprint(\"c\")\n", "")
+		if result.Output != "ac\n" || result.Exit != 0 {
+			t.Fatalf("engine output %q exit %d, want %q exit 0", result.Output, result.Exit, "ac\n")
+		}
+		if result.Diagnostics != "b" {
+			t.Fatalf("engine diagnostics %q, want %q with no newline", result.Diagnostics, "b")
+		}
+	})
+
+	hard := map[string]string{
+		"stdin-is-tty":  "print(terminal.stdin-is-tty())",
+		"stdout-is-tty": "print(terminal.stdout-is-tty())",
+		"stderr-is-tty": "print(terminal.stderr-is-tty())",
+		"leave-raw":     "terminal.leave-raw()",
+	}
+	for name, statement := range hard {
+		t.Run("hard fence: "+name, func(t *testing.T) {
+			result := runProbe(t, statement+"\n", "")
+			if result.Exit != 1 {
+				t.Fatalf("exit %d, want 1 for the hard fence", result.Exit)
+			}
+			var report struct{ Code string }
+			if err := json.Unmarshal([]byte(result.Report), &report); err != nil {
+				t.Fatalf("report %q: %v", result.Report, err)
+			}
+			if report.Code != "not-available-in-build" {
+				t.Fatalf("report code %q, want not-available-in-build", report.Code)
+			}
+		})
+	}
+
+	resultWords := map[string]string{
+		"enter-raw": "let v = terminal.enter-raw() try",
+		"read-key":  "let v = terminal.read-key() try",
+		"size":      "let v = terminal.size() try",
+	}
+	for name, statement := range resultWords {
+		t.Run("result fence: "+name, func(t *testing.T) {
+			result := runProbe(t, statement+"\n", "")
+			if result.Exit != 1 {
+				t.Fatalf("exit %d, want 1 for the unhandled fenced Result", result.Exit)
+			}
+			var report struct{ Code string }
+			if err := json.Unmarshal([]byte(result.Report), &report); err != nil {
+				t.Fatalf("report %q: %v", result.Report, err)
+			}
+			if report.Code != "not-available-in-build" {
+				t.Fatalf("report code %q, want not-available-in-build", report.Code)
+			}
+		})
+	}
+
+	t.Run("the fenced Results are catchable", func(t *testing.T) {
+		result := runProbe(t, "let s = terminal.size() catch problem\n    (cols: 4, rows: 2)\nprint(s.cols)\nprint(s.rows)\n", "")
+		if result.Output != "4\n2\n" || result.Exit != 0 {
+			t.Fatalf("catch run gave output %q exit %d", result.Output, result.Exit)
+		}
+	})
+}

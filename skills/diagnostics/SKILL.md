@@ -236,7 +236,7 @@ Learn: https://desireco.github.io/zhex/errors.html#console-input
 
 ## console-output
 
-Writing to the output stream failed.
+Writing to the output stream failed — `print` and `console.write` both.
 
 Fix: Check that the output is writable (closed pipes fail this way).
 
@@ -690,7 +690,7 @@ Learn: https://desireco.github.io/zhex/errors.html#nesting-limit
 
 The build that ran the program does not provide this construct.
 
-Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem or console arguments and no blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem, console arguments, terminal access, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
 
 Learn: https://desireco.github.io/zhex/errors.html#not-available-in-build
 
@@ -801,6 +801,22 @@ Temporal arithmetic or construction produced a value outside the supported range
 Fix: `duration.new` and `duration.from-milliseconds` received a count a signed 64-bit nanosecond `Duration` cannot hold (`duration.from-milliseconds` accepts `-9223372036854` through `9223372036854`), or `date.add-days`, `duration.between`, `instant.add-duration`, and the zoned arithmetic left the supported range. The `operation` names the word. Keep counts within the range; the failure is a hard runtime diagnostic, not a `Result`.
 
 Learn: https://desireco.github.io/zhex/errors.html#temporal-range
+
+## terminal-raw
+
+A terminal operation failed: `terminal.enter-raw`, `terminal.leave-raw`, or `terminal.read-key`.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `not-a-tty` (standard input is not a terminal), `not-raw` (`terminal.read-key` requires raw mode; call `terminal.enter-raw` first), `invalid-argument` (a negative `read-key` timeout), `ioctl-failed` (the terminal syscall failed; the message carries the operating system's reason), or `other` (the platform has no terminal support). Check `terminal.stdin-is-tty()` before entering raw mode, pair `terminal.enter-raw() try` with `defer terminal.leave-raw()` (cooked mode is also restored automatically at program exit), and keep the timeout non-negative.
+
+Learn: https://desireco.github.io/zhex/errors.html#terminal-raw
+
+## terminal-size
+
+`terminal.size` could not read the terminal's dimensions.
+
+Fix: The `reason` detail names which case, read it with `error.detail`: `not-a-tty` (none of standard output, standard error, and standard input is a terminal — size tries them in that order), `ioctl-failed` (the window-size query failed; the message carries the operating system's reason), or `other` (the platform has no terminal support). Check `terminal.stdout-is-tty()` (or the stderr/stdin words) before querying, or handle the Result and fall back to default dimensions.
+
+Learn: https://desireco.github.io/zhex/errors.html#terminal-size
 
 ## test-failed
 
@@ -970,7 +986,7 @@ Learn: https://desireco.github.io/zhex/errors.html#use-missing
 
 ## use-reserved
 
-A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, or `check`.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`.
 
 Fix: Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 

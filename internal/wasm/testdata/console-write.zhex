@@ -1,0 +1,14 @@
+word banner(text: String) -> Unit
+    console.write(text)
+
+console.write("a")
+console.write("b")
+console.write("")
+console.write("é𝄞")
+print("c")
+let w = console.write _
+w("d")
+w("")
+banner("e")
+print(text.length(""))
+

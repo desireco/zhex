@@ -157,6 +157,7 @@ type runtime struct {
 	cancel          *zhexrt.Cancel
 	syncInput       bool // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
 	pump            *pumpSlot
+	inputIsStdin    bool // r.input wraps the process's standard input
 }
 
 // Run checks a file before executing it against the supplied console streams.
@@ -223,6 +224,9 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	if hb != nil {
 		defer hb.stop()
 	}
+	// The terminal safety net: cooked mode is restored on every exit path —
+	// normal return, diagnostic, ExitError, and panic unwinding.
+	defer zhexrt.RestoreTerminalBestEffort()
 	r := runtime{
 		input:           reader,
 		output:          output,
@@ -235,6 +239,7 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 		args:            options.Args,
 		records:         programRecords(p),
 		cancel:          options.Cancel,
+		inputIsStdin:    input == os.Stdin,
 	}
 	defer func() {
 		if r.pump != nil && r.pump.pump != nil {

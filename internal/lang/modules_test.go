@@ -172,7 +172,7 @@ func TestUseCycleBackToEntry(t *testing.T) {
 // full: `set` once slipped it, and a sibling set.zhex then took over set.add
 // and every other set word at each call site.
 func TestUseReservedModuleNames(t *testing.T) {
-	want := []string{"text", "int", "buffer", "bytes", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check"}
+	want := []string{"text", "int", "buffer", "bytes", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal"}
 	if !slices.Equal(reservedModulePrefixes, want) {
 		t.Fatalf("reserved module names = %q, want %q", reservedModulePrefixes, want)
 	}

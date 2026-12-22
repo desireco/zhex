@@ -26,6 +26,16 @@ func WithOperation[T any](result Result[T], operation string) Result[T] {
 // fallible-word signature shape.
 func Zero[T any]() T { var z T; return z }
 
+// MapResult applies f to a successful Result, preserving any error — the
+// native target's bridge from a runtime Result to a generated inline-record
+// Result.
+func MapResult[T, U any](result Result[T], f func(T) U) Result[U] {
+	if result.Err != nil {
+		return Result[U]{Err: result.Err}
+	}
+	return Ok(f(result.Value))
+}
+
 // ErrAt builds a failed Result with a positioned diagnostic.
 func ErrAt[T any](pos Pos, code, message string, details map[string]string) Result[T] {
 	return Result[T]{Err: &Error{Pos: pos, Code: code, Message: message, Details: details}}

@@ -101,6 +101,8 @@ In an interactive terminal the editor owns the terminal reader synchronously: pr
 
 When a program uses `read-line`, the terminal reader also supplies its input. It reads the typed line as data, without source auto-indentation or Tab expansion.
 
+The `terminal.*` words are available in the interpreter and REPL environment, but the line editor owns terminal mode between entries: an entry that calls `terminal.enter-raw()` has cooked mode restored when the entry ends, before the next prompt, and raw-mode Ctrl-C during editing stays the editor's key. Raw-key and TUI programs belong under `zhex run`, where the program owns the terminal for its whole run.
+
 An open `()`, `[]`, or `{}` keeps an entry open across lines, including blank and comment-only lines; an open `[` in a comprehension continues until its `]`. Closing the delimiter submits a completed top-level expression immediately. If the expression is inside a pending indented block, the block still needs a blank line to submit. The same delimiter rules apply to piped source; an unclosed delimiter at piped EOF is an error. Angle brackets in types do not continue an entry.
 
 A comment-only line never completes an entry: it joins the next line's entry, so a `##` doc block shares its entry with the word it documents. `words` typed right after a comment line still runs the command.
