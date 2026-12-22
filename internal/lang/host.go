@@ -56,7 +56,13 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		// pending cancellation before any early return, so the pending flag
 		// never survives a zero or negative sleep. A nil cancel sleeps
 		// plainly (library embedders, zhex test, doctests, bench, LSP).
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
 		res := zhexrt.DurationSleep(rtPos(x.pos), zhexrt.Duration(args[0].number.AsInt64()), r.cancel)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
 		if res.Err != nil {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}

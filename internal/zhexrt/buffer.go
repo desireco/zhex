@@ -246,10 +246,21 @@ func BufferSetLine(pos Pos, b *Buffer, index Int, line string) Result[*Buffer] {
 	}
 	switch {
 	case delta > 0:
-		b.data = append(b.data, make([]byte, delta)...)
-		// The tail moves right; Go's copy is a memmove, so the overlap
-		// is safe.
-		copy(b.data[int(end)+delta:], b.data[int(end):newLen-delta])
+		if cap(b.data) >= newLen {
+			b.data = b.data[:newLen]
+			// The tail moves right; Go's copy is a memmove, so the overlap
+			// is safe.
+			copy(b.data[int(end)+delta:], b.data[int(end):oldLen])
+		} else {
+			newCap := max(newLen, cap(b.data)*2)
+			if newCap > MaxBytes {
+				newCap = MaxBytes
+			}
+			grown := make([]byte, newLen, newCap)
+			copy(grown, b.data[:start])
+			copy(grown[int(end)+delta:], b.data[int(end):])
+			b.data = grown
+		}
 	case delta < 0:
 		copy(b.data[int(end)+delta:], b.data[int(end):])
 		b.data = b.data[:newLen]

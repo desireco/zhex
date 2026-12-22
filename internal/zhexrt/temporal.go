@@ -230,8 +230,7 @@ func DurationFromMilliseconds(pos Pos, ms Int) Duration {
 // leaves a late signal pending for the next interruptible call. A nil cancel
 // blocks plainly with time.Sleep. Both waits use Go's monotonic clock.
 func DurationSleep(pos Pos, d Duration, cancel *Cancel) Result[Unit] {
-	if cancel.Pending() {
-		cancel.Consume()
+	if cancel.Consume() {
 		return CancelledResult[Unit](pos, "duration.sleep")
 	}
 	if d <= 0 {

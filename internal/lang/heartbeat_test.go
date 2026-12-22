@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"zhex/internal/zhexrt"
 )
 
 type safeBuffer struct {
@@ -58,6 +59,42 @@ print(line)
 		t.Fatal(err)
 	}
 	if out.String() != "hello\n" {
+		t.Fatalf("output %q", out.String())
+	}
+}
+
+func TestHeartbeatReportsWaitingOnDurationSleep(t *testing.T) {
+	src := `duration.sleep(duration.from-milliseconds(5000)) catch problem
+    print("caught:" + error.code(problem))
+`
+	var out, hb safeBuffer
+	cancel := zhexrt.NewCancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- RunWithModulesOptions("sleep.zhex", src, strings.NewReader(""), &out, RunOptions{
+			Heartbeat:         &hb,
+			HeartbeatInterval: 15 * time.Millisecond,
+			Cancel:            cancel,
+		}, nil)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(hb.String(), "waiting on duration.sleep at sleep.zhex:1") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(hb.String(), "waiting on duration.sleep at sleep.zhex:1") {
+		cancel.Signal()
+		<-done
+		t.Fatalf("expected waiting heartbeat, got %q", hb.String())
+	}
+	cancel.Signal()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "caught:cancelled\n" {
 		t.Fatalf("output %q", out.String())
 	}
 }
