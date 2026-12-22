@@ -250,6 +250,22 @@ Fix: Use a Gregorian date in `YYYY-MM-DD` form.
 
 Learn: https://desireco.github.io/zhex/errors.html#date-parse
 
+## defer-location
+
+`defer` takes one call, not a bare expression, partial application, constructor, or nested `defer`, and `return`, `break`, and `continue` cannot appear inside a deferred call's `catch` handler.
+
+Fix: Write the cleanup as one call such as `defer file.close(f)`; move other work into a helper word, and let the deferred call finish normally.
+
+Learn: https://desireco.github.io/zhex/errors.html#defer-location
+
+## defer-result
+
+A deferred call yields a `Result` or uses `try`, so an unhandled failure would escape at word exit.
+
+Fix: Handle the failure with `catch` inside the defer (`defer risky() catch e ...`), or call a helper word that returns `Unit`.
+
+Learn: https://desireco.github.io/zhex/errors.html#defer-result
+
 ## depth-limit
 
 Word recursion passed the runtime depth limit of 256.

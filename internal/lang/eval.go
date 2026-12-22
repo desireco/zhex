@@ -117,6 +117,24 @@ func unwrapPropagation(err error) error {
 
 type frame map[*binding]value
 
+// deferredCall is one executed defer statement (#348): the call expression
+// with its eagerly evaluated arguments, the callee closure value when the
+// call invokes a binding, an optional catch expression whose handler bindings
+// were snapshotted at defer time, and the statement's position for tracing.
+type deferredCall struct {
+	call     *expression
+	args     []value
+	callee   *partialValue
+	catch    *expression
+	captures []deferredCapture
+	pos      position
+}
+
+type deferredCapture struct {
+	binding *binding
+	value   value
+}
+
 type runtime struct {
 	input           *bufio.Reader
 	output          io.Writer
@@ -132,6 +150,7 @@ type runtime struct {
 	defaultDepth    int
 	args            []string
 	records         map[string]*recordType
+	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
 }
 
 // Run checks a file before executing it against the supplied console streams.
@@ -222,6 +241,9 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	} else {
 		_, err = r.block(p.body, make(frame))
 	}
+	// Top-level defers run at script exit, before a pending failure is
+	// reported; a defer's own failure replaces it (#348).
+	err = r.drainDefers(0, err)
 	r.prof.finish()
 	r.flushTraceCounts()
 	err = unwrapPropagation(err)
@@ -273,6 +295,12 @@ func (r *runtime) block(body []*statement, env frame) (value, error) {
 }
 
 func (r *runtime) statement(s *statement, env frame) (value, error) {
+	if s.kind == "defer" {
+		if err := r.pushDefer(s, env); err != nil {
+			return value{}, err
+		}
+		return value{}, nil
+	}
 	if s.kind == "break" {
 		return value{}, &breakSignal{}
 	}
@@ -482,6 +510,85 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 
 func collectLimitError(pos position) error {
 	return errorAt(pos, CodeCollectionLimit, "collect exceeds element limit")
+}
+
+// pushDefer registers one executed defer statement: arguments evaluate
+// eagerly in source order, the callee closure value (when the call invokes a
+// binding) and the catch handler's enclosing bindings are snapshotted now,
+// and the call itself runs at the enclosing word's exit (#348).
+func (r *runtime) pushDefer(s *statement, env frame) error {
+	call := s.expr
+	var catch *expression
+	if call != nil && call.kind == "catch" {
+		catch = call
+		call = call.left
+	}
+	args := make([]value, len(call.args))
+	for i, arg := range call.args {
+		v, err := r.expression(arg, env)
+		if err != nil {
+			return err
+		}
+		args[i] = v
+	}
+	d := deferredCall{call: call, args: args, catch: catch, pos: s.pos}
+	if call.binding != nil {
+		d.callee = env[call.binding].function
+	}
+	for _, b := range s.deferCaptures {
+		d.captures = append(d.captures, deferredCapture{binding: b, value: env[b]})
+	}
+	r.defers = append(r.defers, d)
+	r.traceDefer("defer-push", s.pos, qualifiedName(call))
+	return nil
+}
+
+// runDeferred invokes one registered call and drops its plain result; a
+// failing Result runs the catch handler with the snapshotted bindings and
+// the error binding, if the defer carries one.
+func (r *runtime) runDeferred(d deferredCall) error {
+	r.traceDefer("defer-run", d.pos, qualifiedName(d.call))
+	var v value
+	var err error
+	if d.call.binding != nil {
+		v, err = r.invoke(d.call, d.args, d.callee)
+	} else {
+		v, err = r.call(d.call, d.args)
+	}
+	if err != nil {
+		return err
+	}
+	if d.catch == nil || v.result == nil || v.result.err == nil {
+		return nil // a plain value, or a handled Result's success, drops
+	}
+	handler := make(frame, len(d.captures)+1)
+	for _, c := range d.captures {
+		handler[c.binding] = c.value
+	}
+	if d.catch.binding != nil {
+		handler[d.catch.binding] = value{fault: v.result.err}
+	}
+	_, err = r.block(d.catch.handler, handler)
+	return err
+}
+
+// drainDefers runs the defers registered at or after mark in LIFO order and
+// truncates the stack, clearing popped entries so their captured references
+// release. All active defers run even if one fails; a defer's own failure
+// replaces the pending result or earlier failure — last-run failure wins,
+// matching Go's panic replacement (#348).
+func (r *runtime) drainDefers(mark int, pending error) error {
+	for i := len(r.defers) - 1; i >= mark; i-- {
+		d := r.defers[i]
+		r.defers[i] = deferredCall{}
+		if err := r.runDeferred(d); err != nil {
+			pending = err
+		}
+	}
+	if mark < len(r.defers) {
+		r.defers = r.defers[:mark]
+	}
+	return pending
 }
 
 func (r *runtime) evalCollect(x *expression, env frame) (value, error) {
@@ -1024,6 +1131,10 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		defer r.prof.pop()
 	}
 	r.traceWordCall(x, args)
+	var mark int
+	if x.word.hasDefer {
+		mark = len(r.defers)
+	}
 	env := make(frame, len(x.word.params))
 	for i, p := range x.word.params {
 		env[p.binding] = args[i]
@@ -1036,6 +1147,13 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 	if propagated, ok := err.(*propagation); ok {
 		result = value{result: &inputResult{err: propagated.cause}}
 		err = nil
+	}
+	if x.word.hasDefer {
+		// Every exit path — normal tail, return, propagation, diagnostics,
+		// and ExitError (console.exit/fail) — drains this invocation's
+		// defers before the caller sees anything (#348). Words without a
+		// defer pay one bool test.
+		err = r.drainDefers(mark, err)
 	}
 	if err != nil {
 		return value{}, err

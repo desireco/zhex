@@ -211,7 +211,7 @@ func (p *parser) startsLine(i int) bool {
 // Reserved reports whether name is a Zhex keyword.
 func Reserved(name string) bool {
 	switch name {
-	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "and", "or", "not", "true", "false", "collect":
+	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "defer", "and", "or", "not", "true", "false", "collect":
 		return true
 	}
 	return false
@@ -589,6 +589,15 @@ func (p *parser) parseStatement() *statement {
 	case p.accept("continue"):
 		s.kind = "continue"
 		p.require("newline")
+	case p.accept("defer"):
+		// Statement-only: one cleanup call, optionally with a catch handler;
+		// the checker rejects anything but a call (defer-location).
+		s.kind = "defer"
+		if p.at("newline") || p.at("eof") {
+			panic(withHint(errorAt(p.current().pos, CodeExpectedExpression, "expected an expression, found %q", "end of line"),
+				"write one cleanup call after defer, such as defer file.close(f); use one defer per cleanup or a helper word"))
+		}
+		s.expr = p.statementExpression(false)
 	case p.at("if"):
 		return p.parseIf()
 	case p.accept("for"):
@@ -1012,7 +1021,7 @@ func (p *parser) parseCollectEntry() *collectEntry {
 		panic(errorAt(t.pos, CodeArgumentType, "collect cannot be nested inside collect"))
 	}
 	if p.at("let") || p.at("var") || p.at("while") || p.at("return") ||
-		p.at("const") || p.at("use") || p.at("with") || p.at("flow") || p.at("break") || p.at("continue") {
+		p.at("const") || p.at("use") || p.at("with") || p.at("flow") || p.at("break") || p.at("continue") || p.at("defer") {
 		panic(errorAt(t.pos, CodeExpectedExpression, "collect entries must be expressions, not statements"))
 	}
 	if p.at("if") {

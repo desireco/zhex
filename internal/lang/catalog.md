@@ -65,6 +65,12 @@ An integer literal is malformed: invalid digits for its base, a base prefix with
 ## loop-control
 `break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop. Put it directly in a loop body; it targets the innermost enclosing loop. `collect` entries and comprehension clauses take expressions, so `break` or `continue` there is rejected earlier as `expected-expression`.
 
+## defer-location
+`defer` takes one call, not a bare expression, partial application, constructor, or nested `defer`, and `return`, `break`, and `continue` cannot appear inside a deferred call's `catch` handler. Write the cleanup as one call such as `defer file.close(f)`; move other work into a helper word, and let the deferred call finish normally.
+
+## defer-result
+A deferred call yields a `Result` or uses `try`, so an unhandled failure would escape at word exit. Handle the failure with `catch` inside the defer (`defer risky() catch e ...`), or call a helper word that returns `Unit`.
+
 ## integer-literal-range
 An integer literal is outside the signed 128-bit range. Keep literals within ±170141183460469231731687303715884105727; compute larger values at runtime.
 

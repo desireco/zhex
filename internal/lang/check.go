@@ -56,6 +56,7 @@ type checker struct {
 	consuming      *binding
 	blockDepth     int
 	loopDepth      int // enclosing while/for count; break and continue need one
+	inDefer        int // enclosing defer count; return/break/continue/try cannot escape one
 	expected       valueType
 	blockExpected  valueType
 	flowExpected   valueType
@@ -623,6 +624,7 @@ func (c *checker) checkWords(words []*word) error {
 		if err != nil {
 			return err
 		}
+		w.hasDefer = statementsHaveDefer(w.body)
 		if result == errorType && blockReturnsConcreteError(w.body) {
 			return errorAt(w.pos, CodeWordResult, "convert the concrete error explicitly with error.wrap before returning Error")
 		}
@@ -934,6 +936,170 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 	return typ, nil
 }
 
+// checkDefer types one deferred call (#348): a single call expression,
+// optionally wrapped in a catch whose handler may read enclosing bindings —
+// recorded on the statement so every target snapshots their values when the
+// defer executes. The call's result must be plain (or handled by the catch):
+// a Result or a try anywhere inside fails defer-result; non-call shapes,
+// partials, and constructors fail defer-location.
+func (c *checker) checkDefer(s *statement, env *scope) (valueType, error) {
+	if c.inDefer > 0 {
+		return "", withHint(errorAt(s.pos, CodeDeferLocation, "defer cannot be nested inside another defer"),
+			"give the nested cleanup its own defer line in the enclosing word")
+	}
+	// Snapshot the bindings visible at the defer: any of them the catch
+	// handler reads is captured at defer time, like Go's deferred closure.
+	enclosing := map[*binding]bool{}
+	for current := env; current != nil; current = current.parent {
+		for _, b := range current.bindings {
+			enclosing[b] = true
+		}
+	}
+	call := s.expr
+	if call != nil && call.kind == "catch" {
+		call = call.left
+	}
+	c.inDefer++
+	typ, err := c.expressionExpected(s.expr, env, "")
+	c.inDefer--
+	if err != nil {
+		return "", err
+	}
+	if call == nil || call.kind != "call" {
+		return "", withHint(errorAt(s.pos, CodeDeferLocation, "defer takes one call, such as defer file.close(f)"),
+			"write the cleanup as a call; use one defer per cleanup or a helper word")
+	}
+	if call.partial {
+		return "", withHint(errorAt(s.pos, CodeDeferLocation, "defer cannot schedule a partial"),
+			"supply every argument in the deferred call")
+	}
+	if call.record != nil {
+		return "", withHint(errorAt(s.pos, CodeDeferLocation, "defer takes a call, not a constructor"),
+			"defer a cleanup word or built-in call instead")
+	}
+	if isResult(typ) {
+		return "", withHint(errorAt(s.pos, CodeDeferResult, "deferred call yields %s", typ),
+			"handle the failure with catch inside the defer, or call a helper word returning Unit")
+	}
+	if s.expr.kind == "catch" {
+		s.deferCaptures = deferHandlerCaptures(s.expr.handler, enclosing)
+	}
+	return unitType, nil
+}
+
+// deferHandlerCaptures lists the enclosing bindings a defer's catch handler
+// reads, in source order. Bindings the handler itself defines sit in inner
+// scopes, so they never match the snapshot taken before the defer.
+func deferHandlerCaptures(body []*statement, enclosing map[*binding]bool) []*binding {
+	var out []*binding
+	seen := map[*binding]bool{}
+	add := func(b *binding) {
+		if b != nil && enclosing[b] && !seen[b] {
+			seen[b] = true
+			out = append(out, b)
+		}
+	}
+	var walkExpr func(x *expression)
+	var walkEntries func(entries []*collectEntry)
+	var walkBlock func(stmts []*statement)
+	walkBlock = func(stmts []*statement) {
+		for _, s := range stmts {
+			if s == nil {
+				continue
+			}
+			walkExpr(s.expr)
+			walkExpr(s.end)
+			walkBlock(s.body)
+			walkBlock(s.otherwise)
+			for _, step := range s.steps {
+				walkExpr(step)
+			}
+		}
+	}
+	walkEntries = func(entries []*collectEntry) {
+		for _, e := range entries {
+			if e == nil {
+				continue
+			}
+			walkExpr(e.expr)
+			walkEntries(e.body)
+			walkEntries(e.otherwise)
+		}
+	}
+	walkExpr = func(x *expression) {
+		if x == nil {
+			return
+		}
+		add(x.binding)
+		walkExpr(x.left)
+		walkExpr(x.right)
+		for _, arg := range x.args {
+			walkExpr(arg)
+		}
+		for i := range x.arms {
+			walkBlock(x.arms[i].body)
+		}
+		walkBlock(x.handler)
+		if x.statement != nil {
+			walkBlock([]*statement{x.statement})
+		}
+		walkEntries(x.entries)
+	}
+	walkBlock(body)
+	return out
+}
+
+// statementsHaveDefer reports whether any statement in body is a defer,
+// descending into branches, match arms, catch handlers, and block-valued
+// expressions — the fast-path flag eval and both compilers key on.
+func statementsHaveDefer(body []*statement) bool {
+	for _, s := range body {
+		if statementHasDefer(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func statementHasDefer(s *statement) bool {
+	if s == nil {
+		return false
+	}
+	if s.kind == "defer" {
+		return true
+	}
+	if statementsHaveDefer(s.body) || statementsHaveDefer(s.otherwise) {
+		return true
+	}
+	return exprHasDefer(s.expr) || exprHasDefer(s.end)
+}
+
+func exprHasDefer(x *expression) bool {
+	if x == nil {
+		return false
+	}
+	if x.kind == "statement-value" && statementHasDefer(x.statement) {
+		return true
+	}
+	if x.kind == "catch" && statementsHaveDefer(x.handler) {
+		return true
+	}
+	if exprHasDefer(x.left) || exprHasDefer(x.right) {
+		return true
+	}
+	for _, arg := range x.args {
+		if exprHasDefer(arg) {
+			return true
+		}
+	}
+	for i := range x.arms {
+		if statementsHaveDefer(x.arms[i].body) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if s.annotation != "" {
 		typ, ok := c.normalizeType(s.annotation)
@@ -951,7 +1117,18 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if expected == "" {
 		expected = c.expected
 	}
+	if s.kind == "defer" {
+		return c.checkDefer(s, env)
+	}
+	if s.kind == "return" && c.inDefer > 0 {
+		return "", withHint(errorAt(s.pos, CodeDeferLocation, "return is not allowed inside a defer"),
+			"let the deferred call finish normally")
+	}
 	if s.kind == "break" || s.kind == "continue" {
+		if c.inDefer > 0 {
+			return "", withHint(errorAt(s.pos, CodeDeferLocation, "%s is not allowed inside a defer", s.kind),
+				"let the deferred call finish normally; move the loop control out of the catch handler")
+		}
 		if c.loopDepth == 0 {
 			word := "break"
 			if s.kind == "continue" {
@@ -1804,6 +1981,10 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 		typ = branchType
 	case "try":
+		if c.inDefer > 0 {
+			return "", withHint(errorAt(x.pos, CodeDeferResult, "try cannot escape a deferred call"),
+				"handle the failure with catch inside the defer, or call a helper word returning Unit")
+		}
 		if x.left.kind == "index" {
 			x.left.checkedIndex = true
 		}

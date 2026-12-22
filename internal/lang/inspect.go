@@ -57,7 +57,7 @@ func HostWords() []string {
 }
 
 var reservedKeywords = []string{
-	"and", "break", "case", "catch", "choice", "collect", "const", "continue", "elif", "else", "false",
+	"and", "break", "case", "catch", "choice", "collect", "const", "continue", "defer", "elif", "else", "false",
 	"flow", "for", "if", "in", "let", "match", "not", "or",
 	"record", "return", "true", "try", "type", "use", "var", "while",
 	"with", "word",

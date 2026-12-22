@@ -83,6 +83,8 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [const-location](https://desireco.github.io/zhex/errors.html#const-location): `const` declarations are only allowed at the top level of a file or module, alongside `word`, `type`, and `use`.
 - [const-type](https://desireco.github.io/zhex/errors.html#const-type): A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable.
 - [date-parse](https://desireco.github.io/zhex/errors.html#date-parse): A date string is invalid.
+- [defer-location](https://desireco.github.io/zhex/errors.html#defer-location): `defer` takes one call, not a bare expression, partial application, constructor, or nested `defer`, and `return`, `break`, and `continue` cannot appear inside a deferred call's `catch` handler.
+- [defer-result](https://desireco.github.io/zhex/errors.html#defer-result): A deferred call yields a `Result` or uses `try`, so an unhandled failure would escape at word exit.
 - [depth-limit](https://desireco.github.io/zhex/errors.html#depth-limit): Word recursion passed the runtime depth limit of 256.
 - [division-zero](https://desireco.github.io/zhex/errors.html#division-zero): Division or remainder by zero.
 - [doctest-check](https://desireco.github.io/zhex/errors.html#doctest-check): A `## >` example's expression failed to check or evaluate by itself.

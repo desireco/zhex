@@ -309,3 +309,99 @@ func TestPanickingTraceWriterDoesNotChangeProgram(t *testing.T) {
 type panicWriter struct{}
 
 func (panicWriter) Write(p []byte) (int, error) { panic("write panicked") }
+
+func TestTraceDeferPushAndRun(t *testing.T) {
+	src := `word note(s: String) -> Unit
+    print(s)
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+`
+	var out, trace bytes.Buffer
+	if err := RunWithTrace("defer.zhex", src, strings.NewReader(""), &out, &trace); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "body\nbye\n" {
+		t.Fatalf("output %q", out.String())
+	}
+	want := strings.Join([]string{
+		`{"event":"word-call","word":"work","file":"defer.zhex","line":8,"args":[]}`,
+		`{"event":"defer-push","word":"note","file":"defer.zhex","line":5}`,
+		`{"event":"word-call","word":"print","file":"defer.zhex","line":6,"args":["body"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"defer.zhex","line":6}`,
+		`{"event":"defer-run","word":"note","file":"defer.zhex","line":5}`,
+		`{"event":"word-call","word":"note","file":"defer.zhex","line":5,"args":["bye"]}`,
+		`{"event":"binding","name":"s","value":"bye","file":"defer.zhex","line":1}`,
+		`{"event":"word-call","word":"print","file":"defer.zhex","line":2,"args":["bye"]}`,
+		`{"event":"word-return","word":"print","value":"","file":"defer.zhex","line":2}`,
+		`{"event":"word-return","word":"note","value":"","file":"defer.zhex","line":1}`,
+		`{"event":"word-return","word":"work","value":"","file":"defer.zhex","line":4}`,
+	}, "\n") + "\n"
+	if got := stripTraceTimestamps(t, trace.String()); got != want {
+		t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
+	}
+
+	// --trace=words keeps the defer events and drops binding events.
+	var wordsOut, wordsTrace bytes.Buffer
+	p, err := Compile("defer.zhex", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = p.RunWithOptions(strings.NewReader(""), &wordsOut, RunOptions{Trace: &wordsTrace, TraceMode: TraceWords})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stripped := stripTraceTimestamps(t, wordsTrace.String())
+	for _, want := range []string{
+		`{"event":"defer-push","word":"note","file":"defer.zhex","line":5}`,
+		`{"event":"defer-run","word":"note","file":"defer.zhex","line":5}`,
+	} {
+		if !strings.Contains(stripped, want) {
+			t.Fatalf("--trace=words missing %s:\n%s", want, stripped)
+		}
+	}
+	if strings.Contains(stripped, `"event":"binding"`) {
+		t.Fatalf("--trace=words kept a binding event:\n%s", stripped)
+	}
+}
+
+func TestTraceDeferCountMode(t *testing.T) {
+	src := `word note(s: String) -> Unit
+    print(s)
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+`
+	var out, trace bytes.Buffer
+	err := RunWithModulesOptions("defer.zhex", src, strings.NewReader(""), &out, RunOptions{
+		Trace:           &trace,
+		TraceMode:       TraceCount,
+		TraceReportJSON: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(trace.String(), `"event":"defer-push","file"`) {
+		t.Fatalf("--trace=count emitted per-event defer lines:\n%s", trace.String())
+	}
+	var summary traceCountSummary
+	if err := json.Unmarshal(trace.Bytes(), &summary); err != nil {
+		t.Fatalf("invalid JSON summary %q: %v", trace.String(), err)
+	}
+	counts := make(map[traceCountKey]int)
+	for _, row := range summary.Counts {
+		counts[traceCountKey{event: row.Event, word: row.Word}] = row.N
+	}
+	if counts[traceCountKey{"defer-push", "note"}] != 1 {
+		t.Fatalf("defer-push count = %d, want 1", counts[traceCountKey{"defer-push", "note"}])
+	}
+	if counts[traceCountKey{"defer-run", "note"}] != 1 {
+		t.Fatalf("defer-run count = %d, want 1", counts[traceCountKey{"defer-run", "note"}])
+	}
+}

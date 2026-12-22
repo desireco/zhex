@@ -183,6 +183,9 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		return namedType(string(unitType))
 	case "expression":
 		return s.expr(stmt.expr, env, false)
+	case "defer":
+		s.expr(stmt.expr, env, false)
+		return namedType(string(unitType))
 	case "return":
 		if stmt.expr != nil && stmt.expr.kind == "call" && stmt.expr.text == "err" {
 			family := namedType("Error")

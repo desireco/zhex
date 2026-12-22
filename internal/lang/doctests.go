@@ -154,6 +154,7 @@ func runDoctest(c *checker, w *word, t doctest, input *bufio.Reader, output io.W
 	// discarded, and never left nil (a nil writer panicked on both words).
 	r := runtime{input: input, output: output, diagnostics: io.Discard, records: c.types.all}
 	v, err := r.block(dp.body, make(frame))
+	err = r.drainDefers(0, err)
 	if err != nil {
 		if _, exiting := err.(*ExitError); exiting {
 			return err
