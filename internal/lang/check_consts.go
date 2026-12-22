@@ -453,7 +453,7 @@ func (c *checker) evalConstInlineRecord(x *expression, expected valueType, depth
 		vals[index] = fieldVals[name]
 	}
 	x.typ = canonical
-	return value{record: &recordValue{name: string(canonical), fields: vals, inline: true}}, canonical, nil
+	return value{record: &recordValue{name: string(canonical), fields: vals}}, canonical, nil
 }
 
 func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant int, expected valueType, depth int) (value, valueType, error) {

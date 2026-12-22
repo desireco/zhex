@@ -57,7 +57,6 @@ type arrayValue struct {
 type recordValue struct {
 	name   string
 	fields []value
-	inline bool
 }
 
 // bufferValue is a pointer in value, so names alias one buffer.
@@ -860,7 +859,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if r.prof != nil {
 			r.prof.alloc(1, int64(len(fields))*16)
 		}
-		return value{record: &recordValue{name: string(x.typ), fields: fields, inline: true}}, nil
+		return value{record: &recordValue{name: string(x.typ), fields: fields}}, nil
 	case "int":
 		return value{number: x.number}, nil
 	case "bool":
