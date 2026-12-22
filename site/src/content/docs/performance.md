@@ -105,5 +105,5 @@ It flags four patterns:
 
 - `text.code-at(text: String, index: Int) -> Int` — allocation-free Unicode code-point read at 0-based character index (`-1` when out of bounds), replacing `text.slice(row, x, x + 1)`.
 - `int.popcount(n: Int) -> Int` and `int.count-trailing-zeros(n: Int) -> Int` — hardware-accelerated 128-bit two's-complement bitset operations (`count-trailing-zeros(0)` returns `128`).
-- `duration.between(start: Instant, end: Instant) -> Duration` and `duration.to-milliseconds(d: Duration) -> Int` — measure elapsed time inside a program beside `instant.now()`.
+- `duration.between(start: Instant, end: Instant) -> Duration` and `duration.to-milliseconds(d: Duration) -> Int` — measure elapsed time inside a program beside `instant.now()`; `duration.from-milliseconds(ms: Int) -> Duration` and `duration.sleep(d: Duration) -> Result<Unit, Error>` pace retries and backoff without busy-waiting (interpreter and native; fenced in compiled WebAssembly and the browser engine).
 - `console.err(text: String) -> Unit` — write a line to standard error without exiting (unlike `console.fail`).
