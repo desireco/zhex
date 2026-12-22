@@ -33,7 +33,7 @@ func wantNetReadReason(t *testing.T, err *Error, operation, reason string) {
 }
 
 // readLine is NetReadLine with the interpreter's Int shapes.
-func readLine(t *testing.T, s *NetStream, timeoutMS, maxBytes int64) Result[Option[string]] {
+func netReadLineForTest(t *testing.T, s *NetStream, timeoutMS, maxBytes int64) Result[Option[string]] {
 	t.Helper()
 	return NetReadLine(netPos(), s, I64(timeoutMS), I64(maxBytes), nil)
 }
@@ -125,10 +125,10 @@ func TestNetReadLineIncrementalDelivery(t *testing.T) {
 	}
 	// The first line is readable while the handler is still stalled — the
 	// body has not ended.
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "event: one")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "event: one")
 	close(release)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "event: two")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "event: two")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 }
 
 func TestNetReadLineContentLengthBody(t *testing.T) {
@@ -140,9 +140,9 @@ func TestNetReadLineContentLengthBody(t *testing.T) {
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "alpha")
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "beta")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "alpha")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "beta")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 }
 
 // TestNetReadLineEOFSticky pins EOF as sticky: after the body ends and the
@@ -155,10 +155,10 @@ func TestNetReadLineEOFSticky(t *testing.T) {
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "last")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "last")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 	// The trailing-partial law: a body ending without a newline delivers its
 	// remainder as the final line, then EOF sticks.
 	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -168,9 +168,9 @@ func TestNetReadLineEOFSticky(t *testing.T) {
 	resp2 := netFetchOK(t, "GET", server2.URL, nil, BytesEmpty(), 5000)
 	stream2 := NetResponseStream(resp2)
 	defer NetClose(stream2)
-	wantLine(t, readLine(t, stream2, 5000, DefaultNetReadLineBytes), "one")
-	wantLine(t, readLine(t, stream2, 5000, DefaultNetReadLineBytes), "tail-without-newline")
-	wantNoLine(t, readLine(t, stream2, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream2, 5000, DefaultNetReadLineBytes), "one")
+	wantLine(t, netReadLineForTest(t, stream2, 5000, DefaultNetReadLineBytes), "tail-without-newline")
+	wantNoLine(t, netReadLineForTest(t, stream2, 5000, DefaultNetReadLineBytes))
 }
 
 // TestNetReadLineTimeoutPreservesPartial pins the stall watchdog: the timeout
@@ -193,7 +193,7 @@ func TestNetReadLineTimeoutPreservesPartial(t *testing.T) {
 	defer NetClose(stream)
 
 	start := time.Now()
-	res := readLine(t, stream, 150, DefaultNetReadLineBytes)
+	res := netReadLineForTest(t, stream, 150, DefaultNetReadLineBytes)
 	if res.Err == nil {
 		t.Fatal("stalled read succeeded; want a timeout failure")
 	}
@@ -207,8 +207,8 @@ func TestNetReadLineTimeoutPreservesPartial(t *testing.T) {
 	// The stream stays open and the partial survives; the handler completes
 	// the line and the retry reads the whole line.
 	close(release)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "partial")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "partial")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 }
 
 // TestNetReadLineZeroByteTimeout pins the stall clock on a stream that never
@@ -232,7 +232,7 @@ func TestNetReadLineZeroByteTimeout(t *testing.T) {
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
 
-	res := readLine(t, stream, 120, DefaultNetReadLineBytes)
+	res := netReadLineForTest(t, stream, 120, DefaultNetReadLineBytes)
 	if res.Err == nil {
 		t.Fatal("zero-byte stalled read succeeded; want a timeout failure")
 	}
@@ -241,7 +241,7 @@ func TestNetReadLineZeroByteTimeout(t *testing.T) {
 		t.Fatal("net.used is true after a zero-byte timeout before any bytes")
 	}
 	close(release)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "late")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "late")
 	if !NetUsed(stream) {
 		t.Fatal("net.used is false after consuming a line")
 	}
@@ -261,7 +261,7 @@ func TestNetReadLineByteResetsStallClock(t *testing.T) {
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	wantLine(t, readLine(t, stream, 200, DefaultNetReadLineBytes), "drip")
+	wantLine(t, netReadLineForTest(t, stream, 200, DefaultNetReadLineBytes), "drip")
 }
 
 // TestNetReadLineTooLarge pins the max-bytes cap: a longer line fails
@@ -276,7 +276,7 @@ func TestNetReadLineTooLarge(t *testing.T) {
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
 
-	res := readLine(t, stream, 5000, 8)
+	res := netReadLineForTest(t, stream, 5000, 8)
 	if res.Err == nil {
 		t.Fatal("over-cap line read succeeded; want too-large")
 	}
@@ -287,7 +287,7 @@ func TestNetReadLineTooLarge(t *testing.T) {
 	// A line of exactly max-bytes is not too large; but this stream's line
 	// already overran the cap, so retries keep failing too-large until the
 	// stream is closed.
-	res = readLine(t, stream, 5000, 8)
+	res = netReadLineForTest(t, stream, 5000, 8)
 	if res.Err == nil {
 		t.Fatal("retry after too-large succeeded; want the sticky failure")
 	}
@@ -309,9 +309,9 @@ func TestNetReadLineExactCapAndCRLF(t *testing.T) {
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	wantLine(t, readLine(t, stream, 5000, 8), "12345678")
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "second")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, 8), "12345678")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "second")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 }
 
 // TestNetReadLineUTF8AcrossBoundaries pins the decode law: UTF-8 is decoded
@@ -337,16 +337,16 @@ func TestNetReadLineUTF8AcrossBoundaries(t *testing.T) {
 	// The first line stalls at "caf": the attempt times out, preserving the
 	// partial, and the retry completes it once the rest arrives — the rune
 	// spans the flush boundary.
-	res := readLine(t, stream, 120, DefaultNetReadLineBytes)
+	res := netReadLineForTest(t, stream, 120, DefaultNetReadLineBytes)
 	if res.Err == nil {
 		t.Fatal("the stalled partial read succeeded; want a timeout")
 	}
 	wantNetReadReason(t, res.Err, "net.read-line", "timeout")
 	close(release)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "caf\u00e9")
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "se\u2028cond\u2029")
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "raw\uFFFDbyte")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "caf\u00e9")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "se\u2028cond\u2029")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "raw\uFFFDbyte")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 }
 
 // TestNetReadChunkDelivery pins read-chunk: the next available bytes return
@@ -450,7 +450,7 @@ func TestNetReadKindLocksOnFirstAttempt(t *testing.T) {
 		stream := NetResponseStream(resp)
 		defer NetClose(stream)
 		// The line attempt times out on the partial but still locks the kind.
-		if res := readLine(t, stream, 100, DefaultNetReadLineBytes); res.Err == nil {
+		if res := netReadLineForTest(t, stream, 100, DefaultNetReadLineBytes); res.Err == nil {
 			t.Fatal("expected the stalled line attempt to time out")
 		}
 		res := readChunk(t, stream, DefaultNetReadChunkBytes, 5000)
@@ -471,7 +471,7 @@ func TestNetReadKindLocksOnFirstAttempt(t *testing.T) {
 		stream := NetResponseStream(resp)
 		defer NetClose(stream)
 		wantChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000), "chunk-one")
-		res := readLine(t, stream, 5000, DefaultNetReadLineBytes)
+		res := netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes)
 		if res.Err == nil {
 			t.Fatal("line read after a chunk read succeeded; want used")
 		}
@@ -488,10 +488,10 @@ func TestNetReadKindLocksOnFirstAttempt(t *testing.T) {
 		resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 		stream := NetResponseStream(resp)
 		defer NetClose(stream)
-		if res := readLine(t, stream, 5000, 0); res.Err == nil {
+		if res := netReadLineForTest(t, stream, 5000, 0); res.Err == nil {
 			t.Fatal("invalid max-bytes succeeded")
 		}
-		wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "ok")
+		wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "ok")
 	})
 }
 
@@ -506,7 +506,7 @@ func TestNetReadValidation(t *testing.T) {
 	readFail := func(t *testing.T, s *NetStream, word string, maxBytes, timeoutMS int64) *Error {
 		t.Helper()
 		if word == "net.read-line" {
-			return readLine(t, s, timeoutMS, maxBytes).Err
+			return netReadLineForTest(t, s, timeoutMS, maxBytes).Err
 		}
 		return readChunk(t, s, maxBytes, timeoutMS).Err
 	}
@@ -556,7 +556,7 @@ func TestNetReadValidation(t *testing.T) {
 		resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 		stream := NetResponseStream(resp)
 		defer NetClose(stream)
-		wantLine(t, readLine(t, stream, 5000, 16_777_216), "x")
+		wantLine(t, netReadLineForTest(t, stream, 5000, 16_777_216), "x")
 	})
 }
 
@@ -583,18 +583,18 @@ func TestNetUsedTransitions(t *testing.T) {
 	if NetUsed(stream) {
 		t.Fatal("net.used is true before any read")
 	}
-	if res := readLine(t, stream, 100, DefaultNetReadLineBytes); res.Err == nil {
+	if res := netReadLineForTest(t, stream, 100, DefaultNetReadLineBytes); res.Err == nil {
 		t.Fatal("expected the zero-byte stall to time out")
 	}
 	if NetUsed(stream) {
 		t.Fatal("net.used is true after a zero-byte timeout")
 	}
 	close(release)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "data")
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "data")
 	if !NetUsed(stream) {
 		t.Fatal("net.used is false after consuming a line")
 	}
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 	if !NetUsed(stream) {
 		t.Fatal("net.used is false after end of file")
 	}
@@ -623,7 +623,7 @@ func TestNetCloseAbortsPendingReadAndExitsPump(t *testing.T) {
 	// The first attempt starts the lazy pump.
 	done := make(chan Result[Option[string]], 1)
 	go func() {
-		done <- readLine(t, stream, 30_000, DefaultNetReadLineBytes)
+		done <- netReadLineForTest(t, stream, 30_000, DefaultNetReadLineBytes)
 	}()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && !pumpStarted(stream) {
@@ -649,7 +649,7 @@ func TestNetCloseAbortsPendingReadAndExitsPump(t *testing.T) {
 		t.Fatal("close did not abort the pending read promptly")
 	}
 	// Reads after close fail closed; the pump goroutine exits cleanly.
-	if res := readLine(t, stream, 5000, DefaultNetReadLineBytes); res.Err == nil {
+	if res := netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes); res.Err == nil {
 		t.Fatal("read after close succeeded")
 	} else {
 		wantNetReadReason(t, res.Err, "net.read-line", "closed")
@@ -679,7 +679,7 @@ func TestNetCloseResponseClosesStreamReads(t *testing.T) {
 	if !NetStreamClosed(stream) {
 		t.Fatal("close-response did not close the stream")
 	}
-	res := readLine(t, stream, 5000, DefaultNetReadLineBytes)
+	res := netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes)
 	if res.Err == nil {
 		t.Fatal("read after close-response succeeded")
 	}
@@ -795,7 +795,7 @@ func TestNetReadBodyTransportError(t *testing.T) {
 	resp := netFetchOK(t, "GET", "http://"+listener.Addr().String()+"/", nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	res := readLine(t, stream, 5000, DefaultNetReadLineBytes)
+	res := netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes)
 	if res.Err == nil {
 		t.Fatal("read across an aborted body succeeded")
 	}
@@ -803,7 +803,7 @@ func TestNetReadBodyTransportError(t *testing.T) {
 	if res.Err.Message != "net.read-line: body read failed" {
 		t.Fatalf("message = %q", res.Err.Message)
 	}
-	res = readLine(t, stream, 5000, DefaultNetReadLineBytes)
+	res = netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes)
 	if res.Err == nil {
 		t.Fatal("retry after a transport failure succeeded")
 	}
@@ -840,8 +840,8 @@ func TestNetReadPumpExitsAfterEOF(t *testing.T) {
 	defer server.Close()
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
-	wantLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes), "done")
-	wantNoLine(t, readLine(t, stream, 5000, DefaultNetReadLineBytes))
+	wantLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes), "done")
+	wantNoLine(t, netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes))
 	waitForGoroutineExit(t, stream)
 	NetClose(stream)
 }
