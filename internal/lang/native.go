@@ -55,14 +55,13 @@ func nativeFence(pos position, what string) {
 // and the pending cleanups every early return must run (traversal guards
 // and open streams).
 type nativeFunc struct {
-	word         *word
-	fallible     bool // returns (T, *zhexrt.Error); the entry returns *zhexrt.Error
-	locals       map[string]string
-	localUsed    map[string]bool
-	pre          *strings.Builder
-	refs         map[*binding]bool // bindings the body reads
-	cleanups     []string          // statements run before early returns inside their scope
-	cleanupKinds []string          // parallel to cleanups: "" plain, "guard" or "stream" when the loop itself registers it
+	word      *word
+	fallible  bool // returns (T, *zhexrt.Error); the entry returns *zhexrt.Error
+	locals    map[string]string
+	localUsed map[string]bool
+	pre       *strings.Builder
+	refs      map[*binding]bool // bindings the body reads
+	cleanups  []string          // statements run before early returns inside their scope
 }
 
 // nativeEmitter walks a checked Program and writes Go.
@@ -717,14 +716,6 @@ func (e *nativeEmitter) emitWord(w *word) {
 // current scope must run first (traversal guards, open streams).
 func (e *nativeEmitter) pushCleanup(statement string) {
 	e.fn.cleanups = append(e.fn.cleanups, statement)
-	e.fn.cleanupKinds = append(e.fn.cleanupKinds, "")
-}
-
-// pushGuardedCleanup registers a cleanup the loop's own break must run
-// first (a traversal guard drop or a stream close).
-func (e *nativeEmitter) pushGuardedCleanup(kind, statement string) {
-	e.fn.cleanups = append(e.fn.cleanups, statement)
-	e.fn.cleanupKinds = append(e.fn.cleanupKinds, kind)
 }
 
 // popCleanup deregisters the innermost cleanup, emitting it for the
@@ -733,7 +724,6 @@ func (e *nativeEmitter) popCleanup() {
 	last := len(e.fn.cleanups) - 1
 	e.linef("%s", e.fn.cleanups[last])
 	e.fn.cleanups = e.fn.cleanups[:last]
-	e.fn.cleanupKinds = e.fn.cleanupKinds[:last]
 }
 
 // emitCleanups writes every pending cleanup, for an early return.
@@ -1114,7 +1104,7 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 	}
 	if kind, _, ok := collectionInner(expr.typ); ok && kind == "List" {
 		e.linef("%s.Active++", temp)
-		e.pushGuardedCleanup("guard", fmt.Sprintf("%s.Active--", temp))
+		e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 		index, item := "_", "_"
 		if second != "" {
 			if e.fn.refs[binding] {
@@ -1143,7 +1133,7 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 	}
 	if kind, _, ok := collectionInner(expr.typ); ok && kind == "Array" {
 		e.linef("%s.Active++", temp)
-		e.pushGuardedCleanup("guard", fmt.Sprintf("%s.Active--", temp))
+		e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 		index, item := "_", "_"
 		if second != "" {
 			if e.fn.refs[binding] {
@@ -1181,7 +1171,7 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 	}
 	// map: single binding iterates values, dual binding key then value
 	e.linef("%s.Active++", temp)
-	e.pushGuardedCleanup("guard", fmt.Sprintf("%s.Active--", temp))
+	e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 	if !e.fn.refs[binding] && (second == "" || !e.fn.refs[secondBinding]) {
 		e.linef("for range %s.Entries {", temp)
 		e.depth++
@@ -1215,7 +1205,7 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	e.flushPre()
 	file := e.temp()
 	e.linef("%s := zhexrt.StreamOpen(%s, %s)", file, e.posVar(s.pos), path)
-	e.pushGuardedCleanup("stream", fmt.Sprintf("zhexrt.FileClose(%s)", file))
+	e.pushCleanup(fmt.Sprintf("zhexrt.FileClose(%s)", file))
 	name := e.localName(s.name)
 	linePos := e.posVar(s.pos)
 	e.line("for {")
