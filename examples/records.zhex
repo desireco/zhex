@@ -8,3 +8,13 @@ word customer-summary(customer: Customer) -> String
 
 let ada: Customer = Customer("Ada", 36)
 print(customer-summary(ada))
+
+# An inline named record names a few fields without declaring a type.
+word size() -> (cols: Int, rows: Int)
+    (cols: 80, rows: 24)
+
+let window = size()
+print(window)
+let (cols: w, rows: h) = window
+print(w)
+print(w == 80 and h == 24)

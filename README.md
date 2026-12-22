@@ -113,7 +113,7 @@ The [examples page](https://desireco.github.io/zhex/examples.html) lists every p
 | [Calls](examples/calls.zhex) | Define a word and call it with either parentheses or the simple comma-separated form. |
 | [Word defaults](examples/word-defaults.zhex) | Infer a parameter type from its default, evaluate defaults lazily, and create fresh mutable defaults per call. |
 | [Partial calls](examples/partials.zhex) | Use explicit holes with words and built-ins, capture values, and handle a fallible partial when it is invoked. |
-| [Records](examples/records.zhex) | A nominal named type, positional constructor, and immutable fields. |
+| [Records](examples/records.zhex) | A nominal named type, positional constructor, and immutable fields, plus an inline named record with field reads, destructuring, and equality. |
 | [Choices](examples/choices.zhex) | Declare concrete and one-parameter alternatives and handle them with a match. |
 | [Lists and arrays](examples/collections.zhex) | Shared storage, checked reads, concise indexed writes, `collect` list construction (expression, `...` splice, conditional, and collection-`for` entries, plus an annotated empty block), comprehensions (`[expr for x in xs if p]` with multiple clauses and a `...` splice element), dual-binding iteration, filtering and the list-management words (`list.concat`, `list.append-all`, `list.reverse`, `list.remove-at`, `list.unique`, `list.try-map`, `list.map-indexed`, `list.zip-with`, `list.sort-with`), row-major arrays, and overlap-preserving resize. |
 | [Maps](examples/maps.zhex) | Inferred key/value types, `Option` lookup, insertion order, updates, and map operations in flows. |

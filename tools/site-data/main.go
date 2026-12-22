@@ -402,7 +402,7 @@ var exampleSpecs = []exampleSpec{
 	{"calls", "Calls and defaults", "Call words with or without parentheses and compose them in flows.", "", "Language", nil, nil, "none", 0, ""},
 	{"word-defaults", "Word defaults", "Use inferred parameter defaults and fresh values for each call.", "", "Language", nil, nil, "none", 0, ""},
 	{"partials", "Explicit partial application", "Capture arguments with holes, then call the resulting word value.", "", "Language", nil, nil, "none", 0, ""},
-	{"records", "Named records", "Group related values in a checked named type.", "", "Language", nil, nil, "none", 0, ""},
+	{"records", "Named records", "Group related values in a checked named type or a structural inline named record.", "", "Language", nil, nil, "none", 0, ""},
 	{"choices", "Choices and matching", "Select and handle alternatives with a checked match.", "", "Language", nil, nil, "none", 0, ""},
 	{"collections", "Lists and arrays", "Build, slice, and safely iterate lists and rectangular arrays.", "", "Collections and data", nil, nil, "none", 0, ""},
 	{"temporal", "Dates and time zones", "Compare calendar days with elapsed time across a daylight-saving transition.", "", "Collections and data", nil, nil, "none", 0, ""},
