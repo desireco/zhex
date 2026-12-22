@@ -235,6 +235,46 @@ word work() -> Unit
 work()
 `, "")
 	})
+	t.Run("handler-captured-function-value-call", func(t *testing.T) {
+		diffCase(t, "defer-handler-fn-call", `word say-first(s: String) -> Unit
+    print("first:" + s)
+
+word say-second(s: String) -> Unit
+    print("second:" + s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    return err(error.new("boom", "failed"))
+
+word work() -> Unit
+    var f = say-first(_)
+    defer risky(1) catch e
+        f("caught")
+    f = say-second(_)
+
+work()
+`, "")
+	})
+	t.Run("handler-captured-function-value-mixed", func(t *testing.T) {
+		diffCase(t, "defer-handler-fn-mixed", `word say-first(s: String) -> Unit
+    print("first:" + s)
+
+word say-second(s: String) -> Unit
+    print("second:" + s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    return err(error.new("boom", "failed"))
+
+word work() -> Unit
+    var f = say-first(_)
+    defer risky(1) catch e
+        let g = f
+        f("direct")
+        g("snap")
+    f = say-second(_)
+
+work()
+`, "")
+	})
 	t.Run("word-default", func(t *testing.T) {
 		diffCase(t, "defer-word-default", `word note(s: String, prefix: String = "> ") -> Unit
     print(prefix + s)

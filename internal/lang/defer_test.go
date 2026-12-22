@@ -548,6 +548,40 @@ work()
 	}
 }
 
+func TestDeferHandlerCapturedFunctionValueCall(t *testing.T) {
+	src := `word say-first(s: String) -> Unit
+    print("first:" + s)
+
+word say-second(s: String) -> Unit
+    print("second:" + s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    return err(error.new("boom", "failed"))
+
+word direct() -> Unit
+    var f = say-first(_)
+    defer risky(1) catch e
+        f("caught")
+    f = say-second(_)
+
+word mixed() -> Unit
+    var f = say-first(_)
+    defer risky(1) catch e
+        let g = f
+        f("direct")
+        g("snap")
+    f = say-second(_)
+
+direct()
+mixed()
+`
+	got, err := runDefer(t, src)
+	want := "first:caught\nfirst:direct\nfirst:snap\n"
+	if err != nil || got != want {
+		t.Errorf("output %q, error %v; want %q", got, err, want)
+	}
+}
+
 func TestDeferFailurePropagates(t *testing.T) {
 	// A runtime diagnostic raised inside a deferred call propagates out of
 	// the word, replacing its pending result; every active defer still runs.

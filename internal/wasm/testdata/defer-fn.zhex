@@ -20,3 +20,31 @@ word via-value() -> Unit
     print("via-value")
 
 via-value()
+
+word cap-first(s: String) -> Unit
+    print("first:" + s)
+
+word cap-second(s: String) -> Unit
+    print("second:" + s)
+
+word cap-risky() -> Result<Unit, Error>
+    let x = text.to-int("bad") catch problem
+        return err(problem)
+    return ok(print(int.to-string(x)))
+
+word cap-direct() -> Unit
+    var f = cap-first(_)
+    defer cap-risky() catch e
+        f("direct")
+    f = cap-second(_)
+
+word cap-mixed() -> Unit
+    var f = cap-first(_)
+    defer cap-risky() catch e
+        let g = f
+        f("direct")
+        g("snap")
+    f = cap-second(_)
+
+cap-direct()
+cap-mixed()
