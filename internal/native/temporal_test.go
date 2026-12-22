@@ -1,6 +1,8 @@
 package native
 
 import (
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +110,13 @@ print(timezone.name(zone))
 		{"duration_between_range", "let a = instant.parse(\"2024-01-01T00:00:00Z\") try\nlet b = instant.parse(\"9999-01-01T00:00:00Z\") try\nprint(duration.to-string(duration.between(a, b)))\n"},
 		{"instant_add_duration_range", "let i = instant.parse(\"9999-12-31T23:59:59.999999999Z\") try\nprint(instant.to-string(instant.add-duration(i, duration.new(1))))\n"},
 		{"zoned_add_days_range", "let z = timezone.load(\"UTC\") try\nlet d = zoned.new(date.new(9999, 12, 31), time.new(23, 59, 59), z)\nprint(zoned.to-string(zoned.add-days(d, 1)))\n"},
+		{"zoned_new_range", "let z = timezone.load(\"Etc/GMT+12\") try\nlet d = zoned.new(date.new(9999, 12, 31), time.new(23, 59, 59), z)\nprint(zoned.to-string(d))\n"},
+		{"zoned_in_zone_range", "let utc = timezone.load(\"UTC\") try\nlet west = timezone.load(\"Etc/GMT+12\") try\nlet d = zoned.new(date.new(1, 1, 1), time.new(0, 0, 0), utc)\nprint(zoned.to-string(zoned.in-zone(d, west)))\n"},
+		{"zoned_add_duration_range", "let z = timezone.load(\"UTC\") try\nlet d = zoned.new(date.new(9999, 12, 31), time.new(23, 59, 59), z)\nprint(zoned.to-string(zoned.add-duration(d, duration.new(1000000000))))\n"},
 		{"top_level_try_date_parse", "let d = date.parse(\"bad\") try\n"},
+		{"top_level_try_time_parse", "let t = time.parse(\"bad\") try\n"},
+		{"top_level_try_duration_parse", "let d = duration.parse(\"bad\") try\n"},
+		{"top_level_try_instant_parse", "let i = instant.parse(\"bad\") try\n"},
 		{"top_level_try_timezone_load", "let z = timezone.load(\"Local\") try\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -139,9 +147,15 @@ word eventText(e: Event) -> String
 word addDay(d: Date) -> Date
     date.add-days(d, 1)
 
+word inlineStamp(r: (when: Instant, day: Date)) -> String
+    instant.to-string(r.when) + "|" + date.to-string(r.day)
+
 let base = instant.parse("2024-01-01T00:00:00Z") try
 let s = Stamp(base, duration.parse("1h30m") try)
 print(stampText(s))
+let inlineRec: (when: Instant, day: Date) = (when: base, day: date.new(2024, 2, 29))
+print(inlineStamp(inlineRec))
+print(date.to-string(inlineRec.day))
 print(eventText(Event.Tick(base)))
 print(eventText(Event.Day(date.new(2024, 2, 29))))
 let dates: List<Date> = [date.new(2024, 1, 1), date.new(2024, 2, 29)]
@@ -162,6 +176,50 @@ flow zonedDay
     zoned.to-string
     print
 `, "")
+}
+
+func nativeProgramDeps(t *testing.T, binary string) map[string]bool {
+	t.Helper()
+	cmd := exec.Command("go", "list", "-deps", ".")
+	cmd.Dir = filepath.Dir(binary)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps: %v", err)
+	}
+	deps := map[string]bool{}
+	for _, dep := range strings.Fields(string(out)) {
+		deps[dep] = true
+	}
+	return deps
+}
+
+// TestNativeNonTemporalBinaryOmitsRegexpAndTZData pins the zero-cost
+// promise for non-temporal programs: the shared zhexrt runtime must not
+// pull regexp (or regexp/syntax) into every native binary, and
+// time/tzdata is linked only when timezone.load is used.
+func TestNativeNonTemporalBinaryOmitsRegexpAndTZData(t *testing.T) {
+	requireGo(t)
+	for _, tc := range []struct {
+		name, source string
+		wantTZData   bool
+	}{
+		{"plain", "print(int.to-string(1 + 2))\n", false},
+		{"date_duration", "print(date.to-string(date.new(2024, 1, 1)))\nprint(duration.to-string(duration.parse(\"1h\") try))\n", false},
+		{"zone", "let z = timezone.load(\"UTC\") try\nprint(timezone.name(z))\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binary := compileAndBuild(t, "deps_"+tc.name, tc.source)
+			deps := nativeProgramDeps(t, binary)
+			for _, forbidden := range []string{"regexp", "regexp/syntax"} {
+				if deps[forbidden] {
+					t.Errorf("%s binary depends on %s", tc.name, forbidden)
+				}
+			}
+			if deps["time/tzdata"] != tc.wantTZData {
+				t.Errorf("%s time/tzdata dependency = %v, want %v", tc.name, deps["time/tzdata"], tc.wantTZData)
+			}
+		})
+	}
 }
 
 func TestNativeInstantNowRelation(t *testing.T) {
