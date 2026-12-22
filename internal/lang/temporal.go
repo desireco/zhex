@@ -61,6 +61,11 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 			d := zhexrt.DurationNew(pos, args[0].number)
 			return value{number: zhexrt.I64(int64(d))}
 		})
+	case "duration.from-milliseconds":
+		return hard(func() value {
+			d := zhexrt.DurationFromMilliseconds(pos, args[0].number)
+			return value{number: zhexrt.I64(int64(d))}
+		})
 	case "duration.parse":
 		res := zhexrt.DurationParse(pos, args[0].text)
 		if res.Err != nil {

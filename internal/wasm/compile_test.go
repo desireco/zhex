@@ -1273,6 +1273,10 @@ func TestM3Fences(t *testing.T) {
 		// xml-decode unfenced in M4 (DESIGN-M4 2) — B1's sanctioned touch
 		{"date-new", "let d = date.new(2026, 1, 15)\nprint(date.to-string(d))\n", "date.new"},
 		{"console-arg", "let first = console.arg(0) try\nprint(first)\n", "console.arg"},
+		// duration.sleep needs a timer and cancellation (#334): fenced in
+		// both skins, while the millisecond words compile
+		{"duration-sleep", "duration.sleep(duration.new(0)) try\n", "duration.sleep"},
+		{"duration-sleep-partial", "let nap = duration.sleep _\nnap(duration.new(0)) try\n", "duration.sleep"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Compile(tc.name+".zhex", tc.source, filepath.Join(t.TempDir(), "out.wasm"), nil, lang.WatSkinBrowser)
@@ -1344,6 +1348,52 @@ func TestCompiledIntShiftBoundaries(t *testing.T) {
 	}
 }
 
+// TestWasmDurationMilliseconds pins #334 on the compiled targets: the
+// millisecond words are in the subset under both skins (the extended
+// duration fixture runs differentially in TestDifferentialM3), the sleep
+// fence is emitter-side so it holds for WASI too, and the fixed
+// temporal-range text of fail code 25 renders identically under the browser
+// runner and the WASI skin.
+func TestWasmDurationMilliseconds(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
+		if err := Compile("sleep.zhex", "duration.sleep(duration.from-milliseconds(1)) try\n", filepath.Join(t.TempDir(), "sleep.wasm"), nil, skin); err == nil || !strings.Contains(err.Error(), "duration.sleep is not available in this build") {
+			t.Fatalf("skin %v: duration.sleep fence = %v", skin, err)
+		}
+		if err := Compile("sleep.zhex", "let nap = duration.sleep _\n", filepath.Join(t.TempDir(), "sleep.wasm"), nil, skin); err == nil || !strings.Contains(err.Error(), "duration.sleep is not available in this build") {
+			t.Fatalf("skin %v: duration.sleep partial fence = %v", skin, err)
+		}
+	}
+	sourceBytes, err := os.ReadFile(filepath.Join("testdata", "duration-ms-fail.zhex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var interpreted bytes.Buffer
+	_ = lang.Run(filepath.Join("testdata", "duration-ms-fail.zhex"), string(sourceBytes), strings.NewReader(""), &interpreted)
+	if interpreted.String() != "before\n" {
+		t.Fatalf("interpreter output before the failure = %q", interpreted.String())
+	}
+	wasmPath := compileFixture(t, "duration-ms-fail", lang.WatSkinBrowser)
+	out, stderr, code := runNode(t, wasmPath)
+	if code != 1 || stderr != "runtime error: duration is outside the supported range\n" || out != "before\n" {
+		t.Fatalf("browser skin: code=%d stdout=%q stderr=%q", code, out, stderr)
+	}
+	if requireToolOK("wasmtime") {
+		root := t.TempDir()
+		wasiPath := compileFixture(t, "duration-ms-fail", lang.WatSkinWASI)
+		out, stderr, code = runWasmtime(t, wasiPath, root, "", nil)
+		if code != 1 || stderr != "runtime error: duration is outside the supported range\n" || out != "before\n" {
+			t.Fatalf("wasi skin: code=%d stdout=%q stderr=%q", code, out, stderr)
+		}
+	}
+}
+
+// requireToolOK reports whether tool is on PATH, without skipping.
+func requireToolOK(tool string) bool {
+	_, err := exec.LookPath(tool)
+	return err == nil
+}
+
 func TestCompiledDiagnostics(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct{ name, stderr string }{
@@ -1354,6 +1404,7 @@ func TestCompiledDiagnostics(t *testing.T) {
 		{"array-select-rank", "runtime error: array.select requires a rank-2 array, found rank 3\n"},
 		{"list-ends-fail", "runtime error: list index is out of range\n"},
 		{"int-shifts-fail", "runtime error: shift count is negative\n"},
+		{"duration-ms-fail", "runtime error: duration is outside the supported range\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wasmPath := compileFixture(t, tc.name, lang.WatSkinBrowser)

@@ -1,0 +1,6 @@
+# duration.from-milliseconds range-checks before multiplying: one
+# millisecond past the signed 64-bit nanosecond range is a hard
+# temporal-range failure (compiled fail code 25).
+print("before")
+let too-big = duration.from-milliseconds(9223372036855)
+print("after")

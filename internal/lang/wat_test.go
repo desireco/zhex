@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -638,6 +639,10 @@ print(1)
 `, "generic choice Pair is not available in this build"},
 		{"file-free-space", `print(file.free-space(".") try)`, "file.free-space is not available in this build"},
 		{"temporal", `print(date.to-string(date.new(2020, 1, 1)))`, "date.to-string is not available in this build"},
+		// duration.sleep needs a timer and OS-signal cancellation (#334); it
+		// stays fenced while the pure millisecond words compile
+		{"duration-sleep", `duration.sleep(duration.new(0)) try`, "duration.sleep is not available in this build"},
+		{"duration-sleep-partial", `let nap = duration.sleep _`, "duration.sleep is not available in this build"},
 		{"console-arg", `let a = console.arg(0) try`, "console.arg is not available in this build"},
 		{"wide-int-literal", `print(170141183460469231731687303715884105727)`, "integers beyond the signed 64-bit range is not available in this build"},
 		{"error-new", `let e = error.new("x", "boom")`, "error.new is not available in this build"},
@@ -1695,6 +1700,55 @@ print(n)
 	}
 	if strings.Contains(wat, "call $zhex_duration") {
 		t.Errorf("duration.new must not emit a prelude call:\n%s", wat)
+	}
+}
+
+// TestWatDurationMillisecondWordsEmit (#334): from-milliseconds emits the
+// range-checked prelude helper and to-milliseconds an inline signed division
+// by 1_000_000 (truncation toward zero, Go's rule); neither fences, while
+// their partials stay fenced by name like every non-thunkable builtin.
+func TestWatDurationMillisecondWordsEmit(t *testing.T) {
+	wat := watOf(t, `
+let ms = duration.to-milliseconds(duration.new(1500000000))
+let d = duration.from-milliseconds(ms)
+print(duration.to-string(d))
+print(int.to-string(duration.to-milliseconds(duration.from-milliseconds(-1500))))
+`)
+	for _, want := range []string{
+		"call " + watDurationFromMs,
+		"i64.const 1000000",
+		"i64.div_s",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q in emitted WAT:\n%s", want, wat)
+		}
+	}
+	// the divisor follows its duration on the stack
+	if !regexp.MustCompile(`i64\.const 1000000\n\s*i64\.div_s`).MatchString(wat) {
+		t.Errorf("duration.to-milliseconds must push 1000000 then i64.div_s:\n%s", wat)
+	}
+	if got := strings.Count(wat, "call "+watDurationFromMs); got != 2 {
+		t.Errorf("%s call count = %d, want 2", watDurationFromMs, got)
+	}
+	if !regexp.MustCompile(`call ` + regexp.QuoteMeta(watDurationFromMs) + `\n\s*i64\.const 1000000`).MatchString(wat) {
+		t.Errorf("the inner from-milliseconds result must feed the division:\n%s", wat)
+	}
+	if strings.Contains(wat, "duration.sleep") {
+		t.Errorf("duration.sleep must not reach the emitter:\n%s", wat)
+	}
+	// the prelude helper is pinned text: the range check precedes the multiply
+	for _, want := range []string{
+		"(func " + watDurationFromMs + " (param $ms i64) (result i64)",
+		"i64.const -9223372036854",
+		"i64.const 9223372036854",
+		"call $zhex_fail (i32.const " + strconv.Itoa(watFailTemporalRange) + ")",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("prelude missing pinned text %q", want)
+		}
+	}
+	if watFailTemporalRange != 25 {
+		t.Fatalf("temporal-range fail code renumbered: %d", watFailTemporalRange)
 	}
 }
 

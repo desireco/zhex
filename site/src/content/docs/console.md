@@ -18,7 +18,7 @@ The line keeps its spaces, and an empty line is valid. One final `LF`, and an im
 
 ## Interrupt a blocked read
 
-Under `zhex run` and while a REPL entry executes, a first `SIGINT` (Ctrl-C in a cooked terminal) or `SIGTERM` marks cooperative cancellation pending and wakes an interruptible blocking host word. A pending signal before `read-line` is consumed without writing its prompt or reading; a signal while `read-line` is blocked makes it fail with the cataloged `cancelled` code, operation `read-line`, and message `read-line was cancelled`:
+Under `zhex run` and while a REPL entry executes, a first `SIGINT` (Ctrl-C in a cooked terminal) or `SIGTERM` marks cooperative cancellation pending and wakes an interruptible blocking host word — `read-line`, and `duration.sleep`. A pending signal before `read-line` is consumed without writing its prompt or reading; a signal while `read-line` is blocked makes it fail with the cataloged `cancelled` code, operation `read-line`, and message `read-line was cancelled`:
 
 ```zhex
 let line = read-line("wait> ") catch problem
@@ -32,9 +32,19 @@ print(line)
 
 `cancelled` is an ordinary catchable `Result` error in the common `Error` family. Consuming it resets the pending flag, so after a `catch` handler cleans up and the program continues, a later blocking call can be cancelled again. An unhandled cancellation prints its diagnostic (with `learn: .../errors.html#cancelled`) and exits `1`; `try` propagates it unchanged.
 
+`duration.sleep` follows the same contract. The first `SIGINT` or `SIGTERM` wakes a sleep in progress and it fails with `error.code(problem) == "cancelled"`, `error.operation(problem) == "duration.sleep"`, and the message `duration.sleep was cancelled`; `catch` cleans up and the program continues, and the next sleep can be cancelled again:
+
+```zhex
+duration.sleep(duration.from-milliseconds(5000)) catch problem
+    print("cancelled: " + error.operation(problem))
+print("awake")
+```
+
+A signal that arrived while the program was between blocking calls is consumed by the next `duration.sleep` before it returns, even for a zero or negative duration; a signal that lands after a sleep finished stays pending for the next interruptible call. `console.exit` inside a `catch` handler keeps its exit status, runs active defers first, and stops signal handling before exiting. Under `zhex test`, doctests, `zhex bench`, and the language server a sleep simply blocks; compiled WebAssembly and the browser engine do not provide `duration.sleep` at all (`not-available-in-build`). See [sleeping and cancellation](temporal.html#sleeping-and-cancellation).
+
 A second `SIGINT` or `SIGTERM` while a cancellation is still pending — for example inside a pure-Zhex `while` loop that never reaches a blocking word, or a hung cleanup — force-exits immediately with default signal behavior: on Unix the default disposition is restored and the signal is re-delivered (a shell sees `130` for `SIGINT`, `143` for `SIGTERM`); on Windows only Ctrl-C (`os.Interrupt`) is delivered, `SIGTERM` is not, and a second Ctrl-C exits with status `130`. Force-exit does not unwind and runs no cleanup or `defer`.
 
-Signals are installed by `zhex run` and around each REPL entry only; `zhex test`, doctests, `zhex bench`, and the language server do not install this handler. In cooked terminal mode Ctrl-C delivers `SIGINT` to a blocked `read-line`; in raw terminal mode Ctrl-C arrives as the key byte `"\x03"` instead (program `read-line` in the interactive REPL editor keeps its existing key handling). Piped REPL sessions use the interruptible line pump for prompts and program reads; in an interactive terminal the editor owns the reader synchronously, so an external signal during a blocked program `read-line` marks cancellation pending without waking that read (the typed line still returns, and a second signal force-exits), and a signal arriving as a REPL entry finishes is cleared at the entry boundary. Compiled browser and WASI builds have no OS signal API: they install no handler and `read-line` stays blocking there (the browser playground's Stop ends the Worker; under WASI the host terminates the process on Ctrl-C). Local `file.*` reads and writes are not interruptible in v1.
+Signals are installed by `zhex run` and around each REPL entry only; `zhex test`, doctests, `zhex bench`, and the language server do not install this handler. In cooked terminal mode Ctrl-C delivers `SIGINT` to a blocked `read-line`; in raw terminal mode Ctrl-C arrives as the key byte `"\x03"` instead (program `read-line` in the interactive REPL editor keeps its existing key handling). Piped REPL sessions use the interruptible line pump for prompts and program reads; in an interactive terminal the editor owns the reader synchronously, so an external signal during a blocked program `read-line` marks cancellation pending without waking that read (the typed line still returns, and a second signal force-exits), while a `duration.sleep` still wakes — Ctrl-C reaches it as `SIGINT` because the terminal is back in cooked mode while the entry runs — and a signal arriving as a REPL entry finishes is cleared at the entry boundary. Compiled browser and WASI builds have no OS signal API: they install no handler and `read-line` stays blocking there (the browser playground's Stop ends the Worker; under WASI the host terminates the process on Ctrl-C). Local `file.*` reads and writes are not interruptible in v1.
 
 ## Program arguments
 

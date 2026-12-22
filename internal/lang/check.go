@@ -67,7 +67,7 @@ type checker struct {
 }
 
 var hostWords = []string{
-	"date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds",
+	"date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds", "duration.sleep",
 	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
 	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
@@ -2624,12 +2624,14 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			}
 		case "date.add-days":
 			params, result = []valueType{dateType, intType}, dateType
-		case "duration.new":
+		case "duration.new", "duration.from-milliseconds":
 			params, result = []valueType{intType}, durationType
 		case "duration.between":
 			params, result = []valueType{instantType, instantType}, durationType
 		case "duration.to-milliseconds":
 			params, result = []valueType{durationType}, intType
+		case "duration.sleep":
+			params, result = []valueType{durationType}, valueTypeResultUnitError
 		case "instant.now":
 			params, result = nil, instantType
 		case "instant.parse":

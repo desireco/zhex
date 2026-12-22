@@ -8,12 +8,15 @@ import (
 )
 
 // engineBoundaryWords is pinned exactly: the browser engine build fences the
-// filesystem words plus console.arg and env.load (itself a file read), and
-// nothing else. The pure lexical path words (file.join, file.base,
-// file.extension, file.directory-of), read-line against the supplied stdin,
-// console.args-count (always 0), and env.get (always Option.None) keep
-// working there, so a fence on any of them would break working programs.
-const wantBoundaryWords = "console.arg env.load file.delete file.delete-folder file.exists file.free-space file.list file.make-folder file.move file.open file.read file.size file.write file.write-bytes"
+// filesystem words plus console.arg, env.load (itself a file read), and
+// duration.sleep (#334: a blocking timer would stall the synchronous worker
+// and there are no OS signals to interrupt it), and nothing else. The pure
+// lexical path words (file.join, file.base, file.extension,
+// file.directory-of), read-line against the supplied stdin,
+// console.args-count (always 0), env.get (always Option.None), and the pure
+// duration words keep working there, so a fence on any of them would break
+// working programs.
+const wantBoundaryWords = "console.arg duration.sleep env.load file.delete file.delete-folder file.exists file.free-space file.list file.make-folder file.move file.open file.read file.size file.write file.write-bytes"
 
 func TestEngineBoundaryWordsPinned(t *testing.T) {
 	names := make([]string, 0, len(engineBoundaryWords))
@@ -29,7 +32,7 @@ func TestEngineBoundaryWordsPinned(t *testing.T) {
 			t.Errorf("%q is not a host word", name)
 		}
 	}
-	for _, working := range []string{"file.join", "file.base", "file.extension", "file.directory-of", "read-line", "console.args-count", "env.get", "file.read-line", "file.close"} {
+	for _, working := range []string{"file.join", "file.base", "file.extension", "file.directory-of", "read-line", "console.args-count", "env.get", "file.read-line", "file.close", "duration.new", "duration.parse", "duration.to-string", "duration.from-milliseconds", "duration.to-milliseconds", "duration.between", "instant.now"} {
 		if engineBoundaryWords[working] {
 			t.Errorf("%q is fenced; it works in the browser engine build", working)
 		}
@@ -64,6 +67,16 @@ func TestEngineBoundaryDiagnostic(t *testing.T) {
 	}
 	if report.Code != string(CodeNotAvailableInBuild) {
 		t.Fatalf("report code = %q", report.Code)
+	}
+	// the hint covers every fenced word honestly (#334 widened it from the
+	// filesystem-only wording when duration.sleep joined the set)
+	if d.hint != "this engine build does not provide this word; run the program with zhex run instead" {
+		t.Fatalf("hint = %q", d.hint)
+	}
+	sleepErr := engineBoundary(position{file: "playground", line: 1, column: 1}, "duration.sleep")
+	sleepDiag, ok := sleepErr.(*diagnostic)
+	if !ok || sleepDiag.message != "duration.sleep is not available in this build" || sleepDiag.hint != d.hint {
+		t.Fatalf("sleep boundary = %v", sleepErr)
 	}
 }
 

@@ -3035,6 +3035,15 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "duration.to-milliseconds":
 		need(1)
 		return fmt.Sprintf("zhexrt.DurationToMilliseconds(%s)", args[0])
+	case "duration.from-milliseconds":
+		need(1)
+		return fmt.Sprintf("zhexrt.DurationFromMilliseconds(%s, %s)", pos, args[0])
+	case "duration.sleep":
+		// The active-cancellation seam (#334): zhexrt.Run installs the
+		// signal-driven cancel before entry, and builtinCall wraps the
+		// Result with WithOperation so a failure names duration.sleep.
+		need(1)
+		return fmt.Sprintf("zhexrt.DurationSleepActive(%s, %s)", pos, args[0])
 	case "instant.now":
 		return "zhexrt.InstantNow()"
 	case "instant.parse":

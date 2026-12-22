@@ -1,6 +1,8 @@
 # Durations are nanosecond counts: new is a passthrough, parse follows Go's
-# grammar (fractions, signs, units down to ns and both micro signs), and
-# to-string reproduces Go's formatting exactly.
+# grammar (fractions, signs, units down to ns and both micro signs),
+# to-string reproduces Go's formatting exactly, and the millisecond words
+# round-trip whole milliseconds (from-milliseconds range-checks before it
+# multiplies; to-milliseconds truncates toward zero).
 
 print(duration.to-string(duration.new(0)))
 print(duration.to-string(duration.parse("0") try))
@@ -20,3 +22,15 @@ let bad = duration.parse("nope") catch
     duration.new(-1)
 print("caught: " + duration.to-string(bad))
 print("passthrough: " + duration.to-string(duration.new(92500000000)))
+print(duration.to-string(duration.from-milliseconds(0)))
+print(duration.to-string(duration.from-milliseconds(1)))
+print(duration.to-string(duration.from-milliseconds(-1)))
+print(duration.to-string(duration.from-milliseconds(250)))
+print(duration.to-string(duration.from-milliseconds(1500)))
+let whole = duration.from-milliseconds(9223372036854)
+print(int.to-string(duration.to-milliseconds(whole)))
+print(int.to-string(duration.to-milliseconds(duration.from-milliseconds(-9223372036854))))
+print(int.to-string(duration.to-milliseconds(duration.parse("1h2m3s4ms5µs6ns") try)))
+print(int.to-string(duration.to-milliseconds(duration.parse("-2m3.5s") try)))
+print(duration.to-string(duration.from-milliseconds(duration.to-milliseconds(duration.parse("-2m3.5s") try))))
+print(duration.to-string(duration.from-milliseconds(duration.to-milliseconds(duration.new(-1)))))

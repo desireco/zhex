@@ -378,3 +378,36 @@ word target(n: Int) -> Int
 		})
 	}
 }
+
+// TestExportLeanLawRejectsDurationSleepAndFromMilliseconds (#334): the two
+// duration words and the Duration type stay outside the Laws subset with the
+// ordinary positioned laws: refusals — the call's value type has no model,
+// and neither does a Duration parameter — with no model or proof change.
+func TestExportLeanLawRejectsDurationSleepAndFromMilliseconds(t *testing.T) {
+	const entry = `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+
+`
+	for _, tc := range []struct{ name, source, want, at string }{
+		{"sleep call", entry + "word target(n: Int) -> Int\n    duration.sleep(duration.new(0)) try\n    n\n", "laws: expression type Unit", "law.zhex:8:37"},
+		{"from-milliseconds call", entry + "word target(n: Int) -> Int\n    let d = duration.from-milliseconds(n)\n    duration.to-milliseconds(d)\n", "laws: expression type Duration", "law.zhex:8:13"},
+		// a Duration parameter or return refuses the target once the law's
+		// own words mirror its signature
+		{"duration parameter", "word requires(d: Duration) -> Bool\n    true\n\nword expects(d: Duration, result: Int) -> Bool\n    true\n\nword target(d: Duration) -> Int\n    1\n", "laws: parameter type Duration in target", "law.zhex:7:13"},
+		{"duration return", "word requires(n: Int) -> Bool\n    true\n\nword expects(n: Int, result: Duration) -> Bool\n    true\n\nword target(n: Int) -> Duration\n    duration.new(n)\n", "laws: return type Duration in target", "law.zhex:7:6"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.at+": ") {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+		})
+	}
+}

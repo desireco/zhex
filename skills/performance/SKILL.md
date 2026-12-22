@@ -58,6 +58,7 @@ Performance surfaces in Zhex are observational reports: they never change exit c
 - **`Set<T>` / `Map<K, V>`**: replace `list.contains` scans inside loops with `set.contains`.
 - **`for j in range(i + 1, list.length(xs))`**: replace `for item in list.slice(xs, i + 1)` inside hot loops to avoid copying a list per iteration.
 - **`duration.between(start, end) -> Duration`** + **`duration.to-milliseconds(d) -> Int`** + **`console.err(s)`**: time sections inside a program and print progress to stderr without touching stdout.
+- **`duration.from-milliseconds(ms) -> Duration`** + **`duration.sleep(d) -> Result<Unit, Error>`**: pace retries, polling, and animation with a real wait instead of a busy loop (handle the `Result` with `try`/`catch`; Ctrl-C interrupts a sleep under `zhex run`). Interpreter and native only — compiled WebAssembly and the browser engine fence `duration.sleep`.
 - **Native compilation**: once the algorithm is right, `zhex compile <file.zhex> --target=native` compiles to a native Go binary (~10× faster than the interpreter, and natively supports `go tool pprof`).
 
 ## Reference

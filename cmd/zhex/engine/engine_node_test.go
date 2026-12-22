@@ -507,6 +507,9 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"file.move":          `let v = file.move("x", "y") try`,
 		"console.arg":        `let v = console.arg(0) try`,
 		"env.load":           `let v = env.load("x") try`,
+		// #334: a blocking timer would stall the synchronous worker, and no
+		// OS signal can interrupt it here
+		"duration.sleep": `let v = duration.sleep(duration.new(0)) try`,
 	}
 	for word, statement := range fenced {
 		t.Run(word, func(t *testing.T) {
@@ -534,6 +537,18 @@ func TestEngineBoundaryWords(t *testing.T) {
 			t.Fatalf("file.join run gave output %q exit %d", output, exit)
 		}
 	})
+	t.Run("a fenced sleep is catchable", func(t *testing.T) {
+		output, _, exit := run(t, "duration.sleep(duration.from-milliseconds(10)) catch problem\n    print(\"fenced:\" + error.code(problem))\nprint(\"after\")\n", "")
+		if output != "fenced:not-available-in-build\nafter\n" || exit != 0 {
+			t.Fatalf("caught sleep fence gave output %q exit %d", output, exit)
+		}
+	})
+	t.Run("the pure duration words keep working", func(t *testing.T) {
+		output, _, exit := run(t, "print(duration.to-string(duration.from-milliseconds(250)))\nprint(duration.to-milliseconds(duration.from-milliseconds(-1500)))\n", "")
+		if output != "250ms\n-1500\n" || exit != 0 {
+			t.Fatalf("duration millisecond words gave output %q exit %d", output, exit)
+		}
+	})
 	t.Run("read-line reads the supplied stdin", func(t *testing.T) {
 		output, _, exit := run(t, "let name = read-line(\"\") try\nprint(name)\n", "Ada\n")
 		if output != "Ada\n" || exit != 0 {
@@ -549,6 +564,58 @@ func TestEngineBoundaryWords(t *testing.T) {
 			t.Fatalf("report code = %q, want console-input", code)
 		}
 	})
+}
+
+// TestEngineDurationMillisecondWords pins temporal parity for the
+// millisecond words (#334) in the interpreter-backed browser engine: the
+// values, the round trip, partials, and the out-of-range diagnostic match
+// the interpreter exactly.
+func TestEngineDurationMillisecondWords(t *testing.T) {
+	engineModule(t)
+	source := `print(duration.to-string(duration.from-milliseconds(0)))
+print(duration.to-string(duration.from-milliseconds(1)))
+print(duration.to-string(duration.from-milliseconds(-1)))
+print(duration.to-string(duration.from-milliseconds(1500)))
+print(duration.to-string(duration.from-milliseconds(9223372036854)))
+print(duration.to-milliseconds(duration.from-milliseconds(-9223372036854)))
+print(duration.to-string(duration.from-milliseconds(duration.to-milliseconds(duration.parse("-2m3.5s") try))))
+let ms = duration.from-milliseconds _
+print(duration.to-string(ms(3)))
+`
+	var interpreted bytes.Buffer
+	if err := lang.Run("probe.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatalf("interpreter run: %v", err)
+	}
+	result := runProbe(t, source, "")
+	if result.Output != interpreted.String() {
+		t.Fatalf("engine output %q, want interpreter %q", result.Output, interpreted.String())
+	}
+	if result.Exit != 0 {
+		t.Fatalf("engine exit %d, want 0; diagnostics %q", result.Exit, result.Diagnostics)
+	}
+	// the out-of-range shape is the interpreter's temporal-range diagnostic
+	// (the engine keeps the 128-bit Int, so the literal is refused exactly
+	// as zhex run refuses it)
+	bad := "print(\"before\")\nlet d = duration.from-milliseconds(9223372036855)\n"
+	var badInterpreted bytes.Buffer
+	badErr := lang.Run("probe.zhex", bad, strings.NewReader(""), &badInterpreted)
+	if badErr == nil {
+		t.Fatal("interpreter accepted an out-of-range millisecond count")
+	}
+	badResult := runProbe(t, bad, "")
+	if badResult.Output != badInterpreted.String() || badResult.Exit != 1 {
+		t.Fatalf("engine out-of-range run gave output %q exit %d, want %q exit 1", badResult.Output, badResult.Exit, badInterpreted.String())
+	}
+	var report struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(badResult.Report), &report); err != nil {
+		t.Fatalf("report %q: %v", badResult.Report, err)
+	}
+	if report.Code != "temporal-range" || report.Message != "duration is outside the supported range" {
+		t.Fatalf("report = %+v", report)
+	}
 }
 
 // TestEngineSessionLaws drives scripted entries through the module's session

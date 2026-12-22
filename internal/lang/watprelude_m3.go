@@ -1402,7 +1402,8 @@ const watM3File = `
 // rules and the float64 fraction step) with every failure collapsed to
 // "invalid duration" in the common Error family; duration.to-string
 // reimplements time.Duration.format (fmtFrac trailing-zero trimming,
-// µ = U+00B5).
+// µ = U+00B5); duration.from-milliseconds (#334) range-checks before it
+// multiplies and fails with the fixed code 25.
 const watM3Duration = `
 (func $zhex_duration_parse (param $s (ref $zhex_string)) (result (ref $zhex_result))
   ;; Go 1.27 time.ParseDuration, unsigned arithmetic read from the
@@ -1791,6 +1792,17 @@ const watM3Duration = `
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $copy)))
   (ref.as_non_null (local.get $res)))
+
+;; duration.from-milliseconds: the count is checked against the signed
+;; 64-bit nanosecond bounds (math.MinInt64/MaxInt64 over 1_000_000,
+;; truncated toward zero) before the multiply, so the product can never
+;; overflow; an out-of-range count fails with the fixed code 25, the
+;; interpreter's temporal-range "duration is outside the supported range".
+(func $zhex_duration_from_ms (param $ms i64) (result i64)
+  (if (i32.or (i64.lt_s (local.get $ms) (i64.const -9223372036854))
+              (i64.gt_s (local.get $ms) (i64.const 9223372036854)))
+    (then (call $zhex_fail (i32.const 25))))
+  (i64.mul (local.get $ms) (i64.const 1000000)))
 `
 
 // watM3Env: module-side env state (§7, Surprises 6) - a $zhex_map_str_ref
