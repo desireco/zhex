@@ -1010,6 +1010,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "text-stats-wasm", seeds: map[string]string{"sample.txt": string(sample)}},
 		{name: "file-work-wasm"},
 		{name: "stream-try", seeds: map[string]string{"lines.txt": "a\nb\nc\n"}},
+		{name: "stream-break", seeds: map[string]string{"lines.txt": "a\nb\nc\n"}},
 		{name: "files-many-open", seeds: openSeeds},
 		{name: "delete-edge"},
 	}

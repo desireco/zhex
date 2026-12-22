@@ -31,6 +31,7 @@ func TestBreakAndContinueSemantics(t *testing.T) {
 		{"nested: break targets innermost", "var hits = 0\nfor a in range(0, 3)\n    for b in range(0, 3)\n        if b == 1\n            break\n        hits = hits + 1\nprint(int.to-string(hits))\n", "3\n"},
 		{"nested: continue targets innermost", "var hits = 0\nfor a in range(0, 2)\n    for b in range(0, 2)\n        if b == 0\n            continue\n        hits = hits + 1\nprint(int.to-string(hits))\n", "2\n"},
 		{"break releases list traversal guard", "let xs = [1, 2, 3]\nfor x in xs\n    if x == 2\n        break\nlist.append(xs, 4)\nprint(int.to-string(list.length(xs)))\n", "4\n"},
+		{"untaken break still releases list guard", "let xs = [1, 2, 3]\nvar total = 0\nfor x in xs\n    if x == 99\n        break\n    total = total + x\nlist.append(xs, 4)\nprint(int.to-string(total))\nprint(int.to-string(list.length(xs)))\n", "6\n4\n"},
 		{"continue keeps guard through pass", "let xs = [1, 2, 3]\nvar total = 0\nfor x in xs\n    if x == 1\n        continue\n    total = total + x\nlist.append(xs, 4)\nprint(int.to-string(total))\n", "5\n"},
 		{"map loop break", "let m = {\"a\": 1, \"b\": 2}\nvar count = 0\nfor k, v in m\n    if k == \"a\"\n        count = count + v\n        break\nprint(int.to-string(count))\n", "1\n"},
 		{"if arm ends in break", "var n = 0\nwhile true\n    n = n + 1\n    if n > 2\n        break\nprint(int.to-string(n))\n", "3\n"},
@@ -52,6 +53,20 @@ func TestBreakFileStreamClosesOnBreak(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := "for line in file.stream(\"" + path + "\")\n    if line == \"b\"\n        break\nfile.write(\"z\", \"" + path + "\") try\nprint(\"closed\")\n"
+	got, err := runLoopControl(t, src)
+	if err != nil || got != "closed\n" {
+		t.Errorf("output %q, error %v; want closed", got, err)
+	}
+}
+
+func TestFileStreamClosesWithoutBreak(t *testing.T) {
+	// A break statement in the body that never runs must still close the
+	// stream on normal EOF.
+	path := t.TempDir() + "/stream.txt"
+	if err := os.WriteFile(path, []byte("a\nb\nc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := "for line in file.stream(\"" + path + "\")\n    if line == \"never\"\n        break\nfile.write(\"z\", \"" + path + "\") try\nprint(\"closed\")\n"
 	got, err := runLoopControl(t, src)
 	if err != nil || got != "closed\n" {
 		t.Errorf("output %q, error %v; want closed", got, err)

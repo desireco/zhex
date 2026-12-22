@@ -45,10 +45,9 @@ type watCleanup struct{ local, structType string }
 // watLoopLabel names one enclosing loop's Wasm targets: break branches to
 // exit, continue to cont — a block around the body, so a continue lands on
 // the pass tail (the counter increment or condition re-eval) instead of
-// skipping it. exitCleanup holds the guard drain to run on the break path
-// (the traversal counter drop and the stream close this loop itself
-// registered); continue keeps the guard held for the next pass.
-type watLoopLabel struct{ exit, cont, exitCleanup string }
+// skipping it. cont is empty when the loop body contains no continue
+// targeting this loop, so no block is emitted.
+type watLoopLabel struct{ exit, cont string }
 
 // watEmitter walks a checked Program and writes WAT. Statements are
 // stack-neutral; a block pushes its tail statement's value (nothing for
@@ -863,7 +862,11 @@ func (e *watEmitter) forRange(s *statement) {
 	e.line("local.set " + n)
 	e.expr(s.end)
 	e.line("local.set " + end)
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: ""})
+	cont := ""
+	if loopBodyContinues(s.body) {
+		cont = "$cont" + k
+	}
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -873,13 +876,17 @@ func (e *watEmitter) forRange(s *statement) {
 	e.line("i64.lt_s")
 	e.line("if")
 	e.depth++
-	e.line("block $cont" + k)
-	e.depth++
+	if cont != "" {
+		e.line("block " + cont)
+		e.depth++
+	}
 	for _, st := range s.body {
 		e.statementNeutral(st)
 	}
-	e.depth--
-	e.line("end")
+	if cont != "" {
+		e.depth--
+		e.line("end")
+	}
 	e.line("local.get " + n)
 	e.line("i64.const 1")
 	e.line("i64.add")
@@ -904,7 +911,11 @@ func (e *watEmitter) whileStatement(s *statement) {
 	c := e.temp("while"+k, "i32")
 	e.expr(s.expr)
 	e.line("local.set " + c)
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: ""})
+	cont := ""
+	if loopBodyContinues(s.body) || exprContinues(s.expr) {
+		cont = "$cont" + k
+	}
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -912,13 +923,17 @@ func (e *watEmitter) whileStatement(s *statement) {
 	e.line("local.get " + c)
 	e.line("i32.eqz")
 	e.line("br_if $exit" + k)
-	e.line("block $cont" + k)
-	e.depth++
+	if cont != "" {
+		e.line("block " + cont)
+		e.depth++
+	}
 	for _, st := range s.body {
 		e.statementNeutral(st)
 	}
-	e.depth--
-	e.line("end")
+	if cont != "" {
+		e.depth--
+		e.line("end")
+	}
 	e.expr(s.expr)
 	e.line("local.set " + c)
 	e.line("br $loop" + k)
@@ -948,19 +963,16 @@ func (e *watEmitter) bumpActive(local, structType string, delta int) {
 // traversals of one collection work. Writes and appends during traversal
 // fail 10 inside the prelude helpers.
 func (e *watEmitter) forCollection(s *statement) {
-	k := e.nextID()
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: ""})
-	e.forCollectionBody(s.expr, s.pos, s.name, s.secondName, s.binding, s.secondBinding, func() {
+	e.forCollectionBody(s.expr, s.pos, s.name, s.secondName, s.binding, s.secondBinding, loopBodyContinues(s.body), func() {
 		for _, st := range s.body {
 			e.statementNeutral(st)
 		}
 	})
-	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
-func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, body func()) {
+func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, needsCont bool, body func()) {
 	if keyType, valType, isMap := mapTypes(expr.typ); isMap {
-		e.forMapBody(expr, pos, name, secondName, binding, secondBinding, keyType, valType, body)
+		e.forMapBody(expr, pos, name, secondName, binding, secondBinding, keyType, valType, needsCont, body)
 		return
 	}
 	kind, inner, ok := collectionInner(expr.typ)
@@ -996,7 +1008,11 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 	}
 	e.bumpActive(recv, recvType, 1)
 	e.cleanups = append(e.cleanups, watCleanup{recv, recvType})
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: "guard:" + recv + "|" + recvType})
+	cont := ""
+	if needsCont {
+		cont = "$cont" + k
+	}
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
 	e.line("i32.const 0")
 	e.line("local.set " + i)
 	e.line("block $exit" + k)
@@ -1032,11 +1048,15 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 			e.line("local.set " + e.local(binding))
 		}
 	}
-	e.line("block $cont" + k)
-	e.depth++
+	if cont != "" {
+		e.line("block " + cont)
+		e.depth++
+	}
 	body()
-	e.depth--
-	e.line("end")
+	if cont != "" {
+		e.depth--
+		e.line("end")
+	}
 	e.line("local.get " + i)
 	e.line("i32.const 1")
 	e.line("i32.add")
@@ -1048,10 +1068,8 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 	e.line("end")
 	e.depth--
 	e.line("end")
-	if e.loopLabels[len(e.loopLabels)-1].exitCleanup != "" {
-		e.cleanups = e.cleanups[:len(e.cleanups)-1]
-		e.bumpActive(recv, recvType, -1)
-	}
+	e.cleanups = e.cleanups[:len(e.cleanups)-1]
+	e.bumpActive(recv, recvType, -1)
 	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
@@ -1059,7 +1077,7 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 // second — eval's asymmetric binding order): snapshot the keys/vals arrays
 // into locals, raise the guard counter for the traversal, loop, restore
 // (DESIGN-M2 §3d). Mutating helpers fail 10 through the guard.
-func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, keyType, valType valueType, body func()) {
+func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, keyType, valType valueType, needsCont bool, body func()) {
 	k := e.nextID()
 	kk, v := mapKeySpec(keyType), watSpecOf(valType)
 	mapT := watMapType(kk, v)
@@ -1077,7 +1095,11 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 	e.line("local.set " + vals)
 	e.bumpActive(recv, mapT, 1)
 	e.cleanups = append(e.cleanups, watCleanup{recv, mapT})
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: "guard:" + recv + "|" + mapT})
+	cont := ""
+	if needsCont {
+		cont = "$cont" + k
+	}
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
 	e.line("i32.const 0")
 	e.line("local.set " + i)
 	e.line("block $exit" + k)
@@ -1112,11 +1134,15 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 		e.castFromEqref(valType)
 		e.line("local.set " + e.local(binding))
 	}
-	e.line("block $cont" + k)
-	e.depth++
+	if cont != "" {
+		e.line("block " + cont)
+		e.depth++
+	}
 	body()
-	e.depth--
-	e.line("end")
+	if cont != "" {
+		e.depth--
+		e.line("end")
+	}
 	e.line("local.get " + i)
 	e.line("i32.const 1")
 	e.line("i32.add")
@@ -1128,10 +1154,8 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 	e.line("end")
 	e.depth--
 	e.line("end")
-	if e.loopLabels[len(e.loopLabels)-1].exitCleanup != "" {
-		e.cleanups = e.cleanups[:len(e.cleanups)-1]
-		e.bumpActive(recv, mapT, -1)
-	}
+	e.cleanups = e.cleanups[:len(e.cleanups)-1]
+	e.bumpActive(recv, mapT, -1)
 	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
@@ -1148,7 +1172,7 @@ func (e *watEmitter) forLines(s *statement) {
 	e.line("call " + watStreamOpen)
 	e.line("local.set " + handle)
 	e.streams = append(e.streams, handle)
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$loop" + k, exitCleanup: "stream:" + handle})
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$loop" + k})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -1172,48 +1196,112 @@ func (e *watEmitter) forLines(s *statement) {
 	e.line("end")
 	e.depth--
 	e.line("end")
-	if e.loopLabels[len(e.loopLabels)-1].exitCleanup != "" {
-		e.line("local.get " + handle)
-		e.line("call " + watStreamClose)
-		e.streams = e.streams[:len(e.streams)-1]
-	}
+	e.line("local.get " + handle)
+	e.line("call " + watStreamClose)
+	e.streams = e.streams[:len(e.streams)-1]
 	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
 // loopControlStatement emits break and continue (#347): branch to the
-// innermost loop's exit or loop label. A break out of a collection, map,
-// or stream loop first drains that loop's own cleanup — the traversal
-// counter drop or the stream close — mirroring eval's deferred release on
-// the break path. Nested cleanups belong to outer scopes and stay open;
-// their loops' epilogues drain them as usual.
+// innermost loop's exit or continue label. A break lands after the loop's
+// $exit block, so the loop epilogue (traversal counter drop or stream close)
+// runs on the break path exactly like a normal exit; the pending cleanup
+// stacks stay untouched for early returns after the break.
 func (e *watEmitter) loopControlStatement(s *statement) {
 	if len(e.loopLabels) == 0 {
 		watFence(s.pos, s.kind) // unreachable: the checker rejects this first
 	}
 	label := e.loopLabels[len(e.loopLabels)-1]
 	if s.kind == "continue" {
+		if label.cont == "" {
+			watFence(s.pos, s.kind) // unreachable: the body scan saw the continue
+		}
 		e.line("br " + label.cont)
 		return
 	}
-	if label.exitCleanup != "" {
-		// The loop's own cleanup is the stack top here: every statement
-		// emitted so far pushes and pops symmetrically. Drain it, remove
-		// it from the pending stack, and mark the label consumed so the
-		// epilogue does not release it a second time.
-		switch {
-		case strings.HasPrefix(label.exitCleanup, "guard:"):
-			parts := strings.TrimPrefix(label.exitCleanup, "guard:")
-			recv, structType, _ := strings.Cut(parts, "|")
-			e.bumpActive(recv, structType, -1)
-			e.cleanups = e.cleanups[:len(e.cleanups)-1]
-		case strings.HasPrefix(label.exitCleanup, "stream:"):
-			e.line("local.get " + label.exitCleanup[len("stream:"):])
-			e.line("call " + watStreamClose)
-			e.streams = e.streams[:len(e.streams)-1]
-		}
-		e.loopLabels[len(e.loopLabels)-1].exitCleanup = ""
-	}
 	e.line("br " + label.exit)
+}
+
+// loopBodyContinues reports whether body contains a continue that targets
+// this loop, so the emitter can skip the $cont block when none does. It
+// descends into branches, match arms, catch handlers, and statement-values,
+// but not into a nested loop's body (its continues target that loop); a
+// nested loop's header expressions are still scanned because they are
+// evaluated in this loop's scope.
+func loopBodyContinues(body []*statement) bool {
+	for _, s := range body {
+		if statementContinues(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func statementContinues(s *statement) bool {
+	switch s.kind {
+	case "continue":
+		return true
+	case "for", "for-collection", "for-lines", "while":
+		return exprContinues(s.expr) || exprContinues(s.end)
+	}
+	if exprContinues(s.expr) || exprContinues(s.end) ||
+		loopBodyContinues(s.body) || loopBodyContinues(s.otherwise) {
+		return true
+	}
+	for _, step := range s.steps {
+		if exprContinues(step) {
+			return true
+		}
+	}
+	return false
+}
+
+func exprContinues(x *expression) bool {
+	if x == nil {
+		return false
+	}
+	if exprContinues(x.left) || exprContinues(x.right) {
+		return true
+	}
+	for _, a := range x.args {
+		if exprContinues(a) {
+			return true
+		}
+	}
+	for i := range x.arms {
+		if loopBodyContinues(x.arms[i].body) {
+			return true
+		}
+	}
+	if loopBodyContinues(x.handler) {
+		return true
+	}
+	if x.statement != nil && statementContinues(x.statement) {
+		return true
+	}
+	for _, entry := range x.entries {
+		if collectEntryContinues(entry) {
+			return true
+		}
+	}
+	return false
+}
+
+func collectEntryContinues(entry *collectEntry) bool {
+	if exprContinues(entry.expr) {
+		return true
+	}
+	for _, e := range entry.body {
+		if collectEntryContinues(e) {
+			return true
+		}
+	}
+	for _, e := range entry.otherwise {
+		if collectEntryContinues(e) {
+			return true
+		}
+	}
+	return false
 }
 
 // readElem pushes items[i]; Unit elements push nothing.
@@ -1397,7 +1485,7 @@ func (e *watEmitter) collectEntries(entries []*collectEntry, b string, inner val
 			}
 			e.line("end")
 		case "for":
-			e.forCollectionBody(entry.expr, entry.pos, entry.name, entry.secondName, entry.binding, entry.secondBinding, func() {
+			e.forCollectionBody(entry.expr, entry.pos, entry.name, entry.secondName, entry.binding, entry.secondBinding, false, func() {
 				e.collectEntries(entry.body, b, inner)
 			})
 		}

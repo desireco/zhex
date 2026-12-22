@@ -37,6 +37,16 @@ list.append(xs, 4)
 print(int.to-string(total))
 print(int.to-string(list.length(xs)))
 `, "")
+	diffCase(t, "loop-control-untaken-break", `let xs = [1, 2, 3]
+var total = 0
+for x in xs
+    if x == 99
+        break
+    total = total + x
+list.append(xs, 4)
+print(int.to-string(total))
+print(int.to-string(list.length(xs)))
+`, "")
 	diffCase(t, "loop-control-map", `let m = {"a": 1, "b": 2}
 for k, v in m
     if k == "b"

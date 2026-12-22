@@ -1,0 +1,8 @@
+# A break statement in a file.stream body that never runs must still close
+# the stream on normal EOF, so the same path can be written afterwards.
+for line in file.stream("lines.txt")
+    if line == "never"
+        break
+    print(line)
+file.write("z", "lines.txt") try
+print("closed")

@@ -27,3 +27,15 @@ for k, v in m
     if k == "b"
         break
     print(k)
+
+## A break statement that never runs must still release the traversal guard
+## on normal loop completion.
+let ys = [1, 2, 3]
+var sum = 0
+for y in ys
+    if y == 99
+        break
+    sum = sum + y
+list.append(ys, 4)
+print(int.to-string(sum))
+print(int.to-string(list.length(ys)))
