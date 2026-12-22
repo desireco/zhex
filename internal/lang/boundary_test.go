@@ -19,6 +19,7 @@ import (
 // (always 0), env.get (always Option.None), and the pure duration words keep
 // working there, so a fence on any of them would break working programs.
 const wantBoundaryWords = "console.arg duration.sleep env.load file.delete file.delete-folder file.exists file.free-space file.list file.make-folder file.move file.open file.read file.size file.sync file.write file.write-bytes terminal.enter-raw terminal.leave-raw terminal.read-key terminal.size terminal.stderr-is-tty terminal.stdin-is-tty terminal.stdout-is-tty"
+
 func TestEngineBoundaryWordsPinned(t *testing.T) {
 	names := make([]string, 0, len(engineBoundaryWords))
 	for name := range engineBoundaryWords {

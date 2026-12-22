@@ -36,7 +36,7 @@ var engineBoundaryWords = map[string]bool{
 	"terminal.enter-raw":     true,
 	"terminal.leave-raw":     true,
 	"terminal.read-key":      true,
-	"terminal.size":          true,}
+	"terminal.size":          true}
 
 // engineBoundary is the coded capability fence shared by the js build's word
 // and stream seams: not-available-in-build naming the word, catchable inside

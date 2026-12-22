@@ -82,7 +82,7 @@ var hostWords = []string{
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
 	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
-	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",	"env.get", "env.load",
+	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size", "env.get", "env.load",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 

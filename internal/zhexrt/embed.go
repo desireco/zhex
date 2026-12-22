@@ -12,7 +12,8 @@ import "embed"
 // builds for every GOOS/GOARCH (embedding ignores the tags, so all of them
 // ship).
 //
-//go:embed int.go diag.go console.go cancel.go linepump.go value.go arith.go coll.go text.go bytes.go buffer.go temporal.go files.go words.go json.go movereplace_unix.go movereplace_windows.go movereplace_other.go syncdir_unix.go syncdir_windows.go syncdir_other.go signal_unix.go signal_windows.go signal_js.go signal_other.go terminal.go terminal_keys.go terminal_linux.go terminal_darwin.go terminal_bsd.go terminal_windows.go terminal_other.govar rtFS embed.FS
+//go:embed int.go diag.go console.go cancel.go linepump.go value.go arith.go coll.go text.go bytes.go buffer.go temporal.go files.go words.go json.go movereplace_unix.go movereplace_windows.go movereplace_other.go syncdir_unix.go syncdir_windows.go syncdir_other.go signal_unix.go signal_windows.go signal_js.go signal_other.go terminal.go terminal_keys.go terminal_linux.go terminal_darwin.go terminal_bsd.go terminal_windows.go terminal_other.go
+var rtFS embed.FS
 
 // Files returns the runtime sources keyed by file name.
 func Files() map[string]string {
