@@ -39,6 +39,15 @@ type valueEvent struct {
 	T     int64  `json:"t"`
 }
 
+// deferEvent is the shared shape of the defer-push and defer-run events (#348).
+type deferEvent struct {
+	Event string `json:"event"`
+	Word  string `json:"word"`
+	File  string `json:"file"`
+	Line  int    `json:"line"`
+	T     int64  `json:"t"`
+}
+
 type traceCountKey struct {
 	event string
 	word  string
@@ -208,6 +217,20 @@ func (r *runtime) traceWordReturn(w *word, v value) {
 		return
 	}
 	r.emit(valueEvent{Event: "word-return", Word: name, Value: traceValue(v, w.result), File: w.pos.file, Line: w.pos.line, T: r.traceElapsed()})
+}
+
+// traceDefer reports a defer statement's registration (defer-push, after the
+// eager capture) and its invocation at word exit (defer-run, before the
+// call): word is the deferred target — qualified word, builtin, or binding.
+func (r *runtime) traceDefer(event string, pos position, word string) {
+	if r.trace == nil {
+		return
+	}
+	if r.traceMode == TraceCount {
+		r.countTraceEvent(event, word)
+		return
+	}
+	r.emit(deferEvent{Event: event, Word: word, File: pos.file, Line: pos.line, T: r.traceElapsed()})
 }
 
 // flushTraceCounts writes the aggregated count summary when TraceCount is active.

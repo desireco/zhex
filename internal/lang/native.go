@@ -83,7 +83,8 @@ type nativeEmitter struct {
 
 	tempCount         int
 	loopCount         int
-	loopLabels        []string // Go labels of the enclosing Zhex loops, innermost last
+	loopLabels        []string            // Go labels of the enclosing Zhex loops, innermost last
+	deferCaptures     map[*binding]string // binding -> defer-time temp, active inside a defer's handler
 	flowFirst         string
 	defaultRoots      map[*expression]bool
 	expandingDefaults map[*expression]bool
@@ -826,6 +827,8 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		e.emitLoopControl("break", s.pos)
 	case "continue":
 		e.emitLoopControl("continue", s.pos)
+	case "defer":
+		e.emitDefer(s)
 	case "return":
 		e.fn.pre = &strings.Builder{}
 		v := e.expr(s.expr)
@@ -1414,6 +1417,152 @@ func (e *nativeEmitter) emitLoopControl(kw string, pos position) {
 	e.linef("%s %s", kw, label)
 }
 
+// emitDefer lowers one defer statement (#348) to a Go deferred closure:
+// arguments, omitted word defaults, a function-value callee, and the catch
+// handler's enclosing bindings evaluate eagerly into temps at defer time,
+// then the closure invokes the target at function exit. Go's defer gives
+// LIFO order, unwinds through console.exit/fail panics, and costs nothing
+// when the defer never executes; explicit loop and stream cleanups stay as
+// emitted and run before the deferred closures on normal and early returns.
+func (e *nativeEmitter) emitDefer(s *statement) {
+	call := s.expr
+	var catch *expression
+	if call != nil && call.kind == "catch" {
+		catch = call
+		call = call.left
+	}
+	e.fn.pre = &strings.Builder{}
+	// Snapshot the catch handler's enclosing bindings at defer time: Go
+	// closures capture variables by reference, so copy them into temps.
+	savedCaptures := e.deferCaptures
+	if catch != nil && len(s.deferCaptures) > 0 {
+		captures := make(map[*binding]string, len(s.deferCaptures))
+		for _, b := range s.deferCaptures {
+			temp := e.temp()
+			e.pre("%s := %s", temp, e.localName(b.name))
+			captures[b] = temp
+		}
+		e.deferCaptures = captures
+	} else {
+		e.deferCaptures = nil
+	}
+	// Eager arguments in source order, including omitted word defaults.
+	arguments := append([]*expression(nil), call.args...)
+	if call.word != nil {
+		for i := len(arguments); i < len(call.word.params); i++ {
+			if call.word.params[i].defaultExpr == nil {
+				nativeFence(call.pos, "word parameter defaults")
+			}
+			arguments = append(arguments, call.word.params[i].defaultExpr)
+		}
+	}
+	values := e.exprs(arguments)
+	argTemps := make([]string, len(values))
+	for i, v := range values {
+		temp := e.temp()
+		e.pre("%s := %s", temp, v)
+		argTemps[i] = temp
+	}
+	calleeTemp := ""
+	if call.binding != nil {
+		calleeTemp = e.temp()
+		e.pre("%s := %s", calleeTemp, e.localName(call.binding.name))
+	}
+	e.flushPre()
+	body := e.deferClosureBody(call, catch, argTemps, calleeTemp)
+	e.deferCaptures = savedCaptures
+	e.line("defer func() {")
+	for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		e.line(line)
+	}
+	e.line("}()")
+}
+
+// deferClosureBody emits the deferred call and its catch handler into a
+// scratch buffer, returning the closure body's lines.
+func (e *nativeEmitter) deferClosureBody(call *expression, catch *expression, argTemps []string, calleeTemp string) string {
+	savedB, savedPre, savedDepth := e.b, e.fn.pre, e.depth
+	e.b, e.fn.pre, e.depth = strings.Builder{}, &strings.Builder{}, 1
+	defer func() { e.b, e.fn.pre, e.depth = savedB, savedPre, savedDepth }()
+
+	// emitHandler wraps the catch handler's failure branch around one
+	// Result error expression.
+	emitHandler := func(errExpr string) {
+		e.linef("if %s != nil {", errExpr)
+		e.depth++
+		if catch.binding != nil && e.fn.refs[catch.binding] {
+			e.linef("%s := %s", e.localName(catch.binding.name), errExpr)
+		}
+		e.statements(catch.handler, "")
+		e.depth--
+		e.line("}")
+	}
+	switch {
+	case call.binding != nil:
+		_, fnResult, _ := functionTypeParts(call.binding.typ)
+		callText := fmt.Sprintf("%s(%s)", calleeTemp, strings.Join(argTemps, ", "))
+		if isResult(fnResult) {
+			res := e.temp()
+			e.linef("%s := %s", res, callText)
+			if catch != nil {
+				emitHandler(res + ".Err")
+			} else {
+				e.linef("_ = %s", res)
+			}
+		} else {
+			e.linef("%s", callText)
+		}
+	case call.word != nil:
+		w := call.word
+		args := append(append([]string(nil), argTemps...), e.posVar(call.pos))
+		name := e.packageName(wordKey(w), wordGoName(w))
+		callText := fmt.Sprintf("%s(%s)", name, strings.Join(args, ", "))
+		if w.inferred {
+			v, errv := e.temp(), e.temp()
+			e.linef("%s, %s := %s", v, errv, callText)
+			if catch != nil {
+				emitHandler(errv)
+			} else {
+				e.linef("_ = %s", v)
+				e.linef("_ = %s", errv)
+			}
+		} else if _, ok := resultInner(w.result); ok {
+			res := e.temp()
+			e.linef("%s := %s", res, callText)
+			if catch != nil {
+				emitHandler(res + ".Err")
+			} else {
+				e.linef("_ = %s", res)
+			}
+		} else {
+			e.linef("%s", callText)
+		}
+	default:
+		callText := e.builtinCall(call, argTemps)
+		if callText == "" {
+			nativeFence(call.pos, call.text)
+		}
+		e.flushPre()
+		if isResult(call.typ) {
+			res := e.temp()
+			e.linef("%s := %s", res, callText)
+			if catch != nil {
+				emitHandler(res + ".Err")
+			} else {
+				e.linef("_ = %s", res)
+			}
+		} else if call.typ == unitType {
+			e.linef("%s", callText)
+		} else {
+			e.linef("_ = %s", callText)
+		}
+	}
+	return e.b.String()
+}
+
 // emitFlow writes a threaded flow or a with block as straight-line calls.
 // A with block fixes the seed: every step receives it as the first
 // argument instead of the previous step's result.
@@ -1655,6 +1804,17 @@ func (e *nativeEmitter) exprs(expressions []*expression) []string {
 	return values
 }
 
+// bindingRef names a binding's Go local, substituting the defer-time
+// snapshot temp while inside a deferred closure's catch handler (#348).
+func (e *nativeEmitter) bindingRef(b *binding) string {
+	if override, captured := e.deferCaptures[b]; captured {
+		// Inside a deferred closure's catch handler an enclosing binding
+		// reads its defer-time snapshot temp, not the live variable (#348).
+		return override
+	}
+	return e.localName(b.name)
+}
+
 // nameExpr reads a binding (with optional field path) or a bare choice
 // constructor such as Option.None. The parser spells a field path as one
 // dotted text, so the base local comes from the binding, not x.text.
@@ -1689,7 +1849,7 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		// reporter of error.set-reporter), and that call fences first.
 		nativeFence(x.pos, "the word "+x.text+" as a value")
 	}
-	base := e.localName(x.binding.name)
+	base := e.bindingRef(x.binding)
 	if len(x.fields) == 0 {
 		return base
 	}
@@ -2023,7 +2183,7 @@ func (e *nativeEmitter) call(x *expression) string {
 	if x.binding != nil {
 		// a captured function value invoked with the call's arguments
 		args := e.callArgs(x)
-		return fmt.Sprintf("%s(%s)", e.localName(x.binding.name), strings.Join(args, ", "))
+		return fmt.Sprintf("%s(%s)", e.bindingRef(x.binding), strings.Join(args, ", "))
 	}
 	if x.record != nil {
 		if x.record.choice {

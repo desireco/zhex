@@ -215,12 +215,16 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 			}
 			body, err := e.block(block[1:], env, site)
 			return leanBind(value, "_", body), err
+		case "defer":
+			return "", lawUnsupported(s.pos, "defer statement")
 		}
 	}
 	if len(block) == 1 {
 		switch s.kind {
 		case "expression", "return":
 			return e.expression(s.expr, env)
+		case "defer":
+			return "", lawUnsupported(s.pos, "defer statement")
 		case "if":
 			condition, err := e.expression(s.expr, env)
 			if err != nil {

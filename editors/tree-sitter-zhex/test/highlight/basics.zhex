@@ -37,3 +37,6 @@ with text
 name |> text.upper |> print
 #     ^ operator
 #                   ^ operator
+defer print "cleanup"
+# <- keyword
+#      ^ function

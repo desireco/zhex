@@ -731,3 +731,63 @@ func TestSessionPruningKeepsPartialCapturesAndBoundsScopeChain(t *testing.T) {
 		t.Fatal("session retained an unbounded scope chain")
 	}
 }
+
+// TestSessionTopLevelDeferRunsAtEntryExit (#348): a top-level defer runs at
+// the end of its entry — the echo is Unit (empty) and the cleanup prints —
+// and never leaks into the next entry.
+func TestSessionTopLevelDeferRunsAtEntryExit(t *testing.T) {
+	var out bytes.Buffer
+	s := NewSession(strings.NewReader(""), &out, nil, nil)
+	echo, err := s.Enter("defer print(\"bye\")\nprint(\"entry\")\n")
+	if err != nil {
+		t.Fatalf("Enter: %v", err)
+	}
+	if echo != "" {
+		t.Fatalf("echo %q, want empty for a Unit entry", echo)
+	}
+	if out.String() != "entry\nbye\n" {
+		t.Fatalf("output %q, want entry then bye", out.String())
+	}
+	// The next entry starts with an empty defer stack.
+	echo, err = s.Enter("print(\"next\")\n")
+	if err != nil || echo != "" || out.String() != "entry\nbye\nnext\n" {
+		t.Fatalf("second entry echo %q output %q error %v", echo, out.String(), err)
+	}
+}
+
+// TestSessionTopLevelDeferRunsOnEntryError (#348): an entry that fails still
+// drains its defers before the diagnostic, and the next entry runs clean.
+func TestSessionTopLevelDeferRunsOnEntryError(t *testing.T) {
+	var out bytes.Buffer
+	s := NewSession(strings.NewReader(""), &out, nil, nil)
+	_, err := s.Enter("defer print(\"cleanup\")\nlet n = text.to-int(\"bad\") try\n")
+	if err == nil {
+		t.Fatal("entry must fail")
+	}
+	if out.String() != "cleanup\n" {
+		t.Fatalf("output %q, want cleanup printed before the diagnostic", out.String())
+	}
+	out.Reset()
+	echo, err := s.Enter("print(\"next\")\n")
+	if err != nil || echo != "" || out.String() != "next\n" {
+		t.Fatalf("next entry output %q error %v", out.String(), err)
+	}
+}
+
+// TestSessionDeferInWordRunsOnCall (#348): a word defined in one entry runs
+// its defers on each call in later entries.
+func TestSessionDeferInWordRunsOnCall(t *testing.T) {
+	var out bytes.Buffer
+	s := NewSession(strings.NewReader(""), &out, nil, nil)
+	if _, err := s.Enter("word work() -> Unit\n    defer print(\"cleanup\")\n    print(\"body\")\n"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := s.Enter("work()\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out.String() != "body\ncleanup\nbody\ncleanup\n" {
+		t.Fatalf("output %q, want the defer to run on each call", out.String())
+	}
+}

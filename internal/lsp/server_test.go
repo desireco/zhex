@@ -497,3 +497,74 @@ func TestLSPServerInvalidContentLengthIsFatal(t *testing.T) {
 		t.Fatalf("expected no reply, got %q", out.String())
 	}
 }
+
+// TestLSPServerDeferKeywordCompletionAndFormatting (#348): completing the
+// `defer` keyword and formatting a defer statement through the server.
+func TestLSPServerDeferKeywordCompletionAndFormatting(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+	client.request("initialize", map[string]any{"capabilities": map[string]any{}})
+	_ = client.read()
+	client.notify("initialized", map[string]any{})
+
+	dir := t.TempDir()
+	uri := pathToURI(filepath.Join(dir, "main.zhex"))
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: uri, LanguageID: "zhex", Version: 1, Text: "de\n"},
+	})
+	_ = client.read() // publishDiagnostics for the incomplete line
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: uri},
+		Position:     lspPosition{Line: 0, Character: 2},
+	})
+	resp := client.read()
+	var items []lspCompletionItem
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal completions: %v", err)
+	}
+	found := false
+	for _, it := range items {
+		if it.Label == "defer" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected 'defer' in keyword completions, got %+v", items)
+	}
+
+	client.notify("textDocument/didChange", didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: uri},
+		ContentChanges: []contentChangeEvent{{Text: "word work(f: File) -> Unit\n    defer file.close( f )\n    print(1)\n"}},
+	})
+	_ = client.read()
+	client.request("textDocument/formatting", documentFormattingParams{
+		TextDocument: textDocumentIdentifier{URI: uri},
+	})
+	resp = client.read()
+	var edits []lspTextEdit
+	if err := json.Unmarshal(resp.Result, &edits); err != nil {
+		t.Fatalf("unmarshal formatting: %v", err)
+	}
+	if len(edits) != 1 || edits[0].NewText != "word work(f: File) -> Unit\n    defer file.close(f)\n    print(1)\n" {
+		t.Fatalf("unexpected formatting edits: %+v", edits)
+	}
+
+	client.request("shutdown", nil)
+	_ = client.read()
+	client.notify("exit", nil)
+	_ = inW.Close()
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("Serve returned error: %v", res.err)
+	}
+}

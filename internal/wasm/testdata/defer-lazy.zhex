@@ -1,0 +1,29 @@
+word note(s: String) -> Unit
+    print(s)
+
+word quiet(flag: Bool) -> Unit
+    if flag
+        defer note("then")
+
+word skip() -> Unit
+    for i in range(0, 0)
+        defer note(int.to-string(i))
+
+word spin() -> Unit
+    for i in range(0, 100)
+        quiet(false)
+        skip()
+    print("spin")
+
+spin()
+
+word many() -> Unit
+    defer note("a")
+    defer note("b")
+    defer note("c")
+    defer note("d")
+    defer note("e")
+    defer note("f")
+    print("many")
+
+many()

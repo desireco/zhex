@@ -13,7 +13,7 @@
 (escape_sequence) @string.escape
 (comment) @comment
 
-["word" "type" "record" "choice" "match" "case" "use" "let" "var" "const" "if" "elif" "for" "while" "in" "flow" "with" "try" "catch" "return"] @keyword
+["word" "type" "record" "choice" "match" "case" "use" "let" "var" "const" "if" "elif" "for" "while" "in" "flow" "with" "try" "catch" "return" "defer"] @keyword
 (break_statement) @keyword
 (continue_statement) @keyword
 (else_header) @keyword

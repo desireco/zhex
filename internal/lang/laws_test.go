@@ -256,3 +256,38 @@ word exp(n: Int, r: Int) -> Bool
 		t.Fatalf("expected while rejection, got: %v", err)
 	}
 }
+
+// TestExportLeanLawRejectsDefer (#348): the Laws subset fences defer
+// explicitly at the statement's position; unrelated words still export.
+func TestExportLeanLawRejectsDefer(t *testing.T) {
+	const entry = `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+
+word good(n: Int) -> Int
+    n + 1
+
+`
+	for _, tc := range []struct{ name, body string }{
+		{"leading", "word target(n: Int) -> Int\n    defer print(\"x\")\n    n\n"},
+		{"after-let", "word target(n: Int) -> Int\n    let x = n\n    defer print(\"x\")\n    x\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", entry+tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil || !strings.Contains(err.Error(), "laws: defer statement") || !strings.Contains(err.Error(), "law.zhex:") {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+			// The unrelated pure word still exports.
+			good, err := p.ExportLeanLaw(Law{Word: "good", Requires: "requires", Expects: "expects"})
+			if err != nil || !strings.Contains(good, "def «word:good»") {
+				t.Fatalf("good export = %q, error = %v", good, err)
+			}
+		})
+	}
+}

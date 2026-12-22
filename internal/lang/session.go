@@ -240,6 +240,9 @@ func (s *Session) Enter(source string) (string, error) {
 	// A runtime per entry resets the recursion depth but keeps the session frame.
 	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p)}
 	v, err := r.block(p.body, s.frame)
+	// A top-level defer runs at the end of its entry, normal or error, and
+	// never leaks into the next entry (#348).
+	err = r.drainDefers(0, err)
 	if err != nil {
 		err = unwrapPropagation(err)
 		pop()

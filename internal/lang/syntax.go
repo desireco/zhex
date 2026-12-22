@@ -242,6 +242,7 @@ type word struct {
 	source             string   // the definition's source slice, for Session.Export
 	doc                string   // ## doc lines directly above the word, for Words
 	host               hostFunc // per-run host-evaluated word (the #65 repl seam); nil for program words
+	hasDefer           bool     // the body contains a defer statement (#348)
 }
 
 // hostFunc evaluates a per-run registered word; the runtime calls it instead
@@ -391,4 +392,5 @@ type statement struct {
 	with            string   // a with block's namespace; "" for a threaded flow
 	withPos         position // the with token
 	binding         *binding
+	deferCaptures   []*binding // enclosing bindings a defer's catch handler reads (#348)
 }

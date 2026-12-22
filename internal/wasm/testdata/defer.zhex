@@ -1,0 +1,168 @@
+word note(s: String) -> Unit
+    print(s)
+
+word work() -> Unit
+    defer note("a")
+    defer note("b")
+    defer note("c")
+    print("body")
+
+work()
+
+word cleanup() -> Unit
+    print("cleanup")
+
+word value-word() -> Int
+    defer cleanup()
+    print("value-body")
+    42
+
+let v = value-word()
+print(int.to-string(v))
+
+word ok-word() -> Result<Int, Error>
+    defer cleanup()
+    return ok(7)
+
+word err-word() -> Result<Int, Error>
+    defer cleanup()
+    let n = text.to-int("bad") catch problem
+        return err(problem)
+    return ok(n)
+
+let a = ok-word() try
+print(int.to-string(a))
+let b = err-word() catch e
+    print("caught-err")
+    0
+print(int.to-string(b))
+
+word risky() -> Result<Int, Error>
+    let n = text.to-int("bad") try
+    return ok(n)
+
+word inner() -> Result<Int, Error>
+    defer note("inner")
+    let n = risky() try
+    return ok(n)
+
+word outer() -> Result<Int, Error>
+    defer note("outer")
+    let n = inner() try
+    return ok(n)
+
+let p = outer() catch e
+    print("caught-risky")
+    0
+print(int.to-string(p))
+
+word show(n: Int) -> Unit
+    print(int.to-string(n))
+
+word eager() -> Unit
+    var n = 1
+    defer show(n)
+    n = 2
+    defer show(n)
+    n = 3
+    print("eager")
+
+eager()
+
+word branch(flag: Bool) -> Unit
+    if flag
+        defer note("then")
+    else
+        defer note("else")
+    print("branch")
+
+branch(false)
+
+word zero() -> Unit
+    for i in range(0, 0)
+        defer note("loop")
+    print("zero")
+
+zero()
+
+word early(flag: Bool) -> Result<Int, Error>
+    if flag
+        return ok(1)
+    defer note("after")
+    return ok(2)
+
+let e = early(true) try
+print(int.to-string(e))
+
+word loop-defers() -> Unit
+    for i in range(0, 3)
+        defer show(i)
+    print("after")
+
+loop-defers()
+
+word break-continue() -> Unit
+    for i in range(0, 5)
+        if i == 1
+            continue
+        if i == 3
+            break
+        defer show(i)
+    print("after-loop")
+
+break-continue()
+
+word risky-unit() -> Result<Unit, Error>
+    let n = text.to-int("bad") try
+    return ok(print(int.to-string(n)))
+
+word caught() -> Unit
+    defer risky-unit() catch e
+        if text.length(error.message(e)) > 0
+            print("caught")
+        else
+            print("empty")
+    print("caught-body")
+
+caught()
+
+word fallback() -> Unit
+    defer risky-unit() catch print("fallback")
+    print("fallback-body")
+
+fallback()
+
+word capture() -> Unit
+    var label = "first"
+    defer risky-unit() catch e
+        if text.length(error.message(e)) > 0
+            print(label + " caught")
+        else
+            print("empty")
+    label = "second"
+    print("capture-body")
+
+capture()
+
+word maker() -> Int
+    7
+
+word dropped() -> Unit
+    defer maker()
+    defer text.upper("x")
+    print("dropped")
+
+dropped()
+
+word builtins() -> Buffer
+    let b = buffer.new()
+    defer buffer.add-line(b, "last")
+    defer print("bye")
+    print("builtins")
+    b
+
+let buf = builtins()
+print(buffer.to-text(buf))
+
+defer note("top")
+print("end")

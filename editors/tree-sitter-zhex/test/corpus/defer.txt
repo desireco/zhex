@@ -1,0 +1,41 @@
+==================
+Defer statement: call, bare call, and catch forms (#348)
+==================
+word work(f: File) -> Unit
+    defer file.close(f)
+    defer print "bye"
+    defer risky() catch e
+        print(e)
+    defer risky() catch 0
+
+---
+
+(source_file
+  (word_definition
+    name: (identifier)
+    (parameter
+      name: (identifier)
+      type: (type))
+    result: (type))
+  (defer_statement
+    value: (call_expression
+      function: (identifier)
+      (identifier)))
+  (defer_statement
+    value: (bare_call
+      function: (identifier)
+      (string)))
+  (defer_statement
+    value: (catch_expression
+      (call_expression
+        function: (identifier))
+      (identifier)))
+  (expression_statement
+    (call_expression
+      function: (identifier)
+      (identifier)))
+  (defer_statement
+    value: (catch_expression
+      (call_expression
+        function: (identifier))
+      (integer))))

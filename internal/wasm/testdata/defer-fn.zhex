@@ -1,0 +1,50 @@
+word note(s: String) -> Unit
+    print(s)
+
+word risky(n: Int) -> Result<Unit, Error>
+    if n == 0
+        let x = text.to-int("bad") catch problem
+            return err(problem)
+        return ok(print("zero"))
+    print(int.to-string(n))
+    return ok(print("ok"))
+
+word via-value() -> Unit
+    let say = note(_)
+    defer say("value")
+    let guard = risky(_)
+    defer guard(0) catch e
+        print("caught")
+    defer guard(5) catch e
+        print("caught")
+    print("via-value")
+
+via-value()
+
+word cap-first(s: String) -> Unit
+    print("first:" + s)
+
+word cap-second(s: String) -> Unit
+    print("second:" + s)
+
+word cap-risky() -> Result<Unit, Error>
+    let x = text.to-int("bad") catch problem
+        return err(problem)
+    return ok(print(int.to-string(x)))
+
+word cap-direct() -> Unit
+    var f = cap-first(_)
+    defer cap-risky() catch e
+        f("direct")
+    f = cap-second(_)
+
+word cap-mixed() -> Unit
+    var f = cap-first(_)
+    defer cap-risky() catch e
+        let g = f
+        f("direct")
+        g("snap")
+    f = cap-second(_)
+
+cap-direct()
+cap-mixed()

@@ -202,6 +202,8 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{code: "const-cycle", source: "const a = b\nconst b = a\nprint(a)\n"},
 		{code: "const-expr", source: "word f() -> Int\n    1\nconst x = f()\nprint(x)\n"},
 		{code: "const-type", source: "const xs: List<Int> = [1]\nprint(1)\n"},
+		{code: "defer-location", source: "defer 1 + 2\n"},
+		{code: "defer-result", source: "defer text.to-int(\"1\")\n"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			err := RunWithArgs("bad.zhex", tc.source, strings.NewReader(tc.input), &strings.Builder{}, nil, tc.args)
