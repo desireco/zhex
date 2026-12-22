@@ -1804,6 +1804,17 @@ func (e *nativeEmitter) exprs(expressions []*expression) []string {
 	return values
 }
 
+// bindingRef names a binding's Go local, substituting the defer-time
+// snapshot temp while inside a deferred closure's catch handler (#348).
+func (e *nativeEmitter) bindingRef(b *binding) string {
+	if override, captured := e.deferCaptures[b]; captured {
+		// Inside a deferred closure's catch handler an enclosing binding
+		// reads its defer-time snapshot temp, not the live variable (#348).
+		return override
+	}
+	return e.localName(b.name)
+}
+
 // nameExpr reads a binding (with optional field path) or a bare choice
 // constructor such as Option.None. The parser spells a field path as one
 // dotted text, so the base local comes from the binding, not x.text.
@@ -1838,12 +1849,7 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		// reporter of error.set-reporter), and that call fences first.
 		nativeFence(x.pos, "the word "+x.text+" as a value")
 	}
-	base := e.localName(x.binding.name)
-	if override, captured := e.deferCaptures[x.binding]; captured {
-		// Inside a deferred closure's catch handler an enclosing binding
-		// reads its defer-time snapshot temp, not the live variable (#348).
-		base = override
-	}
+	base := e.bindingRef(x.binding)
 	if len(x.fields) == 0 {
 		return base
 	}
@@ -2177,7 +2183,7 @@ func (e *nativeEmitter) call(x *expression) string {
 	if x.binding != nil {
 		// a captured function value invoked with the call's arguments
 		args := e.callArgs(x)
-		return fmt.Sprintf("%s(%s)", e.localName(x.binding.name), strings.Join(args, ", "))
+		return fmt.Sprintf("%s(%s)", e.bindingRef(x.binding), strings.Join(args, ", "))
 	}
 	if x.record != nil {
 		if x.record.choice {
