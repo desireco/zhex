@@ -16,7 +16,7 @@ import (
 // code → text rows, so one skin cannot drift into printing "unhandled
 // failure" for a fixed code the other skin names. Codes 12, 15, 16, 17,
 // and 18 stage dynamic messages through $zhex_fail_msg and appear in
-// neither table (26 is M8's staged buffer cap message, #342).
+// neither table (27 is M8's staged buffer cap message, #342).
 func TestWasiFailTextsMatchRunner(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", "run.mjs"))
 	if err != nil {

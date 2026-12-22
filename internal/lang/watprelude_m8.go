@@ -104,7 +104,7 @@ const watM8Growth = `
 `
 
 // watM8Words: the accumulator words. The growing words (append,
-// append-bytes, add-line) trap with the staged cap code 26 and leave the
+// append-bytes, add-line) trap with the staged cap code 27 and leave the
 // buffer untouched; to-bytes is a fresh exact-length copy; to-text is the
 // strict Result (buffer-utf8), to-text-lossy the total decode.
 const watM8Words = `
@@ -112,7 +112,7 @@ const watM8Words = `
   (local $need i32)
   (local.set $need (call $zhex_utf8_measure (local.get $s)))
   (if (i32.eqz (call $zhex_buffer_reserve (local.get $b) (local.get $need)))
-    (then (call $zhex_fail_msg (i32.const 26) (call $m8_buffer_limit))))
+    (then (call $zhex_fail_msg (i32.const 27) (call $m8_buffer_limit))))
   (local.set $need (call $zhex_utf8_store (local.get $s) (struct.get $zhex_buffer $data (local.get $b))
     (struct.get $zhex_buffer $len (local.get $b))))
   (struct.set $zhex_buffer $len (local.get $b)
@@ -124,7 +124,7 @@ const watM8Words = `
   (local $need i32)
   (local.set $need (array.len (local.get $d)))
   (if (i32.eqz (call $zhex_buffer_reserve (local.get $b) (local.get $need)))
-    (then (call $zhex_fail_msg (i32.const 26) (call $m8_buffer_limit))))
+    (then (call $zhex_fail_msg (i32.const 27) (call $m8_buffer_limit))))
   (array.copy $zhex_bytes $zhex_bytes (struct.get $zhex_buffer $data (local.get $b))
     (struct.get $zhex_buffer $len (local.get $b)) (local.get $d) (i32.const 0) (local.get $need))
   (struct.set $zhex_buffer $len (local.get $b)
@@ -145,7 +145,7 @@ const watM8Words = `
   (if (local.get $has)
     (then (local.set $need (i32.add (local.get $need) (i32.const 1)))))
   (if (i32.eqz (call $zhex_buffer_reserve (local.get $b) (local.get $need)))
-    (then (call $zhex_fail_msg (i32.const 26) (call $m8_buffer_limit))))
+    (then (call $zhex_fail_msg (i32.const 27) (call $m8_buffer_limit))))
   (if (local.get $has)
     (then
       (array.set $zhex_bytes (struct.get $zhex_buffer $data (local.get $b))
@@ -192,7 +192,7 @@ const watM8Words = `
 `
 
 // watM8LineViews: the \n-delimited line views over the logical bytes.
-// Every view validates UTF-8 first (buffer-utf8: a runtime trap 25 for the
+// Every view validates UTF-8 first (buffer-utf8: a runtime trap 26 for the
 // plain line-count, a Result failure for line/set-line/to-text) and then
 // bounds-checks (buffer-range with the index and line-count details). The
 // count keeps a trailing empty line; line_span returns start | end << 32
@@ -216,7 +216,7 @@ const watM8LineViews = `
 
 (func $zhex_buffer_line_count (param $b (ref $zhex_buffer)) (result i64)
   (if (i32.eqz (call $zhex_buffer_utf8_valid (local.get $b)))
-    (then (call $zhex_fail (i32.const 25))))
+    (then (call $zhex_fail (i32.const 26))))
   (i64.extend_i32_u (call $zhex_buffer_line_count_raw (local.get $b))))
 
 ;; range_error builds the buffer-range Error: the fixed message plus the
