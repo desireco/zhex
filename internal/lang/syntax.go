@@ -215,6 +215,8 @@ const (
 	stringListFileResultType  valueType = "Result<List<String>, Error>"
 	terminalReadKeyResultType valueType = "Result<Option<String>, Error>"
 	terminalSizeResultType    valueType = "Result<(cols: Int, rows: Int), Error>"
+	// optionBytesFileResultType is file.read-chunk: Option.None at end of file.
+	optionBytesFileResultType valueType = "Result<Option<Bytes>, Error>"
 )
 
 type binding struct {

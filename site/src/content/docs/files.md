@@ -1,17 +1,19 @@
 ---
 title: Files
-description: Read and write UTF-8 files, stream lines with automatic loop cleanup, set permission bits, and coordinate processes with advisory locks.
+description: Read and write UTF-8 text, lossy text, or raw bytes, stream lines or byte chunks with automatic loop cleanup, set permission bits, and coordinate processes with advisory locks.
 section: Standard library
 order: 90
 ---
 
-File operations read UTF-8 text. Choose a whole-file operation when the full content is needed, or stream lines when processing them one by one.
+File operations read UTF-8 text by default, with raw byte and lossy-text reads beside it. Choose a whole-file operation when the full content is needed, or stream lines or byte chunks when processing data one piece at a time.
 
 ## Whole-file reads
 
 | Signature | Result and behavior |
 | --- | --- |
-| `file.read(String) -> Result<String, Error>` | On success, the file contents. |
+| `file.read(String) -> Result<String, Error>` | On success, the file contents as strict UTF-8 text. |
+| `file.read-bytes(String, Int = 67_108_864) -> Result<Bytes, Error>` | On success, the file contents as raw `Bytes` with no UTF-8 validation. |
+| `file.read-lossy(String) -> Result<String, Error>` | On success, the file contents as text with invalid UTF-8 replaced. |
 
 The operation returns a result. Use postfix `try` to propagate a failure or `catch` to recover from one:
 
@@ -22,13 +24,42 @@ print(text.word-count(content))
 
 Run that program from the repository root so the sample path resolves.
 
+### Reading bytes
+
+`file.read-bytes(path, max-bytes)` reads the whole file as one immutable `Bytes` value. NUL, `0xFF`, and arbitrary binary bytes come back unchanged — no UTF-8 validation ever runs, so `file-utf8` cannot come from it. An empty file yields empty `Bytes` (the `bytes.empty()` value), and multi-megabyte files succeed because `Bytes` sits under the 64 MiB cap, not the 1,000,000-element `List` cap.
+
+The read is bounded before it starts: `max-bytes` is a built-in trailing constant default of `67_108_864` (64 MiB, the `Bytes` cap), and the engine reads through a limited reader of `max-bytes + 1` bytes — never a `stat` size hint, so pipes and FIFOs that report a zero size stay bounded. A file larger than the bound fails `file-read` with `reason` `too-large` and returns nothing partial; a `max-bytes` outside `0..67_108_864` fails `file-read` with `reason` `invalid-argument` before the path is opened. Partials keep the default deferred, exactly like `file.write`'s `append`: `let slurp = file.read-bytes _` reads with the 64 MiB bound, and `let head = file.read-bytes _, 4096` fixes a smaller one.
+
+```zhex
+let raw = file.read-bytes("archive.bin") catch problem
+    print("Read failed: " + error.code(problem))
+
+let b = raw catch bytes.empty()
+print(bytes.length(b))
+```
+
+A missing path fails `file-open` with `reason` `not-found`; a directory opens and fails the read with `file-read` `reason` `read-failed`. The interpreter and native target carry the word; compiled WebAssembly (browser and WASI) and the browser engine fence it with `not-available-in-build`. See [Bytes](bytes.html).
+
+### Lossy UTF-8 text
+
+`file.read-lossy(path)` reads the whole file as text and never fails on encoding: each invalid UTF-8 sequence is replaced with U+FFFD under the pinned maximal-subpart rule shared with `bytes.to-utf8-lossy` — `FF FE` yields two replacements, `a` followed by a truncated two-byte sequence yields `a` plus one, overlong, surrogate, and above-U+10FFFF sequences yield one per byte, and a lone continuation byte yields one. Valid UTF-8 is byte-for-byte identical to `file.read`, so the two words differ only on files that are not text. I/O failures mirror `file.read` (`file-open` naming the path and reason); `file-utf8` never comes from it, while the same file through `file.read` still fails `file-utf8`.
+
+There is no bound parameter — the whole file is held in memory — so for very large files prefer `file.read-bytes` or the chunked reader below. The interpreter and native target carry the word; compiled WebAssembly and the browser engine fence it.
+
+```zhex
+let merged = file.read-lossy("build.log") try
+print(text.line-count(merged))
+```
+
 ## Streaming reads
 
 | Signature | Behavior |
 | --- | --- |
-| `file.open(String) -> Result<File, Error>` | On success, open the file. |
+| `file.open(String) -> Result<File, Error>` | On success, open the file in line mode. |
 | `file.read-line(File) -> Result<String, Error>` | On success, return the next line. End of file is a failure. |
-| `file.close(File) -> Unit` | Close the file. Calling it more than once is safe. |
+| `file.open-bytes(String) -> Result<File, Error>` | On success, open the file in byte mode. |
+| `file.read-chunk(File, Int = 65_536) -> Result<Option<Bytes>, Error>` | On success, the next available chunk as `Option.Some`, or `Option.None` at end of file. |
+| `file.close(File) -> Unit` | Close the file, in either mode. Calling it more than once is safe. |
 
 These signatures show built-in return values. User words can omit a return annotation when the body determines one concrete success type; when a `try` can escape, the checker infers the word's effective `Result<T, E>` signature. Explicit return and Result signatures remain supported; see [results and error handling](results.html).
 
@@ -43,6 +74,30 @@ for line in file.stream("examples/text-stats-sample.txt")
 
 The `file.stream` form is available only as the source of a `for` loop.
 
+### Chunked byte reads
+
+One `File` handle carries a mode: `file.open` (and `file.stream`) open line mode, `file.open-bytes` opens byte mode, and one handle never mixes the two — `file.read-line` on a byte-mode handle fails `file-read` with `reason` `wrong-mode`, as does `file.read-chunk` on a line-mode handle; a closed handle fails with `reason` `closed`, which wins when both apply. `file.close` works on either mode and stays safe to call twice.
+
+`file.read-chunk(f, max-bytes)` returns the next available chunk as `Option.Some(Bytes)` — between 1 and `max-bytes` bytes, and it may be shorter than the bound, since one read returns whatever is available — or a sticky `Option.None` at end of file: once `None` is returned, every later call returns `None` without reading, even if the file grows. The default `max-bytes` is `65_536` (a built-in trailing constant default), and the valid range is `1..16_777_216`; outside it the call fails `file-read` with `reason` `invalid-argument`. Loop until `None` and process chunks incrementally, or accumulate them in a [`Buffer`](buffers.html) with `buffer.append-bytes` and snapshot once with `buffer.to-bytes` — bounded working memory for files of any size:
+
+```zhex
+let f = file.open-bytes("photo.jpg") try
+defer file.close(f)
+
+let acc = buffer.new()
+let more = true
+while more
+    let c = file.read-chunk(f) try
+    match c
+        case Option.None
+            more = false
+        case Option.Some(b)
+            buffer.append-bytes(acc, b)
+print(buffer.byte-length(acc))
+```
+
+A missing path fails `file-open`; a read failure after the open fails `file-read` with `reason` `read-failed`. The interpreter and native target carry both words; compiled WebAssembly and the browser engine fence them with `not-available-in-build`.
+
 ## Writing a file
 
 | Signature | Result and behavior |
@@ -54,7 +109,7 @@ The `file.stream` form is available only as the source of a `for` loop.
 
 No parent directory is created, and the write is not atomic — a failure can leave a partial or truncated file. The open, write, and close happen inside the operation, so no writable file resource escapes. A created file uses mode 0644 subject to the process umask, and the write follows symlinks.
 
-`file.write-bytes(path, data)` is the binary counterpart: the path first, then an immutable `Bytes` value. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. There is no byte read yet. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, WebAssembly targets, and browser engine all carry `file.write-bytes`. See [Bytes](bytes.html).
+`file.write-bytes(path, data)` is the binary counterpart: the path first, then an immutable `Bytes` value. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, WebAssembly targets, and browser engine all carry `file.write-bytes`. See [Bytes](bytes.html).
 
 ```zhex
 let saved = file.write-bytes("/tmp/mimetype", bytes.from-utf8("application/epub+zip")) catch problem
@@ -212,6 +267,8 @@ Lock files remain on disk after unlock — advisory locks do not unlink files �
 
 Line reading removes one trailing line feed (`LF`) and removes an immediately preceding carriage return (`CR`) with it. A bare final `CR` without `LF` is retained. A final nonempty line without a newline is still read. An empty file produces no lines in a loop.
 
-Opening or reading can fail, and invalid UTF-8 is rejected. Whole-file open failures use `file-open`; streaming read failures and end-of-file use `file-read`; invalid text uses `file-utf8`. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a malformed byte value fails earlier in `bytes.from-list` (`bytes-range`) or `bytes.from-utf8` (`bytes-limit`) before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
+Opening or reading can fail, and invalid UTF-8 is rejected by the strict text reads. Whole-file open failures use `file-open`; read failures use `file-read`, whose `reason` detail (read it with `error.detail`) names the case: `end-of-file` (`file.read-line` only — `file.read-chunk` reports end of file as `Option.None`, not a failure), `closed`, `wrong-mode` (the wrong read word for the handle's mode, with `closed` winning when both apply), `invalid-argument` (a `max-bytes` outside its range, checked before the path or handle is touched), `too-large` (`file.read-bytes` over its bound), and `read-failed` (the operating system's read failed after the open, as for a directory). Invalid text uses `file-utf8`, raised only by the strict reads (`file.read`, `file.read-line`, `file.stream`) — `file.read-lossy` replaces instead and `file.read-bytes` skips validation. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a malformed byte value fails earlier in `bytes.from-list` (`bytes-range`) or `bytes.from-utf8` (`bytes-limit`) before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
+
+The four byte and lossy reads (`file.read-bytes`, `file.read-lossy`, `file.open-bytes`, `file.read-chunk`) run on the interpreter and native target and are fenced with `not-available-in-build` on compiled WebAssembly and the browser engine; local file reads are not interruptible in v1, so no `cancelled` failure comes from them.
 
 See the [text-stats example](../examples/text-stats.html), which counts a whole file or streams its lines depending on the supplied arguments.

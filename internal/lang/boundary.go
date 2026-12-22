@@ -15,6 +15,10 @@ package lang
 // boundary_other.go keeps every other build unfenced.
 var engineBoundaryWords = map[string]bool{
 	"file.read":                true,
+	"file.read-bytes":          true,
+	"file.read-lossy":          true,
+	"file.open-bytes":          true,
+	"file.read-chunk":          true,
 	"file.open":                true,
 	"file.write":               true,
 	"file.write-bytes":         true,

@@ -504,17 +504,17 @@ Learn: https://desireco.github.io/zhex/errors.html#file-move
 
 ## file-open
 
-`file.open`, `file.read`, or a `file.stream` loop could not open the path.
+`file.open`, `file.open-bytes`, `file.read`, `file.read-bytes`, `file.read-lossy`, or a `file.stream` loop could not open the path.
 
-Fix: The message names the path and the operating system's reason; check the path and its permissions.
+Fix: The message names the path and the operating system's reason, and the `reason` detail (read it with `error.detail`) is `not-found`, `permission-denied`, or `other`; check the path and its permissions. The failure lives inside the `Result` and surfaces through `try` or `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-open
 
 ## file-read
 
-A read from an open file failed: the stream was drained ("end of file") or the file was closed.
+A read from a file failed — `file.read-line` at end of file, a closed file, the wrong read word for the handle's mode, a `max-bytes` outside its range, a `file.read-bytes` file over its bound, or an operating-system read failure — and the `reason` detail names which: `end-of-file`, `closed`, `wrong-mode`, `invalid-argument`, `too-large`, or `read-failed`.
 
-Fix: `file.read-line` at end of file fails inside the `Result`; to read a whole file, prefer `file.read(path)` or `for line in file.stream(path)`.
+Fix: Read the detail with `error.detail`. `end-of-file`: `file.read-line` drained the file — to read a whole file prefer `file.read(path)`, or loop on `file.read-chunk`, whose end of file is `Option.None` and not a failure. `closed`: the file was already closed with `file.close`. `wrong-mode`: `file.read-chunk` needs a byte-mode file from `file.open-bytes` and `file.read-line` needs a line-mode file from `file.open`; `closed` wins when both apply. `invalid-argument`: `max-bytes` is valid from 0 to 67108864 for `file.read-bytes` and from 1 to 16777216 for `file.read-chunk`, checked before the path or the handle is touched. `too-large`: `file.read-bytes` found more than `max-bytes` bytes and returned nothing partial — raise the bound, or read the file in chunks with `file.open-bytes` and `file.read-chunk`. `read-failed`: the operating system's read failed after the open, as for a directory, which opens but does not read. Every case lives inside the `Result` and surfaces through `try` or `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-read
 
@@ -536,9 +536,9 @@ Learn: https://desireco.github.io/zhex/errors.html#file-sync
 
 ## file-utf8
 
-A file's content is not valid UTF-8.
+A file's content, or a line of it, is not valid UTF-8.
 
-Fix: Zhex reads UTF-8 text only; re-save the file as UTF-8.
+Fix: Only the strict text reads raise it — `file.read`, `file.read-line`, and `file.stream`. Re-save the file as UTF-8, or choose the byte side: `file.read-lossy(path)` replaces each invalid sequence with U+FFFD under the pinned maximal-subpart rule and never fails on encoding, and `file.read-bytes(path)` returns the raw `Bytes` without validation.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-utf8
 

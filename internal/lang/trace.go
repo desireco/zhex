@@ -171,18 +171,22 @@ func (r *runtime) traceBuiltinCall(x *expression, args []value) {
 	}
 	rendered := make([]string, len(args))
 	fnParams, _, isFn := functionTypeParts(x.typ)
-	flowOffset := 0
-	if !isFn && len(args) == len(x.args)+1 && x.inputType != "" {
-		flowOffset = 1
-	}
+	declared, hasDeclared := inferenceBuiltins[x.text]
 	for i, a := range args {
 		var typ valueType
-		if isFn && i < len(fnParams) {
+		switch {
+		case isFn && i < len(fnParams):
 			typ = fnParams[i]
-		} else if flowOffset == 1 && i == 0 {
-			typ = x.inputType
-		} else if j := i - flowOffset; j >= 0 && j < len(x.args) {
-			typ = x.args[j].typ
+		case i < len(x.args):
+			// A flow step's first slot is its flow-value placeholder, whose
+			// type is the flowing value's.
+			typ = x.args[i].typ
+		case hasDeclared && i < len(declared.params):
+			// An appended constant default (builtinTrailingDefaults): typed
+			// by the declared parameter. Never by a neighbouring argument —
+			// guessing shifted the types by one and rendered a Bool or Int
+			// default as the first argument's type.
+			typ = declared.params[i]
 		}
 		rendered[i] = traceValue(a, typ)
 	}

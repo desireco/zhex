@@ -430,3 +430,67 @@ print(int.to-string(map.length(m)))
 		t.Fatalf("emission wraps %d Results, want the two proc words:\n%s", n, goSrc)
 	}
 }
+
+// TestNativeFileBytesReadEmission pins the native Go emitted for the #335
+// file byte reads: each word routes to its zhexrt function, an omitted
+// max-bytes becomes the declared Int constant (67_108_864 for
+// file.read-bytes, 65_536 for file.read-chunk) at direct calls and inside
+// partial closures, the chunk Result is Result[Option[Bytes]], and no
+// word fences.
+func TestNativeFileBytesReadEmission(t *testing.T) {
+	source := `let b = file.read-bytes("p") try
+let head = file.read-bytes("p", 4) try
+let t = file.read-lossy("p") try
+let f = file.open-bytes("p") try
+let c = file.read-chunk(f) try
+let d = file.read-chunk(f, 2) try
+let slurp = file.read-bytes _
+let next = file.read-chunk _
+let pair = file.read-chunk _, 2
+file.close(f)
+flow "p"
+    file.read-bytes try
+    bytes.length
+    print
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.FileReadBytes(",
+		"zhexrt.FileReadLossy(",
+		"zhexrt.FileOpenBytes(",
+		"zhexrt.FileReadChunk(",
+		// omitted defaults: the declared Int constants
+		`, zhexrt.I64(67108864))`,
+		`, zhexrt.I64(65536))`,
+		// an explicit max-bytes passes through
+		`, zhexrt.I64(4))`,
+		`, zhexrt.I64(2))`,
+		// operation provenance stays on every fallible call
+		`zhexrt.WithOperation(zhexrt.FileReadBytes(`,
+		`zhexrt.WithOperation(zhexrt.FileReadLossy(`,
+		`zhexrt.WithOperation(zhexrt.FileOpenBytes(`,
+		`zhexrt.WithOperation(zhexrt.FileReadChunk(`,
+		// the partial closures carry the Result types and the defaults
+		"func(__a0 string) zhexrt.Result[zhexrt.Bytes]",
+		"func(__a0 *zhexrt.File) zhexrt.Result[zhexrt.Option[zhexrt.Bytes]]",
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+	if strings.Contains(goSource, "not available in this build") {
+		t.Fatalf("a file byte read fenced natively:\n%s", goSource)
+	}
+	// Exactly the omitted-default sites carry the two constants: read-bytes
+	// (direct, partial, flow) and read-chunk (direct and partial); the
+	// explicit 4 and 2 never become defaults.
+	if got := strings.Count(goSource, "zhexrt.I64(67108864)"); got != 3 {
+		t.Errorf("file.read-bytes default emitted %d times, want 3:\n%s", got, goSource)
+	}
+	if got := strings.Count(goSource, "zhexrt.I64(65536)"); got != 2 {
+		t.Errorf("file.read-chunk default emitted %d times, want 2:\n%s", got, goSource)
+	}
+}

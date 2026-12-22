@@ -81,7 +81,7 @@ var hostWords = []string{
 	"encoding.base64-encode", "encoding.base64-decode", "encoding.base64url-encode", "encoding.base64url-decode", "encoding.hex-encode", "encoding.hex-decode", "encoding.url-encode", "encoding.url-decode", "encoding.form-encode", "encoding.form-decode",
 	"hash.sha256", "hash.hmac-sha256",
 	"random.secure-bytes", "random.secure-int", "random.uuid",
-	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
+	"file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
@@ -96,28 +96,35 @@ var hostWords = []string{
 // carry constant defaults: the word's full arity and the constants the call
 // dispatch appends when a caller omits the tail. The checker lowers the
 // word's required minimum by the same count, so direct calls and deferred
-// partial invocations follow one rule.
+// partial invocations follow one rule. kind is the type of every constant
+// in values — a value struct cannot tell an Int 0 from Bool false, so each
+// emitter renders a default by its kind, never by inspecting the value.
 // shortcut: constant defaults only, upgrade when a built-in needs computed defaults
 var builtinTrailingDefaults = map[string]builtinDefault{
-	"file.write":               {arity: 3, values: []value{{boolean: false}}},
-	"file.make-folder":         {arity: 2, values: []value{{boolean: false}}},
-	"file.delete-folder":       {arity: 2, values: []value{{boolean: false}}},
-	"file.move":                {arity: 3, values: []value{{boolean: false}}},
-	"file.make-folder-private": {arity: 2, values: []value{{boolean: false}}},
-	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}},
-	"env.load":                 {arity: 1, values: []value{{text: ".env"}}},
-	"text.pad-left":            {arity: 3, values: []value{{text: " "}}},
-	"text.pad-right":           {arity: 3, values: []value{{text: " "}}},
-	"check.equal":              {arity: 3, values: []value{{text: ""}}},
-	"check.not-equal":          {arity: 3, values: []value{{text: ""}}},
-	"check.true":               {arity: 2, values: []value{{text: ""}}},
-	"check.false":              {arity: 2, values: []value{{text: ""}}},
-	"terminal.read-key":        {arity: 1, values: []value{{number: zhexrt.I64(0)}}},
+	"file.write":               {arity: 3, values: []value{{boolean: false}}, kind: boolType},
+	"file.make-folder":         {arity: 2, values: []value{{boolean: false}}, kind: boolType},
+	"file.delete-folder":       {arity: 2, values: []value{{boolean: false}}, kind: boolType},
+	"file.move":                {arity: 3, values: []value{{boolean: false}}, kind: boolType},
+	"file.make-folder-private": {arity: 2, values: []value{{boolean: false}}, kind: boolType},
+	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}, kind: boolType},
+	// #335: the first Int defaults — file.read-bytes' 64 MiB bound and
+	// file.read-chunk's 64 KiB chunk.
+	"file.read-bytes":   {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.MaxBytes)}}, kind: intType},
+	"file.read-chunk":   {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.DefaultReadChunkBytes)}}, kind: intType},
+	"env.load":          {arity: 1, values: []value{{text: ".env"}}, kind: stringType},
+	"text.pad-left":     {arity: 3, values: []value{{text: " "}}, kind: stringType},
+	"text.pad-right":    {arity: 3, values: []value{{text: " "}}, kind: stringType},
+	"check.equal":       {arity: 3, values: []value{{text: ""}}, kind: stringType},
+	"check.not-equal":   {arity: 3, values: []value{{text: ""}}, kind: stringType},
+	"check.true":        {arity: 2, values: []value{{text: ""}}, kind: stringType},
+	"check.false":       {arity: 2, values: []value{{text: ""}}, kind: stringType},
+	"terminal.read-key": {arity: 1, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 }
 
 type builtinDefault struct {
 	arity  int
 	values []value
+	kind   valueType
 }
 
 // HostWord reports whether name is a word provided by the host, not the program.
@@ -3213,10 +3220,22 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "file.read":
 			params = []valueType{stringType}
 			result = stringFileResultType
+		case "file.read-bytes":
+			params = []valueType{stringType, intType}
+			result = bytesResultType
+		case "file.read-lossy":
+			params = []valueType{stringType}
+			result = stringFileResultType
 		case "file.read-line":
 			params = []valueType{fileType}
 			result = stringFileResultType
+		case "file.read-chunk":
+			params = []valueType{fileType, intType}
+			result = optionBytesFileResultType
 		case "file.open":
+			params = []valueType{stringType}
+			result = fileResultType
+		case "file.open-bytes":
 			params = []valueType{stringType}
 			result = fileResultType
 		case "file.close":

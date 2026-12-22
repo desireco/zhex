@@ -14,6 +14,26 @@ import (
 // The file words, moved from the interpreter's host functions and
 // files.go: the same phases, codes, messages, and reason taxonomy.
 
+// DefaultReadChunkBytes is file.read-chunk's max-bytes default: one
+// 64 KiB chunk per call.
+const DefaultReadChunkBytes = 65536
+
+// MaxReadChunkBytes is the largest max-bytes file.read-chunk accepts
+// (16 MiB): one call allocates one buffer of that size, so the bound keeps
+// a chunked loop's working memory finite.
+const MaxReadChunkBytes = 16 << 20
+
+// fileMode is a File handle's read mode. A handle is opened in exactly one
+// mode and the two never mix on it: line mode (file.open, file.stream)
+// reads chomped UTF-8 lines through a bufio reader, byte mode
+// (file.open-bytes) reads raw chunks straight from the handle.
+type fileMode uint8
+
+const (
+	fileModeLine fileMode = iota // the zero value: every existing opener
+	fileModeBytes
+)
+
 // File is Zhex File: an open reader the program closes; close is
 // idempotent and read-after-close fails file-read.
 type File struct {
@@ -21,6 +41,16 @@ type File struct {
 	handle *os.File
 	reader *bufio.Reader
 	closed bool
+	mode   fileMode
+	// eof is byte mode's sticky end of file: once a read reaches it,
+	// every later file.read-chunk on the handle answers None without
+	// reading, even if the file grows afterwards.
+	eof bool
+	// readErr is byte mode's recorded read failure: a read that returned
+	// no bytes failed the call and left the error here, and a read that
+	// returned bytes together with an error handed the bytes out first.
+	// Either way every later read reports it.
+	readErr error
 }
 
 func osFailureReason(cause error) string {
@@ -38,6 +68,12 @@ func fileErr(pos Pos, code, path, reason, format string, args ...any) *Error {
 	return &Error{Pos: pos, Code: code, Message: fmt.Sprintf(format, args...), Details: map[string]string{"path": path, "reason": reason}}
 }
 
+// maxBytesInRange reports whether maxBytes lies in 0..limit, the whole
+// 128-bit value considered.
+func maxBytesInRange(maxBytes Int, limit int64) bool {
+	return !maxBytes.Negative() && maxBytes.Fits64() && maxBytes.AsInt64() <= limit
+}
+
 // FileRead reads the whole file, validating UTF-8 at the boundary.
 func FileRead(pos Pos, path string) Result[string] {
 	content, err := os.ReadFile(path)
@@ -50,20 +86,73 @@ func FileRead(pos Pos, path string) Result[string] {
 	return Ok(string(content))
 }
 
-// FileOpen opens path for reading.
+// FileReadLossy reads the whole file as text, replacing every invalid
+// UTF-8 sequence with U+FFFD under the pinned maximal-subpart rule (the
+// rule bytes.to-utf8-lossy decodes by). It never fails file-utf8; a path
+// that cannot be read fails file-open exactly like file.read.
+func FileReadLossy(pos Pos, path string) Result[string] {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return Result[string]{Err: fileErr(pos, "file-open", path, osFailureReason(err), "cannot open %q: %v", path, err)}
+	}
+	return Ok(UTF8DecodeLossy(content))
+}
+
+// FileReadBytes reads the whole file as immutable Bytes with no UTF-8
+// validation, holding at most maxBytes. The read goes through
+// io.LimitReader(handle, max+1) and never through Stat().Size(), so pipes,
+// FIFOs, and procfs files that report a zero size are still bounded; a
+// file one byte over the bound fails file-read too-large inside the
+// Result, with no partial Bytes and nothing truncated. maxBytes is valid
+// in 0..MaxBytes and checked before the path is opened.
+func FileReadBytes(pos Pos, path string, maxBytes Int) Result[Bytes] {
+	if !maxBytesInRange(maxBytes, MaxBytes) {
+		return Result[Bytes]{Err: fileErr(pos, "file-read", path, "invalid-argument", "max-bytes must be between 0 and %d, found %s", MaxBytes, Str(maxBytes))}
+	}
+	limit := maxBytes.AsInt64()
+	handle, err := os.Open(path)
+	if err != nil {
+		return Result[Bytes]{Err: fileErr(pos, "file-open", path, osFailureReason(err), "cannot open %q: %v", path, err)}
+	}
+	defer handle.Close()
+	data, err := io.ReadAll(io.LimitReader(handle, limit+1))
+	if err != nil {
+		return Result[Bytes]{Err: fileErr(pos, "file-read", path, "read-failed", "reading %q failed: %v", path, err)}
+	}
+	if int64(len(data)) > limit {
+		return Result[Bytes]{Err: fileErr(pos, "file-read", path, "too-large", "file %q exceeds %d bytes", path, limit)}
+	}
+	return Ok(BytesFromBytes(data))
+}
+
+// FileOpen opens path for reading in line mode.
 func FileOpen(pos Pos, path string) Result[*File] {
 	handle, err := os.Open(path)
 	if err != nil {
 		return Result[*File]{Err: fileErr(pos, "file-open", path, osFailureReason(err), "cannot open %q: %v", path, err)}
 	}
-	return Ok(&File{path: path, handle: handle, reader: bufio.NewReader(handle)})
+	return Ok(&File{path: path, handle: handle, reader: bufio.NewReader(handle), mode: fileModeLine})
+}
+
+// FileOpenBytes opens path for reading in byte mode: the handle
+// file.read-chunk reads.
+func FileOpenBytes(pos Pos, path string) Result[*File] {
+	handle, err := os.Open(path)
+	if err != nil {
+		return Result[*File]{Err: fileErr(pos, "file-open", path, osFailureReason(err), "cannot open %q: %v", path, err)}
+	}
+	return Ok(&File{path: path, handle: handle, mode: fileModeBytes})
 }
 
 // nextLine returns the next chomped, UTF-8-validated line; ok is false at
-// end of file.
+// end of file. A closed handle fails closed and a byte-mode handle fails
+// wrong-mode, closed first.
 func (f *File) nextLine(pos Pos) (string, bool, *Error) {
 	if f.closed {
 		return "", false, fileErr(pos, "file-read", f.path, "closed", "file %q is closed", f.path)
+	}
+	if f.mode != fileModeLine {
+		return "", false, fileErr(pos, "file-read", f.path, "wrong-mode", "file %q is not open in line mode", f.path)
 	}
 	raw, rerr := f.reader.ReadString('\n')
 	if rerr != nil && rerr != io.EOF {
@@ -102,6 +191,71 @@ func FileReadLineOf(pos Pos, f *File) Result[string] {
 	return Ok(line)
 }
 
+// readChunk is file.read-chunk's body once the arguments and the mode are
+// checked: the next available bytes (1..max, possibly fewer than max — a
+// single Read into a max-sized buffer, never waiting to fill one) as
+// Some, or None at end of file, which then stays sticky. A full buffer is
+// returned as the Bytes value without a copy; a short one is copied to
+// its exact size so a small final chunk never retains the whole buffer.
+func (f *File) readChunk(pos Pos, max int) Result[Option[Bytes]] {
+	if f.readErr != nil {
+		return Result[Option[Bytes]]{Err: fileErr(pos, "file-read", f.path, "read-failed", "reading %q failed: %v", f.path, f.readErr)}
+	}
+	if f.eof {
+		return Ok(None[Bytes]())
+	}
+	buf := make([]byte, max)
+	for attempts := 0; ; attempts++ {
+		n, err := f.handle.Read(buf)
+		if n > 0 {
+			switch {
+			case err == io.EOF:
+				f.eof = true
+			case err != nil:
+				f.readErr = err // the bytes go out now; the error reports next call
+			}
+			if n == max {
+				return Ok(Some(BytesFromBytes(buf)))
+			}
+			chunk := make([]byte, n)
+			copy(chunk, buf[:n])
+			return Ok(Some(BytesFromBytes(chunk)))
+		}
+		if err == io.EOF {
+			f.eof = true
+			return Ok(None[Bytes]())
+		}
+		if err != nil {
+			f.readErr = err
+			return Result[Option[Bytes]]{Err: fileErr(pos, "file-read", f.path, "read-failed", "reading %q failed: %v", f.path, err)}
+		}
+		// n == 0 with no error: the handle made no progress. Retry a
+		// bounded number of times, then report it as the failure it is.
+		if attempts >= 100 {
+			f.readErr = io.ErrNoProgress
+			return Result[Option[Bytes]]{Err: fileErr(pos, "file-read", f.path, "read-failed", "reading %q failed: %v", f.path, io.ErrNoProgress)}
+		}
+	}
+}
+
+// FileReadChunk is file.read-chunk on a byte-mode file: Option.Some with
+// the next available chunk (1..maxBytes bytes, possibly fewer) or
+// Option.None at end of file, sticky on the handle. maxBytes is valid in
+// 1..MaxReadChunkBytes and checked before the handle; then closed wins
+// over wrong-mode (a line-mode handle).
+func FileReadChunk(pos Pos, f *File, maxBytes Int) Result[Option[Bytes]] {
+	if !maxBytesInRange(maxBytes, MaxReadChunkBytes) || maxBytes.IsZero() {
+		return Result[Option[Bytes]]{Err: fileErr(pos, "file-read", f.path, "invalid-argument", "max-bytes must be between 1 and %d, found %s", MaxReadChunkBytes, Str(maxBytes))}
+	}
+	if f.closed {
+		return Result[Option[Bytes]]{Err: fileErr(pos, "file-read", f.path, "closed", "file %q is closed", f.path)}
+	}
+	if f.mode != fileModeBytes {
+		return Result[Option[Bytes]]{Err: fileErr(pos, "file-read", f.path, "wrong-mode", "file %q is not open in byte mode", f.path)}
+	}
+	return f.readChunk(pos, int(maxBytes.AsInt64()))
+}
+
 // FileClose releases the handle; closing again is a no-op.
 func FileClose(f *File) Unit {
 	if f.closed {
@@ -121,7 +275,7 @@ func StreamOpen(pos Pos, path string) *File {
 		d.Operation = "file.stream"
 		panic(d)
 	}
-	return &File{path: path, handle: handle, reader: bufio.NewReader(handle)}
+	return &File{path: path, handle: handle, reader: bufio.NewReader(handle), mode: fileModeLine}
 }
 
 // FileWrite writes contents in one open-write-close: create-or-truncate

@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"zhex/internal/zhexrt"
 )
 
 // CompileNativeSource checks the program exactly like CompileWat and
@@ -3476,9 +3478,31 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "file.read":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileRead(%s, %s)", pos, args[0])
+	case "file.read-bytes":
+		// max-bytes defaults to the Bytes cap when omitted (direct calls,
+		// flow steps, and partial closures all hand in the supplied
+		// arguments only — the same rule as file.write's append).
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.FileReadBytes(%s, %s, zhexrt.I64(%d))", pos, args[0], zhexrt.MaxBytes)
+		}
+		return fmt.Sprintf("zhexrt.FileReadBytes(%s, %s, %s)", pos, args[0], args[1])
+	case "file.read-lossy":
+		need(1)
+		return fmt.Sprintf("zhexrt.FileReadLossy(%s, %s)", pos, args[0])
 	case "file.open":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileOpen(%s, %s)", pos, args[0])
+	case "file.open-bytes":
+		need(1)
+		return fmt.Sprintf("zhexrt.FileOpenBytes(%s, %s)", pos, args[0])
+	case "file.read-chunk":
+		// max-bytes defaults to one 64 KiB chunk when omitted.
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.FileReadChunk(%s, %s, zhexrt.I64(%d))", pos, args[0], zhexrt.DefaultReadChunkBytes)
+		}
+		return fmt.Sprintf("zhexrt.FileReadChunk(%s, %s, %s)", pos, args[0], args[1])
 	case "file.read-line":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileReadLineOf(%s, %s)", pos, args[0])
