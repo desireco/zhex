@@ -1290,3 +1290,33 @@ func TestEngineConsoleWritesAndTerminalFence(t *testing.T) {
 		}
 	})
 }
+
+// TestEngineStdProcessFenced pins #345 in the browser engine: use
+// std/process resolves from the embedded standard library, and calls through
+// the wrapper propagate proc.open-url / proc.run's catchable
+// not-available-in-build boundary error unchanged.
+func TestEngineStdProcessFenced(t *testing.T) {
+	run := func(t *testing.T, source, stdin string) (output, report string, exit int) {
+		t.Helper()
+		result := runProbe(t, source, stdin)
+		return result.Output, result.Report, result.Exit
+	}
+	t.Run("module resolves and pure words work", func(t *testing.T) {
+		output, _, exit := run(t, "use std/process\nprint(process.ProcessOptions().timeout-ms)\n", "")
+		if output != "120000\n" || exit != 0 {
+			t.Fatalf("ProcessOptions echo gave output %q exit %d", output, exit)
+		}
+	})
+	t.Run("process.open-url propagates the catchable boundary", func(t *testing.T) {
+		output, _, exit := run(t, "use std/process\nlet u = process.open-url(\"https://example.com\") catch problem\n    print(\"fenced:\" + error.code(problem))\n", "")
+		if output != "fenced:not-available-in-build\n" || exit != 0 {
+			t.Fatalf("caught process.open-url fence gave output %q exit %d", output, exit)
+		}
+	})
+	t.Run("process.run reports the boundary", func(t *testing.T) {
+		output, _, exit := run(t, "use std/process\nlet r = process.run([\"true\"]) catch problem\n    print(\"fenced:\" + error.code(problem))\n    process.ProcessResult(0, false, \"\", \"\", false, 0)\n", "")
+		if output != "fenced:not-available-in-build\n" || exit != 0 {
+			t.Fatalf("caught process.run boundary gave output %q exit %d", output, exit)
+		}
+	})
+}

@@ -5,7 +5,33 @@ section: Standard library
 order: 106
 ---
 
-The reserved `proc` namespace is the host seam for process execution: it does exactly what pure Zhex cannot — spawn a process, kill a process group on timeout or Ctrl-C, capture output through temp files, and open a URL through the platform handler. The ergonomic `ProcessOptions`/`ProcessResult` API that defaults the eight arguments and decodes the result is planned as the embedded `std/process` standard module and is not available yet.
+The reserved `proc` namespace is the host seam for process execution: it does exactly what pure Zhex cannot — spawn a process, kill a process group on timeout or Ctrl-C, capture output through temp files, and open a URL through the platform handler. The ergonomic API is the embedded pure-Zhex [`std/process`](modules.html) module (`use std/process`), which defaults and decodes on top of this seam; most programs should import it instead of calling `proc.*` directly.
+
+## The ergonomic API: `use std/process`
+
+`std/process` binds two records and two words:
+
+| Declaration | Meaning |
+| --- | --- |
+| `ProcessOptions` | Every field defaulted: `workdir: String = "."`, `timeout-ms: Int = 120_000`, `stdin: String = ""`, `max-bytes: Int = 4_000_000`, `merge-stderr: Bool = false`, `inherit-env: Bool = true`, `env: Map<String, String> = {}` (a fresh map per construction) |
+| `ProcessResult` | `exit-code: Int`, `timed-out: Bool`, `stdout: String`, `stderr: String`, `truncated: Bool`, `duration-ms: Int` |
+| `process.run(argv: List<String>, options: ProcessOptions = ProcessOptions()) -> Result<ProcessResult, Error>` | Runs one explicit argv and decodes the seam result |
+| `process.open-url(url: String) -> Result<Unit, Error>` | Opens an http/https URL through the platform handler |
+
+```zhex
+use std/process
+
+let r = process.run(["echo", "hi"]) try
+print(r.stdout == "hi\n")
+
+let build = process.run(["bash", "-lc", "make"], process.ProcessOptions(
+    timeout-ms: 240_000,
+    merge-stderr: true,
+)) try
+print(build.exit-code)
+```
+
+Omitting `options` constructs a fresh `ProcessOptions()` per call; name the fields you want to change. `stdout` and `stderr` are captured separately unless `merge-stderr: true` merges them into `stdout` (`stderr` is `""`). A nonzero `exit-code` is data, not an error; a timeout gives `timed-out: true` with `exit-code -1` and the partial output; `truncated` reports the `max-bytes` capture limit per stream (or the merged stream); `duration-ms` is non-negative. `process.run` passes host errors through unchanged (`process-run` with its `reason` detail, `cancelled` on Ctrl-C), and a malformed successful seam value fails the module's own application error code `process-result`. Build child-environment filters in pure Zhex over `env.all()` and pass `inherit-env: false`.
 
 | Signature | Result and behavior |
 | --- | --- |
@@ -13,7 +39,7 @@ The reserved `proc` namespace is the host seam for process execution: it does ex
 | `proc.open-url(url: String) -> Result<Unit, Error>` | Opens an `http://`/`https://` URL through the platform handler. |
 | `env.all() -> Map<String, String>` | A fresh snapshot of the process environment, sorted by key. Total. |
 
-All eight `proc.run` arguments are explicit — the defaults (`workdir = "."`, `timeout-ms = 120_000`, and the rest) belong to the planned `std/process` wrapper. There is no shell string: pass `["bash", "-lc", command]` when a shell is wanted, and an empty `argv` or an empty `argv[0]` is an argument error.
+All eight `proc.run` arguments are explicit — the defaults (`workdir = "."`, `timeout-ms = 120_000`, and the rest) belong to the `std/process` wrapper. There is no shell string: pass `["bash", "-lc", command]` when a shell is wanted, and an empty `argv` or an empty `argv[0]` is an argument error.
 
 ## The result object
 
@@ -92,4 +118,4 @@ One documented caveat: Zhex drives one child at a time, so a write larger than t
 
 ## Targets
 
-The interpreter and the native target carry the whole `proc` vocabulary through one shared runtime. Compiled WebAssembly (browser and WASI) and the browser engine fence `proc.run`, `proc.open-url`, `env.all`, and every streaming word with `not-available-in-build` — in the engine the Result words fail catchably inside their own Results while the total `env.all` and the `proc.close-stdin`/`proc.kill` pair are hard diagnostics. See [compiling](compiling.html).
+The interpreter and the native target carry the whole `proc` vocabulary and `std/process` through one shared runtime. Compiled WebAssembly (browser and WASI) and the browser engine fence `proc.run`, `proc.open-url`, `env.all`, and every streaming word with `not-available-in-build` — the module itself compiles, so calls through `process.run`/`process.open-url` fence at the `proc.*` words (a defaulted `process.run` first hits the existing default-expansion fence) — and in the engine the Result words fail catchably inside their own Results while the total `env.all` and the `proc.close-stdin`/`proc.kill` pair are hard diagnostics. See [compiling](compiling.html).

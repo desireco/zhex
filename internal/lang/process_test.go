@@ -96,6 +96,9 @@ func TestProcessHelper(t *testing.T) {
 		_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("launched"), 0o600)
 		os.Exit(0)
 	// #352 streaming modes: interactive stdio exchanges for proc.spawn.
+	case "argv":
+		fmt.Fprintf(os.Stdout, "%s", strings.Join(os.Args[2:], "|"))
+		os.Exit(0)
 	case "echo-lines":
 		// Echo each stdin line back with a prefix until stdin ends.
 		buf := make([]byte, 8192)

@@ -50,6 +50,28 @@ Resolution and precedence:
 
 The shipped seed `std/math` provides total integer helpers: `math.min(a: Int, b: Int) -> Int`, `math.max(a: Int, b: Int) -> Int`, and `math.clamp(n: Int, lo: Int, hi: Int) -> Int` (`max(lo, min(n, hi))`), documented with `##` comments and doctests. The second shipped module, `std/jsonrpc`, provides typed JSON-RPC 2.0 envelopes (`Id`, `RpcError`, `Request`, `Notification`, `Response`, `Message`), strict single-message parsing, compact single-line encoding, the five standard error-code constants, and id matching — no transport I/O; callers frame the strings themselves. It is carried by the interpreter, the native target, and the browser engine; compiled WebAssembly keeps the pre-existing `error.new` fence, which the module's `parse` reaches, so a program whose code reaches `jsonrpc.parse` fails `zhex compile` with `not-available-in-build`. See the [JSON-RPC reference](jsonrpc.html) for the full contract. Its source lives in the repository at `internal/lang/std/math.zhex`.
 
+`std/process` wraps the [host process seam](process.html) ergonomically: two records and two words.
+
+```zhex
+use std/process
+
+let r = process.run(["git", "status", "--porcelain"]) try
+print(r.exit-code)
+
+let build = process.run(["bash", "-lc", "make"], process.ProcessOptions(
+    workdir: "src",
+    timeout-ms: 240_000,
+    merge-stderr: true,
+)) try
+```
+
+- `process.ProcessOptions` — every field defaulted: `workdir: String = "."`, `timeout-ms: Int = 120_000`, `stdin: String = ""`, `max-bytes: Int = 4_000_000`, `merge-stderr: Bool = false`, `inherit-env: Bool = true`, and `env: Map<String, String> = {}` (a fresh map per construction). Omitting the `options` argument of `process.run` constructs a fresh record each call.
+- `process.ProcessResult` — `exit-code: Int`, `timed-out: Bool`, `stdout: String`, `stderr: String`, `truncated: Bool`, `duration-ms: Int`. A nonzero exit code is data, not an error; a timeout reports `timed-out: true` with `exit-code -1` and partial output.
+- `process.run(argv: List<String>, options: ProcessOptions = ProcessOptions()) -> Result<ProcessResult, Error>` — invokes `proc.run` and decodes the result. Host errors (`process-run`, `cancelled`) pass through unchanged; a malformed seam result fails the module's application error code `process-result`.
+- `process.open-url(url: String) -> Result<Unit, Error>` — wraps `proc.open-url` (http/https only; validation errors pass through).
+
+Build child-environment filters in pure Zhex over `env.all()` and pass `inherit-env: false`. The module is carried by the interpreter and native target; compiled WebAssembly fences the `proc.*` calls with `not-available-in-build`, and the browser engine propagates the same catchable boundary errors.
+
 The language server hovers and completes standard modules like siblings: `math.` completes public members (never `_`-private ones), `use std/` completes shipped module names, and go-to-definition returns the embedded location `std/<name>.zhex:line:column`. That virtual path is not a file on disk, so editors cannot open the target directly in v1; hover shows the signature and `##` doc.
 
 ## Call imported words
@@ -106,7 +128,7 @@ The REPL is the one exception. It accepts a word declared under a qualified name
 
 ## Resolution and errors
 
-`use` is allowed only at file top level. Repeating the same import is a no-op. A missing sibling file reports the searched path; a missing standard module fails `use-missing` with the shipped-module hint, and importing both `use std/<name>` and `use <name>` fails `duplicate-name`. Import cycles are errors, and the module names `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `net`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, `terminal`, and `proc` are reserved for built-in operations (`process` stays an ordinary name for the planned `std/process` standard module). The built-in `Option` type and its constructors are reserved names, but `Option` is not a reserved module name. An imported file with top-level statements is rejected (`module-body`); only `use`, `word`, `type`, and `const` declarations belong in a module.
+`use` is allowed only at file top level. Repeating the same import is a no-op. A missing sibling file reports the searched path; a missing standard module fails `use-missing` with the shipped-module hint, and importing both `use std/<name>` and `use <name>` fails `duplicate-name`. Import cycles are errors, and the module names `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `net`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, `terminal`, and `proc` are reserved for built-in operations (`process` stays an ordinary name; the shipped `std/process` standard module binds under it). The built-in `Option` type and its constructors are reserved names, but `Option` is not a reserved module name. An imported file with top-level statements is rejected (`module-body`); only `use`, `word`, `type`, and `const` declarations belong in a module.
 
 All imported modules and the entry file are checked before execution. Module errors point to the module's own source. The two-file [modules example](../examples/modules/main.html) shows a complete program, and the two-file [Markdown report example](../examples/modules/md-report/main.html) shows a larger one: the pure-Zhex `md` sibling module renders fragments the entry file composes into a report, and the [HTML page example](../examples/modules/html-page/main.html) extends the pattern: it composes the `html` module, whose text values escape by default (`&`, `<`, `>`, `'`, `"`), whose `html.raw` is the documented bypass of every escaping property, and whose `html.link` allows only relative, `http`, `https`, and `mailto` targets. The [module tests example](../examples/modules/math.test.html) checks a module's words from a `*.test.zhex` file: the one-word `test` sibling module ships `test.check(condition, label)`, and the `zhex test` runner runs every such file as its own process.
 

@@ -684,13 +684,25 @@ func TestLSPServerStdModule(t *testing.T) {
 	if err := json.Unmarshal(resp.Result, &items); err != nil {
 		t.Fatalf("unmarshal std completions: %v", err)
 	}
-	if len(items) != 2 || items[0].Label != "std/jsonrpc" || items[1].Label != "std/math" || items[0].Detail != "standard module" {
-		t.Fatalf("std/ completions = %+v", items)
+	stdDetails := map[string]string{}
+	for i := range items {
+		stdDetails[items[i].Label] = items[i].Detail
 	}
-	if items[0].TextEdit == nil || items[0].TextEdit.NewText != "std/jsonrpc" ||
-		items[0].TextEdit.Range.Start != (lspPosition{Line: 0, Character: 4}) ||
-		items[0].TextEdit.Range.End != (lspPosition{Line: 0, Character: 8}) {
-		t.Fatalf("std/ completion text edit = %+v, want range 4..8 newText std/jsonrpc", items[0].TextEdit)
+	for _, name := range []string{"std/jsonrpc", "std/math", "std/process"} {
+		if stdDetails[name] != "standard module" {
+			t.Fatalf("std/ completions = %+v, want %s present with Detail standard module", items, name)
+		}
+	}
+	var mathItem *lspCompletionItem
+	for i := range items {
+		if items[i].Label == "std/math" {
+			mathItem = &items[i]
+		}
+	}
+	if mathItem.TextEdit == nil || mathItem.TextEdit.NewText != "std/math" ||
+		mathItem.TextEdit.Range.Start != (lspPosition{Line: 0, Character: 4}) ||
+		mathItem.TextEdit.Range.End != (lspPosition{Line: 0, Character: 8}) {
+		t.Fatalf("std/ completion text edit = %+v, want range 4..8 newText std/math", mathItem.TextEdit)
 	}
 
 	// Partial use std/ma replaces only the typed prefix.

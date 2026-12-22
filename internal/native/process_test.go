@@ -96,6 +96,9 @@ func TestNativeProcHelper(t *testing.T) {
 		os.Exit(0)
 	// #352 streaming modes: the same interactive stdio exchanges the
 	// interpreter tests drive through proc.spawn.
+	case "argv":
+		fmt.Fprintf(os.Stdout, "%s", strings.Join(os.Args[2:], "|"))
+		os.Exit(0)
 	case "echo-lines":
 		buf := make([]byte, 8192)
 		var pending []byte

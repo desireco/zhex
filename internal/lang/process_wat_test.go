@@ -72,3 +72,63 @@ func TestWatFencesProcWordsAndEnvAll(t *testing.T) {
 		}
 	})
 }
+
+// TestWatStdProcessFencesThroughModule pins how compiled WebAssembly sees
+// #345's std/process: the module itself compiles (module words are dead
+// until referenced), calls through the wrapper fence at the proc.* words,
+// and defaulted options hit the existing general default-expansion fences
+// first — no new std/process fence exists.
+func TestWatStdProcessFencesThroughModule(t *testing.T) {
+	t.Run("module compiles unused", func(t *testing.T) {
+		wat, err := CompileWat("main.zhex", "use std/process\nprint(1)\n", nil, WatSkinBrowser)
+		if err != nil {
+			t.Fatalf("use std/process alone must compile: %v", err)
+		}
+		if wat == "" {
+			t.Fatal("empty WAT")
+		}
+	})
+	for _, skin := range []struct {
+		name string
+		skin WatSkin
+	}{{"browser", WatSkinBrowser}, {"wasi", WatSkinWASI}} {
+		t.Run("open-url fences at proc "+skin.name, func(t *testing.T) {
+			_, err := CompileWat("main.zhex", `use std/process
+let u = process.open-url("https://example.com") try
+print("x")
+`, nil, skin.skin)
+			if err == nil || !strings.Contains(err.Error(), "proc.open-url is not available in this build") {
+				t.Fatalf("open-url fence = %v", err)
+			}
+		})
+	}
+	t.Run("run fences at proc", func(t *testing.T) {
+		_, err := CompileWat("main.zhex", `use std/process
+let opts = process.ProcessOptions(workdir: ".", timeout-ms: 1000, stdin: "", max-bytes: 100, merge-stderr: false, inherit-env: false, env: {})
+let r = process.run(["true"], opts) try
+print("x")
+`, nil, WatSkinBrowser)
+		if err == nil || !strings.Contains(err.Error(), "proc.run is not available in this build") {
+			t.Fatalf("run fence = %v", err)
+		}
+	})
+	t.Run("defaulted run hits the default-expansion fence", func(t *testing.T) {
+		_, err := CompileWat("main.zhex", `use std/process
+let r = process.run(["true"]) try
+print("x")
+`, nil, WatSkinBrowser)
+		if err == nil || !strings.Contains(err.Error(), "std/process.ProcessOptions is not available in this build") {
+			t.Fatalf("defaulted run fence = %v", err)
+		}
+	})
+	t.Run("omitted record fields still reach the proc.run fence", func(t *testing.T) {
+		_, err := CompileWat("main.zhex", `use std/process
+let opts = process.ProcessOptions(workdir: ".")
+let r = process.run(["true"], opts) try
+print("x")
+`, nil, WatSkinBrowser)
+		if err == nil || !strings.Contains(err.Error(), "proc.run is not available in this build") {
+			t.Fatalf("omitted-field run fence = %v", err)
+		}
+	})
+}

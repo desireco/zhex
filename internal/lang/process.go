@@ -8,6 +8,11 @@ import "zhex/internal/zhexrt"
 // launching a browser.
 var procOpenURL = zhexrt.ProcOpenURL
 
+// procRun is proc.run's seam twin: the default calls zhexrt so interpreter
+// and native behavior are single-sourced, and tests swap it to inject
+// malformed seam results without spawning a child.
+var procRun = zhexrt.ProcRun
+
 // processBuiltin evaluates the process host seam (#333): env.all's fresh
 // sorted snapshot and the two proc words over the shared zhexrt runtime.
 func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
@@ -74,7 +79,7 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 				zhexrt.MapPut(env, entry.key.text, entry.value.text)
 			}
 		}
-		res := zhexrt.ProcRun(rtPos(x.pos), &zhexrt.List[string]{Items: argv}, args[1].text,
+		res := procRun(rtPos(x.pos), &zhexrt.List[string]{Items: argv}, args[1].text,
 			args[2].number, args[3].text, args[4].number, args[5].boolean, args[6].boolean, env, r.cancel)
 		if res.Err != nil {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil

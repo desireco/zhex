@@ -1,0 +1,103 @@
+# The standard process module: ergonomic process execution and URL opening
+# over the host proc.* seam. Arguments are an explicit argv vector — no
+# implicit shell string. stdout and stderr are captured separately by default;
+# merge-stderr: true opts into one merged stream. A nonzero exit code is
+# result data, not an error.
+
+# Options for process.run. Every field has a default, so ProcessOptions() is
+# ready to use and the omitted options argument of process.run constructs a
+# fresh record (including a fresh empty env map) on every call.
+type ProcessOptions = record
+    workdir: String = "."
+    timeout-ms: Int = 120_000
+    stdin: String = ""
+    max-bytes: Int = 4_000_000
+    merge-stderr: Bool = false
+    inherit-env: Bool = true
+    env: Map<String, String> = {}
+
+# The result of one process.run call: exit data and captured output.
+type ProcessResult = record
+    exit-code: Int
+    timed-out: Bool
+    stdout: String
+    stderr: String
+    truncated: Bool
+    duration-ms: Int
+
+## Run argv (an explicit argument vector; no shell parsing) with options and
+## return its exit data and captured output. options defaults to
+## ProcessOptions(): workdir ".", timeout-ms 120000, stdin "", max-bytes
+## 4000000, merge-stderr false, inherit-env true, and a fresh empty env map.
+## A nonzero exit-code is data in the result. Validation, workdir, launch, and
+## cancellation failures pass through unchanged as Errors from proc.run.
+## stdout and stderr are separate unless merge-stderr is true (then stderr is
+## "" and the merged stream is in stdout); truncated reports the max-bytes
+## capture limit per stream (or the merged stream); timed-out marks a timeout
+## with exit-code -1 and partial output; duration-ms is non-negative. Build an
+## env map in pure Zhex from env.all() and pass inherit-env: false to give the
+## child only those entries.
+## > ProcessOptions().timeout-ms
+## 120000
+word run(argv: List<String>, options: ProcessOptions = ProcessOptions()) -> Result<ProcessResult, Error>
+    let raw = proc.run(argv, options.workdir, options.timeout-ms, options.stdin, options.max-bytes, options.merge-stderr, options.inherit-env, options.env) try
+    ok(_decode(raw) try)
+
+## Open url (http:// or https:// only; the host validates the scheme and
+## rejects control characters and flag-like strings) with the platform URL
+## handler. process-open-url validation/launch errors pass through unchanged.
+## Callers and standard modules such as std/oauth use this wrapper rather than
+## calling proc.open-url directly.
+word open-url(url: String) -> Result<Unit, Error>
+    ok(proc.open-url(url) try)
+
+# Decode the pinned proc.run Json.Object into ProcessResult. Any malformed
+# seam result fails with the module's own application error code
+# "process-result" — never a silent shape. Host errors never reach here.
+word _decode(raw: Json) -> Result<ProcessResult, Error>
+    match raw
+        case Json.Object(fields)
+            let code = _int-field(fields, "exit-code") try
+            let timed-out = _bool-field(fields, "timed-out") try
+            let out = _text-field(fields, "stdout") try
+            let err-out = _text-field(fields, "stderr") try
+            let truncated = _bool-field(fields, "truncated") try
+            let duration = _int-field(fields, "duration-ms") try
+            ok(ProcessResult(code, timed-out, out, err-out, truncated, duration))
+        case _
+            err(error.new("process-result", "proc.run result is not an object"))
+
+word _field(fields: Map<String, Json>, key: String) -> Result<Json, Error>
+    match fields[key]
+        case Option.Some(value)
+            ok(value)
+        case Option.None
+            err(error.new("process-result", "proc.run result is missing field \"" + key + "\""))
+
+word _int-field(fields: Map<String, Json>, key: String) -> Result<Int, Error>
+    let value = _field(fields, key) try
+    match value
+        case Json.Number(literal)
+            let number = text.to-int(literal) catch _
+                return err(error.new("process-result", "proc.run result field \"" + key + "\" is not an integer"))
+            if int.to-string(number) != literal
+                return err(error.new("process-result", "proc.run result field \"" + key + "\" is not a canonical integer"))
+            ok(number)
+        case _
+            err(error.new("process-result", "proc.run result field \"" + key + "\" is not a number"))
+
+word _bool-field(fields: Map<String, Json>, key: String) -> Result<Bool, Error>
+    let value = _field(fields, key) try
+    match value
+        case Json.Bool(flag)
+            ok(flag)
+        case _
+            err(error.new("process-result", "proc.run result field \"" + key + "\" is not a bool"))
+
+word _text-field(fields: Map<String, Json>, key: String) -> Result<String, Error>
+    let value = _field(fields, key) try
+    match value
+        case Json.Text(content)
+            ok(content)
+        case _
+            err(error.new("process-result", "proc.run result field \"" + key + "\" is not text"))

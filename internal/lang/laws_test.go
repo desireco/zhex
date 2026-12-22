@@ -775,3 +775,45 @@ word grabs(n: Int) -> Int
 	}
 
 }
+
+// TestLawsRejectsStdProcess pins the Laws classification of #345: the
+// std/process module is pure Zhex over the fenced proc.* host seam, so any
+// law that reaches process.run or process.open-url refuses export with a
+// positioned unsupported-code diagnostic inside the embedded module — the
+// seam's Json result and Unit result have no Laws model.
+func TestLawsRejectsStdProcess(t *testing.T) {
+	const entry = `use std/process
+
+word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    n >= 0
+`
+	resolve := func(name string) (ModuleSource, bool) {
+		return StdModule(name)
+	}
+	for _, tc := range []struct {
+		name, dependency, want string
+	}{
+		{"process.run", "word target(n: Int) -> Int\n    let r = process.run([\"true\"]) try\n    n\n", "laws: return type Result<Json, Error> in _field"},
+		{"process.open-url", "word target(n: Int) -> Int\n    process.open-url(\"https://example.com\") try\n    n\n", "laws: return type Result<Unit, Error> in open-url"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := CompileModules("law.zhex", entry+"\n"+tc.dependency, resolve)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil {
+				t.Fatalf("export = %q, error = %v, want a fence", out, err)
+			}
+			if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "std/process.zhex:") {
+				t.Fatalf("fence error = %v, want %q positioned in std/process.zhex", err, tc.want)
+			}
+			if code, _ := codeOf(t, err); code != "unsupported-code" {
+				t.Fatalf("code = %s, want unsupported-code", code)
+			}
+		})
+	}
+}
