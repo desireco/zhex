@@ -64,7 +64,8 @@ word headers-new() -> Headers
 ## > text.join(header-names(header-set(headers-new(), "X-Tag", "v")), "|")
 ## x-tag
 word header-set(headers: Headers, name: String, value: String) -> Headers
-    Headers(map.put(headers.entries, text.lower(name), [text.trim(value)]))
+    let fresh = _entries-copy(headers.entries)
+    Headers(map.put(fresh, text.lower(name), [text.trim(value)]))
 
 ## Append one trimmed value under `name` (case-insensitive), keeping any
 ## values already stored — the Set-Cookie shape.
@@ -72,11 +73,13 @@ word header-set(headers: Headers, name: String, value: String) -> Headers
 ## a=1
 word header-append(headers: Headers, name: String, value: String) -> Headers
     let key = text.lower(name)
-    match headers.entries[key]
+    let fresh = _entries-copy(headers.entries)
+    match fresh[key]
         case Option.Some(values)
-            Headers(map.put(headers.entries, key, list.append(values, text.trim(value))))
+            let grown = list.append(list.slice(values, 0), text.trim(value))
+            Headers(map.put(fresh, key, grown))
         case Option.None
-            Headers(map.put(headers.entries, key, [text.trim(value)]))
+            Headers(map.put(fresh, key, [text.trim(value)]))
 
 ## Every value stored under `name` (case-insensitive), in order; no entry is
 ## an empty list.
@@ -115,7 +118,8 @@ word header-has(headers: Headers, name: String) -> Bool
 ## > header-has(header-delete(header-set(headers-new(), "X-Tag", "v"), "x-tag"), "X-Tag")
 ## false
 word header-delete(headers: Headers, name: String) -> Headers
-    Headers(map.remove(headers.entries, text.lower(name)))
+    let fresh = _entries-copy(headers.entries)
+    Headers(map.remove(fresh, text.lower(name)))
 
 ## Every stored name, lowercased, sorted.
 ## > text.join(header-names(header-set(header-set(headers-new(), "Z-Last", "1"), "A-First", "2")), "|")
@@ -376,6 +380,20 @@ word _shown(value: Option<String>) -> String
             "Some(" + text + ")"
         case Option.None
             "None"
+
+# Copy-on-write: the map mutation words return the collection they mutated
+# in place, and a Headers record aliases the map it was built with — so
+# every header word that derives a new Headers first copies the entries
+# map, leaving the source value untouched.
+word _entries-copy(entries: Map<String, List<String>>) -> Map<String, List<String>>
+    var fresh: Map<String, List<String>> = {}
+    for key in map.keys(entries)
+        match entries[key]
+            case Option.Some(values)
+                fresh = map.put(fresh, key, values)
+            case Option.None
+                0
+    fresh
 
 # The status-text a server response sends: an explicit non-empty phrase
 # passes through; an empty one (the record's default) sends the standard
