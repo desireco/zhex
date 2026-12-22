@@ -557,6 +557,13 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"env.all":       `let v = env.all()`,
 		"proc.open-url": `let v = proc.open-url("https://example.com") try`,
 		"proc.run":      "let m: Map<String, String> = {}\nlet v = proc.run([\"true\"], \".\", 1000, \"\", 1000, false, true, m) try",
+		// #335 byte reads: no byte-read host subset in the engine build. A
+		// File can only come from a fenced opener, so the read-chunk row
+		// opens through one; the pinned boundary list proves each name.
+		"file.read-bytes": `let v = file.read-bytes("x") try`,
+		"file.read-lossy": `let v = file.read-lossy("x") try`,
+		"file.open-bytes": `let v = file.open-bytes("x") try`,
+		"file.read-chunk": `let v = file.read-chunk(file.open-bytes("x") try) try`,
 		// #334: a blocking timer would stall the synchronous worker, and no
 		// OS signal can interrupt it here
 		"duration.sleep": `let v = duration.sleep(duration.new(0)) try`,

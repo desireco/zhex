@@ -2856,3 +2856,67 @@ print(join([bytes.empty()]))
 		}
 	}
 }
+
+// TestWatFileBytesReadFences pins the #335 byte reads as deliberate
+// browser/WASI fences (DESIGN-M3 §8): every form of each word — a direct
+// call with the default or an explicit bound, a flow step, and a partial —
+// fails emission with not-available-in-build naming the word and the
+// milestone-neutral hint, on both skins. read-chunk sits in a word over a
+// File parameter, so the supported file.open reaches its own fence first
+// in no case; and the checker still runs before the emitter.
+func TestWatFileBytesReadFences(t *testing.T) {
+	skins := map[WatSkin]string{WatSkinBrowser: "browser", WatSkinWASI: "wasi"}
+	chunk := func(call string) string {
+		return "word take(f: File)\n    let c = " + call + " try\n    print(\"done\")\n\ntake(file.open(\"x\") try) try\n"
+	}
+	for skin, skinName := range skins {
+		for _, tc := range []struct{ name, source, word string }{
+			{"read-bytes default", "let b = file.read-bytes(\"x\") try\nprint(b)\n", "file.read-bytes"},
+			{"read-bytes explicit", "let b = file.read-bytes(\"x\", 4) try\nprint(b)\n", "file.read-bytes"},
+			{"read-bytes flow", "flow \"x\"\n    file.read-bytes try\n    bytes.length\n    print\n", "file.read-bytes"},
+			{"read-bytes partial", "let slurp = file.read-bytes _\n", "file.read-bytes"},
+			{"read-bytes partial explicit", "let head = file.read-bytes _, 4\n", "file.read-bytes"},
+			{"read-lossy", "let t = file.read-lossy(\"x\") try\nprint(t)\n", "file.read-lossy"},
+			{"read-lossy flow", "flow \"x\"\n    file.read-lossy try\n    print\n", "file.read-lossy"},
+			{"read-lossy partial", "let load = file.read-lossy _\n", "file.read-lossy"},
+			{"open-bytes", "let f = file.open-bytes(\"x\") try\nfile.close(f)\n", "file.open-bytes"},
+			{"open-bytes partial", "let opener = file.open-bytes _\n", "file.open-bytes"},
+			{"read-chunk default", chunk("file.read-chunk(f)"), "file.read-chunk"},
+			{"read-chunk explicit", chunk("file.read-chunk(f, 4)"), "file.read-chunk"},
+			{"read-chunk partial", "let next = file.read-chunk _\n", "file.read-chunk"},
+			{"read-chunk partial explicit", "let pair = file.read-chunk _, 2\n", "file.read-chunk"},
+		} {
+			t.Run(skinName+"/"+tc.name, func(t *testing.T) {
+				_, err := CompileWat("repl", tc.source, nil, skin)
+				d, ok := err.(*diagnostic)
+				if !ok || d.code != CodeNotAvailableInBuild {
+					t.Fatalf("got %v, want a %s fence", err, CodeNotAvailableInBuild)
+				}
+				if !strings.Contains(err.Error(), tc.word+" is not available in this build") {
+					t.Fatalf("fence message %q does not name %s", err.Error(), tc.word)
+				}
+				if !strings.Contains(err.Error(), "hint: this construct is not compiled by zhex compile yet; run it with zhex run instead") {
+					t.Fatalf("missing pinned hint: %v", err)
+				}
+				if d.pos.line == 0 {
+					t.Fatalf("fence diagnostic must carry a position: %v", err)
+				}
+			})
+		}
+	}
+	// The checker runs before the emitter: a mistyped or mis-arity byte
+	// read reports the checker's own diagnostic, never the fence.
+	for _, tc := range []struct{ source, code string }{
+		{"let b = file.read-bytes(\"x\", \"4\") try\nprint(b)\n", "argument-type"},
+		{"let b = file.read-bytes(\"x\", 1, 2) try\nprint(b)\n", "argument-count"},
+		{"let t = file.read-lossy(\"x\", 2) try\n", "argument-count"},
+		{"let c = file.read-chunk(\"x\") try\n", "argument-type"},
+		{"let b = file.read-bytes(\"x\")\nprint(b)\n", "unhandled-result"},
+	} {
+		_, err := CompileWat("repl", tc.source, nil, WatSkinBrowser)
+		d, ok := err.(*diagnostic)
+		if !ok || d.code != Code(tc.code) {
+			t.Errorf("source %q: got %v, want the checker's %s", tc.source, err, tc.code)
+		}
+	}
+}

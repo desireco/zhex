@@ -1305,6 +1305,15 @@ func TestM3Fences(t *testing.T) {
 		// both skins, while the millisecond words compile
 		{"duration-sleep", "duration.sleep(duration.new(0)) try\n", "duration.sleep"},
 		{"duration-sleep-partial", "let nap = duration.sleep _\nnap(duration.new(0)) try\n", "duration.sleep"},
+		// #335 byte reads stay fenced on browser/WASI (no wasm host subset yet);
+		// each source typechecks and reaches its own fence. read-chunk sits in
+		// a word over a File parameter, so no opener fences before it.
+		{"file-read-bytes", "let b = file.read-bytes(\"x\") try\nprint(b)\n", "file.read-bytes"},
+		{"file-read-bytes-explicit", "let b = file.read-bytes(\"x\", 4) try\nprint(b)\n", "file.read-bytes"},
+		{"file-read-lossy", "let t = file.read-lossy(\"x\") try\nprint(t)\n", "file.read-lossy"},
+		{"file-open-bytes", "let f = file.open-bytes(\"x\") try\nfile.close(f)\n", "file.open-bytes"},
+		{"file-read-chunk", "word take(f: File)\n    let c = file.read-chunk(f) try\n    print(\"done\")\n\ntake(file.open(\"x\") try) try\n", "file.read-chunk"},
+		{"file-read-chunk-explicit", "word take(f: File)\n    let c = file.read-chunk(f, 4) try\n    print(\"done\")\n\ntake(file.open(\"x\") try) try\n", "file.read-chunk"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Compile(tc.name+".zhex", tc.source, filepath.Join(t.TempDir(), "out.wasm"), nil, lang.WatSkinBrowser)

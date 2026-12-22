@@ -3151,6 +3151,13 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "file.size":
 		e.expr(x.args[0])
 		e.line("call " + watFileSize)
+	// #335 byte reads: a deliberate browser/WASI scope fence, spelled out
+	// beside the supported file words instead of left to the default. The
+	// wasm host subset has no byte-read imports yet (DESIGN-M3 §8), so the
+	// four words fail by name like file.free-space, and their Int trailing
+	// defaults never reach pushBuiltinDefaults.
+	case "file.read-bytes", "file.read-lossy", "file.open-bytes", "file.read-chunk":
+		watFence(x.pos, x.text)
 	case "file.make-folder":
 		e.expr(x.args[0])
 		if len(x.args) > 1 {
@@ -3584,9 +3591,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 
 // pushBuiltinDefaults emits the constant trailing defaults a builtin call
 // site omitted, mirroring eval's runtime append from builtinTrailingDefaults
-// (the values are constants, so emission is static).
-// shortcut: an empty-string default would render as Bool false; add a kind
-// marker to the table if one ever ships.
+// (the values are constants, so emission is static). Each default renders by
+// its table row's declared kind: a value struct cannot tell an Int 0 from
+// Bool false or an empty String, and guessing from the value once rendered a
+// default as a neighbouring argument's type.
 func (e *watEmitter) pushBuiltinDefaults(x *expression) {
 	d, ok := builtinTrailingDefaults[x.text]
 	if !ok || len(x.args) >= d.arity {
@@ -3594,14 +3602,22 @@ func (e *watEmitter) pushBuiltinDefaults(x *expression) {
 	}
 	first := len(x.args) - (d.arity - len(d.values))
 	for _, v := range d.values[first:] {
-		if v.text != "" {
+		switch d.kind {
+		case intType:
+			// the WAT lane carries Ints as i64; a default wider than that
+			// fences like a wide literal instead of truncating
+			if !v.number.Fits64() {
+				watFence(x.pos, "integers beyond the signed 64-bit range")
+			}
+			e.linef("i64.const %d", v.number.AsInt64())
+		case stringType:
 			e.stringConst(v.text)
-			continue
-		}
-		if v.boolean {
-			e.line("i32.const 1")
-		} else {
-			e.line("i32.const 0")
+		default:
+			if v.boolean {
+				e.line("i32.const 1")
+			} else {
+				e.line("i32.const 0")
+			}
 		}
 	}
 }

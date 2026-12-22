@@ -162,6 +162,12 @@ byte-match.
   staged errors (code 17): `cannot open <q>: open <path>: <err>`, `reading <q> failed: read
   <path>: <err>`, `file <q> is not valid UTF-8`.
 - **`file.free-space` stays fenced** (ticket default; claim explicitly to add).
+- **Byte reads stay fenced** (#335): `file.read-bytes`, `file.read-lossy`, `file.open-bytes`, and
+  `file.read-chunk` fail with `not-available-in-build` naming the word, in every form (a direct
+  call with the default or an explicit bound, a flow step, and a partial) and on both skins —
+  there is no wasm host subset for byte reads yet, and the chunked reader's line/byte `File`
+  modes are not modeled in `$zhex_file`. `file.write-bytes` is carried (since #350); the
+  interpreter, the browser engine's boundary list, and the native target carry the reads.
 
 ## 4. `read-line` and `buffer.*`
 
@@ -265,11 +271,13 @@ environ and earlier lines alike). Returns `ok(Unit)`.
 
 ## 8. Fence inventory and fail codes after M3
 
-**Unfenced:** all of `file.*` except `free-space`; `read-line`; `for line in file.stream`;
+**Unfenced:** all of `file.*` except `free-space` and the #335 byte reads (`read-bytes`,
+`read-lossy`, `open-bytes`, `read-chunk`); `read-line`; `for line in file.stream`;
 `buffer.*`; `json.parse`/`encode`/`decode`; `duration.*`; `env.get`/`env.load`. (2026-11-15
 amendment: `print` of a Duration stays FENCED — the language checker rejects it, and parity with
 the interpreter wins; it was wrongly listed as unfenced.) **Still fenced** (code `not-available-in-build`, M2's milestone-neutral hint):
-`file.free-space`; `xml.decode`; `date.* time.* instant.* timezone.* zoned.*` (D3); `console.arg
+`file.free-space`; `file.read-bytes`, `file.read-lossy`, `file.open-bytes`, `file.read-chunk`
+(#335, explicit emitter cases — no new fail codes, no runner changes); `xml.decode`; `date.* time.* instant.* timezone.* zoned.*` (D3); `console.arg
 args-count exit fail` (M4); all `error.*` (caught err values stay opaque `$zhex_err` refs);
 `file.set-mode file.write-private file.make-folder-private file.lock file.unlock` (#340 —
 deliberate permission/locking fence; no fs_chmod/fs_lock host imports, and the Lock repr shares
