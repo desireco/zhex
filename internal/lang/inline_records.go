@@ -155,3 +155,27 @@ func inlineRecordCanonicalIndex(names []string, name string) int {
 	}
 	return -1
 }
+
+// typeContainsInlineRecord reports whether typ mentions an inline named record
+// anywhere (directly, in generic arguments, or in function parameters/results).
+func typeContainsInlineRecord(typ valueType) bool {
+	if _, ok := inlineRecordFields(typ); ok {
+		return true
+	}
+	if params, result, ok := functionTypeParts(typ); ok {
+		for _, param := range params {
+			if typeContainsInlineRecord(param) {
+				return true
+			}
+		}
+		return typeContainsInlineRecord(result)
+	}
+	if _, args, ok := typeApplication(typ); ok {
+		for _, arg := range args {
+			if typeContainsInlineRecord(arg) {
+				return true
+			}
+		}
+	}
+	return false
+}

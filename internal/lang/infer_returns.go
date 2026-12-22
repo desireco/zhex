@@ -689,6 +689,9 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			s.equal(left, namedType("Bool"), x.pos)
 			return namedType("Bool")
 		case "==", "!=":
+			if typ, ok := constraintType(left); ok && isInlineRecordType(typ) {
+				return namedType("Bool")
+			}
 			s.constrain(left, x.pos, "Int", "String", "Bool")
 			return namedType("Bool")
 		case "<", "<=", ">", ">=":
