@@ -199,7 +199,6 @@ const (
 	intResultType            valueType = "Result<Int, Error>"
 	stringResultType         valueType = "Result<String, Error>"
 	bytesResultType          valueType = "Result<Bytes, Error>"
-	bytesListResultType      valueType = "Result<List<Int>, Error>"
 	bytesStringResultType    valueType = "Result<String, Error>"
 	intParseResultType       valueType = "Result<Int, Error>"
 	// inputResult is the runtime repr for every Result, whatever its error type.
