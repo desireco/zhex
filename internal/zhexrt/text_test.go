@@ -69,3 +69,9 @@ func TestQuote(t *testing.T) {
 		}
 	}
 }
+
+func TestBoolString(t *testing.T) {
+	if BoolString(true) != "true" || BoolString(false) != "false" {
+		t.Fatal("BoolString mismatch")
+	}
+}

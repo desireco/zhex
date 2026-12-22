@@ -30,6 +30,9 @@ func init() {
 // interpreter's print of inline named record String fields.
 func Quote(s string) string { return strconv.Quote(s) }
 
+// BoolString renders a Bool the way print does.
+func BoolString(v bool) string { return strconv.FormatBool(v) }
+
 func TextReverse(s string) string {
 	runes := []rune(s)
 	for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
