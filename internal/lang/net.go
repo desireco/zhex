@@ -48,8 +48,52 @@ func (r *runtime) netBuiltin(x *expression, args []value) (value, error) {
 	case "net.close-response":
 		zhexrt.NetCloseResponse(args[0].net.response)
 		return value{}, nil
+	case "net.read-line":
+		// The blocking streaming read: heartbeats name the wait, the shared
+		// runtime consumes a pending cancellation before any early return.
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
+		res := zhexrt.NetReadLine(rtPos(x.pos), args[0].net.stream, args[1].number, args[2].number, r.cancel)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: netOptionValue(res.Value, func(item string) value {
+			return value{text: item}
+		})}}, nil
+	case "net.read-chunk":
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
+		res := zhexrt.NetReadChunk(rtPos(x.pos), args[0].net.stream, args[1].number, args[2].number, r.cancel)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: netOptionValue(res.Value, func(item zhexrt.Bytes) value {
+			return value{data: zhexrt.BytesData(item)}
+		})}}, nil
+	case "net.used":
+		return value{boolean: zhexrt.NetUsed(args[0].net.stream)}, nil
+	case "net.close":
+		zhexrt.NetClose(args[0].net.stream)
+		return value{}, nil
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
+}
+
+// netOptionValue maps a zhexrt Option<T> into the interpreter's Option
+// choice value, with mapItem shaping the payload.
+func netOptionValue[T any](opt zhexrt.Option[T], mapItem func(T) value) value {
+	if opt.Some {
+		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{mapItem(opt.Value)}}}
+	}
+	return value{choice: &choiceValue{name: "Option.None", variant: 0}}
 }
 
 // netHeadersValue wraps a fresh zhexrt header snapshot as the interpreter's

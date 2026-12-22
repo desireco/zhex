@@ -1319,6 +1319,12 @@ func TestM3Fences(t *testing.T) {
 		{"net-status", "word f(r: NetResponse) -> Int\n    net.status(r)\nprint(\"x\")\n", "NetResponse"},
 		{"net-stream-type", "word f(s: NetStream) -> Bool\n    true\nprint(\"x\")\n", "NetStream"},
 
+		// the #332 streaming readers fence by name through their partials;
+		// a word over a NetStream parameter fences at the parameter type
+		{"net-read-line", "let take = net.read-line _\nprint(\"x\")\n", "net.read-line"},
+		{"net-read-chunk", "let take = net.read-chunk _\nprint(\"x\")\n", "net.read-chunk"},
+		{"net-used", "let flag = net.used _\nprint(\"x\")\n", "net.used"},
+		{"net-close", "let closer = net.close _\nprint(\"x\")\n", "net.close"},
 		// #341: the net server seam fences by name; no wasm sockets
 		{"net-listen", "let l = net.listen(\"127.0.0.1\", 0) try\nprint(\"ok\")\n", "net.listen"},
 		{"net-accept-partial", "let wait = net.accept _\n", "net.accept"},

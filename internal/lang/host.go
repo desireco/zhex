@@ -105,7 +105,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty",
 		"terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size":
 		return r.terminalBuiltin(x, args)
-	case "net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response":
+	case "net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
+		"net.read-line", "net.read-chunk", "net.used", "net.close":
 		return r.netBuiltin(x, args)
 	case "json.decode":
 		return decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema), nil

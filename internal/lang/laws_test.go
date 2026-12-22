@@ -694,6 +694,7 @@ word expects(s: NetStream, result: Bool) -> Bool
 		{"fetch call", netTextEntry, "word target(s: String) -> Bool\n    let r = net.fetch(\"GET\", \"http://127.0.0.1:1/\" + s, {\"X\": [s]}, bytes.empty()) try\n    true\n", "expression type NetResponse"},
 		{"response parameter", responseEntry, "word target(r: NetResponse) -> Int\n    net.status(r)\n", "parameter type NetResponse in target"},
 		{"stream parameter", streamEntry, "word target(s: NetStream) -> Bool\n    true\n", "parameter type NetStream in target"},
+		{"stream read call", streamEntry, "word target(s: NetStream) -> Bool\n    let line = net.read-line(s) try\n    match line\n        case Option.None\n            true\n        case Option.Some(text)\n            text.length(text) > 0\n", "parameter type NetStream in target"},
 		{"response result", netTextEntry + "word requires2(n: Int) -> Bool\n    true\n\nword expects2(n: Int, result: NetResponse) -> Bool\n    true\n\n", "word target(n: Int) -> NetResponse\n    net.fetch(\"GET\", \"http://127.0.0.1:1/\", {\"X\": [int.to-string(n)]}, bytes.empty()) try\n", "return type Result<NetResponse, Error> in target"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

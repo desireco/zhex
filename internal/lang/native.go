@@ -3018,6 +3018,38 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "net.close-response":
 		need(1)
 		return fmt.Sprintf("zhexrt.NetCloseResponse(%s)", args[0])
+	case "net.read-line":
+		// The omitted defaults: the 300_000 ms stall watchdog and the
+		// 1_048_576-byte line cap, in the word's parameter order.
+		need(1)
+		timeout := "zhexrt.I64(300000)"
+		if len(args) > 1 {
+			timeout = args[1]
+		}
+		maxBytes := "zhexrt.I64(1048576)"
+		if len(args) > 2 {
+			maxBytes = args[2]
+		}
+		return fmt.Sprintf("zhexrt.NetReadLineActive(%s, %s, %s, %s)", pos, args[0], timeout, maxBytes)
+	case "net.read-chunk":
+		// The omitted defaults: the 65_536-byte chunk, then the 300_000 ms
+		// stall watchdog — read-chunk's own parameter order.
+		need(1)
+		maxBytes := "zhexrt.I64(65536)"
+		if len(args) > 1 {
+			maxBytes = args[1]
+		}
+		timeout := "zhexrt.I64(300000)"
+		if len(args) > 2 {
+			timeout = args[2]
+		}
+		return fmt.Sprintf("zhexrt.NetReadChunkActive(%s, %s, %s, %s)", pos, args[0], maxBytes, timeout)
+	case "net.used":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetUsed(%s)", args[0])
+	case "net.close":
+		need(1)
+		return fmt.Sprintf("zhexrt.NetClose(%s)", args[0])
 	case "env.get":
 		need(1)
 		return fmt.Sprintf("zhexrt.EnvGet(%s)", args[0])
