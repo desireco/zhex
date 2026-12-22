@@ -3,6 +3,7 @@ package native
 import (
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -239,4 +240,80 @@ func nativeWaitDead(t *testing.T, pid int) {
 		_, _ = p.Wait()
 	}
 	t.Fatalf("grandchild %d is still alive", pid)
+}
+
+// #352 cancellation parity: cancelling a blocked proc.read-line keeps the
+// child alive so the wrapper can send its shutdown message, drain, and
+// close cleanly, and cancelling a blocked proc.wait kills the whole process
+// group. These rows run the interpreter cancellation programs as native
+// binaries against the process's own SIGINT, mirroring the interpreter
+// rows in internal/lang/procspawn_test.go.
+func TestNativeProcReadLineCancellationSendsShutdownBeforeWait(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("signal cancellation is Unix-only here")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "marker")
+	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("shutdown", ".", "inherit", "ZHEX_PROC_MARKER", marker) + `
+let line = proc.read-line(child, 0) catch problem
+    print(error.code(problem))
+    print(error.operation(problem))
+    print(error.message(problem))
+    Option.None
+print(option-text(line, "<none>"))
+proc.write-line(child, "shutdown") try
+print(option-text(proc.read-line(child, 2000) try, "<eof>"))
+print(int.to-string(proc.wait(child) try))
+`)
+	binary := compileAndBuild(t, "proc-readline-cancel", source)
+	p := startNativeCancelProc(t, binary)
+	time.Sleep(300 * time.Millisecond)
+	p.signal(os.Interrupt)
+	if err := p.waitExit(10 * time.Second); err != nil {
+		t.Fatalf("exit: %v\nstdout:\n%s\nstderr:\n%s", err, p.out.String(), p.diag.String())
+	}
+	want := "cancelled\nproc.read-line\nproc.read-line was cancelled\n<none>\nack\n0\n"
+	if got := p.out.String(); got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if p.diag.String() != "" {
+		t.Fatalf("stderr = %q", p.diag.String())
+	}
+	if _, statErr := os.Stat(marker); statErr != nil {
+		t.Fatalf("marker missing: the child died on a read-line cancellation: %v", statErr)
+	}
+}
+
+func TestNativeProcWaitCancellationKillsGroup(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("signal cancellation is Unix-only here")
+	}
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "gc.pid")
+	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("stream-grandchild", ".", "inherit", "ZHEX_PROC_PIDFILE", pidfile) + `
+while not file.exists(` + strconv.Quote(pidfile) + `)
+    duration.sleep(duration.from-milliseconds(10)) try
+let result = proc.wait(child, 0) catch problem
+    print(error.code(problem))
+    print(error.operation(problem))
+    -2
+print(int.to-string(result))
+`)
+	binary := compileAndBuild(t, "proc-wait-cancel", source)
+	p := startNativeCancelProc(t, binary)
+	nativeProcWaitFile(t, pidfile)
+	time.Sleep(300 * time.Millisecond)
+	p.signal(os.Interrupt)
+	if err := p.waitExit(10 * time.Second); err != nil {
+		t.Fatalf("exit: %v\nstdout:\n%s\nstderr:\n%s", err, p.out.String(), p.diag.String())
+	}
+	want := "cancelled\nproc.wait\n-2\n"
+	if got := p.out.String(); got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if p.diag.String() != "" {
+		t.Fatalf("stderr = %q", p.diag.String())
+	}
+	gcPID := nativeWaitPIDFile(t, pidfile)
+	nativeWaitDead(t, gcPID)
 }
