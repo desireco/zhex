@@ -182,7 +182,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [use-cycle](https://desireco.github.io/zhex/errors.html#use-cycle): Modules import each other in a circle; the message spells the files in the cycle.
 - [use-location](https://desireco.github.io/zhex/errors.html#use-location): A `use` appears inside a word body or another block.
 - [use-missing](https://desireco.github.io/zhex/errors.html#use-missing): A `use` names a module that could not be loaded.
-- [use-reserved](https://desireco.github.io/zhex/errors.html#use-reserved): A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, or `check`.
+- [use-reserved](https://desireco.github.io/zhex/errors.html#use-reserved): A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`.
 - [with-location](https://desireco.github.io/zhex/errors.html#with-location): A `with` line did not directly follow the expression line it continues.
 - [with-seed](https://desireco.github.io/zhex/errors.html#with-seed): A `with` block's seed produces Unit, so no step can receive it.
 - [with-step](https://desireco.github.io/zhex/errors.html#with-step): A `with` step name resolved neither through the block's namespace nor as a word in scope.

@@ -690,7 +690,7 @@ Learn: https://desireco.github.io/zhex/errors.html#nesting-limit
 
 The build that ran the program does not provide this construct.
 
-Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem or console arguments and no blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+Fix: `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem, console arguments, terminal access, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
 
 Learn: https://desireco.github.io/zhex/errors.html#not-available-in-build
 
@@ -986,7 +986,7 @@ Learn: https://desireco.github.io/zhex/errors.html#use-missing
 
 ## use-reserved
 
-A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, or `check`.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`.
 
 Fix: Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 

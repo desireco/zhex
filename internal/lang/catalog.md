@@ -200,7 +200,7 @@ A standard module imports only via `use std/<name>`; a plain `use` inside a stan
 Modules import each other in a circle; the message spells the files in the cycle. A circle has no first file to check, so one `use` in the cycle must be removed.
 
 ## use-reserved
-A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, or `check`. Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, or `terminal`. Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 
 ## use-location
 A `use` appears inside a word body or another block. `use` is a top-level statement; move it to the top level of the file.
@@ -431,7 +431,7 @@ A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of it
 
 ## not-available-in-build
 
-The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem or console arguments and no blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`). Run the program with `zhex run`, or rewrite it with constructs the build supports.
+The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation); the browser engine build has no filesystem, console arguments, terminal access, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `duration.sleep`, and the `terminal.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.
 
 ## const-location
 

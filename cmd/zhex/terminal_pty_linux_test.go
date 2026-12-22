@@ -105,19 +105,18 @@ word same(k: Option<String>, expected: String) -> Bool
 // record, raw mode engaged, and cooked mode restored on normal exit and on
 // console.exit.
 func TestRunTerminalSizeAndExitRestore(t *testing.T) {
-	const sizeProbe = "let sz = terminal.size() try\nprint(sz.cols)\nprint(sz.rows)\nprint(sz)\n"
 	for _, tc := range []struct {
 		name     string
 		source   string
 		exitCode int
 	}{
-		{"normal exit", "let sz = terminal.size() try\nprint(sz.cols)\nlet a = terminal.enter-raw() try\nconsole.write(\"R\")\nlet gate = terminal.read-key(5000) try\n", 0},
+		{"normal exit", "let sz = terminal.size() try\nprint(sz.cols)\nprint(sz.rows)\nprint(sz)\nlet a = terminal.enter-raw() try\nconsole.write(\"R\")\nlet gate = terminal.read-key(5000) try\n", 0},
 		{"console.exit", "let a = terminal.enter-raw() try\nconsole.write(\"R\")\nlet gate = terminal.read-key(5000) try\nconsole.exit(4)\n", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := startRunPTY(t, runOptionShow+tc.source)
 			got := s.until(t, "R")
-			if tc.name == "normal exit" && !strings.Contains(got, "80\r\n") {
+			if tc.name == "normal exit" && !strings.Contains(got, "80\r\n24\r\n(cols: 80, rows: 24)\r\n") {
 				t.Fatalf("size output = %q", got)
 			}
 			deadline := time.Now().Add(2 * time.Second)
@@ -136,7 +135,6 @@ func TestRunTerminalSizeAndExitRestore(t *testing.T) {
 			}
 		})
 	}
-	_ = sizeProbe
 }
 
 // TestRunTerminalReadKeyPinned drives the pinned key set through `zhex run`,
