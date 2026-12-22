@@ -684,13 +684,13 @@ func TestLSPServerStdModule(t *testing.T) {
 	if err := json.Unmarshal(resp.Result, &items); err != nil {
 		t.Fatalf("unmarshal std completions: %v", err)
 	}
-	if len(items) != 1 || items[0].Label != "std/math" || items[0].Detail != "standard module" {
+	if len(items) != 2 || items[0].Label != "std/jsonrpc" || items[1].Label != "std/math" || items[0].Detail != "standard module" {
 		t.Fatalf("std/ completions = %+v", items)
 	}
-	if items[0].TextEdit == nil || items[0].TextEdit.NewText != "std/math" ||
+	if items[0].TextEdit == nil || items[0].TextEdit.NewText != "std/jsonrpc" ||
 		items[0].TextEdit.Range.Start != (lspPosition{Line: 0, Character: 4}) ||
 		items[0].TextEdit.Range.End != (lspPosition{Line: 0, Character: 8}) {
-		t.Fatalf("std/ completion text edit = %+v, want range 4..8 newText std/math", items[0].TextEdit)
+		t.Fatalf("std/ completion text edit = %+v, want range 4..8 newText std/jsonrpc", items[0].TextEdit)
 	}
 
 	// Partial use std/ma replaces only the typed prefix.

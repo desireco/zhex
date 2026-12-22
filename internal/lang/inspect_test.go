@@ -463,8 +463,8 @@ func TestInspectStdModuleHoverDefinitionCompletions(t *testing.T) {
 	}
 	// std/ prefix completions include the shipped modules.
 	stdItems := info.CompletionsAt(1, 1, "std/")
-	if len(stdItems) != 1 || stdItems[0].Label != "std/math" || stdItems[0].Detail != "standard module" {
-		t.Errorf("std/ completions = %+v, want std/math", stdItems)
+	if len(stdItems) != 2 || stdItems[0].Label != "std/jsonrpc" || stdItems[1].Label != "std/math" || stdItems[0].Detail != "standard module" {
+		t.Errorf("std/ completions = %+v, want std/jsonrpc and std/math", stdItems)
 	}
 	partial := info.CompletionsAt(1, 1, "std/ma")
 	if len(partial) != 1 || partial[0].Label != "std/math" {
