@@ -2002,23 +2002,25 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 	return base
 }
 
-// inlineRecordConstructor evaluates field expressions once in source order,
-// then builds the deduplicated struct in canonical field order.
+// inlineRecordConstructor evaluates field expressions once in source order
+// and writes the struct literal fields in that same order: Go evaluates
+// composite literal elements left to right, while the canonical field order
+// would reorder side effects.
 func (e *nativeEmitter) inlineRecordConstructor(x *expression) string {
 	fields, _ := inlineRecordFields(x.typ)
 	names := e.inlineRecordFieldNames(x.typ)
 	values := e.exprs(x.args)
-	byField := make([]string, len(fields))
+	parts := make([]string, 0, len(fields))
 	for i, value := range values {
 		index := i
 		if i < len(x.argFields) {
 			index = x.argFields[i]
 		}
-		if index >= 0 && index < len(byField) {
-			byField[index] = names[index] + ": " + value
+		if index >= 0 && index < len(fields) {
+			parts = append(parts, names[index]+": "+value)
 		}
 	}
-	return "&" + e.inlineStructName(x.typ) + "{" + strings.Join(byField, ", ") + "}"
+	return "&" + e.inlineStructName(x.typ) + "{" + strings.Join(parts, ", ") + "}"
 }
 
 // emitConstValue emits a folded compile-time constant value as a Go expression.
@@ -2586,16 +2588,23 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 			body = defaultPre + fmt.Sprintf("return %s(%s)", name, strings.Join(callArgs, ", "))
 		}
 	} else {
+		// Builtin preambles (print over an inline record allocates a temp)
+		// reference the closure's hole parameters, so they belong inside
+		// the closure body, not in the enclosing function.
+		savedPre := e.fn.pre
+		e.fn.pre = &strings.Builder{}
 		call := e.builtinCall(x, callArgs)
+		builtinPre := e.fn.pre.String()
+		e.fn.pre = savedPre
 		if call == "" {
 			nativeFence(x.pos, x.text+" partials")
 		}
 		if isCheckedCollectionOperation(x.text) && !x.checkedCollection {
 			// the plain form of a checked operation: the closure hardens
 			// the failure
-			body = fmt.Sprintf("__r := %s\nif __r.Err != nil {\n	panic(__r.Err)\n}\nreturn __r.Value", call)
+			body = builtinPre + fmt.Sprintf("__r := %s\nif __r.Err != nil {\n	panic(__r.Err)\n}\nreturn __r.Value", call)
 		} else {
-			body = "return " + call
+			body = builtinPre + "return " + call
 		}
 	}
 	return fmt.Sprintf("func(%s) %s {\n%s\n}", strings.Join(paramTypes, ", "), e.goType(x.pos, result), body)

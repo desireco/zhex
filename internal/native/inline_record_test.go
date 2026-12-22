@@ -81,3 +81,23 @@ print(big)
 print(big.a)
 `, "")
 }
+
+func TestNativeInlineRecordEvaluatesFieldsInSourceOrder(t *testing.T) {
+	diffCase(t, "inline-record-order", `word mark(n: Int) -> Int
+    print(n)
+    n
+let x = (b: mark(2), a: mark(1))
+print(x.a)
+let nested = (outer: (b: mark(4), a: mark(3)), z: mark(5))
+print(nested.outer.a + nested.z)
+`, "")
+}
+
+func TestNativeInlineRecordPrintPartial(t *testing.T) {
+	diffCase(t, "inline-record-print-partial", `let x = (cols: 1, rows: 2)
+let show = print _
+show(x)
+let show-nested = print _
+show-nested((inner: (b: 4, a: 3), z: 5))
+`, "")
+}

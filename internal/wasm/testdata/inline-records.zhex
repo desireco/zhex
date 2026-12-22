@@ -56,3 +56,14 @@ let items = [1]
 let holder = (xs: items, n: 2)
 list.append(items, 2)
 print(list.length(holder.xs))
+word mark(n: Int) -> Int
+    print(n)
+    n
+let ordered = (b: mark(2), a: mark(1))
+print(ordered.a)
+let nested-ordered = (outer: (b: mark(4), a: mark(3)), z: mark(5))
+print(nested-ordered.outer.a + nested-ordered.z)
+let show = print _
+show((cols: 1, rows: 2))
+let show-nested = print _
+show-nested((inner: (b: 7, a: 6), z: 8))
