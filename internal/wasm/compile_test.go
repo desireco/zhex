@@ -1285,12 +1285,12 @@ func TestM3Fences(t *testing.T) {
 	for _, tc := range []struct{ name, source, construct string }{
 		{"free-space", "let free = file.free-space(\".\") try\nprint(int.to-string(free))\n", "file.free-space"},
 		{"err-write", "console.err-write(\"x\")\n", "console.err-write"},
+		{"file-sync", "file.sync(\"state.json\") try\nprint(\"ok\")\n", "file.sync"},
 		{"terminal-stdin-is-tty", "print(terminal.stdin-is-tty())\n", "terminal.stdin-is-tty"},
 		{"terminal-enter-raw", "let a = terminal.enter-raw() try\nprint(\"x\")\n", "terminal.enter-raw"},
 		{"terminal-leave-raw", "terminal.leave-raw()\n", "terminal.leave-raw"},
 		{"terminal-read-key", "let k = terminal.read-key() try\nprint(\"x\")\n", "terminal.read-key"},
-		{"terminal-size", "let s = terminal.size() try\nprint(s.cols)\n", "terminal.size"},
-		// xml-decode unfenced in M4 (DESIGN-M4 2) — B1's sanctioned touch
+		{"terminal-size", "let s = terminal.size() try\nprint(s.cols)\n", "terminal.size"},		// xml-decode unfenced in M4 (DESIGN-M4 2) — B1's sanctioned touch
 		{"date-new", "let d = date.new(2026, 1, 15)\nprint(date.to-string(d))\n", "date.new"},
 		{"console-arg", "let first = console.arg(0) try\nprint(first)\n", "console.arg"},
 		// duration.sleep needs a timer and cancellation (#334): fenced in

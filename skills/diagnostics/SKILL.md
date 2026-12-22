@@ -502,6 +502,14 @@ Fix: The message names the path and the operating system's reason; the failure l
 
 Learn: https://desireco.github.io/zhex/errors.html#file-size
 
+## file-sync
+
+`file.sync` could not flush the path to durable storage: the path is missing, the process may not open it, or the underlying sync failed.
+
+Fix: On Unix the file or directory is opened and synced; on Windows a regular file syncs and a directory sync is a documented no-op (returning `Ok(Unit)`), so the same durable commit sequence works on every platform. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+
+Learn: https://desireco.github.io/zhex/errors.html#file-sync
+
 ## file-utf8
 
 A file's content is not valid UTF-8.

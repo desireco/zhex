@@ -3479,6 +3479,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			return fmt.Sprintf("zhexrt.FileMove(%s, %s, %s, false)", pos, args[0], args[1])
 		}
 		return fmt.Sprintf("zhexrt.FileMove(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+	case "file.sync":
+		need(1)
+		return fmt.Sprintf("zhexrt.FileSync(%s, %s)", pos, args[0])
 
 	// json tree words
 	case "json.parse":

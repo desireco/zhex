@@ -257,6 +257,27 @@ func movePath(pos position, source, target string, overwrite bool) value {
 	return value{result: &inputResult{}}
 }
 
+// syncError reports a failed sync with the shared reason taxonomy in its
+// details.
+func syncError(pos position, path string, cause error) error {
+	d := errorAt(pos, CodeFileSync, "cannot sync %q: %v", path, cause).(*diagnostic)
+	d.details = map[string]string{"path": path, "reason": osFailureReason(cause)}
+	return d
+}
+
+// syncPath flushes a written file's bytes — or a folder's directory
+// entries — to durable storage, so a commit that writes, syncs, renames,
+// and syncs the parent folder survives both process crashes and power
+// loss (#290). Unix opens the file or directory and calls Sync; Windows
+// syncs a regular file and treats a directory sync as a documented no-op
+// (the #290 portability contract).
+func syncPath(pos position, path string) value {
+	if err := syncPathToDisk(path); err != nil {
+		return value{result: &inputResult{err: syncError(pos, path, err)}}
+	}
+	return value{result: &inputResult{}}
+}
+
 // readFile reads the whole file, validating UTF-8 at the boundary.
 func readFile(pos position, path string) (string, error) {
 	content, err := os.ReadFile(path)

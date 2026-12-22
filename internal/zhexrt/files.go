@@ -311,6 +311,16 @@ func FileDeleteFolder(pos Pos, path string, recursive bool) Result[Unit] {
 	return Ok(Unit{})
 }
 
+// FileSync flushes a written file's bytes — or a folder's directory
+// entries — to durable storage (the native mirror of syncPath in
+// internal/lang/files.go, using Go stdlib os.File.Sync).
+func FileSync(pos Pos, path string) Result[Unit] {
+	if err := syncToDisk(path); err != nil {
+		return Result[Unit]{Err: &Error{Pos: pos, Code: "file-sync", Message: fmt.Sprintf("cannot sync %q: %v", path, err), Details: map[string]string{"path": path, "reason": osFailureReason(err)}}}
+	}
+	return Ok(Unit{})
+}
+
 func moveErr(pos Pos, source, target, reason, format string, args ...any) *Error {
 	return &Error{Pos: pos, Code: "file-move", Message: fmt.Sprintf(format, args...), Details: map[string]string{"path": source, "target": target, "reason": reason}}
 }

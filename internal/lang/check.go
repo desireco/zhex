@@ -80,10 +80,9 @@ var hostWords = []string{
 	"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at", "bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
-	"file.make-folder", "file.delete", "file.delete-folder", "file.move",
+	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
 	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
-	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
-	"env.get", "env.load",
+	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",	"env.get", "env.load",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 
@@ -3218,6 +3217,9 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			result = unitFileResultType
 		case "file.move":
 			params = []valueType{stringType, stringType, boolType}
+			result = unitFileResultType
+		case "file.sync":
+			params = []valueType{stringType}
 			result = unitFileResultType
 		case "console.exit":
 			params = []valueType{intType}
