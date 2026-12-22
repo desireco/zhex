@@ -1,0 +1,28 @@
+==================
+Numeric literals: base prefixes and separators (#346)
+==================
+const mask = 0xFF
+const mode = 0o600
+const bits = 0b1010_0101
+const big = 10_000_000
+print(0xdead_beef)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (integer))
+  (binding
+    (identifier)
+    (integer))
+  (binding
+    (identifier)
+    (integer))
+  (binding
+    (identifier)
+    (integer))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (integer))))

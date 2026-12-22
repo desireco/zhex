@@ -79,7 +79,9 @@ module.exports = grammar({
       [5, ['+', '-']], [6, ['*', '/', '%']],
     ].map(([precedence, operators]) => prec.left(precedence, seq($._expression, field('operator', operators.length === 1 ? operators[0] : choice(...operators)), $._expression)))),
     identifier: _ => /[A-Za-z_][A-Za-z0-9_]*([-\.][A-Za-z_][A-Za-z0-9_]*)*/,
-    integer: _ => /[0-9]+/,
+    integer: _ => /0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|[0-9][0-9_]*/,
+    // #346: base prefixes (0x/0o/0b) and _ digit separators; the
+    // leading digit is required so _ident stays an identifier.
     boolean: _ => choice('true', 'false'),
     string: $ => seq('"', repeat(choice($.escape_sequence, token.immediate(prec(1, /[^"\\\n\r]+/)))), '"'),
     escape_sequence: _ => token.immediate(/\\([abfnrtv\\"]|[0-7]{3}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})/),
