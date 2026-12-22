@@ -134,7 +134,7 @@ Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
 
 A blocking host operation was interrupted by SIGINT or SIGTERM.
 
-Fix: The `operation` names the interrupted word (`read-line`, and later blocking host words), and the message names it too: `read-line was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error. Local `file.*` reads and writes are not interruptible in v1.
+Fix: The `operation` names the interrupted word — `read-line` and `duration.sleep` — and the message names it too: `read-line was cancelled`, `duration.sleep was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when `duration.sleep` is called fails it at once, even for a zero or negative duration. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error (`duration.sleep` is fenced there). Local `file.*` reads and writes are not interruptible in v1.
 
 Learn: https://desireco.github.io/zhex/errors.html#cancelled
 
@@ -788,7 +788,9 @@ Learn: https://desireco.github.io/zhex/errors.html#temporal-invalid
 
 ## temporal-range
 
-Temporal arithmetic produced a value outside the supported range.
+Temporal arithmetic or construction produced a value outside the supported range.
+
+Fix: `duration.new` and `duration.from-milliseconds` received a count a signed 64-bit nanosecond `Duration` cannot hold (`duration.from-milliseconds` accepts `-9223372036854` through `9223372036854`), or `date.add-days`, `duration.between`, `instant.add-duration`, and the zoned arithmetic left the supported range. The `operation` names the word. Keep counts within the range; the failure is a hard runtime diagnostic, not a `Result`.
 
 Learn: https://desireco.github.io/zhex/errors.html#temporal-range
 

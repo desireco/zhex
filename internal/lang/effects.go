@@ -68,7 +68,7 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 		return []string{"Error"}
 	case "call":
 		switch x.text {
-		case "read-line", "console.arg":
+		case "read-line", "console.arg", "duration.sleep":
 			return []string{"Error"}
 		case "text.to-int":
 			return []string{"Error"}

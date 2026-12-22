@@ -39,8 +39,18 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{err: err}}, nil
 	}
 	switch x.text {
-	case "date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds":
+	case "date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds":
 		return temporalBuiltin(x, args)
+	case "duration.sleep":
+		// The interruptible wait (#334): the shared runtime consumes a
+		// pending cancellation before any early return, so the pending flag
+		// never survives a zero or negative sleep. A nil cancel sleeps
+		// plainly (library embedders, zhex test, doctests, bench, LSP).
+		res := zhexrt.DurationSleep(rtPos(x.pos), zhexrt.Duration(args[0].number.AsInt64()), r.cancel)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{}}}, nil
 	case "instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration":
 		return temporalBuiltin(x, args)
 	case "json.decode":

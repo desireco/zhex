@@ -155,7 +155,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [string-escape](https://desireco.github.io/zhex/errors.html#string-escape): A string contains an escape Zhex does not support, or invalid UTF-8.
 - [tab-character](https://desireco.github.io/zhex/errors.html#tab-character): A tab appeared outside a string.
 - [temporal-invalid](https://desireco.github.io/zhex/errors.html#temporal-invalid): Numeric date or time components are outside their valid range.
-- [temporal-range](https://desireco.github.io/zhex/errors.html#temporal-range): Temporal arithmetic produced a value outside the supported range.
+- [temporal-range](https://desireco.github.io/zhex/errors.html#temporal-range): Temporal arithmetic or construction produced a value outside the supported range.
 - [test-failed](https://desireco.github.io/zhex/errors.html#test-failed): A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of its own — a failed `test.check` label, a deliberate exit, or a crash.
 - [text-code-point](https://desireco.github.io/zhex/errors.html#text-code-point): `text.from-code-points` received a code point that is not valid Unicode: negative, above U+10FFFF, or a surrogate half (U+D800..U+DFFF).
 - [text-pad-fill](https://desireco.github.io/zhex/errors.html#text-pad-fill): `text.pad-left` or `text.pad-right` received a fill that is not exactly one code point.
