@@ -141,7 +141,7 @@ const watM3Types = `
 (type $zhex_file (struct (field $path (ref $zhex_string)) (field $handle i32) (field $closed (mut i32))))
 ;; the JSON parser/encoder's generic reference vector: a nullable-eqref
 ;; array with capacity slack and a logical length (prelude-private repr).
-;; The user-facing byte-backed Buffer is M8's $zhex_refvec.
+;; The user-facing byte-backed Buffer is a separate type in M8, not this one.
 (type $zhex_refvec (struct (field $items (mut (ref null $zhex_arr_ref))) (field $len (mut i32))))
 
 ;; the Json tree (DESIGN-M3 6): six M1-scheme padded variants, ordinals
