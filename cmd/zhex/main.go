@@ -516,6 +516,7 @@ func replWithSignals(args []string, input io.Reader, output, diagnostics io.Writ
 	session := lang.NewSession(programInput, output, trace, func(name string) (lang.ModuleSource, bool) {
 		return readModule(".", name)
 	})
+	session.SetRawInput(reader, input == os.Stdin)
 	session.SetDiagnostics(diagnostics)
 	defer session.Close()
 	var cancel *zhexrt.Cancel

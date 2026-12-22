@@ -171,7 +171,8 @@ type runtime struct {
 	cancel          *zhexrt.Cancel
 	syncInput       bool // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
 	pump            *pumpSlot
-	inputIsStdin    bool // r.input wraps the process's standard input
+	inputIsStdin    bool          // r.input wraps the process's standard input
+	rawInput        *bufio.Reader // optional underlying raw stream for terminal.read-key (interactive REPL)
 }
 
 // Run checks a file before executing it against the supplied console streams.

@@ -111,6 +111,8 @@ func TestTerminalKeyDecoderUnrecognizedSequencesReturnIntact(t *testing.T) {
 		{"alt-key", []byte("\x1ba"), "\x1ba"},
 		{"alt-rune", []byte("\x1b\xc3\xa9"), "\x1bé"},
 		{"truncated csi", []byte("\x1b[1"), "\x1b[1"},
+		{"csi invalid high byte sanitized", []byte{0x1b, '[', 0xff, 'A'}, "\x1b[\uFFFDA"},
+		{"ss3 invalid high byte sanitized", []byte{0x1b, 'O', 0xff}, "\x1bO\uFFFD"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := decodeScripted(t, tc.bytes...); got != tc.want {

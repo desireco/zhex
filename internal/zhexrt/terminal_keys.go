@@ -21,11 +21,7 @@ type keyRead struct {
 
 // cancelled consumes and reports a pending cancellation.
 func (k *keyRead) cancelled() bool {
-	if k.cancel != nil && k.cancel.Pending() {
-		k.cancel.Consume()
-		return true
-	}
-	return false
+	return k.cancel.Consume()
 }
 
 // maxKeyWait clamps a timeout too large to represent: the deadline is far
@@ -129,6 +125,14 @@ func (k *keyRead) rune(lead byte) (string, bool, error) {
 	return "\uFFFD", true, nil
 }
 
+// safeKeyString ensures every returned escape sequence is valid UTF-8.
+func safeKeyString(seq []byte) string {
+	if utf8.Valid(seq) {
+		return string(seq)
+	}
+	return UTF8DecodeLossy(seq)
+}
+
 // escape decodes one escape sequence starting after the ESC byte. Every
 // continuation wait is bounded, so a truncated or unrecognized sequence
 // never hangs and returns what was collected intact.
@@ -152,14 +156,14 @@ func (k *keyRead) escape() (string, bool, error) {
 				return "", false, err
 			}
 			if !ok {
-				return string(seq), true, nil
+				return safeKeyString(seq), true, nil
 			}
 			seq = append(seq, b)
 			if b >= 0x40 && b <= 0x7e {
-				return string(seq), true, nil
+				return safeKeyString(seq), true, nil
 			}
 		}
-		return string(seq), true, nil
+		return safeKeyString(seq), true, nil
 	case 'O':
 		// SS3: one more byte.
 		if len(seq) < KeyMaxEscapeLen {
@@ -171,7 +175,7 @@ func (k *keyRead) escape() (string, bool, error) {
 				seq = append(seq, b)
 			}
 		}
-		return string(seq), true, nil
+		return safeKeyString(seq), true, nil
 	default:
 		// ESC + an ordinary key is Alt+key; a multibyte rune completes.
 		if b >= 0x80 {

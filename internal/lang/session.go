@@ -86,6 +86,7 @@ type Session struct {
 	cancel       *zhexrt.Cancel // cooperative cancellation installed by the CLI around entries
 	syncInput    bool           // program read-line stays synchronous with no line pump (SetSynchronousInput); waits like duration.sleep still see cancel
 	inputIsStdin bool           // the session's reader wraps the process's standard input
+	rawInput     *bufio.Reader  // optional raw byte reader for terminal.read-key when input wraps an editor
 	pump         *pumpSlot      // shared single-reader pump; nil until an interruptible read-line runs
 	recordOrder  []string       // session-declared type names in adoption order, for Export
 	constOrder   []string       // session-declared const names in adoption order, for Export
@@ -151,6 +152,14 @@ func (s *Session) SetSynchronousInput() {
 // SynchronousInput reports whether program reads stay synchronous.
 func (s *Session) SynchronousInput() bool {
 	return s.syncInput
+}
+
+// SetRawInput records the raw byte reader backing the session (used by
+// terminal.read-key when the session's program input wraps a line editor) and
+// whether that stream is the process's standard input.
+func (s *Session) SetRawInput(reader *bufio.Reader, isStdin bool) {
+	s.rawInput = reader
+	s.inputIsStdin = isStdin
 }
 
 // Close releases the session's line-pump worker, if one was created.
@@ -300,7 +309,7 @@ func (s *Session) Enter(source string) (string, error) {
 	if s.cancel != nil && !s.syncInput && s.pump == nil {
 		s.pump = &pumpSlot{}
 	}
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, syncInput: s.syncInput, pump: s.pump, inputIsStdin: s.inputIsStdin}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, syncInput: s.syncInput, pump: s.pump, inputIsStdin: s.inputIsStdin, rawInput: s.rawInput}
 	// A raw-mode entry restores cooked mode at its end, normal or error, so
 	// the next prompt starts from the same terminal state.
 	defer zhexrt.RestoreTerminalBestEffort()
