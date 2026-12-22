@@ -648,6 +648,35 @@ func TestNetRespondStreamValidationLeavesRespondable(t *testing.T) {
 	}
 }
 
+// TestNetAcceptBodyInSameWriteAsHead pins the buffered-over-read law: a
+// client that sends head and body in one TCP write must still deliver the
+// whole body — the head reader's bufio may have pulled body bytes into its
+// buffer past the blank line, and those bytes belong to the request's
+// stream, not to an abandoned reader.
+func TestNetAcceptBodyInSameWriteAsHead(t *testing.T) {
+	l := mustListen(t)
+	clientErr := make(chan error, 1)
+	go func() {
+		conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5\r\n\r\nhello")
+		if err == nil {
+			time.Sleep(250 * time.Millisecond) // the server must have read by now
+			_ = conn.Close()                   // unblocks a server stuck on a lost body
+		}
+		clientErr <- err
+	}()
+	r := acceptOne(t, l)
+	got, err := io.ReadAll(r.stream.body)
+	if err := <-clientErr; err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("body read failed: %v", err)
+	}
+	if string(got) != "hello" {
+		t.Fatalf("body = %q, want hello", got)
+	}
+}
+
 func TestNetRequestStreamSharesHandleAndCloses(t *testing.T) {
 	l := mustListen(t)
 	clientErr := make(chan error, 1)

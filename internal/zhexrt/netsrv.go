@@ -367,8 +367,9 @@ func netReadHead(conn net.Conn, cancel *Cancel) (netHead, string) {
 }
 
 // netReadHeadSync performs the bounded head read inline, then hands the
-// head bytes plus the open conn to http.ReadRequest so the body streams
-// unbounded from the connection.
+// head bytes plus the SAME buffered reader to http.ReadRequest so the
+// body streams unbounded from the connection — bytes bufio over-read past
+// the blank line stay buffered for the body instead of being abandoned.
 func netReadHeadSync(conn net.Conn) (netHead, string) {
 	var head bytes.Buffer
 	br := bufio.NewReader(conn)
@@ -392,7 +393,7 @@ func netReadHeadSync(conn net.Conn) (netHead, string) {
 			break
 		}
 	}
-	req, err := http.ReadRequest(bufio.NewReader(io.MultiReader(bytes.NewReader(head.Bytes()), conn)))
+	req, err := http.ReadRequest(bufio.NewReader(io.MultiReader(bytes.NewReader(head.Bytes()), br)))
 	if err != nil {
 		return netHead{}, "failed"
 	}
