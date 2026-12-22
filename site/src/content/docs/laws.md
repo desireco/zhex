@@ -120,9 +120,38 @@ This reports `Verified counts.clamp-count`. `zhex laws` finds sibling Zhex modul
 
 If an operation falls outside the supported subset, the exporter reports the offending source location. If Lean cannot establish a law, check the generated theorem, the input assumptions, and the proof. A failed proof alone does not establish that the law is false. For an arithmetic disagreement, run the same input in Zhex and compare its value or diagnostic with the modeled outcome. An axiom rejection means the proof depends on a premise outside the allowed set, even if that dependency is indirect.
 
+## Prove a law about integer literals
+
+A law can pin a language rule. Integer literals take `0x`, `0o`, and `0b` prefixes and `_` separators between digits, and every spelling denotes the same `Int` as its decimal spelling. This word selects one of four spellings by index, and the expectation names each answer in plain decimal, so the law holds only when every spelling folds to that value. Put both in `literal-law.zhex`.
+
+```zhex
+word literal(n: Int) -> Int
+    if n == 0
+        0xFF
+    elif n == 1
+        0o600
+    elif n == 2
+        0b1010_0101
+    else
+        10_000_000
+
+word literal-requires(n: Int) -> Bool
+    n >= 0 and n <= 3
+
+word literal-expects(n: Int, answer: Int) -> Bool
+    (n == 0 and answer == 255) or (n == 1 and answer == 384) or (n == 2 and answer == 165) or (n == 3 and answer == 10000000)
+```
+
+The precondition keeps `n` within the four indexes. The generated definitions carry the folded values — `(255 : Int)`, `(384 : Int)`, `(165 : Int)`, and `(10000000 : Int)` — so [LiteralProof.lean](https://github.com/desireco/zhex/blob/main/laws/examples/LiteralProof.lean) splits the index into its four values and checks each branch against them. Change a spelling to one that folds elsewhere, `0o601` for `0o600`, and the proof no longer checks.
+
+```sh
+zhex laws -word literal -requires literal-requires -expects literal-expects \
+  -proof laws/examples/LiteralProof.lean laws/examples/literal-law.zhex
+```
+
 ## Check a project in CI
 
-Put a `laws.json` file in your program with one entry per law. Give each law a unique name. The source and proof paths are relative to the manifest, and Zhex imports still resolve relative to the source file. This [example manifest](https://github.com/desireco/zhex/blob/main/laws/examples/laws.json) runs the count proof above and one replay entry — the next section explains it.
+Put a `laws.json` file in your program with one entry per law. Give each law a unique name. The source and proof paths are relative to the manifest, and Zhex imports still resolve relative to the source file. This [example manifest](https://github.com/desireco/zhex/blob/main/laws/examples/laws.json) runs the count proof and the literal law above and one replay entry — the next section explains it.
 
 ```json
 {
@@ -134,6 +163,14 @@ Put a `laws.json` file in your program with one entry per law. Give each law a u
       "requires": "clamp-requires",
       "expects": "clamp-expects",
       "proof": "CountProof.lean"
+    },
+    {
+      "name": "literal-spellings-fold",
+      "source": "literal-law.zhex",
+      "word": "literal",
+      "requires": "literal-requires",
+      "expects": "literal-expects",
+      "proof": "LiteralProof.lean"
     },
     {
       "name": "shift-right-floors",
@@ -157,7 +194,7 @@ zhex laws
 zhex laws -project laws.json -report=json
 ```
 
-To try the repo example, run `zhex laws -project laws/examples/laws.json` (or `go run ./tools/laws -project laws/examples/laws.json`). The output includes `Law "clamp-count": Verified counts.clamp-count`, reports the replay entry as `rejected as expected`, and ends with `2 of 2 project laws as expected`. The runner validates the whole manifest before starting, checks proofs in manifest order, compares every outcome with its expectation, reports each law that is not as expected, and exits nonzero if any are. Use this command in CI on trusted proof sources: a Lean proof file is Lean source, and elaborating one can execute Lean commands. The checker rules out a proof that does not prove the law. It does not make running Lean on a file safe.
+To try the repo example, run `zhex laws -project laws/examples/laws.json` (or `go run ./tools/laws -project laws/examples/laws.json`). The output includes `Law "clamp-count": Verified counts.clamp-count` and `Law "literal-spellings-fold": Verified literal`, reports the replay entry as `rejected as expected`, and ends with `3 of 3 project laws as expected`. The runner validates the whole manifest before starting, checks proofs in manifest order, compares every outcome with its expectation, reports each law that is not as expected, and exits nonzero if any are. Use this command in CI on trusted proof sources: a Lean proof file is Lean source, and elaborating one can execute Lean commands. The checker rules out a proof that does not prove the law. It does not make running Lean on a file safe.
 
 ## Expect outcomes and keep a replay suite
 
@@ -274,7 +311,7 @@ Start with pure words over `Int`, `Bool`, `String`, `List<T>`, and `Array<T>` us
 
 The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash under the user cache directory Go reports for your platform (`~/.cache/zhex/laws` on Linux), bounds each Lean run at ten minutes, and keeps project manifest paths scoped inside the manifest directory. In the JSON report each law carries its `expect` and, on a mismatch, `mismatch: true`, and the summary counts `verified`, `rejected`, `failed`, and `mismatched` laws.
 
-Mutable collection operations, `Map`, `Set`, inline named records (exporting any word or const whose type involves one fails `unsupported-code` with a positioned `laws: inline named record type ...` fence), file and console I/O (including `read-line` and the interruptible `duration.sleep`), the `terminal` host surface, temporal types and words (`Date` through `ZonedDateTime`, `duration.from-milliseconds` included), unbounded `while` loops, and `defer` statements fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
+Mutable collection operations, `Map`, `Set`, inline named records (exporting any word or const whose type involves one fails `unsupported-code` with a positioned `laws: inline named record type ...` fence), `break` and `continue` (a range loop containing either fails with `laws: statement "break" here` at the keyword), `Bytes` (the parameter, return, or expression that carries one fails with `laws: parameter type Bytes ...`, `laws: return type Bytes ...`, or `laws: expression type Bytes`), file and console I/O (including `read-line` and the interruptible `duration.sleep`), the `terminal` host surface, temporal types and words (`Date` through `ZonedDateTime`, `duration.from-milliseconds` included), unbounded `while` loops, and `defer` statements fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
 
 ## What a verified proof covers
 
