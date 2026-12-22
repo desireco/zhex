@@ -132,7 +132,7 @@ The statement decides one thing: what the storage promises. A proposal, in four 
 3. **The promise.** Whatever stops the agent — it exits, it crashes, the power goes — the next start finds the state from before the step or after it, never in between.
 4. **How agents reach it.** Through two words, load and commit, never directly. "Some form" then stays open: a file per agent first, because it is the only form a compiled agent can use today, and another form later without touching an agent.
 
-**judgment** — The third line holds for a process crash today and not for a power loss, since no word forces a save to the device ([#290](https://github.com/desireco/zhex/issues/290)). The first needs the typed JSON codec on the native target ([#287](https://github.com/desireco/zhex/issues/287)) and the clock there ([#288](https://github.com/desireco/zhex/issues/288)).
+**judgment** — The third line holds for a process crash today and not for a power loss, since no word forces a save to the device ([#290](https://github.com/desireco/zhex/issues/290)). The first needs the typed JSON codec on the native target ([#287](https://github.com/desireco/zhex/issues/287)) and the clock there ([#288](https://github.com/desireco/zhex/issues/288)); the clock shipped natively on 2026-12-21 (see the update below).
 
 ### What compiling buys (2026-12-11)
 
@@ -187,7 +187,7 @@ What writing it showed:
 Measured on 2026-12-08 with 23 small programs, one word each, and re-measured on 2026-12-11 with eighteen after #274, #276, and #277 shipped.
 
 - **A network request** — missing on every target, and the first prerequisite. On the interpreter and the native target it is an ordinary new word, since they share runtime code. On WebAssembly each host would have to supply it, and none does.
-- **The clock** — `instant.now` and the other temporal words work in the interpreter and are refused by both compiled targets.
+- **The clock** — `instant.now` and the other temporal words work in the interpreter and are refused by both compiled targets. (2026-12-11 snapshot; #288 landed native temporal support on 2026-12-21 — see the update below.)
 - **Randomness** — no word exists on any target.
 - **Starting another program** — no word exists on any target. It is also a security decision of its own.
 - **JSON** — `json.parse` and `json.encode` of a `Json` tree work on all three targets. The typed codec does not reach the native target in either direction: `json.encode` of a record and `json.decode` into one are both refused there ([#287](https://github.com/desireco/zhex/issues/287)), and WebAssembly refuses a decode whose defaults record uses field defaults.
@@ -196,6 +196,8 @@ Measured on 2026-12-08 with 23 small programs, one word each, and re-measured on
 - **Reading a stream to its end** — works in the interpreter and on the native target, at the cost described above. WebAssembly compiles it and runs it under wasmtime, as long as the program does not call `console.fail`, which it refuses.
 
 On 2026-12-11 the native target carries everything an agent's spine needs except the network request and the clock. Arguments, a stream read to its end, `console.err`, `console.exit`, and `console.fail`, `env.get` and `env.load`, `error.*` values, the newer text words, `list.insert` and with it the `diff` module, `file.write-bytes`, the `md` module, and a tool kept as a record that holds a function value all compile and run there; `error.set-reporter`, `json.encode` of a record, and typed `json.decode` are refused. On browser and WASI the same programs are refused one by one with "is not available in this build", except the `md` module, the environment words, a stream read to its end, and the tool record. Two notes from writing them: a word becomes a function value only through a partial, one hole per parameter (`let stub = _stub _, _, _`), and a choice value cannot be compared with `==`.
+
+**Update (2026-12-21):** #288 landed native temporal support — the six temporal types and all 24 temporal words now compile with `--target=native` (including `instant.now`, which reads the wall clock, and named zones, whose fallback data links only when `timezone.load` is used), while WebAssembly still carries only `duration.new`, `duration.parse`, and `duration.to-string`. The 2026-12-11 statements above remain the snapshot of that day.
 
 ## What Zhex Agents takes
 
