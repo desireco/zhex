@@ -55,6 +55,7 @@ type checker struct {
 	wordResult     valueType
 	consuming      *binding
 	blockDepth     int
+	loopDepth      int // enclosing while/for count; break and continue need one
 	expected       valueType
 	blockExpected  valueType
 	flowExpected   valueType
@@ -950,6 +951,17 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if expected == "" {
 		expected = c.expected
 	}
+	if s.kind == "break" || s.kind == "continue" {
+		if c.loopDepth == 0 {
+			word := "break"
+			if s.kind == "continue" {
+				word = "continue"
+			}
+			return "", withHint(errorAt(s.pos, CodeLoopControl, "%s is only allowed inside a while or for loop", word),
+				"move it into the loop body, or drop it")
+		}
+		return neverType, nil
+	}
 	typ, err := c.expressionExpected(s.expr, env, expected)
 	if err != nil {
 		return "", err
@@ -1049,7 +1061,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
+		c.loopDepth++
 		bodyType, err := c.block(s.body, inner, false)
+		c.loopDepth--
 		if err == nil && isResult(bodyType) {
 			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
 		}
@@ -1086,7 +1100,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				return "", err
 			}
 		}
+		c.loopDepth++
 		bodyType, err := c.block(s.body, inner, false)
+		c.loopDepth--
 		if err == nil && isResult(bodyType) {
 			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
 		}
@@ -1100,7 +1116,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
+		c.loopDepth++
 		bodyType, err := c.block(s.body, inner, false)
+		c.loopDepth--
 		if err == nil && isResult(bodyType) {
 			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
 		}
@@ -1110,7 +1128,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			err := withHint(errorAt(s.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", typ), narrate(s.expr))), tryHint(typ))
 			return "", withSpan(err, s.expr)
 		}
+		c.loopDepth++
 		bodyType, err := c.block(s.body, newScope(env), false)
+		c.loopDepth--
 		if err == nil && isResult(bodyType) {
 			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
 		}

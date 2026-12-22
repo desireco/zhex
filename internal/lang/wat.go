@@ -42,6 +42,14 @@ func watFence(pos position, what string) {
 // mirroring eval's deferred active-- on the returnValue path.
 type watCleanup struct{ local, structType string }
 
+// watLoopLabel names one enclosing loop's Wasm targets: break branches to
+// exit, continue to cont — a block around the body, so a continue lands on
+// the pass tail (the counter increment or condition re-eval) instead of
+// skipping it. exitCleanup holds the guard drain to run on the break path
+// (the traversal counter drop and the stream close this loop itself
+// registered); continue keeps the guard held for the next pass.
+type watLoopLabel struct{ exit, cont, exitCleanup string }
+
 // watEmitter walks a checked Program and writes WAT. Statements are
 // stack-neutral; a block pushes its tail statement's value (nothing for
 // Unit), mirroring eval.block. Locals are discovered during emission and
@@ -68,9 +76,10 @@ type watEmitter struct {
 	resultLocal    string
 	wordInferred   bool
 	cleanups       []watCleanup
-	streams        []string  // open file.stream handles, closed on early word return
-	flowCursor     string    // flow step's incoming value local; "" for Unit
-	flowCursorType valueType // the cursor value's Zhex type
+	loopLabels     []watLoopLabel // enclosing loop targets for break and continue
+	streams        []string       // open file.stream handles, closed on early word return
+	flowCursor     string         // flow step's incoming value local; "" for Unit
+	flowCursorType valueType      // the cursor value's Zhex type
 
 	thunks     []string // site-local closure thunk texts, appended after $zhex_main
 	thunkNames []string // the thunks' function names, for the elem declare
@@ -673,7 +682,7 @@ func (e *watEmitter) statementValueType(s *statement) valueType {
 			return inner
 		}
 		return last.typ
-	case "return":
+	case "return", "break", "continue":
 		return neverType
 	}
 	return unitType
@@ -749,6 +758,8 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.expr(s.expr)
 	case "return":
 		e.returnStatement(s)
+	case "break", "continue":
+		e.loopControlStatement(s)
 	case "let", "var", "assign":
 		e.expr(s.expr)
 		if name := e.local(s.binding); name != "" {
@@ -852,6 +863,7 @@ func (e *watEmitter) forRange(s *statement) {
 	e.line("local.set " + n)
 	e.expr(s.end)
 	e.line("local.set " + end)
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: ""})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -861,9 +873,13 @@ func (e *watEmitter) forRange(s *statement) {
 	e.line("i64.lt_s")
 	e.line("if")
 	e.depth++
+	e.line("block $cont" + k)
+	e.depth++
 	for _, st := range s.body {
 		e.statementNeutral(st)
 	}
+	e.depth--
+	e.line("end")
 	e.line("local.get " + n)
 	e.line("i64.const 1")
 	e.line("i64.add")
@@ -875,6 +891,7 @@ func (e *watEmitter) forRange(s *statement) {
 	e.line("end")
 	e.depth--
 	e.line("end")
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
 // whileStatement emits `while cond` — a Unit statement with no break or
@@ -887,6 +904,7 @@ func (e *watEmitter) whileStatement(s *statement) {
 	c := e.temp("while"+k, "i32")
 	e.expr(s.expr)
 	e.line("local.set " + c)
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: ""})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -894,9 +912,13 @@ func (e *watEmitter) whileStatement(s *statement) {
 	e.line("local.get " + c)
 	e.line("i32.eqz")
 	e.line("br_if $exit" + k)
+	e.line("block $cont" + k)
+	e.depth++
 	for _, st := range s.body {
 		e.statementNeutral(st)
 	}
+	e.depth--
+	e.line("end")
 	e.expr(s.expr)
 	e.line("local.set " + c)
 	e.line("br $loop" + k)
@@ -904,6 +926,7 @@ func (e *watEmitter) whileStatement(s *statement) {
 	e.line("end")
 	e.depth--
 	e.line("end")
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
 func (e *watEmitter) bumpActive(local, structType string, delta int) {
@@ -925,11 +948,14 @@ func (e *watEmitter) bumpActive(local, structType string, delta int) {
 // traversals of one collection work. Writes and appends during traversal
 // fail 10 inside the prelude helpers.
 func (e *watEmitter) forCollection(s *statement) {
+	k := e.nextID()
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: ""})
 	e.forCollectionBody(s.expr, s.pos, s.name, s.secondName, s.binding, s.secondBinding, func() {
 		for _, st := range s.body {
 			e.statementNeutral(st)
 		}
 	})
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
 func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, body func()) {
@@ -970,6 +996,7 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 	}
 	e.bumpActive(recv, recvType, 1)
 	e.cleanups = append(e.cleanups, watCleanup{recv, recvType})
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: "guard:" + recv + "|" + recvType})
 	e.line("i32.const 0")
 	e.line("local.set " + i)
 	e.line("block $exit" + k)
@@ -1005,7 +1032,11 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 			e.line("local.set " + e.local(binding))
 		}
 	}
+	e.line("block $cont" + k)
+	e.depth++
 	body()
+	e.depth--
+	e.line("end")
 	e.line("local.get " + i)
 	e.line("i32.const 1")
 	e.line("i32.add")
@@ -1017,8 +1048,11 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 	e.line("end")
 	e.depth--
 	e.line("end")
-	e.cleanups = e.cleanups[:len(e.cleanups)-1]
-	e.bumpActive(recv, recvType, -1)
+	if e.loopLabels[len(e.loopLabels)-1].exitCleanup != "" {
+		e.cleanups = e.cleanups[:len(e.cleanups)-1]
+		e.bumpActive(recv, recvType, -1)
+	}
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
 // forMap emits `for v in m` (values) and `for k, v in m` (key first, value
@@ -1043,6 +1077,7 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 	e.line("local.set " + vals)
 	e.bumpActive(recv, mapT, 1)
 	e.cleanups = append(e.cleanups, watCleanup{recv, mapT})
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$cont" + k, exitCleanup: "guard:" + recv + "|" + mapT})
 	e.line("i32.const 0")
 	e.line("local.set " + i)
 	e.line("block $exit" + k)
@@ -1077,7 +1112,11 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 		e.castFromEqref(valType)
 		e.line("local.set " + e.local(binding))
 	}
+	e.line("block $cont" + k)
+	e.depth++
 	body()
+	e.depth--
+	e.line("end")
 	e.line("local.get " + i)
 	e.line("i32.const 1")
 	e.line("i32.add")
@@ -1089,8 +1128,11 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 	e.line("end")
 	e.depth--
 	e.line("end")
-	e.cleanups = e.cleanups[:len(e.cleanups)-1]
-	e.bumpActive(recv, mapT, -1)
+	if e.loopLabels[len(e.loopLabels)-1].exitCleanup != "" {
+		e.cleanups = e.cleanups[:len(e.cleanups)-1]
+		e.bumpActive(recv, mapT, -1)
+	}
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
 // forLines emits `for line in file.stream(path)`: open once, loop
@@ -1106,6 +1148,7 @@ func (e *watEmitter) forLines(s *statement) {
 	e.line("call " + watStreamOpen)
 	e.line("local.set " + handle)
 	e.streams = append(e.streams, handle)
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$loop" + k, exitCleanup: "stream:" + handle})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -1129,9 +1172,48 @@ func (e *watEmitter) forLines(s *statement) {
 	e.line("end")
 	e.depth--
 	e.line("end")
-	e.line("local.get " + handle)
-	e.line("call " + watStreamClose)
-	e.streams = e.streams[:len(e.streams)-1]
+	if e.loopLabels[len(e.loopLabels)-1].exitCleanup != "" {
+		e.line("local.get " + handle)
+		e.line("call " + watStreamClose)
+		e.streams = e.streams[:len(e.streams)-1]
+	}
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+}
+
+// loopControlStatement emits break and continue (#347): branch to the
+// innermost loop's exit or loop label. A break out of a collection, map,
+// or stream loop first drains that loop's own cleanup — the traversal
+// counter drop or the stream close — mirroring eval's deferred release on
+// the break path. Nested cleanups belong to outer scopes and stay open;
+// their loops' epilogues drain them as usual.
+func (e *watEmitter) loopControlStatement(s *statement) {
+	if len(e.loopLabels) == 0 {
+		watFence(s.pos, s.kind) // unreachable: the checker rejects this first
+	}
+	label := e.loopLabels[len(e.loopLabels)-1]
+	if s.kind == "continue" {
+		e.line("br " + label.cont)
+		return
+	}
+	if label.exitCleanup != "" {
+		// The loop's own cleanup is the stack top here: every statement
+		// emitted so far pushes and pops symmetrically. Drain it, remove
+		// it from the pending stack, and mark the label consumed so the
+		// epilogue does not release it a second time.
+		switch {
+		case strings.HasPrefix(label.exitCleanup, "guard:"):
+			parts := strings.TrimPrefix(label.exitCleanup, "guard:")
+			recv, structType, _ := strings.Cut(parts, "|")
+			e.bumpActive(recv, structType, -1)
+			e.cleanups = e.cleanups[:len(e.cleanups)-1]
+		case strings.HasPrefix(label.exitCleanup, "stream:"):
+			e.line("local.get " + label.exitCleanup[len("stream:"):])
+			e.line("call " + watStreamClose)
+			e.streams = e.streams[:len(e.streams)-1]
+		}
+		e.loopLabels[len(e.loopLabels)-1].exitCleanup = ""
+	}
+	e.line("br " + label.exit)
 }
 
 // readElem pushes items[i]; Unit elements push nothing.

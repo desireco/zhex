@@ -2972,11 +2972,19 @@
           "named": true
         },
         {
+          "type": "break_statement",
+          "named": true
+        },
+        {
           "type": "case_header",
           "named": true
         },
         {
           "type": "choice_definition",
+          "named": true
+        },
+        {
+          "type": "continue_statement",
           "named": true
         },
         {
@@ -3691,6 +3699,10 @@
     "named": false
   },
   {
+    "type": "break_statement",
+    "named": true
+  },
+  {
     "type": "case",
     "named": false
   },
@@ -3714,6 +3726,10 @@
   {
     "type": "const",
     "named": false
+  },
+  {
+    "type": "continue_statement",
+    "named": true
   },
   {
     "type": "elif",

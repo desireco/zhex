@@ -90,6 +90,17 @@ type returnValue struct{ result value }
 
 func (r *returnValue) Error() string { return "return" }
 
+// breakSignal and continueSignal unwind break and continue to the
+// innermost enclosing loop statement (#347); every other construct
+// forwards them like returnValue, and loop statements catch their own.
+type breakSignal struct{}
+
+func (b *breakSignal) Error() string { return "break" }
+
+type continueSignal struct{}
+
+func (c *continueSignal) Error() string { return "continue" }
+
 // propagation crosses nested blocks but is caught by the current word or runner.
 type propagation struct {
 	cause    error
@@ -262,6 +273,12 @@ func (r *runtime) block(body []*statement, env frame) (value, error) {
 }
 
 func (r *runtime) statement(s *statement, env frame) (value, error) {
+	if s.kind == "break" {
+		return value{}, &breakSignal{}
+	}
+	if s.kind == "continue" {
+		return value{}, &continueSignal{}
+	}
 	v, err := r.expression(s.expr, env)
 	if err != nil {
 		return value{}, err
@@ -289,6 +306,13 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			env[s.binding] = value{number: n}
 			r.traceBinding(s.pos, s.binding, value{number: n})
 			if _, err := r.block(s.body, env); err != nil {
+				if sig, ok := err.(*breakSignal); ok {
+					_ = sig
+					break
+				}
+				if _, ok := err.(*continueSignal); ok {
+					continue
+				}
 				return value{}, err
 			}
 		}
@@ -307,6 +331,12 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 				env[s.binding] = first
 				r.traceBinding(s.pos, s.binding, first)
 				if _, err := r.block(s.body, env); err != nil {
+					if _, ok := err.(*breakSignal); ok {
+						break
+					}
+					if _, ok := err.(*continueSignal); ok {
+						continue
+					}
 					return value{}, err
 				}
 			}
@@ -342,6 +372,12 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			env[s.binding] = first
 			r.traceBinding(s.pos, s.binding, first)
 			if _, err := r.block(s.body, env); err != nil {
+				if _, ok := err.(*breakSignal); ok {
+					break
+				}
+				if _, ok := err.(*continueSignal); ok {
+					continue
+				}
 				return value{}, err
 			}
 		}
@@ -371,12 +407,28 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			env[s.binding] = value{text: line}
 			r.traceBinding(s.pos, s.binding, value{text: line})
 			if _, err := r.block(s.body, env); err != nil {
+				if _, ok := err.(*breakSignal); ok {
+					return value{}, nil
+				}
+				if _, ok := err.(*continueSignal); ok {
+					continue
+				}
 				return value{}, err
 			}
 		}
 	case "while":
 		for v.boolean {
 			if _, err := r.block(s.body, env); err != nil {
+				if _, ok := err.(*breakSignal); ok {
+					break
+				}
+				if _, ok := err.(*continueSignal); ok {
+					v, err = r.expression(s.expr, env)
+					if err != nil {
+						return value{}, err
+					}
+					continue
+				}
 				return value{}, err
 			}
 			var err error

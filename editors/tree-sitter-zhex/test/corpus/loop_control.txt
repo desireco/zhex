@@ -1,0 +1,46 @@
+==================
+Loop control: break and continue (#347)
+==================
+var n = 0
+while true
+    if n == 2
+        break
+    n = n + 1
+for i in range(0, 5)
+    if i == 1
+        continue
+    print(int.to-string(i))
+
+---
+
+(source_file
+  (binding
+    name: (identifier)
+    value: (integer))
+  (while_header
+    (boolean))
+  (if_header
+    (binary_expression
+      (identifier)
+      (integer)))
+  (break_statement)
+  (assignment
+    name: (identifier)
+    value: (binary_expression
+      (identifier)
+      (integer)))
+  (for_header
+    name: (identifier)
+    (integer)
+    (integer))
+  (if_header
+    (binary_expression
+      (identifier)
+      (integer)))
+  (continue_statement)
+  (expression_statement
+    (call_expression
+      function: (identifier)
+      (call_expression
+        function: (identifier)
+        (identifier)))))
