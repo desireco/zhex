@@ -292,6 +292,54 @@ word good(n: Int) -> Int
 	}
 }
 
+// TestLawsRejectsBuffer (#342): the byte-backed Buffer stays an opaque
+// resource the Laws subset fences by name, like every other non-scalar
+// type; no model change ships with its new words.
+func TestLawsRejectsBuffer(t *testing.T) {
+	for _, tc := range []struct{ name, source, want string }{
+		{"parameter", `word requires(b: Buffer) -> Bool
+    true
+
+word expects(b: Buffer, result: Int) -> Bool
+    true
+
+word target(b: Buffer) -> Int
+    1
+`, "parameter type Buffer in target"},
+		{"result", `word requires() -> Bool
+    true
+
+word expects(result: Buffer) -> Bool
+    true
+
+word target() -> Buffer
+    buffer.new()
+`, "return type Buffer in target"},
+		{"expression", `word requires() -> Bool
+    true
+
+word expects(result: Int) -> Bool
+    true
+
+word target() -> Int
+    let b = buffer.new()
+    buffer.append(b, "x")
+    buffer.byte-length(b)
+`, "expression type Buffer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil || !strings.Contains(err.Error(), "laws:") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export = %q, error = %v, want %q", out, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestExportLeanLawRejectsInlineNamedRecords(t *testing.T) {
 	cases := []struct {
 		name, source, want string

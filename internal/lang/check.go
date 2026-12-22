@@ -76,6 +76,7 @@ var hostWords = []string{
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
+	"buffer.append", "buffer.append-bytes", "buffer.clear", "buffer.byte-length", "buffer.to-bytes", "buffer.to-text-lossy",
 	"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at", "bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
@@ -3154,6 +3155,24 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 			params = []valueType{bufferType, intType, stringType}
 			result = bufferBufferResultType
 		case "buffer.to-text":
+			params = []valueType{bufferType}
+			result = stringBufferResultType
+		case "buffer.append":
+			params = []valueType{bufferType, stringType}
+			result = bufferType
+		case "buffer.append-bytes":
+			params = []valueType{bufferType, bytesType}
+			result = bufferType
+		case "buffer.clear":
+			params = []valueType{bufferType}
+			result = bufferType
+		case "buffer.byte-length":
+			params = []valueType{bufferType}
+			result = intType
+		case "buffer.to-bytes":
+			params = []valueType{bufferType}
+			result = bytesType
+		case "buffer.to-text-lossy":
 			params = []valueType{bufferType}
 			result = stringType
 		case "file.read":

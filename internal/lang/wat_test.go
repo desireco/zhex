@@ -2025,7 +2025,7 @@ buffer.add-line(b, "two")
 print(buffer.line-count(b))
 print(buffer.line(b, 0) try)
 buffer.set-line(b, 0, "1") try
-print(buffer.to-text(b))
+print(buffer.to-text(b) try)
 `)
 	for _, want := range []string{
 		"call " + watBufferNew,

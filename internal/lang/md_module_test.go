@@ -124,7 +124,7 @@ var report = buffer.new()
 var alias = report
 buffer.add-line(report, md.heading(2, "One"))
 buffer.add-line(alias, md.heading(3, "Two"))
-print(buffer.to-text(report))
+print(buffer.to-text(report) try)
 `)
 	if err != nil {
 		t.Fatal(err)

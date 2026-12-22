@@ -12,13 +12,16 @@ The list index is outside `-length .. length - 1`, an insert index is outside `0
 A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements. Reduce its size.
 
 ## bytes-limit
-A `Bytes` allocation would exceed the 64 MiB limit: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, and a `const` bytes constructor folds the same cap at check time. Work in chunks or use a smaller input.
+A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit. `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and `buffer.set-line` fails inside its `Result`). Work in chunks or use a smaller input.
 
 ## bytes-range
 A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length .. length - 1` (negative indexes count from the end, and the details carry `index` and `length`). Validate the byte or check `bytes.length` first.
 
 ## bytes-utf8
 `bytes.to-utf8` received bytes that are not valid UTF-8. Use `bytes.to-utf8-lossy` for the pinned maximal-subpart replacement decoding, or encode valid UTF-8 with `bytes.from-utf8`.
+
+## buffer-utf8
+A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text. This follows `buffer.append-bytes` or binary `buffer.set-line` data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
 
 ## collection-iterating
 An active iteration prevents mutation of the traversed collection. Mutate a different collection or wait until traversal finishes.
@@ -179,7 +182,7 @@ When the checker can trace the value to the word that produced it, the message s
 No word with this name exists. The hint suggests the closest known word; check the spelling or define it.
 
 ## print-type
-`print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable. If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer.
+`print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable. If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text(b) try` for a buffer (strict UTF-8) or `buffer.to-text-lossy(b)` for bytes.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## range-context
@@ -257,7 +260,7 @@ The text given to `text.to-int` is not a signed 128-bit decimal integer. It acce
 `text.repeat` received a negative count. A negative count has no meaning — zero already produces the empty string; this is a bug signal, not a recoverable case. Pass a count of zero or more.
 
 ## buffer-range
-`buffer.line` or `buffer.set-line` received an index outside the buffer's lines. The failure lives inside the `Result` and surfaces through `try`; check the index against `buffer.line-count` first.
+`buffer.line` or `buffer.set-line` received an index outside the buffer's `\n`-delimited lines. A trailing newline keeps an empty last line and there is no negative-index rule; the bytes are validated as UTF-8 first, so invalid bytes fail `buffer-utf8` instead. The failure lives inside the `Result` and surfaces through `try`; check the index against `buffer.line-count` first.
 
 ## file-open
 `file.open`, `file.read`, or a `file.stream` loop could not open the path. The message names the path and the operating system's reason; check the path and its permissions.

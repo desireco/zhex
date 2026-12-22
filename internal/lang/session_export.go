@@ -20,8 +20,10 @@ const exportSkipReason = "not serializable (File, function, Error, or Unit value
 // slices, annotated bindings as literals, and the installed reporter. It is
 // engine-side serialization for the #65 prototype's repl.save/repl.load: a
 // fresh session Enters the file and resumes with the same words and values.
-// Buffers reconstruct losslessly through buffer.new plus one buffer.add-line
-// per line, arrays through array.new plus indexed writes; a Buffer or Array
+// Buffers reconstruct losslessly: valid UTF-8 through buffer.new plus one
+// buffer.add-line per \n-delimited segment (the empty-line marker included),
+// binary bytes through chunked buffer.append-bytes over bytes.from-list;
+// arrays rebuild through array.new plus indexed writes; a Buffer or Array
 // nested inside another value skips the whole binding. In-flight entry scopes
 // and per-run host words are not adopted state and never export.
 func (s *Session) Export() (string, error) {
@@ -85,11 +87,7 @@ func (s *Session) exportBinding(name string, b *binding, v value) ([]string, boo
 		if v.buffer == nil {
 			return nil, false
 		}
-		statements := []string{keyword + " " + name + ": Buffer = buffer.new()"}
-		for _, line := range v.buffer.lines {
-			statements = append(statements, "buffer.add-line("+name+", "+strconv.Quote(line)+")")
-		}
-		return statements, true
+		return exportBufferStatements(name, keyword, &v.buffer.Buffer), true
 	}
 	if kind, inner, ok := collectionInner(b.typ); ok && kind == "Array" {
 		return s.exportArray(name, keyword, b.typ, inner, v)
@@ -99,6 +97,42 @@ func (s *Session) exportBinding(name string, b *binding, v value) ([]string, boo
 		return nil, false
 	}
 	return []string{keyword + " " + name + ": " + exportTypeName(b.typ) + " = " + literal}, true
+}
+
+// exportBufferChunk bounds one bytes.from-list literal in a binary buffer's
+// reconstruction, keeping each statement's list small.
+const exportBufferChunk = 4096
+
+// exportBufferStatements reconstructs a Buffer losslessly: text buffers stay
+// readable as one buffer.add-line per \n-delimited segment (a trailing
+// newline keeps its empty last segment, the empty-line marker is one empty
+// add-line, and an untouched buffer emits nothing); bytes that are not
+// valid UTF-8 append in chunks through buffer.append-bytes.
+func exportBufferStatements(name, keyword string, b *zhexrt.Buffer) []string {
+	statements := []string{keyword + " " + name + ": Buffer = buffer.new()"}
+	data := zhexrt.BufferData(b)
+	text, valid := zhexrt.UTF8DecodeStrict(data)
+	if valid {
+		if len(data) == 0 && !zhexrt.BufferEmptyLine(b) {
+			return statements
+		}
+		for _, line := range strings.Split(text, "\n") {
+			statements = append(statements, "buffer.add-line("+name+", "+strconv.Quote(line)+")")
+		}
+		return statements
+	}
+	for start := 0; start < len(data); start += exportBufferChunk {
+		end := start + exportBufferChunk
+		if end > len(data) {
+			end = len(data)
+		}
+		parts := make([]string, 0, end-start)
+		for _, by := range data[start:end] {
+			parts = append(parts, strconv.Itoa(int(by)))
+		}
+		statements = append(statements, "buffer.append-bytes("+name+", bytes.from-list(["+strings.Join(parts, ", ")+"]) try)")
+	}
+	return statements
 }
 
 // exportArray renders an array binding as array.new with the first element as

@@ -35,5 +35,5 @@ with buffer
     add-line(md.link("CommonMark", "https://commonmark.org/help"))
     add-line("")
     add-line(md.code-block("zhex", ["let title = md.heading(2, \"Weekly\")", "flow `inline code`", "    text.upper"]))
-    to-text
+    to-text try
 print(report)

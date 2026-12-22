@@ -792,28 +792,57 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: value{text: res.Value}}}, nil
 	case "bytes.to-utf8-lossy":
 		return value{text: zhexrt.BytesToUTF8Lossy(zhexrt.BytesFromBytes(args[0].data))}, nil
+	// buffer words (#342): one byte-backed zhexrt.Buffer shared with the
+	// native target; the receiver comes back from every mutation word.
 	case "buffer.new":
 		return value{buffer: &bufferValue{}}, nil
 	case "buffer.add-line":
-		args[0].buffer.lines = append(args[0].buffer.lines, args[1].text)
-		return args[0], nil
+		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
+			return zhexrt.BufferAddLine(rtPos(x.pos), b, args[1].text)
+		})
+	case "buffer.append":
+		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
+			return zhexrt.BufferAppend(rtPos(x.pos), b, args[1].text)
+		})
+	case "buffer.append-bytes":
+		data := zhexrt.BytesFromBytes(args[1].data)
+		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
+			return zhexrt.BufferAppendBytes(rtPos(x.pos), b, data)
+		})
+	case "buffer.clear":
+		return r.bufferMutation(x, args[0], zhexrt.BufferClear)
 	case "buffer.line-count":
-		return value{number: zhexrt.I64(int64(len(args[0].buffer.lines)))}, nil
+		count, err := rtFail(func() zhexrt.Int {
+			return zhexrt.BufferLineCount(rtPos(x.pos), &args[0].buffer.Buffer)
+		})
+		if err != nil {
+			return value{}, err
+		}
+		return value{number: count}, nil
+	case "buffer.byte-length":
+		return value{number: zhexrt.BufferByteLength(&args[0].buffer.Buffer)}, nil
+	case "buffer.to-bytes":
+		return value{data: zhexrt.BytesData(zhexrt.BufferToBytes(&args[0].buffer.Buffer))}, nil
+	case "buffer.to-text-lossy":
+		return value{text: zhexrt.BufferToTextLossy(&args[0].buffer.Buffer)}, nil
 	case "buffer.line":
-		i := args[1].number
-		if !i.Fits64() || i.AsInt64() < 0 || i.AsInt64() >= int64(len(args[0].buffer.lines)) {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeBufferRange, "buffer index %s is outside 0..%d", zhexrt.Str(i), len(args[0].buffer.lines)-1)}}, nil
+		res := zhexrt.BufferLine(rtPos(x.pos), &args[0].buffer.Buffer, args[1].number)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
-		return value{result: &inputResult{value: value{text: args[0].buffer.lines[i.AsInt64()]}}}, nil
+		return value{result: &inputResult{value: value{text: res.Value}}}, nil
 	case "buffer.set-line":
-		i := args[1].number
-		if !i.Fits64() || i.AsInt64() < 0 || i.AsInt64() >= int64(len(args[0].buffer.lines)) {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeBufferRange, "buffer index %s is outside 0..%d", zhexrt.Str(i), len(args[0].buffer.lines)-1)}}, nil
+		res := zhexrt.BufferSetLine(rtPos(x.pos), &args[0].buffer.Buffer, args[1].number, args[2].text)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
-		args[0].buffer.lines[i.AsInt64()] = args[2].text
 		return value{result: &inputResult{value: args[0]}}, nil
 	case "buffer.to-text":
-		return value{text: strings.Join(args[0].buffer.lines, "\n")}, nil
+		res := zhexrt.BufferToText(rtPos(x.pos), &args[0].buffer.Buffer)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{text: res.Value}}}, nil
 	case "file.read":
 		text, err := readFile(x.pos, args[0].text)
 		if err != nil {
@@ -936,6 +965,16 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
 }
 
+// bufferMutation runs one zhexrt Buffer mutation for a buffer.* word: the
+// receiver is the call's value, and a cap failure surfaces through rtFail
+// as the interpreter's runtime diagnostic with the word as its operation.
+func (r *runtime) bufferMutation(x *expression, receiver value, mutate func(*zhexrt.Buffer) *zhexrt.Buffer) (value, error) {
+	if _, err := rtFail(func() *zhexrt.Buffer { return mutate(&receiver.buffer.Buffer) }); err != nil {
+		return value{}, err
+	}
+	return receiver, nil
+}
+
 func formatValue(v value, typ valueType) string {
 	if v.function != nil {
 		return fmt.Sprintf("function(%s, %d remaining)", v.function.target.text, len(v.function.holes))
@@ -957,7 +996,7 @@ func formatValue(v value, typ valueType) string {
 	case errorType:
 		return v.fault.Error()
 	case bufferType:
-		return fmt.Sprintf("buffer(%d lines)", len(v.buffer.lines))
+		return fmt.Sprintf("buffer(%d bytes)", len(zhexrt.BufferData(&v.buffer.Buffer)))
 	case fileType:
 		return fmt.Sprintf("file(%q)", v.file.path)
 	case dateType:

@@ -245,7 +245,8 @@ func TestTraceResultBinding(t *testing.T) {
 }
 
 // TestTraceResourceRenderings pins the agent-facing Buffer and File event
-// renderings promised in site/llms.txt: buffer(<n> lines) and file("<path>").
+// renderings promised in site/llms.txt: buffer(<n> bytes) — the byte-backed
+// Buffer's length, which never needs a UTF-8 decode — and file("<path>").
 func TestTraceResourceRenderings(t *testing.T) {
 	path := writeFile(t, "")
 	var out, trace bytes.Buffer
@@ -267,9 +268,9 @@ func TestTraceResourceRenderings(t *testing.T) {
 	stripped := stripTraceTimestamps(t, trace.String())
 	for _, want := range []string{
 		`{"event":"word-call","word":"two","file":"res.zhex","line":7,"args":[]}`,
-		`{"event":"binding","name":"b","value":"buffer(0 lines)","file":"res.zhex","line":2}`,
-		`{"event":"word-return","word":"two","value":"buffer(2 lines)","file":"res.zhex","line":1}`,
-		`{"event":"binding","name":"b","value":"buffer(2 lines)","file":"res.zhex","line":7}`,
+		`{"event":"binding","name":"b","value":"buffer(0 bytes)","file":"res.zhex","line":2}`,
+		`{"event":"word-return","word":"two","value":"buffer(7 bytes)","file":"res.zhex","line":1}`,
+		`{"event":"binding","name":"b","value":"buffer(7 bytes)","file":"res.zhex","line":7}`,
 		`{"event":"binding","name":"f","value":` + string(fileValue) + `,"file":"res.zhex","line":8}`,
 	} {
 		if !strings.Contains(stripped, want) {
