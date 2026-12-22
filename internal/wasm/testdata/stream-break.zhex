@@ -1,3 +1,10 @@
+# continue skips a line without closing the stream early; later passes still
+# read, and normal EOF closes the file.
+for line in file.stream("lines.txt")
+    if line == "b"
+        continue
+    print(line)
+
 # A break statement in a file.stream body that never runs must still close
 # the stream on normal EOF, so the same path can be written afterwards.
 for line in file.stream("lines.txt")

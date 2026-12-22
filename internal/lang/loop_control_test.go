@@ -36,6 +36,9 @@ func TestBreakAndContinueSemantics(t *testing.T) {
 		{"map loop break", "let m = {\"a\": 1, \"b\": 2}\nvar count = 0\nfor k, v in m\n    if k == \"a\"\n        count = count + v\n        break\nprint(int.to-string(count))\n", "1\n"},
 		{"if arm ends in break", "var n = 0\nwhile true\n    n = n + 1\n    if n > 2\n        break\nprint(int.to-string(n))\n", "3\n"},
 		{"continue then tail still runs after loop", "var n = 0\nfor i in range(0, 4)\n    if i == 1\n        continue\n    n = n + i\nprint(int.to-string(n))\n", "5\n"},
+		{"match arm break exits while", "var n = 0\nwhile n < 5\n    n = n + 1\n    match Option.Some(n)\n        case Option.Some(v)\n            if v == 3\n                break\n        case Option.None\n            print(\"none\")\nprint(int.to-string(n))\n", "3\n"},
+		{"map guard releases after break", "let m = {\"a\": 1, \"b\": 2}\nvar count = 0\nfor k, v in m\n    if k == \"a\"\n        count = count + v\n        break\nlet updated = map.put(m, \"c\", 3)\nprint(int.to-string(count))\nprint(int.to-string(map.length(updated)))\n", "1\n3\n"},
+		{"array guard releases after break", "let a = array.new([3], 0)\na[0] = 1\na[1] = 2\na[2] = 3\nvar sum = 0\nfor value in a\n    if value == 2\n        break\n    sum = sum + value\na[0] = 9\nprint(int.to-string(sum))\nprint(int.to-string(a[0]))\n", "1\n9\n"},
 	}
 	for _, c := range cases {
 		got, err := runLoopControl(t, c.src)
@@ -73,23 +76,38 @@ func TestFileStreamClosesWithoutBreak(t *testing.T) {
 	}
 }
 
+func TestContinueFileStreamSkipsAndCloses(t *testing.T) {
+	// continue inside a file.stream loop skips one pass and still closes the
+	// file on normal EOF, so the same path opens again for writing.
+	path := t.TempDir() + "/stream.txt"
+	if err := os.WriteFile(path, []byte("a\nb\nc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := "for line in file.stream(\"" + path + "\")\n    if line == \"b\"\n        continue\n    print(line)\nfile.write(\"z\", \"" + path + "\") try\nprint(\"closed\")\n"
+	got, err := runLoopControl(t, src)
+	if err != nil || got != "a\nc\nclosed\n" {
+		t.Errorf("output %q, error %v; want a\\nc\\nclosed", got, err)
+	}
+}
+
 func TestLoopControlRejections(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
 		{"break\n", "loop-control"},
 		{"continue\n", "loop-control"},
 		{"word f() -> Unit\n    break\n", "loop-control"},
 		{"if true\n    break\n", "loop-control"},
-		// Inside a collect block the parser rejects the statement form
-		// before the loop-control scope check runs.
-		{"let x = [1]\nfor v in x\n    collect\n        break\n", ""},
+		// collect entries and comprehension clauses take expressions, so the
+		// parser rejects break/continue there as expected-expression before
+		// the loop-control scope check runs.
+		{"let x = [1]\nfor v in x\n    collect\n        break\n", "expected-expression"},
+		{"let ys = collect\n    break\n", "expected-expression"},
+		{"let ys = [break for x in [1]]\n", "expected-expression"},
+		{"let ys = [continue for x in [1]]\n", "expected-expression"},
 	} {
 		got, err := runLoopControl(t, tc.src)
 		if err == nil {
 			t.Errorf("%q: no diagnostic; want %s", tc.src, tc.want)
 			continue
-		}
-		if tc.want == "" {
-			continue // any compile-time rejection satisfies this row
 		}
 		report, ok := Report(err)
 		if !ok || !strings.Contains(report, `"code":"`+tc.want+`"`) {
@@ -98,6 +116,30 @@ func TestLoopControlRejections(t *testing.T) {
 		if got != "" {
 			t.Errorf("%q: output %q with a diagnostic", tc.src, got)
 		}
+	}
+}
+
+func TestLawsRejectsLoopControl(t *testing.T) {
+	const entry = `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+`
+	for _, tc := range []struct{ name, body string }{
+		{"break", "word target(n: Int) -> Int\n    var x = n\n    for i in range(0, 3)\n        if i == x\n            break\n        x = x + i\n    x\n"},
+		{"continue", "word target(n: Int) -> Int\n    var x = n\n    for i in range(0, 3)\n        if i == x\n            continue\n        x = x + i\n    x\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", entry+tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+			if out != "" || err == nil || !strings.Contains(err.Error(), "laws:") || !strings.Contains(err.Error(), tc.name) {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+		})
 	}
 }
 

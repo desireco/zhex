@@ -39,3 +39,30 @@ for y in ys
 list.append(ys, 4)
 print(int.to-string(sum))
 print(int.to-string(list.length(ys)))
+
+## Map traversal guard releases after break so the map can be mutated after
+## the loop.
+let m2 = {"a": 1, "b": 2}
+var mc = 0
+for k, v in m2
+    if k == "a"
+        mc = mc + v
+        break
+let m3 = map.put(m2, "c", 3)
+print(int.to-string(mc))
+print(int.to-string(map.length(m3)))
+
+## Array traversal guard releases after break so the array can be written
+## after the loop.
+let grid = array.new([3], 0)
+grid[0] = 1
+grid[1] = 2
+grid[2] = 3
+var asum = 0
+for val in grid
+    if val == 2
+        break
+    asum = asum + val
+grid[0] = 9
+print(int.to-string(asum))
+print(int.to-string(grid[0]))
