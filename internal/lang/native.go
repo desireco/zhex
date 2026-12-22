@@ -823,9 +823,9 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 	case "expression":
 		e.emitExprStatement(s.expr, target)
 	case "break":
-		e.emitLoopControl("break")
+		e.emitLoopControl("break", s.pos)
 	case "continue":
-		e.emitLoopControl("continue")
+		e.emitLoopControl("continue", s.pos)
 	case "return":
 		e.fn.pre = &strings.Builder{}
 		v := e.expr(s.expr)
@@ -1299,7 +1299,10 @@ func (e *nativeEmitter) popLoopLabel() {
 // loopNeedsControl reports whether a loop body contains a break or continue
 // targeting that loop. It descends into branches, match arms, catch
 // handlers, flow steps, statement-value expressions, and nested loops'
-// header expressions, but not into nested loop bodies.
+// header expressions, but not into nested loop bodies. A statement-bearing
+// AST field added later must extend this scan, the continue-only twin in
+// wat.go (loopBodyContinues), and the checker's loopDepth together: a miss
+// here means an unlabeled loop, and emitLoopControl fences loudly.
 func loopNeedsControl(body []*statement) bool {
 	return statementsHaveLoopControl(body)
 }
@@ -1396,16 +1399,19 @@ func collectEntryHasLoopControl(entry *collectEntry) bool {
 // drop or the stream close) is emitted after the loop's closing brace, so a
 // break falls through to it exactly like a normal exit — no drain needed.
 // An early return inside the body still drains through emitCleanups.
-func (e *nativeEmitter) emitLoopControl(kw string) {
+func (e *nativeEmitter) emitLoopControl(kw string, pos position) {
 	label := ""
 	if n := len(e.loopLabels); n > 0 {
 		label = e.loopLabels[n-1]
 	}
-	if label != "" {
-		e.linef("%s %s", kw, label)
-		return
+	if label == "" {
+		// Unreachable: the checker rejects loop control outside a loop and
+		// loopNeedsControl labels every loop its scan finds control in, so
+		// an empty label means the scan missed a carrier — fail loudly
+		// instead of emitting a bare Go break that would bind to a switch.
+		nativeFence(pos, kw+" statement")
 	}
-	e.linef("%s", kw)
+	e.linef("%s %s", kw, label)
 }
 
 // emitFlow writes a threaded flow or a with block as straight-line calls.

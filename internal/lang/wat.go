@@ -1227,7 +1227,9 @@ func (e *watEmitter) loopControlStatement(s *statement) {
 // descends into branches, match arms, catch handlers, and statement-values,
 // but not into a nested loop's body (its continues target that loop); a
 // nested loop's header expressions are still scanned because they are
-// evaluated in this loop's scope.
+// evaluated in this loop's scope. Keep it in step with the native scan
+// (loopNeedsControl, which also watches break) and the checker's loopDepth;
+// a miss here fails loudly in loopControlStatement via watFence.
 func loopBodyContinues(body []*statement) bool {
 	for _, s := range body {
 		if statementContinues(s) {
