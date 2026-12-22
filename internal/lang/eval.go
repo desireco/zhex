@@ -19,6 +19,7 @@ type value struct {
 	fault    error
 	buffer   *bufferValue
 	file     *fileValue
+	lock     *lockValue
 	record   *recordValue
 	list     *listValue
 	array    *arrayValue
@@ -71,6 +72,14 @@ type fileValue struct {
 	path   string
 	handle *os.File
 	reader *bufio.Reader
+	closed bool
+}
+
+// lockValue keeps the handle so unlock can release it; closed makes unlock
+// idempotent (#340). Two names observe one lock.
+type lockValue struct {
+	path   string
+	handle *os.File
 	closed bool
 }
 

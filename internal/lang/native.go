@@ -280,6 +280,8 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		return "*zhexrt.Buffer"
 	case fileType:
 		return "*zhexrt.File"
+	case lockType:
+		return "*zhexrt.Lock"
 	case jsonType:
 		return "*zhexrt.Json"
 	case errorType:
@@ -3474,6 +3476,30 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "file.close":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileClose(%s)", args[0])
+	case "file.set-mode":
+		need(2)
+		return fmt.Sprintf("zhexrt.FileSetMode(%s, %s, %s)", pos, args[0], args[1])
+	case "file.write-private":
+		need(2)
+		return fmt.Sprintf("zhexrt.FileWritePrivate(%s, %s, %s)", pos, args[0], args[1])
+	case "file.make-folder-private":
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.FileMakeFolderPrivate(%s, %s, false)", pos, args[0])
+		}
+		return fmt.Sprintf("zhexrt.FileMakeFolderPrivate(%s, %s, %s)", pos, args[0], args[1])
+	case "file.lock":
+		need(1)
+		if len(args) == 1 {
+			return fmt.Sprintf("zhexrt.FileLock(%s, %s, false, false)", pos, args[0])
+		}
+		if len(args) == 2 {
+			return fmt.Sprintf("zhexrt.FileLock(%s, %s, %s, false)", pos, args[0], args[1])
+		}
+		return fmt.Sprintf("zhexrt.FileLock(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+	case "file.unlock":
+		need(1)
+		return fmt.Sprintf("zhexrt.LockUnlock(%s)", args[0])
 	case "file.write":
 		need(2)
 		if len(args) == 2 {

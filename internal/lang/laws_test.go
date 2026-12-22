@@ -524,4 +524,47 @@ word expects(b: Bytes, result: Int) -> Bool
 			}
 		})
 	}
+// TestExportLeanLawRejectsLock (#340): the Laws subset is checked words
+// over pure values, so a Lock parameter or a file.lock call is refused
+// with a position; a pure word beside it still exports.
+func TestExportLeanLawRejectsLock(t *testing.T) {
+	const entry = `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    n == result
+
+word good(n: Int) -> Int
+    n + 1
+
+word holds(l: Lock) -> Int
+    1
+
+word grabs(n: Int) -> Int
+    let l = file.lock("x.lock") try
+    file.unlock(l)
+    n
+`
+	p, err := Compile("law.zhex", entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, want string }{
+		{"file.lock call", "law.zhex:14:33: laws: expression type Lock"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := p.ExportLeanLaw(Law{Word: "grabs", Requires: "requires", Expects: "expects"})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	if _, err := p.ExportLeanLaw(Law{Word: "holds", Requires: "requires", Expects: "expects"}); err == nil || !strings.Contains(err.Error(), "Lock") {
+		t.Fatalf("a Lock-typed parameter exported: %v", err)
+	}
+	// The unrelated pure word still exports.
+	good, err := p.ExportLeanLaw(Law{Word: "good", Requires: "requires", Expects: "expects"})
+	if err != nil || !strings.Contains(good, "def «word:good»") {
+		t.Fatalf("good export = %q, error = %v", good, err)
+	}
 }

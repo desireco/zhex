@@ -825,6 +825,11 @@ func (e *watEmitter) watValueType(t valueType) string {
 		return "(ref " + watTypeBuffer + ")"
 	case fileType:
 		return "(ref " + watTypeFile + ")"
+	case lockType:
+		// Never constructed in this build: file.lock fences before any Lock
+		// value exists, so the Lock repr shares the File ref struct type and
+		// a source that merely annotates Lock still validates.
+		return "(ref " + watTypeFile + ")"
 	case errorType:
 		// Errors are the caught Result payload, an opaque eq reference in
 		// this build (DESIGN-M2 §2d); nothing compiles can read one yet.
@@ -922,6 +927,8 @@ func (e *watEmitter) refTarget(t valueType) string {
 		return "(ref " + watTypeBuffer + ")"
 	case fileType:
 		return "(ref " + watTypeFile + ")"
+	case lockType:
+		return "(ref " + watTypeFile + ")" // Lock shares the File ref repr; never constructed (see watValueType)
 	}
 	if isResult(t) {
 		return "(ref " + watTypeResult + ")"
@@ -3169,6 +3176,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 		}
 		e.pushBuiltinDefaults(x)
 		e.line("call " + watFileMove)
+	case "file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock":
+		// Deliberate browser/WASI fence (#340): permission bits and advisory
+		// locking ship on the interpreter and native targets only — no
+		// fs_chmod/fs_lock host imports are added to this build.
+		watFence(x.pos, x.text)
 	case "bytes.empty":
 		e.line("call " + watBytesEmpty)
 	case "bytes.from-list":

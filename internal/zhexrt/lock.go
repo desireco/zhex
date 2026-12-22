@@ -105,3 +105,13 @@ func lockReason(cause error) string {
 	}
 	return osFailureReason(cause)
 }
+
+// TryLock is one non-blocking lock attempt over the interpreter's own
+// seam; ok is false on contention.
+func TryLock(f *os.File, shared bool) (ok bool, err error) { return tryLock(f, shared) }
+
+// IsLockBusy reports whether a lock attempt failed on contention.
+func IsLockBusy(cause error) bool { return isLockBusy(cause) }
+
+// UnlockHandle releases the advisory lock on the handle.
+func UnlockHandle(f *os.File) error { return unlockHandle(f) }

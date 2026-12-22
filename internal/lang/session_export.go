@@ -229,7 +229,7 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 			chunks = append(chunks, exportBytesChunk(v.data[off:end]))
 		}
 		return "bytes.concat([" + strings.Join(chunks, ", ") + "]) try", true
-	case unitType, errorType, fileType, bufferType:
+	case unitType, errorType, fileType, bufferType, lockType:
 		return "", false
 	case dateType:
 		return `date.parse("` + v.moment.Format("2006-01-02") + `") try`, true

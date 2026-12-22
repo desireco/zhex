@@ -201,7 +201,7 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 		return valueType("Result<" + string(normalized) + ", " + resultFamily(typ) + ">"), true
 	}
 	switch typ {
-	case intType, boolType, stringType, bytesType, unitType, bufferType, fileType, errorType, dateType, timeType, durationType, instantType, timezoneType, zonedType:
+	case intType, boolType, stringType, bytesType, unitType, bufferType, fileType, lockType, errorType, dateType, timeType, durationType, instantType, timezoneType, zonedType:
 		return typ, true
 	}
 	if record := c.types.visible[string(typ)]; record != nil && record.typeParam == "" {
