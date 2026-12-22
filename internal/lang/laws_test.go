@@ -540,6 +540,12 @@ word good(n: Int) -> Int
 word holds(l: Lock) -> Int
     1
 
+word lockRequires(l: Lock) -> Bool
+    true
+
+word lockExpects(l: Lock, result: Int) -> Bool
+    true
+
 word grabs(n: Int) -> Int
     let l = file.lock("x.lock") try
     file.unlock(l)
@@ -550,7 +556,7 @@ word grabs(n: Int) -> Int
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, want string }{
-		{"file.lock call", "law.zhex:14:33: laws: expression type Lock"},
+		{"file.lock call", "law.zhex:20:33: laws: expression type Lock"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := p.ExportLeanLaw(Law{Word: "grabs", Requires: "requires", Expects: "expects"})
@@ -559,7 +565,7 @@ word grabs(n: Int) -> Int
 			}
 		})
 	}
-	if _, err := p.ExportLeanLaw(Law{Word: "holds", Requires: "requires", Expects: "expects"}); err == nil || !strings.Contains(err.Error(), "Lock") {
+	if _, err := p.ExportLeanLaw(Law{Word: "holds", Requires: "lockRequires", Expects: "lockExpects"}); err == nil || !strings.Contains(err.Error(), "law.zhex:10:12: laws: parameter type Lock in holds") {
 		t.Fatalf("a Lock-typed parameter exported: %v", err)
 	}
 	// The unrelated pure word still exports.
