@@ -208,6 +208,8 @@ const (
 	stringFileResultType      valueType = "Result<String, Error>"
 	unitFileResultType        valueType = "Result<Unit, Error>"
 	fileResultType            valueType = "Result<File, Error>"
+	lockType                  valueType = "Lock"
+	lockFileResultType        valueType = "Result<Lock, Error>"
 	boolFileResultType        valueType = "Result<Bool, Error>"
 	intFileResultType         valueType = "Result<Int, Error>"
 	stringListFileResultType  valueType = "Result<List<String>, Error>"

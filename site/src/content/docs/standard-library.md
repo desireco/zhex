@@ -5,7 +5,7 @@ section: Standard library
 order: 69
 ---
 
-Zhex ships a small host library for text, `Bytes`, encodings, hashing, secure randomness, typed collections, JSON, files, buffers, console input/output, terminal control, assertions (`check.*`), errors, and temporal values (including the millisecond constructor `duration.from-milliseconds` and the interruptible `duration.sleep`). The <a href="https://github.com/desireco/zhex/blob/main/docs/standard-library-plan.md" target="_blank" rel="noopener">complete current inventory and research</a> lists all 203 registered host names and their test/reference evidence. Constructors, operators, bracket access, `collect` construction blocks, comprehension syntax, and REPL commands are separate facilities and do not add host names.
+Zhex ships a small host library for text, `Bytes`, encodings, hashing, secure randomness, typed collections, JSON, files, buffers, console input/output, terminal control, assertions (`check.*`), errors, and temporal values (including the millisecond constructor `duration.from-milliseconds` and the interruptible `duration.sleep`). The <a href="https://github.com/desireco/zhex/blob/main/docs/standard-library-plan.md" target="_blank" rel="noopener">complete current inventory and research</a> lists all 208 registered host names and their test/reference evidence. Constructors, operators, bracket access, `collect` construction blocks, comprehension syntax, and REPL commands are separate facilities and do not add host names.
 
 A dot identifies an operation's owner or domain: `text.trim`, `list.length`, `file.read`. Compound names use hyphens. Flows pass their value as the first argument. Conversions are explicit, as in `int.to-string`.
 

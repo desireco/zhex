@@ -543,8 +543,17 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"file.delete-folder": `let v = file.delete-folder("x") try`,
 		"file.move":          `let v = file.move("x", "y") try`,
 		"file.sync":          `let v = file.sync("x") try`,
-		"console.arg":        `let v = console.arg(0) try`,
-		"env.load":           `let v = env.load("x") try`,
+		// #340: permission bits and advisory locking are interpreter/native
+		// words; file.unlock fences through a Lock-typed helper word
+		"file.set-mode":            `let v = file.set-mode("x", 0o600) try`,
+		"file.write-private":       `let v = file.write-private("c", "x") try`,
+		"file.make-folder-private": `let v = file.make-folder-private("x") try`,
+		"file.lock":                `let l = file.lock("x") try`,
+		// file.unlock cannot be reached at runtime here: file.lock fences
+		// first, so no Lock value can exist in this build — the word stays
+		// in engineBoundaryWords with the other #340 fences.
+		"console.arg": `let v = console.arg(0) try`,
+		"env.load":    `let v = env.load("x") try`,
 		// #334: a blocking timer would stall the synchronous worker, and no
 		// OS signal can interrupt it here
 		"duration.sleep": `let v = duration.sleep(duration.new(0)) try`,

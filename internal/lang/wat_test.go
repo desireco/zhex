@@ -657,6 +657,22 @@ print(list.length(array.shape(grid)))
 let grid = (array.new([2, 2], 0)) try
 print(1)
 `, "checked array.new is not available in this build"},
+		// #340: the permission/locking words fence by name on both skins;
+		// partials too, and a Lock annotation alone still validates (the
+		// Lock repr shares the File ref type and is never constructed)
+		{"file-set-mode", `file.set-mode("x", 0o600) try`, "file.set-mode is not available in this build"},
+		{"file-write-private", `file.write-private("c", "x") try`, "file.write-private is not available in this build"},
+		{"file-make-folder-private", `file.make-folder-private("x") try`, "file.make-folder-private is not available in this build"},
+		{"file-lock", `let l = file.lock("x") try`, "file.lock is not available in this build"},
+		{"file-lock-partial", `let grab = file.lock _`, "file.lock is not available in this build"},
+		{"file-unlock", `word release(l: Lock) -> Unit
+    file.unlock(l)
+`, "file.unlock is not available in this build"},
+	}
+	// A Lock annotation alone validates: the Lock repr shares the File ref
+	// type and is never constructed (#340).
+	if _, err := CompileWat("repl", "word peek(l: Lock) -> Unit\n    let n = 1\n", nil, WatSkinBrowser); err != nil {
+		t.Fatalf("Lock annotation did not validate: %v", err)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

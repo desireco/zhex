@@ -72,7 +72,7 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 			return []string{"Error"}
 		case "text.to-int":
 			return []string{"Error"}
-		case "file.read", "file.open", "file.read-line", "file.write", "file.write-bytes", "file.list", "file.exists", "file.size", "file.free-space", "file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync":
+		case "file.read", "file.open", "file.read-line", "file.write", "file.write-bytes", "file.list", "file.exists", "file.size", "file.free-space", "file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync", "file.set-mode", "file.write-private", "file.make-folder-private", "file.lock":
 			return []string{"Error"}
 		case "buffer.line", "buffer.set-line", "buffer.to-text":
 			return []string{"Error"}

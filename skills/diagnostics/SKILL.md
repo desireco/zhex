@@ -142,7 +142,7 @@ Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
 
 A blocking host operation was interrupted by SIGINT or SIGTERM.
 
-Fix: The `operation` names the interrupted word — `read-line` and `duration.sleep` — and the message names it too: `read-line was cancelled`, `duration.sleep was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when `duration.sleep` is called fails it at once, even for a zero or negative duration. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error (`duration.sleep` is fenced there). Local `file.*` reads and writes are not interruptible in v1.
+Fix: The `operation` names the interrupted word — `read-line`, `duration.sleep`, and a blocking `file.lock` — and the message names it too: `read-line was cancelled`, `duration.sleep was cancelled`, `file.lock was cancelled`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when `duration.sleep` is called fails it at once, even for a zero or negative duration. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. Compiled browser and WASI builds have no OS signal handling and never raise this error (`duration.sleep` is fenced there). Local `file.*` reads and writes are not interruptible in v1.
 
 Learn: https://desireco.github.io/zhex/errors.html#cancelled
 
@@ -470,13 +470,29 @@ Fix: The message names the folder and the operating system's reason; the failure
 
 Learn: https://desireco.github.io/zhex/errors.html#file-list
 
+## file-lock
+
+`file.lock` could not take the advisory lock: the lock file could not be opened or created (missing parent, permission — reasons `not-found`/`permission-denied`/`other`), the path is a symbolic link (`reason` `other` — lock files are never followed through symlinks), or another holder already owns the lock and `blocking` is false (`reason` `busy`).
+
+Fix: Locks are advisory and per open file description: locking the same path twice from the same process contends exactly like two processes. The failure lives inside the `Result` and surfaces through `try`.
+
+Learn: https://desireco.github.io/zhex/errors.html#file-lock
+
 ## file-make-folder
 
 `file.make-folder` could not create the folder: a parent is missing (pass `parents: true` to create ancestors), or the target already exists (the default one-level form refuses it; `parents: true` tolerates an existing folder), or the process may not write the parent.
 
-Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`. For a race-free `0o700` folder, use `file.make-folder-private`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-make-folder
+
+## file-mode
+
+`file.set-mode` or `file.make-folder-private` could not apply the permission bits.
+
+Fix: For `file.set-mode`: the mode is outside `0 .. 0o777` (`reason` `invalid-argument`, rejected before the operating system is asked — setuid/setgid/sticky are out of scope), or the chmod failed (`reason` `not-found`/`permission-denied`/`other`). For `file.make-folder-private`: a parent is missing while `parents` is false (`not-found`), the leaf already exists and is not a folder, or already exists while `parents` is false (`other`), or the process may not create or tighten the folder (`permission-denied`). The message names the path and the reason; the failure lives inside the `Result` and surfaces through `try`.
+
+Learn: https://desireco.github.io/zhex/errors.html#file-mode
 
 ## file-move
 
@@ -528,9 +544,9 @@ Learn: https://desireco.github.io/zhex/errors.html#file-utf8
 
 ## file-write
 
-`file.write` or `file.write-bytes` could not open, write, or close the path; the message names the path, the failing phase, and the operating system's reason.
+`file.write`, `file.write-bytes`, or `file.write-private` could not open, write, or close the path; the message names the path, the failing phase, and the operating system's reason.
 
-Fix: The failure lives inside the `Result` and surfaces through `try`; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` writes an immutable `Bytes` value directly, so it has no per-call byte-range check.
+Fix: The failure lives inside the `Result` and surfaces through `try`; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` writes an immutable `Bytes` value directly, so it has no per-call byte-range check. `file.write-private` creates at `0o600` and chmods `0o600`, so the file never exists with group or other bits regardless of umask.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-write
 

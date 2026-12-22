@@ -971,6 +971,17 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return movePath(x.pos, args[0].text, args[1].text, args[2].boolean), nil
 	case "file.sync":
 		return syncPath(x.pos, args[0].text), nil
+	case "file.set-mode":
+		return setMode(x.pos, args[0].text, args[1].number), nil
+	case "file.write-private":
+		return writePrivate(x.pos, args[0].text, args[1].text), nil
+	case "file.make-folder-private":
+		return makeFolderPrivate(x.pos, args[0].text, args[1].boolean), nil
+	case "file.lock":
+		return lockFile(x.pos, args[0].text, args[1].boolean, args[2].boolean, r.cancel), nil
+	case "file.unlock":
+		unlockLock(args[0].lock)
+		return value{}, nil
 	case "console.fail":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
 		return value{}, &ExitError{Status: 1}
@@ -1058,6 +1069,8 @@ func formatValue(v value, typ valueType) string {
 		return fmt.Sprintf("buffer(%d bytes)", len(zhexrt.BufferData(&v.buffer.Buffer)))
 	case fileType:
 		return fmt.Sprintf("file(%q)", v.file.path)
+	case lockType:
+		return fmt.Sprintf("lock(%q)", v.lock.path)
 	case dateType:
 		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:

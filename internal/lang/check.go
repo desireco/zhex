@@ -84,6 +84,7 @@ var hostWords = []string{
 	"file.read", "file.open", "file.read-line", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
+	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
 	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
 	"env.get", "env.load",
@@ -97,18 +98,20 @@ var hostWords = []string{
 // partial invocations follow one rule.
 // shortcut: constant defaults only, upgrade when a built-in needs computed defaults
 var builtinTrailingDefaults = map[string]builtinDefault{
-	"file.write":         {arity: 3, values: []value{{boolean: false}}},
-	"file.make-folder":   {arity: 2, values: []value{{boolean: false}}},
-	"file.delete-folder": {arity: 2, values: []value{{boolean: false}}},
-	"file.move":          {arity: 3, values: []value{{boolean: false}}},
-	"env.load":           {arity: 1, values: []value{{text: ".env"}}},
-	"text.pad-left":      {arity: 3, values: []value{{text: " "}}},
-	"text.pad-right":     {arity: 3, values: []value{{text: " "}}},
-	"check.equal":        {arity: 3, values: []value{{text: ""}}},
-	"check.not-equal":    {arity: 3, values: []value{{text: ""}}},
-	"check.true":         {arity: 2, values: []value{{text: ""}}},
-	"check.false":        {arity: 2, values: []value{{text: ""}}},
-	"terminal.read-key":  {arity: 1, values: []value{{number: zhexrt.I64(0)}}},
+	"file.write":               {arity: 3, values: []value{{boolean: false}}},
+	"file.make-folder":         {arity: 2, values: []value{{boolean: false}}},
+	"file.delete-folder":       {arity: 2, values: []value{{boolean: false}}},
+	"file.move":                {arity: 3, values: []value{{boolean: false}}},
+	"file.make-folder-private": {arity: 2, values: []value{{boolean: false}}},
+	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}},
+	"env.load":                 {arity: 1, values: []value{{text: ".env"}}},
+	"text.pad-left":            {arity: 3, values: []value{{text: " "}}},
+	"text.pad-right":           {arity: 3, values: []value{{text: " "}}},
+	"check.equal":              {arity: 3, values: []value{{text: ""}}},
+	"check.not-equal":          {arity: 3, values: []value{{text: ""}}},
+	"check.true":               {arity: 2, values: []value{{text: ""}}},
+	"check.false":              {arity: 2, values: []value{{text: ""}}},
+	"terminal.read-key":        {arity: 1, values: []value{{number: zhexrt.I64(0)}}},
 }
 
 type builtinDefault struct {
@@ -3251,6 +3254,21 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "file.sync":
 			params = []valueType{stringType}
 			result = unitFileResultType
+		case "file.set-mode":
+			params = []valueType{stringType, intType}
+			result = unitFileResultType
+		case "file.write-private":
+			params = []valueType{stringType, stringType}
+			result = unitFileResultType
+		case "file.make-folder-private":
+			params = []valueType{stringType, boolType}
+			result = unitFileResultType
+		case "file.lock":
+			params = []valueType{stringType, boolType, boolType}
+			result = lockFileResultType
+		case "file.unlock":
+			params = []valueType{lockType}
+			result = unitType
 		case "console.exit":
 			params = []valueType{intType}
 			result = neverType

@@ -271,6 +271,9 @@ amendment: `print` of a Duration stays FENCED — the language checker rejects i
 the interpreter wins; it was wrongly listed as unfenced.) **Still fenced** (code `not-available-in-build`, M2's milestone-neutral hint):
 `file.free-space`; `xml.decode`; `date.* time.* instant.* timezone.* zoned.*` (D3); `console.arg
 args-count exit fail` (M4); all `error.*` (caught err values stay opaque `$zhex_err` refs);
+`file.set-mode file.write-private file.make-folder-private file.lock file.unlock` (#340 —
+deliberate permission/locking fence; no fs_chmod/fs_lock host imports, and the Lock repr shares
+the File ref type so a Lock annotation still validates);
 checked forms (`try`/`catch` on `list.append`, `array.new`, `array.resize`, `file.exists`);
 word/record defaults, generic choices, re-partial application, function-valued flow steps;
 `print` beyond Int/Bool/String/Unit/Duration. New fail codes (runner prints staged messages for

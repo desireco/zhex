@@ -122,6 +122,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 	if err := os.WriteFile(eofPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	lockPath := filepath.Join(t.TempDir(), "raise.lock")
 	for _, tc := range []struct {
 		code, source, input string
 		args                []string
@@ -198,6 +199,9 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"file-utf8", "let t = file.read(\"" + utf8Path + "\") try\n", "", nil, nil},
 		{"file-read", "let f = file.open(\"" + eofPath + "\") try\nlet l = file.read-line(f) try\n", "", nil, nil},
 		{"file-write", "file.write(\"x\", \"/nonexistent-zhex-dir-58/x.txt\") try\n", "", nil, nil},
+		{"file-mode", "file.set-mode(\"x\", 0o1000) try\n", "", nil, nil},
+		{"file-mode", "file.set-mode(\"/nonexistent-zhex-58\", 0o600) try\n", "", nil, nil},
+		{"file-lock", "let first = file.lock(\"" + lockPath + "\") try\nfile.lock(\"" + lockPath + "\") try\n", "", nil, nil},
 		{code: "use-location", source: "word f() -> Unit\n    use math\n    print(1)\n"},
 		{code: "use-missing", source: "use math\nprint(1)\n"},
 		{code: "use-reserved", source: "use text\n"},
