@@ -22,7 +22,7 @@ This prints `12`. The body infers the success type `Int`; `text.to-int try` can 
 
 The supported built-in error families are `Error`, `Error`, `Error`, `Error`, and the common `Error` family. User-defined error types are not part of the language. Input and parsing built-ins keep their explicit `Result<T, E>` signatures; selected collection operations offer checked forms.
 
-The built-ins that return results include `read-line`, `text.to-int`, `console.arg`, file operations, the buffer operations `buffer.line`, `buffer.set-line`, and the strict `buffer.to-text`, `error.cause`, and checked list/array operations. See [console](console.html), [files](files.html), [buffers](buffers.html), and [lists and arrays](collections.html) for their success types and failure cases.
+The built-ins that return results include `read-line`, `text.to-int`, `console.arg`, file operations, the buffer operations `buffer.line`, `buffer.set-line`, and the strict `buffer.to-text`, `net.fetch`, `error.cause`, and checked list/array operations. See [console](console.html), [files](files.html), [buffers](buffers.html), [network](net.html), and [lists and arrays](collections.html) for their success types and failure cases.
 
 ## Propagate with `try`
 
@@ -144,6 +144,7 @@ These built-in operations return a `Result` directly:
 | `read-line(prompt)` | `Result<String, Error>` | End of input (reason detail `end-of-file`), invalid UTF-8, or input error (`read-failed`). |
 | `text.to-int(text)` | `Result<Int, Error>` | Input is not a signed 128-bit decimal integer. |
 | `console.arg(i)` | `Result<String, Error>` | Argument index is outside the supplied arguments. |
+| `net.fetch(method, url, headers, body, timeout-ms = 300_000)` | `Result<NetResponse, Error>` | Transport or validation failure under the `net-request` code (reasons `invalid-url`, `invalid-argument`, `invalid-header`, `dns`, `connect`, `tls`, `timeout`, `refused`, `other`) or the `cancelled` error; every HTTP status is `Ok(NetResponse)`. See [network](net.html). |
 | `file.read(path)` | `Result<String, Error>` | File cannot be opened or is invalid UTF-8. |
 | `file.read-bytes(path, max-bytes = 67_108_864)` | `Result<Bytes, Error>` | File cannot be opened, a `max-bytes` outside `0..67_108_864` or a file over the bound (`file-read` reasons `invalid-argument`/`too-large`), or the read fails (`read-failed`); never invalid UTF-8. |
 | `file.read-lossy(path)` | `Result<String, Error>` | File cannot be opened or the read fails; never invalid UTF-8 — invalid sequences become U+FFFD. |

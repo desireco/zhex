@@ -43,7 +43,7 @@ check.equal(empty, [])
 check.equal([], empty)
 ```
 
-Non-comparable types (`Unit`, functions, `File`, `Buffer`, `Error`, and `Result` values, or collections/records containing them) are rejected at check time.
+Non-comparable types (`Unit`, functions, `File`, `Buffer`, `NetResponse`, `NetStream`, `Error`, and `Result` values, or collections/records containing them) are rejected at check time.
 
 ## Running unit tests with `zhex test`
 

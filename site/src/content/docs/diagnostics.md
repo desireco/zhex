@@ -50,7 +50,7 @@ The event vocabulary is:
 | `flow-step` | Word name, the value passed to it, source file and line, and `t`. |
 | `word-return` | Word or built-in name, returned value, source file and line, and `t`. |
 
-Values use the checked type for rendering: integers as digits, booleans as `true` or `false`, strings verbatim, Unit as an empty string, buffers as `buffer(n bytes)` (the byte-backed accumulator's length, which never needs a UTF-8 decode), and files as `file("path")`. Module word names are qualified. REPL traces use `"file":"repl"`.
+Values use the checked type for rendering: integers as digits, booleans as `true` or `false`, strings verbatim, Unit as an empty string, buffers as `buffer(n bytes)` (the byte-backed accumulator's length, which never needs a UTF-8 decode), files as `file("path")`, net responses as `net-response(<status>)` (the cached status only — never the URL, headers, or body), and net streams as `net-stream(open)` or `net-stream(closed)`. Module word names are qualified. REPL traces use `"file":"repl"`.
 
 Tracing can be combined with `--report=json`: step events go to standard error before the final report. A trace write failure does not fail a run. Without `--trace`, normal program output is unchanged.
 
