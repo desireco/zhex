@@ -125,6 +125,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let space = parse(buffer.to-text(input))
+    let space = parse(buffer.to-text(input) try)
     print(part-one(space))
     print(part-two(space))

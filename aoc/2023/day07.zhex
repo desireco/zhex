@@ -122,6 +122,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let hands = parse(buffer.to-text(input)) try
+    let hands = parse(buffer.to-text(input) try) try
     print(part-one(hands))
     print(part-two(hands))

@@ -4,7 +4,7 @@ package lang
 // drained LIFO at word exit. The frame is allocated lazily on the first
 // executed defer; $zhex_defer_run treats a null frame as nothing to drain.
 // The thunk type, the frame type, the push helper (amortized doubling, floor
-// 4, mirroring $zhex_buffer_push), and the run helper (pop, clear the slot so
+// 4, mirroring $zhex_refvec_push), and the run helper (pop, clear the slot so
 // the closure releases, call_ref the thunk through the closure's $fn) are
 // fixed per module and emitted ahead of every program. The emitter references
 // them by these pinned spellings; emitted after the M4 prelude so

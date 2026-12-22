@@ -90,6 +90,6 @@ word main()
                 error.message(problem)
         if not done
             buffer.add-line(input, line)
-    let patterns = parse(buffer.to-text(input))
+    let patterns = parse(buffer.to-text(input) try)
     print(part-one(patterns))
     print(part-two(patterns))

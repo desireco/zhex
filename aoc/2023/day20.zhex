@@ -217,6 +217,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let net = parse(buffer.to-text(input))
+    let net = parse(buffer.to-text(input) try)
     print(part-one(net))
     print(part-two(net))

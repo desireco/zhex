@@ -82,6 +82,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let matches = parse(buffer.to-text(input)) try
+    let matches = parse(buffer.to-text(input) try) try
     print(part-one(matches))
     print(part-two(matches))

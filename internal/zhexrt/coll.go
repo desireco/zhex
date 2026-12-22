@@ -871,35 +871,3 @@ func ArrayShape[T any](a *Array[T]) *List[Int] {
 	}
 	return &List[Int]{Items: items}
 }
-
-// ---------------------------------------------------------------- buffer
-
-// Buffer is Zhex Buffer: lines behind a pointer, so names alias one
-// buffer.
-type Buffer struct{ Lines []string }
-
-func BufferNew() *Buffer { return &Buffer{} }
-
-func BufferAddLine(b *Buffer, line string) *Buffer {
-	b.Lines = append(b.Lines, line)
-	return b
-}
-
-func BufferLineCount(b *Buffer) Int { return I64(int64(len(b.Lines))) }
-
-func BufferLine(pos Pos, b *Buffer, index Int) Result[string] {
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(b.Lines)) {
-		return collectionFailure[string](pos, "buffer-range", "buffer.line", "buffer index "+Str(index)+" is outside 0.."+strconv.Itoa(len(b.Lines)-1), map[string]string{"index": Str(index), "line-count": strconv.Itoa(len(b.Lines))})
-	}
-	return Ok(b.Lines[index.AsInt64()])
-}
-
-func BufferSetLine(pos Pos, b *Buffer, index Int, line string) Result[*Buffer] {
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(b.Lines)) {
-		return collectionFailure[*Buffer](pos, "buffer-range", "buffer.set-line", "buffer index "+Str(index)+" is outside 0.."+strconv.Itoa(len(b.Lines)-1), map[string]string{"index": Str(index), "line-count": strconv.Itoa(len(b.Lines))})
-	}
-	b.Lines[index.AsInt64()] = line
-	return Ok(b)
-}
-
-func BufferToText(b *Buffer) string { return strings.Join(b.Lines, "\n") }

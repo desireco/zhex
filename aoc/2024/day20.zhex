@@ -155,7 +155,7 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let track = parse(buffer.to-text(input))
+    let track = parse(buffer.to-text(input) try)
     var save-one = 100
     var save-two = 100
     if list.length(track.path) < 200

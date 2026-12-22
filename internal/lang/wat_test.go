@@ -2017,23 +2017,39 @@ let ok-loaded = env.load() try
 
 // --------------------------------------------------------------- buffer.*
 
+// TestWatBufferWordsEmitHelpers pins the M8 emission for all twelve
+// buffer.* words: each maps to its byte-backed helper, the type is M8's
+// $zhex_buffer, and to-text now flows through a Result like buffer.line.
 func TestWatBufferWordsEmitHelpers(t *testing.T) {
 	wat := watOf(t, `
 let b = buffer.new()
 buffer.add-line(b, "one")
 buffer.add-line(b, "two")
+buffer.append(b, "!")
+buffer.append-bytes(b, bytes.from-utf8("?"))
+print(buffer.byte-length(b))
 print(buffer.line-count(b))
 print(buffer.line(b, 0) try)
 buffer.set-line(b, 0, "1") try
-print(buffer.to-text(b))
+print(buffer.to-text(b) try)
+print(buffer.to-bytes(b))
+print(buffer.to-text-lossy(b))
+buffer.clear(b)
 `)
 	for _, want := range []string{
+		"(type " + watTypeBuffer + " (struct",
 		"call " + watBufferNew,
 		"call " + watBufferAddLine,
+		"call " + watBufferAppend,
+		"call " + watBufferAppendBytes,
+		"call " + watBufferByteLength,
 		"call " + watBufferLineCount,
 		"call " + watBufferLine,
 		"call " + watBufferSetLine,
 		"call " + watBufferToText,
+		"call " + watBufferToBytes,
+		"call " + watBufferToTextLossy,
+		"call " + watBufferClear,
 		"(local $l1_b (ref null " + watTypeBuffer + "))",
 	} {
 		if !strings.Contains(wat, want) {
@@ -2043,6 +2059,159 @@ print(buffer.to-text(b))
 	program := wat[strings.Index(wat, ";; program types"):]
 	if got := strings.Count(program, "call "+watBufferAddLine); got != 2 {
 		t.Errorf("add-line calls = %d, want 2", got)
+	}
+	// to-text yields a Result: the print unwraps it through try's tag check
+	// right after the call, exactly like buffer.line's try.
+	if !regexp.MustCompile(`call ` + regexp.QuoteMeta(watBufferToText) + `\n\s*(?:local\.(?:set|get) \$\S+\n\s*)*struct\.get ` + regexp.QuoteMeta(watTypeResult) + ` \$tag`).MatchString(program) {
+		t.Errorf("to-text must flow through the Result unwrap:\n%s", program)
+	}
+}
+
+// TestWatBufferPartials pins that the buffer.* words with arguments are
+// thunkable partial targets and that the thunks run under Node.
+func TestWatBufferPartials(t *testing.T) {
+	source := `
+let b = buffer.new()
+let add = buffer.append(b, _)
+add("a")
+let push = buffer.append-bytes(b, _)
+push(bytes.from-list([10]) try)
+let join = buffer.add-line b, _
+join("c")
+let size = buffer.byte-length _
+print(size(b))
+let snap = buffer.to-bytes _
+print(snap(b))
+let lossy = buffer.to-text-lossy _
+print(lossy(b))
+let strict = buffer.to-text _
+print(strict(b) try)
+let view = buffer.line(b, _)
+print(view(1) try)
+let replace = buffer.set-line(b, _, _)
+print(buffer.byte-length(replace(1, "C") try))
+let wipe = buffer.clear(_)
+print(buffer.byte-length(wipe(b)))
+let grow = buffer.append _, "x"
+print(buffer.to-text(grow(buffer.new())) try)
+let count = buffer.line-count _
+print(count(b))
+`
+	var interpreted bytes.Buffer
+	if err := Run("partials.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatal(err)
+	}
+	wat := watOf(t, source)
+	for _, want := range []string{
+		"call " + watBufferAppend, "call " + watBufferAppendBytes, "call " + watBufferAddLine,
+		"call " + watBufferByteLength, "call " + watBufferToBytes, "call " + watBufferToTextLossy,
+		"call " + watBufferToText, "call " + watBufferLine, "call " + watBufferSetLine,
+		"call " + watBufferClear, "call " + watBufferLineCount,
+	} {
+		if strings.Count(wat, want) < 1 {
+			t.Errorf("%s must be emitted for its partial; found %d calls", want, strings.Count(wat, want))
+		}
+	}
+	if got := assembleAndRun(t, wat); got != interpreted.String() {
+		t.Fatalf("wasm stdout = %q, want interpreter's %q", got, interpreted.String())
+	}
+}
+
+// TestWatBufferToTextTry runs to-text as a Result through flow steps, a
+// with block, and an inferred word, matching the interpreter under Node.
+func TestWatBufferToTextTry(t *testing.T) {
+	source := `
+word render(b: Buffer)
+    buffer.to-text(b) try
+let b = buffer.new()
+buffer.add-line(b, "one")
+buffer.append(b, "two")
+let upper = flow b
+    buffer.add-line("three")
+    buffer.to-text try
+    text.upper
+print(upper)
+let same = flow b
+with buffer
+    add-line("four")
+    to-text try
+print(same)
+print(render(b) try)
+let binary = buffer.new()
+buffer.append-bytes(binary, bytes.from-list([255, 65]) try)
+print(buffer.to-text(binary) catch "binary")
+print(buffer.to-text-lossy(binary) == "\uFFFDA")
+let outcome = buffer.to-text(binary) catch "no text"
+print(outcome)
+`
+	var interpreted bytes.Buffer
+	if err := Run("to-text.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatal(err)
+	}
+	want := interpreted.String()
+	if want != "ONETWO\nTHREE\nonetwo\nthree\nfour\nonetwo\nthree\nfour\nbinary\ntrue\nno text\n" {
+		t.Fatalf("interpreter stdout = %q, want the pinned shape", want)
+	}
+	if got := assembleAndRun(t, watOf(t, source)); got != want {
+		t.Fatalf("wasm stdout = %q, want interpreter's %q", got, want)
+	}
+}
+
+// TestWatBufferVocabularyMatchesInterpreter runs the accumulator end to
+// end under Node — receivers, aliasing, snapshots, the line-view laws,
+// the strict and lossy extraction, and the caught buffer-range failure —
+// byte for byte against the interpreter.
+func TestWatBufferVocabularyMatchesInterpreter(t *testing.T) {
+	source := `
+let b = buffer.new()
+buffer.add-line(b, "")
+print(buffer.line-count(b))
+buffer.add-line(b, "x")
+buffer.append(b, "y")
+print(buffer.to-text(b) try)
+let alias = b
+buffer.clear(alias)
+buffer.append(alias, "a\n")
+print(buffer.line-count(b))
+buffer.add-line(b, "b")
+print(buffer.to-text(b) try)
+print(buffer.byte-length(b))
+let snap = buffer.to-bytes(b)
+buffer.append-bytes(b, bytes.from-list([0, 255, 65, 128, 10]) try)
+print(bytes.length(snap))
+print(buffer.byte-length(b))
+print(buffer.to-bytes(b))
+print(buffer.to-text-lossy(b) == "a\n\nb\u0000\uFFFDA\uFFFD\n")
+print(buffer.to-text(b) catch "binary")
+let none = buffer.new()
+let binary-failure = buffer.set-line(b, 9, "x") catch problem
+    print(error.message(problem))
+    print("[" + error.detail(problem, "index") + "]")
+    none
+print(buffer.byte-length(binary-failure))
+buffer.clear(b)
+buffer.append(b, "alpha\nbeta\ngamma")
+let marked = buffer.set-line(b, 9, "x") catch problem
+    print(error.message(problem))
+    print(error.detail(problem, "index"))
+    print(error.detail(problem, "line-count"))
+    none
+print(buffer.byte-length(marked))
+buffer.set-line(b, 1, "BETA") try
+print(buffer.line(b, 1) try)
+print(buffer.line(b, 9) catch "range")
+print(buffer.to-text(b) try)
+`
+	var interpreted bytes.Buffer
+	if err := Run("vocab.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatal(err)
+	}
+	want := interpreted.String()
+	if want != "1\n\nxy\n2\na\n\nb\n4\n4\n9\nbytes(9)\ntrue\nbinary\nbuffer content is not valid UTF-8\n[]\n0\nbuffer index 9 is outside 0..2\n9\n3\n0\nBETA\nrange\nalpha\nBETA\ngamma\n" {
+		t.Fatalf("interpreter stdout = %q, want the pinned shape", want)
+	}
+	if got := assembleAndRun(t, watOf(t, source)); got != want {
+		t.Fatalf("wasm stdout = %q, want interpreter's %q", got, want)
 	}
 }
 

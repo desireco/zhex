@@ -82,6 +82,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let stones = parse(buffer.to-text(input)) try
+    let stones = parse(buffer.to-text(input) try) try
     print(part-one(stones))
     print(part-two(stones))

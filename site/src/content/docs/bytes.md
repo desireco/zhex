@@ -91,6 +91,6 @@ Pinned vectors, identical in every target:
 | `F0 9F 92` | one U+FFFD |
 | valid `café`, `€`, `𝄞` | unchanged; strict and lossy agree |
 
-## Files and future buffers
+## Files and buffers
 
-`file.write-bytes(path, data: Bytes) -> Result<Unit, Error>` writes a `Bytes` value directly — path first, always truncates, no append — sharing `file.write`'s parent-directory, mode, symlink, and phase rules. `Bytes` is immutable; a mutable byte-backed `Buffer` for incremental building is planned separately and reuses the same cap and UTF-8 helpers. See [files](files.html) and [buffers](buffers.html).
+`file.write-bytes(path, data: Bytes) -> Result<Unit, Error>` writes a `Bytes` value directly — path first, always truncates, no append — sharing `file.write`'s parent-directory, mode, symlink, and phase rules. `Bytes` is immutable; the mutable byte-backed `Buffer` for incremental building ships in [buffers](buffers.html) and reuses the same 64 MiB cap and UTF-8 helpers: `buffer.append-bytes` accumulates `Bytes` values, `buffer.to-bytes` snapshots a buffer as a `Bytes` value, and `buffer.to-text` / `buffer.to-text-lossy` are the strict and lossy counterparts of `bytes.to-utf8` / `bytes.to-utf8-lossy`. See [files](files.html).

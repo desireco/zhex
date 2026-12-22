@@ -277,7 +277,7 @@ func TestSessionSaveLoadFreshProcesses(t *testing.T) {
 			t.Fatalf("export missing %q:\n%s", want, text)
 		}
 	}
-	load := "let loaded = repl.load(\"s.zhex\") try\ndouble(spot.x + spot.y)\ncount = count + 1\ncount\nbuffer.to-text(b)\njson.encode(tree) try\nwords\n"
+	load := "let loaded = repl.load(\"s.zhex\") try\ndouble(spot.x + spot.y)\ncount = count + 1\ncount\nbuffer.to-text(b) try\njson.encode(tree) try\nwords\n"
 	dogMerged, status := runMerged(t, dogfoodBin, load, dir)
 	if status != 0 {
 		t.Fatalf("load run failed: %s", dogMerged)

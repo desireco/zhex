@@ -168,6 +168,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let machines = parse(buffer.to-text(input)) try
+    let machines = parse(buffer.to-text(input) try) try
     print(part-one(machines))
     print(part-two(machines))

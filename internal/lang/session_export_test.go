@@ -226,14 +226,14 @@ func TestSessionExportRoundTripRestoresState(t *testing.T) {
 	if echo, err := fresh.Enter("norm(spot)"); err != nil || echo != "42" {
 		t.Fatalf("word+record did not round-trip: %q, %v", echo, err)
 	}
-	if echo, err := fresh.Enter("buffer.to-text(b)"); err != nil || echo != "alpha\nbeta" {
+	if echo, err := fresh.Enter("buffer.to-text(b) try"); err != nil || echo != "alpha\nbeta" {
 		t.Fatalf("buffer did not round-trip: %q, %v", echo, err)
 	}
 	// A var Buffer or Array keeps its var-ness: rebinding after load succeeds.
 	if _, err := fresh.Enter("log = buffer.new()\nbuffer.add-line(log, \"next\")\n"); err != nil {
 		t.Fatalf("var buffer lost mutability: %v", err)
 	}
-	if echo, err := fresh.Enter("buffer.to-text(log)"); err != nil || echo != "next" {
+	if echo, err := fresh.Enter("buffer.to-text(log) try"); err != nil || echo != "next" {
 		t.Fatalf("rebound buffer wrong: %q, %v", echo, err)
 	}
 	if _, err := fresh.Enter("cells = array.new([1, 2], 3) try\n"); err != nil {
@@ -345,5 +345,85 @@ func TestSessionExportLargeBytesAndEmptyBytesArray(t *testing.T) {
 		if err != nil || echo != tc.want {
 			t.Fatalf("%s: echo=%q err=%v, want %q", tc.expr, echo, err, tc.want)
 		}
+	}
+}
+
+// TestSessionExportBinaryBufferRoundTrip (#342): a byte-backed Buffer
+// exports losslessly. Valid UTF-8 stays readable as add-line segments (the
+// empty-line marker and a trailing newline included, an untouched buffer
+// emits nothing), bytes that are not UTF-8 append in bounded chunks
+// through buffer.append-bytes, var-ness survives the load, and a Buffer
+// nested inside another value still skips its binding.
+func TestSessionExportBinaryBufferRoundTrip(t *testing.T) {
+	s := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, nil)
+	for _, entry := range []string{
+		"var raw = buffer.new()\n",
+		"buffer.append-bytes(raw, bytes.from-list([0, 255, 65, 128, 10]) try)\n",
+		"let marked = buffer.new()\nbuffer.add-line(marked, \"\")\n",
+		"let trailing = buffer.new()\nbuffer.append(trailing, \"a\\n\")\n",
+		"let untouched = buffer.new()\n",
+		"var wide = buffer.new()\nlet chunk = bytes.from-list([255]) try\nvar parts: List<Bytes> = []\nfor i in range(0, 5000)\n    list.append(parts, chunk)\nbuffer.append-bytes(wide, bytes.concat(parts) try)\n",
+		"let nested: List<Buffer> = [raw]\n",
+	} {
+		if _, err := s.Enter(entry); err != nil {
+			t.Fatalf("%q: %v", entry, err)
+		}
+	}
+	out, err := s.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"let marked: Buffer = buffer.new()\nbuffer.add-line(marked, \"\")\n",
+		"var raw: Buffer = buffer.new()\nbuffer.append-bytes(raw, bytes.from-list([0, 255, 65, 128, 10]) try)\n",
+		"let trailing: Buffer = buffer.new()\nbuffer.add-line(trailing, \"a\")\nbuffer.add-line(trailing, \"\")\n",
+		"let untouched: Buffer = buffer.new()\n",
+		"var wide: Buffer = buffer.new()\nbuffer.append-bytes(wide, bytes.from-list([" + strings.Repeat("255, ", 4095) + "255]) try)\n" +
+			"buffer.append-bytes(wide, bytes.from-list([" + strings.Repeat("255, ", 903) + "255]) try)\n",
+		"# note: skipped nested:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("export missing %q", want[:80])
+		}
+	}
+	if got := strings.Count(out, "buffer.append-bytes(wide,"); got != 2 {
+		t.Fatalf("wide buffer exported in %d chunks, want 2", got)
+	}
+	if strings.Contains(out, "buffer.append-bytes(trailing") || strings.Contains(out, "buffer.add-line(raw") {
+		t.Fatal("text and binary reconstructions crossed")
+	}
+
+	var loaded bytes.Buffer
+	fresh := NewSession(strings.NewReader(""), &loaded, nil, nil)
+	if _, err := fresh.Enter(out); err != nil {
+		t.Fatalf("load failed: %v", err)
+	}
+	for _, probe := range []struct{ code, want string }{
+		{"buffer.byte-length(raw)", "5"},
+		{"bytes.to-list(buffer.to-bytes(raw))[1]", "255"},
+		{"buffer.line-count(marked)", "1"},
+		{"buffer.to-text(marked) try", ""},
+		{"buffer.to-text(trailing) try", "a\n"},
+		{"buffer.line-count(trailing)", "2"},
+		{"buffer.byte-length(untouched)", "0"},
+		{"buffer.line-count(untouched)", "0"},
+		{"buffer.byte-length(wide)", "5000"},
+		{"buffer.to-text-lossy(wide) == text.repeat(\"\\uFFFD\", 5000)", "true"},
+		{"buffer.to-text(raw) catch \"binary\"", "binary"},
+	} {
+		echo, err := fresh.Enter(probe.code + "\n")
+		if err != nil || echo != probe.want {
+			t.Fatalf("%s: echo=%q err=%v, want %q", probe.code, echo, err, probe.want)
+		}
+	}
+	// var buffers keep their mutability; the nested binding did not load.
+	if _, err := fresh.Enter("raw = buffer.new()\nbuffer.append(raw, \"rebound\")\n"); err != nil {
+		t.Fatalf("var buffer lost mutability: %v", err)
+	}
+	if echo, err := fresh.Enter("buffer.to-text(raw) try"); err != nil || echo != "rebound" {
+		t.Fatalf("rebound buffer wrong: %q, %v", echo, err)
+	}
+	if _, err := fresh.Enter("nested\n"); err == nil {
+		t.Fatal("a nested Buffer must not load")
 	}
 }

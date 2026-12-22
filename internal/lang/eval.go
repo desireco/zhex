@@ -60,8 +60,10 @@ type recordValue struct {
 	fields []value
 }
 
-// bufferValue is a pointer in value, so names alias one buffer.
-type bufferValue struct{ lines []string }
+// bufferValue is a pointer in value, so names alias one buffer. The bytes
+// live in the shared zhexrt.Buffer (#342), so the interpreter and the
+// native target run one byte-backed implementation.
+type bufferValue struct{ zhexrt.Buffer }
 
 // fileValue keeps the handle so close can release it; closed makes close
 // idempotent and read-after-close a file-read failure.
@@ -1139,9 +1141,6 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 					d.details = make(map[string]string)
 				}
 				switch x.text {
-				case "buffer.line", "buffer.set-line":
-					d.details["index"] = zhexrt.Str(args[1].number)
-					d.details["line-count"] = strconv.Itoa(len(args[0].buffer.lines))
 				case "console.arg":
 					d.details["index"] = zhexrt.Str(args[0].number)
 					d.details["argument-count"] = strconv.Itoa(len(r.args))

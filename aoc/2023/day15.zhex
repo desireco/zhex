@@ -107,6 +107,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let steps = parse(buffer.to-text(input))
+    let steps = parse(buffer.to-text(input) try)
     print(part-one(steps))
     print(part-two(steps) try)

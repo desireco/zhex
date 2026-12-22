@@ -71,6 +71,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let games = parse(buffer.to-text(input)) try
+    let games = parse(buffer.to-text(input) try) try
     print(part-one(games))
     print(part-two(games))

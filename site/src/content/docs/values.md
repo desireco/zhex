@@ -17,7 +17,7 @@ Every expression has a checked type. Local binding types are inferred from their
 | `Bytes` | Immutable byte sequence — the binary twin of `String`, one byte per byte, 64 MiB cap, no literal syntax. Supports `==`/`!=`, `check.equal`, `const`, indexing/slicing, and `print` as `bytes(length)`. See [Bytes](bytes.html). |
 | `Unit` | The result of statements such as assignment, loops, and `print`. |
 | Temporal values | `Date`, `Time`, `Duration`, `Instant`, `TimeZone`, and `ZonedDateTime` represent distinct calendar and elapsed-time concepts. See [dates and time zones](temporal.html). |
-| `Buffer` | A mutable sequence of string lines. See [buffers](buffers.html). |
+| `Buffer` | A mutable byte-backed accumulator for text and binary data, with line views over its bytes. See [buffers](buffers.html). |
 | `File` | An open file handle. See [files](files.html). |
 | Result values | Input and parsing operations return `Result<T, E>`; selected collection operations also offer checked forms. User word success types may be inferred from the body or declared with a return annotation; an escaping `try` makes the checker infer the effective Result signature. Explicit `Result<T, E>` signatures remain supported, but Results cannot be word parameters, ordinary values, or discarded; handle them immediately with `try` or `catch`. User-defined error types are not supported. See [results](results.html). |
 | Records | Nominal named types with typed, immutable fields. Nominal records cannot be compared or printed directly. See [records](records.html). |

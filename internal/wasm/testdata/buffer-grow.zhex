@@ -1,0 +1,17 @@
+# Linear accumulation: 100,000 single-line chunks through append and
+# append-bytes grow a buffer that never gains a newline; the digest reads
+# fixed offsets of the snapshot. A per-append full copy would blow far
+# past the growth bound.
+
+let b = buffer.new()
+let chunk = bytes.from-utf8("0123456789abcdef")
+for i in range(0, 100000)
+    buffer.append(b, "chunk-" + int.to-string(i % 10) + "-")
+    buffer.append-bytes(b, chunk)
+print(buffer.byte-length(b))
+print(buffer.line-count(b))
+print(text.length(buffer.to-text(b) try))
+var digest = 0
+for i in range(0, 24)
+    digest = digest + bytes.at(buffer.to-bytes(b), i * 100000) try
+print(digest)

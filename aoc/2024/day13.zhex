@@ -103,6 +103,6 @@ word main()
                 error.message(problem)
         if not done
             buffer.add-line(input, line)
-    let machines = parse(buffer.to-text(input)) try
+    let machines = parse(buffer.to-text(input) try) try
     print(part-one(machines))
     print(part-two(machines))

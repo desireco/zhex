@@ -31,4 +31,4 @@ while k < 100000
 print(int.to-string(buffer.line-count(b)))
 print(buffer.line(b, 0) try)
 print(buffer.line(b, 99999) try)
-print(int.to-string(text.length(buffer.to-text(b))))
+print(int.to-string(text.length(buffer.to-text(b) try)))

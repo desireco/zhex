@@ -79,6 +79,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let schematics = parse(buffer.to-text(input))
+    let schematics = parse(buffer.to-text(input) try)
     print(part-one(schematics))
     print(part-two(schematics))

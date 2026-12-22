@@ -131,7 +131,7 @@ func tryHint(types ...valueType) string {
 // printHint names the concrete conversion for a printable-but-opaque type.
 func printHint(typ valueType) string {
 	if typ == bufferType {
-		return "a Buffer holds lines; convert it with buffer.to-text first, as in print(buffer.to-text(b))"
+		return "a Buffer holds bytes; convert it with buffer.to-text first, as in print(buffer.to-text(b) try)"
 	}
 	if typ == jsonType {
 		return "a Json value is a tree, not text; encode it with json.encode first, as in print(json.encode(doc) try)"

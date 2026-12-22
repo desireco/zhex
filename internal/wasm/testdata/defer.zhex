@@ -162,7 +162,7 @@ word builtins() -> Buffer
     b
 
 let buf = builtins()
-print(buffer.to-text(buf))
+print(buffer.to-text(buf) try)
 
 word defer-in-collect() -> List<Int>
     collect

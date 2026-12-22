@@ -50,6 +50,9 @@ func TestBranchReceiverMismatchCoversEachMutationWord(t *testing.T) {
 		{"let m = {\"a\": 1}\nlet stored = if map.contains(m, \"a\")\n    map.into(m, {})\nelse\n    print(\"kept\")\n", "map.into"},
 		{"let b = buffer.new()\nlet m = {\"a\": 1}\nlet stored = if map.contains(m, \"a\")\n    buffer.add-line(b, \"x\")\nelse\n    print(\"kept\")\n", "buffer.add-line"},
 		{"let b = buffer.new()\nbuffer.add-line(b, \"x\")\nlet m = {\"a\": 1}\nlet stored = if map.contains(m, \"a\")\n    buffer.set-line(b, 0, \"y\") try\nelse\n    print(\"kept\")\n", "buffer.set-line"},
+		{"let b = buffer.new()\nlet m = {\"a\": 1}\nlet stored = if map.contains(m, \"a\")\n    buffer.append(b, \"x\")\nelse\n    print(\"kept\")\n", "buffer.append"},
+		{"let b = buffer.new()\nlet m = {\"a\": 1}\nlet stored = if map.contains(m, \"a\")\n    buffer.append-bytes(b, bytes.from-utf8(\"x\"))\nelse\n    print(\"kept\")\n", "buffer.append-bytes"},
+		{"let b = buffer.new()\nbuffer.append(b, \"x\")\nlet m = {\"a\": 1}\nlet stored = if map.contains(m, \"a\")\n    buffer.clear(b)\nelse\n    print(\"kept\")\n", "buffer.clear"},
 	}
 	for _, tc := range cases {
 		got := runError(t, tc.source)
@@ -105,7 +108,10 @@ func TestBranchReceiverOrdinaryLineRuns(t *testing.T) {
 		{"let m = {\"a\": 1}\nif map.contains(m, \"a\")\n    map.remove(m, \"a\")\nprint(map.contains(m, \"a\"))\n", "map.remove"},
 		{"let m = {\"a\": 1}\nif map.contains(m, \"a\")\n    map.into(m, {})\nprint(int.to-string(map.length(m)))\n", "map.into"},
 		{"let b = buffer.new()\nlet m = {\"a\": 1}\nif map.contains(m, \"a\")\n    buffer.add-line(b, \"x\")\nprint(int.to-string(buffer.line-count(b)))\n", "buffer.add-line"},
-		{"let b = buffer.new()\nbuffer.add-line(b, \"x\")\nlet m = {\"a\": 1}\nif map.contains(m, \"a\")\n    buffer.set-line(b, 0, \"y\") try\nprint(buffer.to-text(b))\n", "buffer.set-line"},
+		{"let b = buffer.new()\nbuffer.add-line(b, \"x\")\nlet m = {\"a\": 1}\nif map.contains(m, \"a\")\n    buffer.set-line(b, 0, \"y\") try\nprint(buffer.to-text(b) try)\n", "buffer.set-line"},
+		{"let b = buffer.new()\nlet m = {\"a\": 1}\nif map.contains(m, \"a\")\n    buffer.append(b, \"x\")\nprint(buffer.to-text(b) try)\n", "buffer.append"},
+		{"let b = buffer.new()\nlet m = {\"a\": 1}\nif map.contains(m, \"a\")\n    buffer.append-bytes(b, bytes.from-utf8(\"x\"))\nprint(buffer.to-text(b) try)\n", "buffer.append-bytes"},
+		{"let b = buffer.new()\nbuffer.append(b, \"x\")\nlet m = {\"a\": 1}\nif map.contains(m, \"a\")\n    buffer.clear(b)\nprint(buffer.byte-length(b))\n", "buffer.clear"},
 	}
 	for _, tc := range cases {
 		runOK(t, tc.source)

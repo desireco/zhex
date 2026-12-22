@@ -349,3 +349,55 @@ print(B == bytes.empty())
 		}
 	}
 }
+
+// TestNativeBufferEmission pins the native Go emitted for the twelve
+// buffer.* words (#342): each maps to its byte-backed zhexrt helper, the
+// growing and line-view words carry the call position, and nothing fences.
+func TestNativeBufferEmission(t *testing.T) {
+	source := `let b = buffer.new()
+buffer.add-line(b, "one")
+buffer.append(b, "two")
+buffer.append-bytes(b, bytes.from-utf8("three"))
+buffer.clear(b)
+print(buffer.byte-length(b))
+print(buffer.line-count(b))
+print(buffer.line(b, 0) try)
+buffer.set-line(b, 0, "1") try
+print(buffer.to-text(b) try)
+print(buffer.to-bytes(b))
+print(buffer.to-text-lossy(b))
+let add = buffer.append(b, _)
+let push = buffer.append-bytes(b, _)
+let size = buffer.byte-length _
+let snap = buffer.to-bytes _
+let lossy = buffer.to-text-lossy _
+let strict = buffer.to-text _
+defer buffer.append(b, "last")
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.BufferNew()",
+		"zhexrt.BufferAddLine(",
+		"zhexrt.BufferAppend(",
+		"zhexrt.BufferAppendBytes(",
+		"zhexrt.BufferClear(",
+		"zhexrt.BufferByteLength(",
+		"zhexrt.BufferLineCount(",
+		"zhexrt.BufferLine(",
+		"zhexrt.BufferSetLine(",
+		"zhexrt.BufferToText(",
+		"zhexrt.BufferToBytes(",
+		"zhexrt.BufferToTextLossy(",
+		`zhexrt.WithOperation(zhexrt.BufferToText(`, `"buffer.to-text")`,
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+	if strings.Count(goSource, "zhexrt.BufferAppend(") != 3 {
+		t.Errorf("BufferAppend emissions = %d, want 3 (call, partial, defer)", strings.Count(goSource, "zhexrt.BufferAppend("))
+	}
+}

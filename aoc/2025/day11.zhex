@@ -101,6 +101,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let wiring = parse(buffer.to-text(input))
+    let wiring = parse(buffer.to-text(input) try)
     print(part-one(wiring))
     print(part-two(wiring))

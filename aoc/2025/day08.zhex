@@ -150,7 +150,7 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let boxes = parse(buffer.to-text(input)) try
+    let boxes = parse(buffer.to-text(input) try) try
     # the puzzle fixes 1000 connections for the full list and walks its 20-box
     # example through the ten shortest; the door runs the example
     let connections = if list.length(boxes) > 20

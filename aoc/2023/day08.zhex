@@ -162,7 +162,7 @@ word main()
                 error.message(problem)
         if not done
             buffer.add-line(input, line)
-    let network = parse(buffer.to-text(input))
+    let network = parse(buffer.to-text(input) try)
     let problem = guard(network)
     if text.length(problem) > 0
         print(problem)

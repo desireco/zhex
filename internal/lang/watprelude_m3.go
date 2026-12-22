@@ -8,11 +8,12 @@ import (
 // The wasm milestone-3 runtime prelude (internal/wasm/DESIGN-M3.md §3-§7):
 // skin-independent text emitted between watPreludeM2 and the host layer —
 // the errno table and OS-error rendering (§1b), byte/scratch helpers, the
-// newline-owning print path (Surprises 2), the pure path words, the buffer
-// suite, read-line with its pending stdin buffer, the file words over the
-// fifteen $zhex_host_* imports, the file.stream helpers, the Duration
-// parse/format pair reimplemented from Go 1.27's time package, the env map,
-// and the Json runtime (types here; parser/encoders in the json sections).
+// newline-owning print path (Surprises 2), the pure path words, the JSON
+// reference vector, read-line with its pending stdin buffer, the file words
+// over the fifteen $zhex_host_* imports, the file.stream helpers, the
+// Duration parse/format pair reimplemented from Go 1.27's time package, the
+// env map, and the Json runtime (types here; parser/encoders in the json
+// sections). The user-facing byte-backed Buffer is M8 (watprelude_m8.go).
 //
 // Module-to-host staging offsets: the primary string slot is offset 0; the
 // second simultaneous string (fs_write_file contents, fs_move target,
@@ -26,7 +27,7 @@ var watPreludeM3 = strings.Join([]string{
 	watM3Errno(),
 	watM3Bytes,
 	watM3Path,
-	watM3Buffer,
+	watM3Refvec,
 	watM3Readline,
 	watM3ErrorInspect,
 	watM3File,
@@ -138,9 +139,10 @@ const watM3Types = `
 ;; zhex wasm runtime prelude, milestone 3 (DESIGN-M3 3-7)
 
 (type $zhex_file (struct (field $path (ref $zhex_string)) (field $handle i32) (field $closed (mut i32))))
-;; buffer lines live in a nullable-eqref array: $zhex_arr_str elements are
-;; non-null and cannot be default-allocated (prelude-private repr)
-(type $zhex_buffer (struct (field $lines (mut (ref null $zhex_arr_ref))) (field $len (mut i32))))
+;; the JSON parser/encoder's generic reference vector: a nullable-eqref
+;; array with capacity slack and a logical length (prelude-private repr).
+;; The user-facing byte-backed Buffer is a separate type in M8, not this one.
+(type $zhex_refvec (struct (field $items (mut (ref null $zhex_arr_ref))) (field $len (mut i32))))
 
 ;; the Json tree (DESIGN-M3 6): six M1-scheme padded variants, ordinals
 ;; Null 0 .. Object 5 (jsonTreeValue); List holds a List<Json>, Object a
@@ -849,31 +851,26 @@ const watM3Path = `
 )
 `
 
-// watM3Buffer: the buffer suite (§4) - pure runtime, no imports, no element
-// limit (Surprises 10). line/set-line are bounds-checked Results in the
-// Error family with "buffer index <i> is outside 0..<n-1>". add-line
-// grows amortized like list append (#187): $lines holds capacity slack,
-// $len tracks the line count.
-const watM3Buffer = `
-(func $zhex_buffer_new (result (ref $zhex_buffer))
-  (struct.new $zhex_buffer (array.new_default $zhex_arr_ref (i32.const 0)) (i32.const 0)))
+// watM3Refvec: the JSON runtime's generic reference vector (prelude-private).
+// new returns an empty vector; push grows amortized (#187): $items holds
+// capacity slack, $len tracks the logical length.
+const watM3Refvec = `
+(func $zhex_refvec_new (result (ref $zhex_refvec))
+  (struct.new $zhex_refvec (array.new_default $zhex_arr_ref (i32.const 0)) (i32.const 0)))
 
-;; push appends one reference, doubling the backing array when it is full
-;; (four at first): appending n values copies O(n) in total. Buffer.add-line
-;; and the JSON parser's arrays ($zjson_vec_push) build through it.
-(func $zhex_buffer_push (param $b (ref $zhex_buffer)) (param $v (ref null eq))
+(func $zhex_refvec_push (param $b (ref $zhex_refvec)) (param $v (ref null eq))
   (local $old (ref null $zhex_arr_ref))
   (local $n i32)
   (local $cap i32)
   (local $fresh (ref null $zhex_arr_ref))
   (local $i i32)
-  (local.set $n (struct.get $zhex_buffer $len (local.get $b)))
-  (local.set $old (struct.get $zhex_buffer $lines (local.get $b)))
+  (local.set $n (struct.get $zhex_refvec $len (local.get $b)))
+  (local.set $old (struct.get $zhex_refvec $items (local.get $b)))
   (local.set $cap (array.len (ref.as_non_null (local.get $old))))
   (if (i32.lt_u (local.get $n) (local.get $cap))
     (then
       (array.set $zhex_arr_ref (ref.as_non_null (local.get $old)) (local.get $n) (local.get $v))
-      (struct.set $zhex_buffer $len (local.get $b) (i32.add (local.get $n) (i32.const 1))))
+      (struct.set $zhex_refvec $len (local.get $b) (i32.add (local.get $n) (i32.const 1))))
     (else
       (if (i32.lt_u (local.get $cap) (i32.const 4))
         (then (local.set $cap (i32.const 4)))
@@ -887,95 +884,8 @@ const watM3Buffer = `
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
           (br $copy)))
       (array.set $zhex_arr_ref (local.get $fresh) (local.get $n) (local.get $v))
-      (struct.set $zhex_buffer $lines (local.get $b) (local.get $fresh))
-      (struct.set $zhex_buffer $len (local.get $b) (i32.add (local.get $n) (i32.const 1))))))
-
-(func $zhex_buffer_add_line (param $b (ref $zhex_buffer)) (param $s (ref $zhex_string)) (result (ref $zhex_buffer))
-  (call $zhex_buffer_push (local.get $b) (local.get $s))
-  (local.get $b))
-
-(func $zhex_buffer_line_count (param $b (ref $zhex_buffer)) (result i64)
-  (i64.extend_i32_u (struct.get $zhex_buffer $len (local.get $b))))
-
-(func $zhex_buffer_line (param $b (ref $zhex_buffer)) (param $index i64) (result (ref $zhex_result))
-  (local $n i32)
-  (local.set $n (struct.get $zhex_buffer $len (local.get $b)))
-  (if (i64.ge_u (local.get $index) (i64.extend_i32_u (local.get $n)))
-    (then
-      (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 4)
-          (call $zhex_str_concat
-            (call $zhex_str_concat
-              (call $zhex_str_concat (call $m3_buffer_index) (call $zhex_int_to_string (local.get $index)))
-              (array.new_fixed $zhex_string 15 (i32.const 32) (i32.const 105) (i32.const 115) (i32.const 32) (i32.const 111) (i32.const 117) (i32.const 116) (i32.const 115) (i32.const 105) (i32.const 100) (i32.const 101) (i32.const 32) (i32.const 48) (i32.const 46) (i32.const 46)))
-            (call $zhex_int_to_string (i64.sub (i64.extend_i32_u (local.get $n)) (i64.const 1)))))))))
-  (struct.new $zhex_result (i32.const 0)
-    (ref.cast (ref $zhex_string)
-    (array.get $zhex_arr_ref (struct.get $zhex_buffer $lines (local.get $b)) (i32.wrap_i64 (local.get $index))))))
-
-(func $zhex_buffer_set_line (param $b (ref $zhex_buffer)) (param $index i64) (param $s (ref $zhex_string)) (result (ref $zhex_result))
-  (local $n i32)
-  (local.set $n (struct.get $zhex_buffer $len (local.get $b)))
-  (if (i64.ge_u (local.get $index) (i64.extend_i32_u (local.get $n)))
-    (then
-      (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 4)
-          (call $zhex_str_concat
-            (call $zhex_str_concat
-              (call $zhex_str_concat (call $m3_buffer_index) (call $zhex_int_to_string (local.get $index)))
-              (array.new_fixed $zhex_string 15 (i32.const 32) (i32.const 105) (i32.const 115) (i32.const 32) (i32.const 111) (i32.const 117) (i32.const 116) (i32.const 115) (i32.const 105) (i32.const 100) (i32.const 101) (i32.const 32) (i32.const 48) (i32.const 46) (i32.const 46)))
-            (call $zhex_int_to_string (i64.sub (i64.extend_i32_u (local.get $n)) (i64.const 1)))))))))
-  (array.set $zhex_arr_ref (struct.get $zhex_buffer $lines (local.get $b)) (i32.wrap_i64 (local.get $index)) (local.get $s))
-  (struct.new $zhex_result (i32.const 0) (local.get $b)))
-
-(func $zhex_buffer_to_text (param $b (ref $zhex_buffer)) (result (ref $zhex_string))
-  (local $lines (ref null $zhex_arr_ref))
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $w i32)
-  (local $part (ref null $zhex_string))
-  (local $plen i32)
-  (local $r (ref null $zhex_string))
-  (local.set $lines (struct.get $zhex_buffer $lines (local.get $b)))
-  (local.set $n (struct.get $zhex_buffer $len (local.get $b)))
-  (if (i32.eqz (local.get $n)) (then (return (array.new_fixed $zhex_string 0))))
-  ;; one pass to measure, one to fill - repeated str_concat was quadratic
-  ;; in the line count (#187); this mirrors the interpreter's strings.Join
-  (block $measured
-    (loop $measure
-      (br_if $measured (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $plen (i32.add (local.get $plen)
-        (array.len (ref.cast (ref $zhex_string)
-          (array.get $zhex_arr_ref (ref.as_non_null (local.get $lines)) (local.get $i))))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $measure)))
-  (local.set $r (array.new_default $zhex_string
-    (i32.sub (i32.add (local.get $plen) (local.get $n)) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (local.set $w (i32.const 0))
-  (block $filled
-    (loop $fill
-      (br_if $filled (i32.ge_u (local.get $i) (local.get $n)))
-      (if (i32.gt_u (local.get $i) (i32.const 0))
-        (then
-          (array.set $zhex_string (ref.as_non_null (local.get $r)) (local.get $w) (i32.const 10))
-          (local.set $w (i32.add (local.get $w) (i32.const 1)))))
-      (local.set $part (ref.cast (ref $zhex_string)
-        (array.get $zhex_arr_ref (ref.as_non_null (local.get $lines)) (local.get $i))))
-      (local.set $plen (array.len (ref.as_non_null (local.get $part))))
-      (local.set $j (i32.const 0))
-      (block $cpdone
-        (loop $cp
-          (br_if $cpdone (i32.ge_u (local.get $j) (local.get $plen)))
-          (array.set $zhex_string (ref.as_non_null (local.get $r)) (local.get $w)
-            (array.get $zhex_string (ref.as_non_null (local.get $part)) (local.get $j)))
-          (local.set $w (i32.add (local.get $w) (i32.const 1)))
-          (local.set $j (i32.add (local.get $j) (i32.const 1)))
-          (br $cp)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $fill)))
-  (ref.as_non_null (local.get $r)))
+      (struct.set $zhex_refvec $items (local.get $b) (local.get $fresh))
+      (struct.set $zhex_refvec $len (local.get $b) (i32.add (local.get $n) (i32.const 1))))))
 `
 
 // watM3Readline: read-line(prompt) (§4) - pending bytes stay in a GC
@@ -2261,24 +2171,24 @@ const watM3JsonParse = `
   (array.set $zhex_arr_ref (ref.as_non_null (local.get $fresh)) (local.get $n) (local.get $v))
   (ref.as_non_null (local.get $fresh)))
 
-;; the parser's array items and object members: a Buffer under another
-;; name, so appending n values copies O(n) in total. $v may be null before
+;; the parser's array items and object members: a reference vector, so
+;; appending n values copies O(n) in total. $v may be null before
 ;; the first push; $zjson_vec_arr hands the values back as one
 ;; exact-length array, empty when nothing was pushed
-(func $zjson_vec_push (param $v (ref null $zhex_buffer)) (param $x (ref null eq)) (result (ref $zhex_buffer))
+(func $zjson_vec_push (param $v (ref null $zhex_refvec)) (param $x (ref null eq)) (result (ref $zhex_refvec))
   (if (ref.is_null (local.get $v))
-    (then (local.set $v (call $zhex_buffer_new))))
-  (call $zhex_buffer_push (ref.as_non_null (local.get $v)) (local.get $x))
+    (then (local.set $v (call $zhex_refvec_new))))
+  (call $zhex_refvec_push (ref.as_non_null (local.get $v)) (local.get $x))
   (ref.as_non_null (local.get $v)))
 
-(func $zjson_vec_arr (param $v (ref null $zhex_buffer)) (result (ref $zhex_arr_ref))
+(func $zjson_vec_arr (param $v (ref null $zhex_refvec)) (result (ref $zhex_arr_ref))
   (local $items (ref null $zhex_arr_ref))
   (local $n i32)
   (local $exact (ref null $zhex_arr_ref))
   (if (ref.is_null (local.get $v))
     (then (return (array.new_default $zhex_arr_ref (i32.const 0)))))
-  (local.set $items (struct.get $zhex_buffer $lines (ref.as_non_null (local.get $v))))
-  (local.set $n (struct.get $zhex_buffer $len (ref.as_non_null (local.get $v))))
+  (local.set $items (struct.get $zhex_refvec $items (ref.as_non_null (local.get $v))))
+  (local.set $n (struct.get $zhex_refvec $len (ref.as_non_null (local.get $v))))
   (if (i32.eq (array.len (ref.as_non_null (local.get $items))) (local.get $n))
     (then (return (ref.as_non_null (local.get $items)))))
   (local.set $exact (array.new_default $zhex_arr_ref (local.get $n)))
@@ -2602,7 +2512,7 @@ const watM3JsonParse = `
 ;; ---- array: cursor sits just after '[' --------------------------------------
 (func $zjson_parse_array (param $s (ref $zhex_string)) (param $path (ref $zhex_string)) (param $depth i32) (result (ref $zhex_result))
   (local $c i32) (local $first i32) (local $count i32)
-  (local $items (ref null $zhex_buffer))
+  (local $items (ref null $zhex_refvec))
   (local $r (ref $zhex_result))
   (local.set $first (i32.const 1))
   (block $done
@@ -2662,15 +2572,15 @@ const watM3JsonParse = `
       (call $zjson_vec_arr (local.get $items)) (ref.null $zhex_arr_ref))))
 
 ;; the key of the $i-th member an object has pushed so far
-(func $zjson_member_key (param $members (ref $zhex_buffer)) (param $i i32) (result (ref $zhex_string))
+(func $zjson_member_key (param $members (ref $zhex_refvec)) (param $i i32) (result (ref $zhex_string))
   (struct.get $zjson_member $key
     (ref.cast (ref $zjson_member)
-      (array.get $zhex_arr_ref (ref.as_non_null (struct.get $zhex_buffer $lines (local.get $members))) (local.get $i)))))
+      (array.get $zhex_arr_ref (ref.as_non_null (struct.get $zhex_refvec $items (local.get $members))) (local.get $i)))))
 
 (func $zjson_parse_object (param $s (ref $zhex_string)) (param $path (ref $zhex_string)) (param $depth i32) (result (ref $zhex_result))
   (local $c i32) (local $first i32) (local $count i32) (local $i i32)
   (local $key (ref null $zhex_string))
-  (local $members (ref null $zhex_buffer))
+  (local $members (ref null $zhex_refvec))
   (local $seen (ref null $zhex_map_str_ref))
   (local $r (ref $zhex_result))
   (local.set $first (i32.const 1))
@@ -3052,24 +2962,24 @@ const watM3JsonEncode = `
 ;; A container's text is collected as pieces and joined once at the end:
 ;; concatenating after each piece copies the whole text so far again, which
 ;; is quadratic over a long array, object, or record (#282). The pieces
-;; live in a Buffer, the prelude's one growable array of references.
-(func $zjson_sb (param $first (ref $zhex_string)) (result (ref $zhex_buffer))
-  (local $b (ref $zhex_buffer))
-  (local.set $b (call $zhex_buffer_new))
-  (call $zhex_buffer_push (local.get $b) (local.get $first))
+;; live in a reference vector ($zhex_refvec), the prelude's growable array.
+(func $zjson_sb (param $first (ref $zhex_string)) (result (ref $zhex_refvec))
+  (local $b (ref $zhex_refvec))
+  (local.set $b (call $zhex_refvec_new))
+  (call $zhex_refvec_push (local.get $b) (local.get $first))
   (local.get $b))
 
-(func $zjson_sb_add (param $b (ref $zhex_buffer)) (param $piece (ref $zhex_string)) (result (ref $zhex_buffer))
-  (call $zhex_buffer_push (local.get $b) (local.get $piece))
+(func $zjson_sb_add (param $b (ref $zhex_refvec)) (param $piece (ref $zhex_string)) (result (ref $zhex_refvec))
+  (call $zhex_refvec_push (local.get $b) (local.get $piece))
   (local.get $b))
 
 ;; join: two passes over the pieces — their total length, then one fill
-(func $zjson_sb_str (param $b (ref $zhex_buffer)) (result (ref $zhex_string))
+(func $zjson_sb_str (param $b (ref $zhex_refvec)) (result (ref $zhex_string))
   (local $pieces (ref null $zhex_arr_ref)) (local $n i32) (local $i i32)
   (local $piece (ref $zhex_string)) (local $len i32) (local $w i32)
   (local $out (ref null $zhex_string))
-  (local.set $pieces (struct.get $zhex_buffer $lines (local.get $b)))
-  (local.set $n (struct.get $zhex_buffer $len (local.get $b)))
+  (local.set $pieces (struct.get $zhex_refvec $items (local.get $b)))
+  (local.set $n (struct.get $zhex_refvec $len (local.get $b)))
   (block $summed
     (loop $sum
       (br_if $summed (i32.ge_u (local.get $i) (local.get $n)))
@@ -3094,7 +3004,7 @@ const watM3JsonEncode = `
 ;; ---- the Json tree encoder ---------------------------------------------------
 (func $zjson_enc_tree (param $v (ref null eq)) (param $path (ref $zhex_string)) (param $depth i32) (result (ref $zhex_result))
   (local $n i32) (local $i i32)
-  (local $acc (ref null $zhex_buffer))
+  (local $acc (ref null $zhex_refvec))
   (local $r (ref $zhex_result))
   (if (i32.gt_u (local.get $depth) (i32.const 256))
     (then (return (call $zjson_fail (call $mj_nesting) (local.get $path)))))
@@ -3183,7 +3093,7 @@ const watM3JsonEncode = `
 ;; ---- the typed encoder: $v is an M1-boxed value, $s its schema --------------
 (func $zjson_enc_typed (param $v (ref null eq)) (param $s (ref $zjson_schema)) (param $path (ref $zhex_string)) (param $depth i32) (result (ref $zhex_result))
   (local $kind i32) (local $n i32) (local $i i32)
-  (local $acc (ref null $zhex_buffer))
+  (local $acc (ref null $zhex_refvec))
   (local $r (ref $zhex_result))
   (local $elem (ref $zjson_schema))
   (local $fv (ref null $zhex_arr_ref))

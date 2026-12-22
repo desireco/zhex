@@ -222,32 +222,6 @@ const watPreludeM3TestExports = `
 (func (export "t_dur_to_ms") (param $d i64) (result i64)
   (i64.div_s (local.get $d) (i64.const 1000000)))
 
-(func (export "t_buf_count") (param $b (ref $zhex_buffer)) (result i64)
-  (call $zhex_buffer_line_count (local.get $b)))
-(func (export "t_buf_add") (param $b (ref $zhex_buffer)) (param $len i32) (result (ref $zhex_buffer))
-  (drop (call $zhex_buffer_add_line (local.get $b) (call $t_in (i32.const 0) (local.get $len))))
-  (local.get $b))
-(func (export "t_buf_to_text") (param $b (ref $zhex_buffer)) (result i32)
-  (call $zhex_stage_utf8_at (call $zhex_buffer_to_text (local.get $b)) (i32.const 0)))
-(func (export "t_buf_line_tag") (param $b (ref $zhex_buffer)) (param $i i64) (result i32)
-  (struct.get $zhex_result $tag (call $zhex_buffer_line (local.get $b) (local.get $i))))
-(func (export "t_buf_line_val") (param $b (ref $zhex_buffer)) (param $i i64) (result i32)
-  (call $zhex_stage_utf8_at
-    (ref.cast (ref $zhex_string)
-      (struct.get $zhex_result $payload (call $zhex_buffer_line (local.get $b) (local.get $i))))
-    (i32.const 0)))
-(func (export "t_buf_line_msg") (param $b (ref $zhex_buffer)) (param $i i64) (result i32)
-  (call $zhex_stage_utf8_at
-    (ref.as_non_null
-      (struct.get $zhex_err $message
-        (ref.cast (ref $zhex_err)
-          (struct.get $zhex_result $payload (call $zhex_buffer_line (local.get $b) (local.get $i))))))
-    (i32.const 0)))
-(func (export "t_buf_new") (result (ref $zhex_buffer)) (call $zhex_buffer_new))
-(func (export "t_buf_set") (param $b (ref $zhex_buffer)) (param $i i64) (param $len i32) (result i32)
-  (struct.get $zhex_result $tag
-    (call $zhex_buffer_set_line (local.get $b) (local.get $i) (call $t_in (i32.const 0) (local.get $len)))))
-
 (func (export "t_rl_tag") (param $len i32) (result i32)
   (struct.get $zhex_result $tag (call $zhex_read_line (call $t_in (i32.const 0) (local.get $len)))))
 (func (export "t_rl_val") (param $len i32) (result i32)
@@ -1000,44 +974,6 @@ for (const [d, want] of [[999999n, 0n], [-999999n, 0n], [1500000n, 1n], [-150000
     fresh(); eq(exports.t_dur_to_ms(d), want, 'to-ms');
   });
 }
-
-// ---- buffers (DESIGN-M3 4) ----------------------------------------------
-t('buffer add/count/to-text/set', () => {
-  fresh();
-  let buf = exports.t_buf_new();
-  eq(exports.t_buf_count(buf), 0n, 'empty count');
-  for (const line of ['alpha', 'beta', 'gamma']) {
-    put(0, line);
-    buf = exports.t_buf_add(buf, enc.encode(line).length);
-  }
-  eq(exports.t_buf_count(buf), 3n, 'count');
-  put(0, 'ALPHA');
-  eq(exports.t_buf_set(buf, 0n, 5), 0, 'set tag');
-  eq(outStr(exports.t_buf_to_text(buf)), 'ALPHA\nbeta\ngamma', 'to-text');
-  eq(exports.t_buf_line_tag(buf, 1n), 0, 'line tag');
-  eq(outStr(exports.t_buf_line_val(buf, 1n)), 'beta', 'line val');
-});
-t('buffer aliasing: two names observe one buffer', () => {
-  fresh();
-  let b = exports.t_buf_new();
-  put(0, 'one');
-  b = exports.t_buf_add(b, 3);
-  const alias = b;
-  put(0, 'two');
-  exports.t_buf_add(alias, 3);
-  eq(exports.t_buf_count(b), 2n, 'alias count');
-});
-t('buffer out-of-range message', () => {
-  fresh();
-  const b = exports.t_buf_add(exports.t_buf_add(exports.t_buf_add(exports.t_buf_new(), 'a'), 'b'), 'c');
-  eq(exports.t_buf_line_tag(b, 5n), 1, 'tag');
-  eq(outStr(exports.t_buf_line_msg(b, 5n)), 'buffer index 5 is outside 0..2', 'msg');
-});
-t('buffer empty range message', () => {
-  fresh();
-  const b = exports.t_buf_new();
-  eq(outStr(exports.t_buf_line_msg(b, 0n)), 'buffer index 0 is outside 0..-1', 'msg');
-});
 
 // ---- read-line (DESIGN-M3 4) --------------------------------------------
 t('read-line prompt is raw and two reads work', () => {

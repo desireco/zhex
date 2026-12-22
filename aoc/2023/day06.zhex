@@ -84,6 +84,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let sheet = parse(buffer.to-text(input)) try
+    let sheet = parse(buffer.to-text(input) try) try
     print(part-one(sheet))
     print(part-two(sheet))

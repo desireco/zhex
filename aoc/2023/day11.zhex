@@ -96,6 +96,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let universe = parse(buffer.to-text(input))
+    let universe = parse(buffer.to-text(input) try)
     print(part-one(universe))
     print(part-two(universe))

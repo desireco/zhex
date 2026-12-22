@@ -3346,24 +3346,44 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		need(1)
 		return fmt.Sprintf("zhexrt.BytesToUTF8Lossy(%s)", args[0])
 
-	// buffer words
+	// buffer words (#342): the shared byte-backed zhexrt.Buffer; every
+	// mutation returns its receiver, and the words that can fail carry pos
+	// (the cap on the growing ones, UTF-8 on the line views and to-text).
 	case "buffer.new":
 		return "zhexrt.BufferNew()"
 	case "buffer.add-line":
 		need(2)
-		return fmt.Sprintf("zhexrt.BufferAddLine(%s, %s)", args[0], args[1])
+		return fmt.Sprintf("zhexrt.BufferAddLine(%s, %s, %s)", pos, args[0], args[1])
+	case "buffer.append":
+		need(2)
+		return fmt.Sprintf("zhexrt.BufferAppend(%s, %s, %s)", pos, args[0], args[1])
+	case "buffer.append-bytes":
+		need(2)
+		return fmt.Sprintf("zhexrt.BufferAppendBytes(%s, %s, %s)", pos, args[0], args[1])
+	case "buffer.clear":
+		need(1)
+		return fmt.Sprintf("zhexrt.BufferClear(%s)", args[0])
 	case "buffer.line-count":
 		need(1)
-		return fmt.Sprintf("zhexrt.BufferLineCount(%s)", args[0])
+		return fmt.Sprintf("zhexrt.BufferLineCount(%s, %s)", pos, args[0])
 	case "buffer.line":
 		need(2)
 		return fmt.Sprintf("zhexrt.BufferLine(%s, %s, %s)", pos, args[0], args[1])
 	case "buffer.set-line":
 		need(3)
 		return fmt.Sprintf("zhexrt.BufferSetLine(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+	case "buffer.byte-length":
+		need(1)
+		return fmt.Sprintf("zhexrt.BufferByteLength(%s)", args[0])
+	case "buffer.to-bytes":
+		need(1)
+		return fmt.Sprintf("zhexrt.BufferToBytes(%s)", args[0])
 	case "buffer.to-text":
 		need(1)
-		return fmt.Sprintf("zhexrt.BufferToText(%s)", args[0])
+		return fmt.Sprintf("zhexrt.BufferToText(%s, %s)", pos, args[0])
+	case "buffer.to-text-lossy":
+		need(1)
+		return fmt.Sprintf("zhexrt.BufferToTextLossy(%s)", args[0])
 
 	// file words
 	case "file.read":

@@ -320,7 +320,7 @@ func (e *watEmitter) emit() string {
 	// byte-identical for both skins with the browser-seam defs stripped, and
 	// only the host layer differs (DESIGN-M3 §1, watnames_m3's emit recipe).
 	out.WriteString(watHostImports(e.skin))
-	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7))
+	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8))
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
 	if len(e.inlineOrder) == 0 {
@@ -1970,14 +1970,15 @@ func (e *watEmitter) appendDeferThunk(name string, s *statement, call *expressio
 }
 
 // watDeferableBuiltin reports whether a builtin call can run inside a
-// deferred thunk (#348): the thunkable text family plus the cleanup words —
-// file.close, file.write, buffer.add-line. Everything else fences by name.
+// deferred thunk (#348): the thunkable builtins (the text family, the
+// bytes.* and buffer.* words) plus the cleanup words file.close and
+// file.write. Everything else fences by name.
 func watDeferableBuiltin(text string) bool {
 	if watThunkableBuiltin(text) {
 		return true
 	}
 	switch text {
-	case "file.close", "file.write", "buffer.add-line":
+	case "file.close", "file.write":
 		return true
 	}
 	return false
@@ -2825,7 +2826,10 @@ func watThunkableBuiltin(text string) bool {
 		"text.to-int", "int.to-string", "print", "list.slice",
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
 		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
-		"file.write-bytes":
+		"file.write-bytes",
+		"buffer.add-line", "buffer.append", "buffer.append-bytes", "buffer.clear",
+		"buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
+		"buffer.to-bytes", "buffer.to-text-lossy", "buffer.byte-length":
 		return true
 	}
 	return false
@@ -2917,6 +2921,26 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watFileWriteBytes)
 	case "buffer.add-line":
 		e.line("call " + watBufferAddLine)
+	case "buffer.append":
+		e.line("call " + watBufferAppend)
+	case "buffer.append-bytes":
+		e.line("call " + watBufferAppendBytes)
+	case "buffer.clear":
+		e.line("call " + watBufferClear)
+	case "buffer.line-count":
+		e.line("call " + watBufferLineCount)
+	case "buffer.line":
+		e.line("call " + watBufferLine)
+	case "buffer.set-line":
+		e.line("call " + watBufferSetLine)
+	case "buffer.to-text":
+		e.line("call " + watBufferToText)
+	case "buffer.to-bytes":
+		e.line("call " + watBufferToBytes)
+	case "buffer.to-text-lossy":
+		e.line("call " + watBufferToTextLossy)
+	case "buffer.byte-length":
+		e.line("call " + watBufferByteLength)
 	default:
 		watFence(x.pos, x.text)
 	}
@@ -3197,9 +3221,30 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[1])
 		e.expr(x.args[2])
 		e.line("call " + watBufferSetLine)
+	case "buffer.append":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watBufferAppend)
+	case "buffer.append-bytes":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watBufferAppendBytes)
+	case "buffer.clear":
+		e.expr(x.args[0])
+		e.line("call " + watBufferClear)
+	case "buffer.byte-length":
+		e.expr(x.args[0])
+		e.line("call " + watBufferByteLength)
+	case "buffer.to-bytes":
+		e.expr(x.args[0])
+		e.line("call " + watBufferToBytes)
 	case "buffer.to-text":
+		// the strict Result (#342): try/catch unwrap it like file.read
 		e.expr(x.args[0])
 		e.line("call " + watBufferToText)
+	case "buffer.to-text-lossy":
+		e.expr(x.args[0])
+		e.line("call " + watBufferToTextLossy)
 	case "json.parse":
 		e.expr(x.args[0])
 		e.line("call " + watJsonParse)

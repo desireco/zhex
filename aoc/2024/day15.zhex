@@ -256,6 +256,6 @@ word main()
                 error.message(problem)
         if not done
             buffer.add-line(input, line)
-    let warehouse = parse(buffer.to-text(input))
+    let warehouse = parse(buffer.to-text(input) try)
     print(part-one(warehouse))
     print(part-two(warehouse))

@@ -100,17 +100,25 @@ Learn: https://desireco.github.io/zhex/errors.html#branch-type
 
 ## buffer-range
 
-`buffer.line` or `buffer.set-line` received an index outside the buffer's lines.
+`buffer.line` or `buffer.set-line` received an index outside the buffer's `\n`-delimited lines.
 
-Fix: The failure lives inside the `Result` and surfaces through `try`; check the index against `buffer.line-count` first.
+Fix: A trailing newline keeps an empty last line and there is no negative-index rule; the bytes are validated as UTF-8 first, so invalid bytes fail `buffer-utf8` instead. The failure lives inside the `Result` and surfaces through `try`; check the index against `buffer.line-count` first.
 
 Learn: https://desireco.github.io/zhex/errors.html#buffer-range
 
+## buffer-utf8
+
+A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text.
+
+Fix: This follows `buffer.append-bytes` or binary `buffer.set-line` data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
+
+Learn: https://desireco.github.io/zhex/errors.html#buffer-utf8
+
 ## bytes-limit
 
-A `Bytes` allocation would exceed the 64 MiB limit: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, and a `const` bytes constructor folds the same cap at check time.
+A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit.
 
-Fix: Work in chunks or use a smaller input.
+Fix: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and `buffer.set-line` fails inside its `Result`). Work in chunks or use a smaller input.
 
 Learn: https://desireco.github.io/zhex/errors.html#bytes-limit
 
@@ -714,7 +722,7 @@ Learn: https://desireco.github.io/zhex/errors.html#output-unwritable
 
 `print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable.
 
-Fix: If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text` for a buffer. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text(b) try` for a buffer (strict UTF-8) or `buffer.to-text-lossy(b)` for bytes. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#print-type
 

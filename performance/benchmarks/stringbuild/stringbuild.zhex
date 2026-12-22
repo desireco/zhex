@@ -19,6 +19,6 @@ word main()
         let line = "Line " + i + ": the quick brown fox jumps over the lazy dog"
         hits = hits + count-sub(line, "42")
         let added = buffer.add-line(lines, line)
-    let text = buffer.to-text(lines)
+    let text = buffer.to-text(lines) catch console.fail("buffer is not valid UTF-8")
     print(text.length(text))
     print(hits)

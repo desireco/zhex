@@ -1,0 +1,35 @@
+# Line views over raw bytes: the \n-delimited count keeps a trailing empty
+# line, add-line after append("a\n") appends "\n" + line, set-line splices
+# one segment (embedded newlines included), and the range failure carries
+# its index and line-count details.
+
+let b = buffer.new()
+buffer.add-line(b, "")
+buffer.add-line(b, "")
+print(buffer.line-count(b))
+print(buffer.byte-length(b))
+buffer.clear(b)
+buffer.append(b, "a\n")
+print(buffer.line-count(b))
+print("<" + buffer.line(b, 1) try + ">")
+buffer.add-line(b, "b")
+print(buffer.to-text(b) try)
+print(buffer.line-count(b))
+buffer.set-line(b, 0, "one\ntwo") try
+print(buffer.to-text(b) try)
+print(buffer.line(b, 1) try)
+print(buffer.line-count(b))
+buffer.set-line(b, 3, "") try
+print(buffer.line-count(b))
+print("<" + buffer.line(b, 3) try + ">")
+let bad = buffer.line(b, 9) catch problem
+    print(error.detail(problem, "index"))
+    print(error.detail(problem, "line-count"))
+    "fallback"
+print(bad)
+let solo = buffer.new()
+buffer.add-line(solo, "only")
+buffer.set-line(solo, 0, "") try
+print(buffer.line-count(solo))
+print(buffer.byte-length(solo))
+print("<" + buffer.to-text(solo) try + ">")

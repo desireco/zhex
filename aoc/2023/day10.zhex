@@ -213,6 +213,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let grid = parse(buffer.to-text(input))
+    let grid = parse(buffer.to-text(input) try)
     print(part-one(grid))
     print(part-two(grid))

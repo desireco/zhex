@@ -63,6 +63,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let banks = parse(buffer.to-text(input)) try
+    let banks = parse(buffer.to-text(input) try) try
     print(part-one(banks))
     print(part-two(banks))

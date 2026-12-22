@@ -96,6 +96,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let plan = parse(buffer.to-text(input)) try
+    let plan = parse(buffer.to-text(input) try) try
     print(part-one(plan))
     print(part-two(plan))

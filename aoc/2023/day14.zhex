@@ -141,6 +141,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let dish = parse(buffer.to-text(input))
+    let dish = parse(buffer.to-text(input) try)
     print(part-one(dish))
     print(part-two(dish))

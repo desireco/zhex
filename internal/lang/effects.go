@@ -74,7 +74,7 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 			return []string{"Error"}
 		case "file.read", "file.open", "file.read-line", "file.write", "file.write-bytes", "file.list", "file.exists", "file.size", "file.free-space", "file.make-folder", "file.delete", "file.delete-folder", "file.move":
 			return []string{"Error"}
-		case "buffer.line", "buffer.set-line":
+		case "buffer.line", "buffer.set-line", "buffer.to-text":
 			return []string{"Error"}
 		case "list.append", "list.insert", "list.concat", "list.append-all", "list.remove-at", "list.first", "list.last", "array.new", "array.resize", "bytes.from-list", "bytes.to-utf8", "bytes.at", "bytes.concat", "error.cause", "json.decode", "json.encode", "json.parse", "xml.decode", "date.parse", "time.parse", "duration.parse", "instant.parse", "timezone.load", "env.load":
 			return []string{"Error"}

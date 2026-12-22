@@ -63,6 +63,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let lists = parse(buffer.to-text(input)) try
+    let lists = parse(buffer.to-text(input) try) try
     print(part-one(lists))
     print(part-two(lists))

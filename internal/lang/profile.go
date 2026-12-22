@@ -6,6 +6,7 @@ import (
 	"io"
 	"sort"
 	"time"
+	"zhex/internal/zhexrt"
 )
 
 // ProfileMode selects the profiler output format.
@@ -231,7 +232,7 @@ func allocValueBytes(v value) int64 {
 		return int64(len(v.choice.fields)) * slotBytes
 	}
 	if v.buffer != nil {
-		return slotBytes
+		return slotBytes + int64(len(zhexrt.BufferData(&v.buffer.Buffer)))
 	}
 	if v.data != nil {
 		return int64(len(v.data))
@@ -290,6 +291,8 @@ var allocatingBuiltins = map[string]bool{
 	"array.new":             true,
 	"buffer.new":            true,
 	"buffer.to-text":        true,
+	"buffer.to-bytes":       true,
+	"buffer.to-text-lossy":  true,
 	"json.encode":           true,
 	"json.parse":            true,
 	"json.decode":           true,

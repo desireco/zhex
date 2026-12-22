@@ -148,6 +148,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let codes = parse(buffer.to-text(input))
+    let codes = parse(buffer.to-text(input) try)
     print(part-one(codes))
     print(part-two(codes))

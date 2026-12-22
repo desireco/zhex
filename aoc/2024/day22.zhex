@@ -101,6 +101,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let secrets = parse(buffer.to-text(input))
+    let secrets = parse(buffer.to-text(input) try)
     print(part-one(secrets))
     print(part-two(secrets))

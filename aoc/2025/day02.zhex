@@ -65,6 +65,6 @@ word main()
             done = true
         else
             buffer.add-line(input, line)
-    let ids = parse(buffer.to-text(input)) try
+    let ids = parse(buffer.to-text(input) try) try
     print(part-one(ids))
     print(part-two(ids))
