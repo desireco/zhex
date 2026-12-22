@@ -28,8 +28,9 @@ type corpusRow struct {
 var corpusTable = map[string]corpusRow{
 	// in-subset: the wasm gate's 27 minus xml-config (xml.decode is the
 	// native blocker), plus the files native covers beyond wasm — word
-	// and record defaults, error.*, console.*, env.get — because the Go
-	// runtime already implements them
+	// and record defaults, error.*, console.*, env.get, and the full
+	// temporal family (timezone.load, zoned.*, date.*, time.*, duration.*,
+	// instant.*) — because the Go runtime already implements them
 	"calls.zhex":                       {in: true},
 	"collatz.zhex":                     {in: true},
 	"collections.zhex":                 {in: true},
@@ -80,6 +81,7 @@ var corpusTable = map[string]corpusRow{
 	"recovery.zhex":                    {in: true},
 	"score-report.zhex":                {in: true},
 	"sorting.zhex":                     {in: true},
+	"temporal.zhex":                    {in: true},
 	"text-stats.zhex":                  {in: true},
 	"times-table.zhex":                 {in: true, stdin: "7\n"},
 	"with-blocks.zhex":                 {in: true},
@@ -89,7 +91,6 @@ var corpusTable = map[string]corpusRow{
 	"choices.zhex":     {blockers: []string{"generic choice"}},
 	"file-work.zhex":   {blockers: []string{"file.free-space"}},
 	"json-config.zhex": {blockers: []string{"json.decode"}},
-	"temporal.zhex":    {blockers: []string{"timezone.load", "zoned.", "date.new", "time.new"}},
 	"xml-config.zhex":  {blockers: []string{"xml.decode"}},
 }
 

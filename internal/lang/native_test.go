@@ -41,7 +41,6 @@ func TestNativeFenceNamesTheConstruct(t *testing.T) {
 	for _, tc := range []struct{ name, source, construct string }{
 		{"json.decode", "type C = record\n    n: Int\nlet c = json.decode(\"{\\\"n\\\": 1}\", C(0)) try\n", "json.decode"},
 		{"xml.decode", "type C = record\n    n: Int\nlet c = xml.decode(\"<c n=\\\"1\\\"/>\", C(0)) try\n", "xml.decode"},
-		{"temporal words", "let t = date.new(2026, 1, 1)\n", "date.new"},
 		{"free space", "let free = file.free-space(\".\") try\n", "file.free-space"},
 		{"generic choices", "type Maybe<T> = choice\n    None\n    Some(value: T)\nlet m = Maybe.Some(1)\n", "generic choice"},
 	} {
@@ -52,6 +51,73 @@ func TestNativeFenceNamesTheConstruct(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), "not available in this build") || !strings.Contains(err.Error(), tc.construct) {
 				t.Fatalf("fence mismatch: %v", err)
+			}
+		})
+	}
+}
+
+// TestNativeTemporalEmission pins the temporal family's Go surface: all six
+// built-in types map to zhexrt named types, every word routes to its shared
+// runtime call, and nothing is fenced.
+func TestNativeTemporalEmission(t *testing.T) {
+	source := `word describe(d: Date, t: Time, dur: Duration, i: Instant, z: TimeZone, zt: ZonedDateTime) -> String
+    date.to-string(d) + "|" + time.to-string(t) + "|" + duration.to-string(dur) + "|" + instant.to-string(i) + "|" + timezone.name(z) + "|" + zoned.to-string(zt)
+
+let zone = timezone.load("UTC") try
+let d = date.new(2024, 1, 1)
+let t = time.new(12, 0, 0)
+let dur = duration.parse("1h") try
+let i = instant.parse("2024-01-01T00:00:00Z") try
+let zt = zoned.new(d, t, zone)
+print(describe(d, t, dur, i, zone, zt))
+print(instant.to-string(zoned.instant(zt)))
+print(date.to-string(date.add-days(date.parse("2024-02-29") try, 1)))
+print(time.to-string(time.parse("12:34:56") try))
+print(duration.to-string(duration.between(i, instant.add-duration(i, dur))))
+print(int.to-string(duration.to-milliseconds(duration.new(1000000))))
+print(zoned.to-string(zoned.in-zone(zoned.add-days(zoned.add-duration(zt, dur), 1), zone)))
+print(instant.to-string(instant.now()))
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"zhexrt.Date", "zhexrt.Time", "zhexrt.Duration", "zhexrt.Instant", "zhexrt.TimeZone", "zhexrt.ZonedDateTime",
+		"zhexrt.DateNew(", "zhexrt.DateParse(", "zhexrt.DateToString(", "zhexrt.DateAddDays(",
+		"zhexrt.TimeNew(", "zhexrt.TimeParse(", "zhexrt.TimeToString(",
+		"zhexrt.DurationNew(", "zhexrt.DurationParse(", "zhexrt.DurationToString(",
+		"zhexrt.DurationBetween(", "zhexrt.DurationToMilliseconds(",
+		"zhexrt.InstantNow(", "zhexrt.InstantParse(", "zhexrt.InstantToString(", "zhexrt.InstantAddDuration(",
+		"zhexrt.TimeZoneLoad(", "zhexrt.TimeZoneName(",
+		"zhexrt.ZonedNew(", "zhexrt.ZonedToString(", "zhexrt.ZonedInstant(",
+		"zhexrt.ZonedInZone(", "zhexrt.ZonedAddDays(", "zhexrt.ZonedAddDuration(",
+		`_ "time/tzdata"`,
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+}
+
+// TestNativeTemporalTZDataImportOnlyWhenNeeded pins the bundled zone data
+// cost: only a program that calls timezone.load imports time/tzdata.
+func TestNativeTemporalTZDataImportOnlyWhenNeeded(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"zone program", "let z = timezone.load(\"UTC\") try\nprint(timezone.name(z))\n", true},
+		{"date and duration", "let d = date.new(2024, 1, 1)\nprint(date.to-string(d))\nprint(duration.to-string(duration.parse(\"1h\") try))\n", false},
+		{"non-temporal", "print(int.to-string(1 + 2))\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			goSource, err := compileNative(t, tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(goSource, `_ "time/tzdata"`); got != tc.want {
+				t.Fatalf("time/tzdata import = %v, want %v:\n%s", got, tc.want, goSource)
 			}
 		})
 	}
@@ -160,5 +226,23 @@ func TestNativeEmissionIsDeterministic(t *testing.T) {
 			t.Fatalf("sources are not listed by path:\n%s", first)
 		}
 		last = at
+	}
+	// A temporal program with a conditional tzdata import stays deterministic too.
+	temporal := "let zone = timezone.load(\"America/New_York\") try\nlet d = date.new(2024, 3, 10)\nprint(zoned.to-string(zoned.new(d, time.new(2, 30, 0), zone)))\nprint(duration.to-string(duration.parse(\"1h30m\") try))\n"
+	firstTemporal, err := CompileNativeSource("temporal.zhex", temporal, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(firstTemporal, `_ "time/tzdata"`) {
+		t.Fatalf("temporal program misses tzdata import:\n%s", firstTemporal)
+	}
+	for i := 0; i < 30; i++ {
+		again, err := CompileNativeSource("temporal.zhex", temporal, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again != firstTemporal {
+			t.Fatalf("temporal emission is not deterministic:\n%s\n---\n%s", firstTemporal, again)
+		}
 	}
 }
