@@ -671,7 +671,7 @@ print(1)
 	}
 	// A Lock annotation alone validates: the Lock repr shares the File ref
 	// type and is never constructed (#340).
-	if _, err := CompileWat("repl", "word peek(l: Lock) -> Unit\n", nil, WatSkinBrowser); err != nil {
+	if _, err := CompileWat("repl", "word peek(l: Lock) -> Unit\n    let n = 1\n", nil, WatSkinBrowser); err != nil {
 		t.Fatalf("Lock annotation did not validate: %v", err)
 	}
 	for _, tc := range cases {
