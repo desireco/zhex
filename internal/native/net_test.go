@@ -38,7 +38,9 @@ func TestNativeNetFetchStatusHeadersAndBodyParity(t *testing.T) {
 		multi  []string
 		host   string
 	}
-	requests := make(chan request, 4)
+	// The buffer holds every request both engines send (four fetches each);
+	// the handler must never block on the channel or the servers deadlock.
+	requests := make(chan request, 16)
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -53,6 +55,10 @@ func TestNativeNetFetchStatusHeadersAndBodyParity(t *testing.T) {
 			w.WriteHeader(201)
 		case "/moved":
 			http.Redirect(w, r, "/created", http.StatusMovedPermanently)
+		case "/missing":
+			w.WriteHeader(404)
+		case "/broken":
+			w.WriteHeader(500)
 		default:
 			w.WriteHeader(204)
 		}
@@ -80,10 +86,18 @@ print(map.length(h))
 net.close-response(moved)
 net.close-response(moved)
 print(net.status(moved))
-`, server.URL+"/put", server.URL+"/moved")
+let missing = net.fetch("GET", %q, empty, bytes.empty()) try
+print(net.status(missing))
+print(net.status-text(missing))
+net.close-response(missing)
+let broken = net.fetch("GET", %q, empty, bytes.empty()) try
+print(net.status(broken))
+print(net.status-text(broken))
+net.close-response(broken)
+`, server.URL+"/put", server.URL+"/moved", server.URL+"/missing", server.URL+"/broken")
 	diffCase(t, "net-parity", source, "")
-	if got := hits.Load(); got != 4 {
-		t.Fatalf("server hits = %d, want 4 (two per engine)", got)
+	if got := hits.Load(); got != 8 {
+		t.Fatalf("server hits = %d, want 8 (four fetches per engine)", got)
 	}
 	// Both engines sent the same binary body, multi-value header, and Host.
 	deadline := time.Now().Add(3 * time.Second)
@@ -91,7 +105,7 @@ print(net.status(moved))
 		select {
 		case r := <-requests:
 			if r.method != "PUT" {
-				continue // the redirect row's GET
+				continue // the redirect and status rows' GETs
 			}
 			seen++
 			if string(r.body) != string([]byte{0, 255, 65, 66}) {
