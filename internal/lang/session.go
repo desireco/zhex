@@ -6,6 +6,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"zhex/internal/zhexrt"
 )
 
 // IsIncomplete reports a missing block or a still-open delimiter.
@@ -78,11 +80,13 @@ type Session struct {
 	frame       frame
 	reporter    *expression
 	resolve     func(name string) (ModuleSource, bool)
-	active      []*scope // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
-	seam        bool     // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
-	recordOrder []string // session-declared type names in adoption order, for Export
-	constOrder  []string // session-declared const names in adoption order, for Export
-	wordOrder   []string // own word names in adoption order, for Export
+	active      []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
+	seam        bool           // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
+	cancel      *zhexrt.Cancel // cooperative cancellation installed by the CLI around entries
+	pump        *pumpSlot      // shared single-reader pump; nil until an interruptible read-line runs
+	recordOrder []string       // session-declared type names in adoption order, for Export
+	constOrder  []string       // session-declared const names in adoption order, for Export
+	wordOrder   []string       // own word names in adoption order, for Export
 }
 
 // NewSession shares input's buffer when it is already buffered, mirroring
@@ -117,6 +121,23 @@ func (s *Session) SetDiagnostics(output io.Writer) {
 		output = io.Discard
 	}
 	s.diagnostics = output
+}
+
+// SetCancel installs the session's cooperative cancellation state; nil
+// restores the original blocking read-line path.
+func (s *Session) SetCancel(cancel *zhexrt.Cancel) {
+	s.cancel = cancel
+}
+
+// ReadLine reads one prompt line through the session's shared line pump when
+// it exists, so a piped REPL prompt never races an abandoned program read. It
+// does not consume cancellation.
+func (s *Session) ReadLine() (string, error) {
+	if s.pump != nil && s.pump.pump != nil {
+		line, err, _ := s.pump.pump.ReadLine(nil)
+		return line, err
+	}
+	return s.input.ReadString('\n')
 }
 
 // usedDirectly reports whether a use directive already named this module.
@@ -238,7 +259,10 @@ func (s *Session) Enter(source string) (string, error) {
 		}
 	}
 	// A runtime per entry resets the recursion depth but keeps the session frame.
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p)}
+	if s.cancel != nil && s.pump == nil {
+		s.pump = &pumpSlot{}
+	}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, pump: s.pump}
 	v, err := r.block(p.body, s.frame)
 	// A top-level defer runs at the end of its entry, normal or error, and
 	// never leaks into the next entry (#348).

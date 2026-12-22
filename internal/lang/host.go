@@ -548,13 +548,29 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "text.reverse":
 		return value{text: zhexrt.TextReverse(args[0].text)}, nil
 	case "read-line":
+		if r.cancel != nil && r.cancel.Pending() {
+			return r.cancelledResult(x), nil
+		}
 		if err := r.write(x.pos, args[0].text); err != nil {
 			return value{}, err
 		}
 		if r.heartbeat != nil {
 			r.heartbeat.beginWait(x)
 		}
-		line, err := r.input.ReadString('\n')
+		var line string
+		var err error
+		if r.cancel == nil {
+			line, err = r.input.ReadString('\n')
+		} else {
+			var cancelled bool
+			line, err, cancelled = r.ensurePump().ReadLine(r.cancel)
+			if cancelled {
+				if r.heartbeat != nil {
+					r.heartbeat.endWait()
+				}
+				return r.cancelledResult(x), nil
+			}
+		}
 		if r.heartbeat != nil {
 			r.heartbeat.endWait()
 		}

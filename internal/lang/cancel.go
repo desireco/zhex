@@ -1,0 +1,41 @@
+package lang
+
+import "zhex/internal/zhexrt"
+
+// pumpSlot holds the session's shared line pump lazily: a runtime with a nil
+// cancel never creates one, keeping the ordinary blocking read-line path
+// untouched. A slot pointer shared by a Session and nested Enters guarantees
+// one reader owns the input stream.
+type pumpSlot struct {
+	pump *zhexrt.LinePump
+}
+
+// ensurePump returns the runtime's single-reader pump, creating it on first
+// interruptible read-line use.
+func (r *runtime) ensurePump() *zhexrt.LinePump {
+	if r.pump == nil {
+		r.pump = &pumpSlot{}
+	}
+	if r.pump.pump == nil {
+		r.pump.pump = zhexrt.NewLinePump(r.input)
+	}
+	return r.pump.pump
+}
+
+// cancelChan returns the active cancellation wait channel, or nil when no
+// cancellation is installed (reusable by Wave 3 blocking host seams).
+func (r *runtime) cancelChan() <-chan struct{} {
+	if r.cancel == nil {
+		return nil
+	}
+	return r.cancel.Wait()
+}
+
+// cancelledResult consumes the pending cancellation and builds the
+// interpreter's Result error for the interrupted host word x.
+func (r *runtime) cancelledResult(x *expression) value {
+	if r.cancel != nil {
+		r.cancel.Consume()
+	}
+	return value{result: &inputResult{err: fromRT(zhexrt.CancelledError(rtPos(x.pos), x.text))}}
+}
