@@ -1,0 +1,22 @@
+word work(f: File) -> Result<Int, Error>
+    defer file.close(f)
+    let n = text.to-int("bad") try
+    return ok(n)
+
+let f = file.open("data.txt") try
+let r = work(f) catch e
+    print("caught")
+    -1
+print(int.to-string(r))
+let line = file.read-line(f) catch problem
+    "closed"
+print(line)
+
+word writer() -> Unit
+    defer file.write("bye\n", "out.txt") catch e
+        print("write-failed")
+    print("writer")
+
+writer()
+let written = file.read("out.txt") try
+print(written)

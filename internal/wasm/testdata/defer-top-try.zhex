@@ -1,0 +1,10 @@
+word note(s: String) -> Unit
+    print(s)
+
+word risky() -> Result<Int, Error>
+    let n = text.to-int("bad") try
+    return ok(n)
+
+defer note("top-cleanup")
+let n = risky() try
+print(int.to-string(n))

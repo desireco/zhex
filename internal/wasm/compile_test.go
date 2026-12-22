@@ -643,6 +643,7 @@ func TestDifferential(t *testing.T) {
 		"collect", "collect-limit",
 		"comprehension", "comprehension-limit", "comprehension-guard",
 		"loop-control",
+		"defer", "defer-top-try",
 	} {
 		t.Run(name, func(t *testing.T) {
 			wasmPath := compileFixture(t, name, lang.WatSkinBrowser)
@@ -1013,6 +1014,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "stream-break", seeds: map[string]string{"lines.txt": "a\nb\nc\n"}},
 		{name: "files-many-open", seeds: openSeeds},
 		{name: "delete-edge"},
+		{name: "defer-files", seeds: map[string]string{"data.txt": "line\n"}},
 	}
 }
 

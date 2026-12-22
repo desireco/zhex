@@ -77,6 +77,7 @@ type watEmitter struct {
 	cleanups       []watCleanup
 	loopLabels     []watLoopLabel // enclosing loop targets for break and continue
 	streams        []string       // open file.stream handles, closed on early word return
+	deferFrame     string         // this invocation's defer frame local; "" when no defer (#348)
 	flowCursor     string         // flow step's incoming value local; "" for Unit
 	flowCursorType valueType      // the cursor value's Zhex type
 
@@ -244,7 +245,7 @@ func (e *watEmitter) emit() string {
 	// byte-identical for both skins with the browser-seam defs stripped, and
 	// only the host layer differs (DESIGN-M3 §1, watnames_m3's emit recipe).
 	out.WriteString(watHostImports(e.skin))
-	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4))
+	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer))
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
 	for _, r := range e.records {
@@ -306,6 +307,7 @@ func (e *watEmitter) resetFunc(resultType string, inferred bool) {
 	e.locals, e.localCount, e.bindings, e.temps = nil, 0, map[*binding]string{}, map[string]string{}
 	e.resultLocal, e.wordInferred, e.cleanups, e.streams = "", inferred, nil, nil
 	e.flowCursor, e.flowCursorType = "", unitType
+	e.deferFrame = ""
 	if resultType != "" {
 		e.resultLocal = "$r"
 		e.locals = append(e.locals, "$r "+nullableRef(resultType))
@@ -356,9 +358,16 @@ func (e *watEmitter) wordFunction(w *word) string {
 		params = append(params, fmt.Sprintf("(param %s %s)", name, e.watLocalType(p.typ)))
 	}
 	e.line("call " + watEnter)
+	if w.hasDefer {
+		e.deferFrame = "$defers"
+		e.locals = append(e.locals, e.deferFrame+" "+nullableRef("(ref "+watTypeDeferFrame+")"))
+		e.line("call " + watDeferFrameNew)
+		e.line("local.set " + e.deferFrame)
+	}
 	e.line("block $zhex_ret")
 	e.depth++
 	e.emitTail(w.body, w)
+	e.emitDefers()
 	e.depth--
 	e.line("end")
 	e.line("call " + watLeave)
@@ -404,6 +413,12 @@ func (e *watEmitter) mainFunction() string {
 	e.pos = position{}
 	e.resetFunc("", false)
 	e.line("call " + watEnvInit) // seed the module-side env first (DESIGN-M3 §7)
+	if statementsHaveDefer(e.p.body) {
+		e.deferFrame = "$defers"
+		e.locals = append(e.locals, e.deferFrame+" "+nullableRef("(ref "+watTypeDeferFrame+")"))
+		e.line("call " + watDeferFrameNew)
+		e.line("local.set " + e.deferFrame)
+	}
 	e.line("block $zhex_ret")
 	e.depth++
 	for _, s := range e.p.body {
@@ -425,6 +440,7 @@ func (e *watEmitter) mainFunction() string {
 			e.line("drop")
 		}
 	}
+	e.emitDefers() // top-level defers run at script exit, after main and statements
 	e.depth--
 	e.line("end")
 	return e.funcText("$zhex_main", nil, "")
@@ -759,6 +775,8 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.returnStatement(s)
 	case "break", "continue":
 		e.loopControlStatement(s)
+	case "defer":
+		e.emitDeferStatement(s)
 	case "let", "var", "assign":
 		e.expr(s.expr)
 		if name := e.local(s.binding); name != "" {
@@ -813,6 +831,7 @@ func (e *watEmitter) returnStatement(s *statement) {
 	} else if typ != unitType && typ != neverType {
 		e.line("drop")
 	}
+	e.emitDefers()
 	e.line("br $zhex_ret")
 }
 
@@ -1302,6 +1321,249 @@ func collectEntryContinues(entry *collectEntry) bool {
 		if collectEntryContinues(e) {
 			return true
 		}
+	}
+	return false
+}
+
+// ------------------------------------------------------------------- defer
+
+// emitDefers drains this invocation's defer frame (#348). It is wired into
+// every word exit — the normal tail, an explicit return, and the failing
+// Result arm of a propagating try — and into $zhex_main's exits, so the
+// registered cleanups run exactly once per path. Loop control never lands
+// here: break and continue branch inside the loop, and the epilogues below
+// keep the defer drain separate from the loop cleanup stack.
+func (e *watEmitter) emitDefers() {
+	if e.deferFrame == "" {
+		return
+	}
+	e.line("local.get " + e.deferFrame)
+	e.line("ref.as_non_null")
+	e.line("call " + watDeferRun)
+}
+
+// emitDeferStatement registers one executed defer (#348): the arguments
+// evaluate eagerly, boxed into a closure env alongside a captured
+// function-value callee and the catch handler's enclosing bindings, and the
+// resulting closure pushes onto this invocation's frame. The site-local
+// thunk unboxes the env and invokes the target when $zhex_defer_run pops
+// it, LIFO.
+func (e *watEmitter) emitDeferStatement(s *statement) {
+	if e.deferFrame == "" {
+		watFence(s.pos, "defer") // unreachable: hasDefer guards the frame local
+	}
+	call := s.expr
+	var catch *expression
+	if call != nil && call.kind == "catch" {
+		catch = call
+		call = call.left
+	}
+	if call.word != nil && len(call.args) < len(call.word.params) {
+		watFence(call.pos, "word parameter defaults")
+	}
+	if call.binding == nil && call.word == nil && !watDeferableBuiltin(call.text) {
+		watFence(call.pos, call.text)
+	}
+	id := e.nextID()
+	env := e.temp("denv"+id, nullableRef("(ref "+watTypeArrRef+")"))
+	slots := 0
+	for _, arg := range call.args {
+		e.expr(arg)
+		e.boxEnv(arg.typ)
+		slots++
+	}
+	calleeSlot := -1
+	if call.binding != nil {
+		calleeSlot = slots
+		e.line("local.get " + e.local(call.binding))
+		e.line("ref.as_non_null")
+		slots++
+	}
+	for _, b := range s.deferCaptures {
+		if b.typ == unitType {
+			e.line("ref.null eq")
+		} else {
+			e.line("local.get " + e.local(b))
+			e.assertNonNull(b.typ)
+			e.boxEnv(b.typ)
+		}
+		slots++
+	}
+	if slots == 0 {
+		e.line("i32.const 0")
+		e.linef("array.new_default %s", watTypeArrRef)
+	} else {
+		e.linef("array.new_fixed %s %d", watTypeArrRef, slots)
+	}
+	e.line("local.set " + env)
+	thunk := fmt.Sprintf("$zdthunk%s", id)
+	e.line("local.get " + e.deferFrame)
+	e.line("ref.as_non_null")
+	e.line("ref.func " + thunk)
+	e.line("local.get " + env)
+	e.line("ref.as_non_null")
+	e.line("struct.new " + watTypeClosure)
+	e.line("call " + watDeferPush)
+	e.appendDeferThunk(thunk, s, call, catch, calleeSlot)
+}
+
+// appendDeferThunk builds the site-local deferred-call thunk (#348): it
+// takes the closure, unboxes the env slots — the eager args, an optional
+// callee closure, the catch handler's captured bindings — into locals,
+// invokes the target, and for a catch runs the handler with the error
+// binding and the captured locals. The handler's fallback value drops, like
+// the call's own result. A trap inside the thunk aborts without unwinding
+// (the documented wasm limitation).
+func (e *watEmitter) appendDeferThunk(name string, s *statement, call *expression, catch *expression, calleeSlot int) {
+	savedB, savedDepth := e.b, e.depth
+	savedLocals, savedCount := e.locals, e.localCount
+	savedBindings, savedTemps := e.bindings, e.temps
+	savedPos := e.pos
+	savedResult, savedInferred := e.resultLocal, e.wordInferred
+	savedFrame := e.deferFrame
+	savedCleanups, savedStreams, savedLabels := e.cleanups, e.streams, e.loopLabels
+	savedCursor, savedCursorType := e.flowCursor, e.flowCursorType
+	e.b.Reset()
+	e.depth, e.locals, e.localCount = 1, nil, 0
+	e.bindings, e.temps = map[*binding]string{}, map[string]string{}
+	e.resultLocal, e.wordInferred = "", false
+	e.deferFrame = ""
+	e.cleanups, e.streams, e.loopLabels = nil, nil, nil
+	e.flowCursor, e.flowCursorType = "", unitType
+	e.pos = call.pos
+	defer func() {
+		e.b, e.depth = savedB, savedDepth
+		e.locals, e.localCount = savedLocals, savedCount
+		e.bindings, e.temps = savedBindings, savedTemps
+		e.pos = savedPos
+		e.resultLocal, e.wordInferred = savedResult, savedInferred
+		e.deferFrame = savedFrame
+		e.cleanups, e.streams, e.loopLabels = savedCleanups, savedStreams, savedLabels
+		e.flowCursor, e.flowCursorType = savedCursor, savedCursorType
+	}()
+
+	params := []string{"(param $clo (ref " + watTypeClosure + "))"}
+	envBase := len(call.args)
+	if calleeSlot >= 0 {
+		envBase++
+	}
+	// Bind the handler's captured bindings from their env slots.
+	for i, b := range s.deferCaptures {
+		if b.typ == unitType {
+			e.bindings[b] = "" // a Unit binding carries no value
+			continue
+		}
+		local := e.local(b)
+		e.envGet(envBase+i, b.typ)
+		e.line("local.set " + local)
+	}
+
+	resTemp := ""
+	// handleResult consumes the call's result: dropped when plain, or — for
+	// a catch — staged and its failure arm runs the handler.
+	handleResult := func(resultType valueType) {
+		if catch == nil {
+			if resultType != unitType {
+				e.line("drop")
+			}
+			return
+		}
+		if resTemp == "" {
+			resTemp = e.temp("dres", nullableRef("(ref "+watTypeResult+")"))
+		}
+		e.line("local.set " + resTemp)
+		e.line("local.get " + resTemp)
+		e.line("struct.get " + watTypeResult + " $tag")
+		e.line("if")
+		e.depth++
+		if catch.binding != nil {
+			// eval's catch binds the err payload — value{fault: ...} — not
+			// the Result struct (DESIGN-M2 §2d).
+			e.line("local.get " + resTemp)
+			e.line("struct.get " + watTypeResult + " $payload")
+			e.line("local.set " + e.local(catch.binding))
+		}
+		e.blockNeutral(catch.handler)
+		e.depth--
+		e.line("end")
+	}
+	switch {
+	case call.word != nil:
+		w := call.word
+		for i, p := range w.params {
+			if p.typ == unitType {
+				e.line("i32.const 0") // Unit parameter placeholder (§2)
+				continue
+			}
+			e.envGet(i, p.typ)
+		}
+		e.line("call " + watWordName(w))
+		handleResult(w.result)
+	case call.binding != nil:
+		fnParams, fnResult, _ := functionTypeParts(call.binding.typ)
+		tgt := e.temp("dtgt", nullableRef("(ref "+watTypeClosure+")"))
+		e.line("local.get $clo")
+		e.line("struct.get " + watTypeClosure + " $env")
+		e.line("ref.as_non_null")
+		e.linef("i32.const %d", calleeSlot)
+		e.line("array.get " + watTypeArrRef)
+		e.line("ref.cast (ref " + watTypeClosure + ")")
+		e.line("local.set " + tgt)
+		e.line("local.get " + tgt)
+		e.line("ref.as_non_null")
+		for i, p := range fnParams {
+			if isUnitValue(p) {
+				e.line("ref.null eq") // Unit has no value; the eq param carries null
+				continue
+			}
+			e.envGet(i, p)
+		}
+		specs := make([]watSpec, len(fnParams))
+		for i, p := range fnParams {
+			specs[i] = watSpecOf(p)
+		}
+		cloSpec := watSpecOf(fnResult)
+		if isUnitValue(fnResult) {
+			cloSpec = watCloVoid
+		}
+		cloName := watCloType(specs, cloSpec)
+		e.line("local.get " + tgt)
+		e.line("ref.as_non_null")
+		e.line("struct.get " + watTypeClosure + " $fn")
+		e.line("ref.cast (ref " + cloName + ")")
+		e.line("call_ref " + cloName)
+		if !isUnitValue(fnResult) {
+			e.castFromEqref(fnResult)
+		}
+		handleResult(fnResult)
+	default:
+		if !watDeferableBuiltin(call.text) {
+			watFence(call.pos, call.text) // unreachable: the statement fenced first
+		}
+		for i, arg := range call.args {
+			if isUnitValue(arg.typ) {
+				e.line("ref.null eq")
+				continue
+			}
+			e.envGet(i, arg.typ)
+		}
+		e.builtinCore(call)
+		handleResult(call.typ)
+	}
+	e.thunks = append(e.thunks, e.funcText(name, params, ""))
+	e.thunkNames = append(e.thunkNames, name)
+}
+
+// watDeferableBuiltin reports whether a builtin call can run inside a
+// deferred thunk (#348): the thunkable text family plus the cleanup words —
+// file.close, file.write, buffer.add-line. Everything else fences by name.
+func watDeferableBuiltin(text string) bool {
+	if watThunkableBuiltin(text) {
+		return true
+	}
+	switch text {
+	case "file.close", "file.write", "buffer.add-line":
+		return true
 	}
 	return false
 }
@@ -2114,6 +2376,15 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watListSlice(watSpecOf(inner)))
 	case "print":
 		e.printCore(x, true)
+	case "file.close":
+		e.line("call " + watFileClose)
+	case "file.write":
+		if len(x.args) < 3 {
+			e.line("i32.const 0") // omitted append default: false
+		}
+		e.line("call " + watFileWrite)
+	case "buffer.add-line":
+		e.line("call " + watBufferAddLine)
 	default:
 		watFence(x.pos, x.text)
 	}
@@ -3187,12 +3458,14 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 		e.line("local.get " + res)
 		e.line("local.set $r")
 		e.emitExitDrain() // streams and counters release on this exit too
+		e.emitDefers()    // and word defers run before the failing Result returns
 		e.line("br $zhex_ret")
 	} else {
 		// Top level: a real err value stages its message for the runner
 		// (fail 16 since M3 — 12 stays the to-int mint; anything else keeps
 		// M1's generic unhandled failure, the defensive err() case,
 		// DESIGN-M2 §2d amended by DESIGN-M3 §8).
+		e.emitDefers() // top-level defers drain before the unhandled failure traps
 		e.line("local.get " + res)
 		e.line("struct.get " + watTypeResult + " $payload")
 		e.line("ref.test (ref " + watTypeErr + ")")

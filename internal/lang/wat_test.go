@@ -2321,3 +2321,126 @@ func TestWatM4NbspQuotingRegression(t *testing.T) {
 		t.Fatalf("stderr = %q, want the \\u00a0-escaped message", stderr.String())
 	}
 }
+
+// TestWatDeferEmitsFrameAndThunks pins the per-invocation defer machinery
+// (#348): a word with a defer gets the $defers frame local, the eager env
+// push, the site-local thunk, and the exit drain; a word without defer
+// emits none of it. The deferred call runs in the thunk, never inline.
+func TestWatDeferEmitsFrameAndThunks(t *testing.T) {
+	wat := watOf(t, `
+word note(s: String) -> Unit
+    print(s)
+
+word work() -> Unit
+    defer note("bye")
+    print("body")
+
+work()
+`)
+	for _, want := range []string{
+		"(type $zhex_defer_thunk (func (param (ref $zhex_closure))))",
+		"(type $zhex_defer_frame",
+		"(func $zhex_defer_push",
+		"(func $zhex_defer_run",
+		"(local $defers (ref null $zhex_defer_frame))",
+		"call $zhex_defer_frame_new",
+		"call $zhex_defer_push",
+		"call $zhex_defer_run",
+		"(func $zdthunk1 (param $clo (ref $zhex_closure))",
+		"ref.func $zdthunk1",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	work := wat[strings.Index(wat, "(func $zw_work"):strings.Index(wat, "\n(func $zhex_main")]
+	if strings.Contains(work, "call $zw_note") {
+		t.Errorf("the deferred call must run in the thunk, not the word body:\n%s", work)
+	}
+	thunk := wat[strings.Index(wat, "(func $zdthunk1"):]
+	if !strings.Contains(thunk, "call $zw_note") {
+		t.Errorf("thunk must invoke the deferred word:\n%s", thunk)
+	}
+	// A program without defer emits none of the machinery after the prelude:
+	// no frame local, no push, no drain, no thunk.
+	plain := watOf(t, "word plain() -> Unit\n    print(1)\nplain()\n")
+	program := plain[strings.Index(plain, ";; words"):]
+	for _, unwanted := range []string{"$defers", "zhex_defer_", "$zdthunk"} {
+		if strings.Contains(program, unwanted) {
+			t.Errorf("a program without defer must not emit %q", unwanted)
+		}
+	}
+	// Every word exit drains: the propagating-try error arm, the explicit
+	// return, and the normal tail fall-through each call the drain.
+	returning := watOf(t, `
+word risky() -> Result<Int, Error>
+    let n = text.to-int("bad") try
+    return ok(n)
+
+word guard() -> Result<Int, Error>
+    defer print("cleanup")
+    let n = risky() try
+    return ok(n)
+`)
+	guardFn := returning[strings.Index(returning, "(func $zw_guard"):]
+	if count := strings.Count(guardFn, "call $zhex_defer_run"); count != 3 {
+		t.Errorf("propagation, return, and tail exits must each drain (found %d):\n%s", count, guardFn)
+	}
+	// The catch handler's captured bindings ride the env after the args.
+	captured := watOf(t, `
+word risky(n: Int) -> Result<Unit, Error>
+    let x = text.to-int("bad") try
+    return ok(print(int.to-string(n + x)))
+
+word work() -> Unit
+    var label = "first"
+    defer risky(7) catch e
+        print(label)
+    label = "second"
+    print("body")
+`)
+	thunk2 := captured[strings.Index(captured, "(func $zdthunk1"):]
+	if !strings.Contains(thunk2, "i32.const 1") || !strings.Contains(thunk2, "array.get $zhex_arr_ref") {
+		t.Errorf("the handler's capture must load env slot 1 (after the args):\n%s", thunk2)
+	}
+}
+
+// TestWatDeferTopLevelTryFailureDrains pins the top-level exit (#348): the
+// $zhex_main frame drains before the unhandled-failure trap stages its
+// message.
+func TestWatDeferTopLevelTryFailureDrains(t *testing.T) {
+	wat := watOf(t, `
+word note(s: String) -> Unit
+    print(s)
+
+word risky() -> Result<Int, Error>
+    let n = text.to-int("bad") try
+    return ok(n)
+
+defer note("top-cleanup")
+let n = risky() try
+print(int.to-string(n))
+`)
+	main := wat[strings.Index(wat, "(func $zhex_main"):]
+	drain := strings.Index(main, "call $zhex_defer_run")
+	fail := strings.Index(main, "call $zhex_fail_msg")
+	if drain < 0 || fail < 0 || drain > fail {
+		t.Errorf("the top-level drain must precede the unhandled-failure trap:\n%s", main)
+	}
+	if !strings.Contains(main, "(local $defers (ref null $zhex_defer_frame))") {
+		t.Errorf("$zhex_main must own the top-level defer frame:\n%s", main)
+	}
+}
+
+// TestWatDeferBuiltinFence: a builtin the wasm build cannot defer fences by
+// name with not-available-in-build (#348).
+func TestWatDeferBuiltinFence(t *testing.T) {
+	_, err := CompileWat("repl", "word stop() -> Unit\n    defer console.exit(3)\n    print(\"x\")\n", nil, WatSkinBrowser)
+	if err == nil {
+		t.Fatal("compiled; want not-available-in-build")
+	}
+	report, ok := Report(err)
+	if !ok || !strings.Contains(report, `"code":"not-available-in-build"`) || !strings.Contains(report, "console.exit") {
+		t.Fatalf("error %v; want not-available-in-build naming console.exit", err)
+	}
+}
