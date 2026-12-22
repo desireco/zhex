@@ -100,12 +100,13 @@ func TestNativeFileLock(t *testing.T) {
 			"file.unlock(a)\n"+
 			"file.unlock(b)\n"+
 			"let holder = file.lock(\""+path+"\") try\n"+
-			"file.lock(\""+path+"\") catch p\n"+
+			"let caught = file.lock(\""+path+"\") catch p\n"+
 			"    print(error.code(p))\n"+
 			"    print(error.detail(p, \"reason\"))\n"+
 			"    print(error.message(p))\n"+
 			"    print(error.operation(p))\n"+
 			"    file.lock(\""+path+".scratch\") try\n"+
+			"file.unlock(caught)\n"+
 			"file.unlock(holder)\n", "")
 	if got := nativePerm(t, path); got != 0o600 {
 		t.Fatalf("lock file mode %o, want 600", got)

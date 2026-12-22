@@ -524,6 +524,8 @@ word expects(b: Bytes, result: Int) -> Bool
 			}
 		})
 	}
+}
+
 // TestExportLeanLawRejectsLock (#340): the Laws subset is checked words
 // over pure values, so a Lock parameter or a file.lock call is refused
 // with a position; a pure word beside it still exports.
