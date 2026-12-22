@@ -45,7 +45,7 @@ func (c *checker) checkComparable(pos position, span *expression, op string, typ
 	case intType, boolType, stringType, bytesType,
 		dateType, timeType, durationType, instantType, timezoneType, zonedType, jsonType:
 		return nil
-	case unitType, fileType, bufferType, lockType, errorType:
+	case unitType, fileType, bufferType, lockType, netResponseType, netStreamType, errorType:
 		return valueError(pos, span, CodeArgumentType, fmt.Sprintf("%s does not support type %s", op, typ), "compare comparable value types instead", span)
 	}
 	if _, _, ok := functionTypeParts(typ); ok {

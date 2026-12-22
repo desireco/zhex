@@ -20,6 +20,7 @@ type value struct {
 	buffer   *bufferValue
 	file     *fileValue
 	lock     *lockValue
+	net      *netValue
 	record   *recordValue
 	list     *listValue
 	array    *arrayValue

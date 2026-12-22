@@ -72,6 +72,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty",
 		"terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size":
 		return r.terminalBuiltin(x, args)
+	case "net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response":
+		return r.netBuiltin(x, args)
 	case "json.decode":
 		return decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema), nil
 	case "json.encode":
@@ -1095,6 +1097,10 @@ func formatValue(v value, typ valueType) string {
 		return fmt.Sprintf("file(%q)", v.file.path)
 	case lockType:
 		return fmt.Sprintf("lock(%q)", v.lock.path)
+	case netResponseType:
+		return zhexrt.NetResponseSummary(v.net.response)
+	case netStreamType:
+		return zhexrt.NetStreamSummary(v.net.stream)
 	case dateType:
 		return zhexrt.DateToString(zhexrt.Date(v.moment))
 	case timeType:

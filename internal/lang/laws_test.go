@@ -654,3 +654,70 @@ word expects-file(f: File, result: Option<Int>) -> Bool
 		})
 	}
 }
+
+// TestExportLeanLawRejectsNetHostSeam classifies the #331 net vocabulary
+// for Laws: the HTTP client transport is host surface the Lean model does
+// not carry, so a law that reaches net.fetch is refused with a positioned
+// unsupported-code fence — the NetResponse / NetStream resource type leaves
+// the expression outside the checked subset at the call site (the file.sync
+// precedent), and the resource types are fenced as parameters and results.
+// Unrelated pure words still export.
+func TestExportLeanLawRejectsNetHostSeam(t *testing.T) {
+	const netTextEntry = `word requires(s: String) -> Bool
+    true
+
+word expects(s: String, result: Bool) -> Bool
+    true
+
+word good(s: String) -> Bool
+    text.length(s) > 0
+
+`
+	const responseEntry = `word requires(r: NetResponse) -> Bool
+    true
+
+word expects(r: NetResponse, result: Int) -> Bool
+    true
+
+`
+	const streamEntry = `word requires(s: NetStream) -> Bool
+    true
+
+word expects(s: NetStream, result: Bool) -> Bool
+    true
+
+`
+	for _, tc := range []struct {
+		name, entry, target, want string
+	}{
+		{"fetch call", netTextEntry, "word target(s: String) -> Bool\n    let r = net.fetch(\"GET\", \"http://127.0.0.1:1/\" + s, {\"X\": [s]}, bytes.empty()) try\n    true\n", "expression type NetResponse"},
+		{"response parameter", responseEntry, "word target(r: NetResponse) -> Int\n    net.status(r)\n", "parameter type NetResponse in target"},
+		{"stream parameter", streamEntry, "word target(s: NetStream) -> Bool\n    true\n", "parameter type NetStream in target"},
+		{"response result", netTextEntry + "word requires2(n: Int) -> Bool\n    true\n\nword expects2(n: Int, result: NetResponse) -> Bool\n    true\n\n", "word target(n: Int) -> NetResponse\n    net.fetch(\"GET\", \"http://127.0.0.1:1/\", {\"X\": [int.to-string(n)]}, bytes.empty()) try\n", "return type Result<NetResponse, Error> in target"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", tc.entry+tc.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			law := Law{Word: "target", Requires: "requires", Expects: "expects"}
+			if tc.name == "response result" {
+				law.Requires, law.Expects = "requires2", "expects2"
+			}
+			out, err := p.ExportLeanLaw(law)
+			if out != "" || err == nil || !strings.Contains(err.Error(), "laws: "+tc.want) || !strings.Contains(err.Error(), "law.zhex:") {
+				t.Fatalf("export = %q, error = %v", out, err)
+			}
+			if code, _ := codeOf(t, err); code != "unsupported-code" {
+				t.Fatalf("code = %s, want unsupported-code", code)
+			}
+			// The unrelated pure word still exports.
+			if tc.name == "fetch call" {
+				good, err := p.ExportLeanLaw(Law{Word: "good", Requires: "requires", Expects: "expects"})
+				if err != nil || !strings.Contains(good, "def «word:good»") {
+					t.Fatalf("good export = %q, error = %v", good, err)
+				}
+			}
+		})
+	}
+}

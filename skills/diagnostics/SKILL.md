@@ -718,6 +718,14 @@ Fix: Split the expression into named parts with `let`.
 
 Learn: https://desireco.github.io/zhex/errors.html#nesting-limit
 
+## net-request
+
+An HTTP client operation failed: `net.fetch`.
+
+Fix: The `operation` is `net.fetch` and the `reason` detail names which case, read it with `error.detail`: `invalid-url` (the URL must be absolute `http://` or `https://` with a host, a decimal port `1..65535` when present, no userinfo, and no control characters), `invalid-argument` (the method must be a non-empty HTTP token and `timeout-ms` a positive number of milliseconds within the supported range), `invalid-header` (a header name or value is malformed, `Host` has more than one value, a host-owned `Content-Length` or `Transfer-Encoding` header was supplied, or the request headers exceed the 1 MiB limit), `dns` (host name resolution failed), `connect` (the connection failed before response headers arrived), `tls` (the TLS handshake or certificate verification failed), `timeout` (`timeout-ms` elapsed before the response headers arrived), `refused` (the connection was refused), or `other` (a malformed response or the response header limit). Messages name the method and host only — never the raw URL, query string, userinfo, headers, or body. HTTPS always verifies certificates against the system roots; there is no insecure mode. A cancellation ends an in-flight fetch with the `cancelled` error instead. Every HTTP status is data: 2xx, 3xx (redirects are never followed), 4xx, and 5xx all return `Ok(NetResponse)`.
+
+Learn: https://desireco.github.io/zhex/errors.html#net-request
+
 ## not-available-in-build
 
 The build that ran the program does not provide this construct.
@@ -1042,7 +1050,7 @@ Learn: https://desireco.github.io/zhex/errors.html#use-missing
 
 ## use-reserved
 
-A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, `terminal`, or `proc`.
+A module is named a built-in host namespace: `text`, `int`, `buffer`, `bytes`, `encoding`, `hash`, `random`, `net`, `file`, `console`, `error`, `list`, `array`, `map`, `set`, `json`, `xml`, `date`, `time`, `duration`, `instant`, `timezone`, `zoned`, `env`, `check`, `terminal`, or `proc`.
 
 Fix: Those prefixes belong to the built-in operations, so neither a sibling module nor a `use std/<name>` module can take one. Rename the module.
 

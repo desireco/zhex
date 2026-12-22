@@ -187,6 +187,8 @@ const (
 	valueTypeResultUnitError valueType = "Result<Unit, Error>"
 	bufferType               valueType = "Buffer"
 	fileType                 valueType = "File"
+	netResponseType          valueType = "NetResponse"
+	netStreamType            valueType = "NetStream"
 	errorType                valueType = "Error"
 	jsonType                 valueType = "Json"
 	dateType                 valueType = "Date"
@@ -217,6 +219,11 @@ const (
 	terminalSizeResultType    valueType = "Result<(cols: Int, rows: Int), Error>"
 	// optionBytesFileResultType is file.read-chunk: Option.None at end of file.
 	optionBytesFileResultType valueType = "Result<Option<Bytes>, Error>"
+
+	// netHeadersType is net.fetch's request and net.headers' response
+	// header map: Map<String, List<String>> over multi-value headers.
+	netHeadersType        valueType = "Map<String, List<String>>"
+	netResponseResultType valueType = "Result<NetResponse, Error>"
 )
 
 type binding struct {

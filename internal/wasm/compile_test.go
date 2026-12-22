@@ -1314,6 +1314,10 @@ func TestM3Fences(t *testing.T) {
 		{"file-open-bytes", "let f = file.open-bytes(\"x\") try\nfile.close(f)\n", "file.open-bytes"},
 		{"file-read-chunk", "word take(f: File)\n    let c = file.read-chunk(f) try\n    print(\"done\")\n\ntake(file.open(\"x\") try) try\n", "file.read-chunk"},
 		{"file-read-chunk-explicit", "word take(f: File)\n    let c = file.read-chunk(f, 4) try\n    print(\"done\")\n\ntake(file.open(\"x\") try) try\n", "file.read-chunk"},
+		// the net HTTP client seam (#331): no networking path in compiled wasm
+		{"net-fetch", "let empty: Map<String, List<String>> = {}\nlet r = net.fetch(\"GET\", \"http://127.0.0.1:1/x\", empty, bytes.empty()) try\nprint(\"x\")\n", "net.fetch"},
+		{"net-status", "word f(r: NetResponse) -> Int\n    net.status(r)\nprint(\"x\")\n", "NetResponse"},
+		{"net-stream-type", "word f(s: NetStream) -> Bool\n    true\nprint(\"x\")\n", "NetStream"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Compile(tc.name+".zhex", tc.source, filepath.Join(t.TempDir(), "out.wasm"), nil, lang.WatSkinBrowser)

@@ -171,22 +171,23 @@ func (r *runtime) traceBuiltinCall(x *expression, args []value) {
 	}
 	rendered := make([]string, len(args))
 	fnParams, _, isFn := functionTypeParts(x.typ)
-	declared, hasDeclared := inferenceBuiltins[x.text]
+	flowOffset := 0
+	// A flow step's leading argument is the piped value: the checker marks
+	// it with a prepended flow-value expression, so the runtime args line up
+	// from index 1. A direct call that omitted trailing defaults also grows
+	// by one — that is an appended argument, not a piped seed, and must not
+	// shift the alignment.
+	if !isFn && len(x.args) > 0 && x.args[0].kind == "flow-value" && len(args) >= len(x.args) && x.inputType != "" {
+		flowOffset = 1
+	}
 	for i, a := range args {
 		var typ valueType
-		switch {
-		case isFn && i < len(fnParams):
+		if isFn && i < len(fnParams) {
 			typ = fnParams[i]
-		case i < len(x.args):
-			// A flow step's first slot is its flow-value placeholder, whose
-			// type is the flowing value's.
-			typ = x.args[i].typ
-		case hasDeclared && i < len(declared.params):
-			// An appended constant default (builtinTrailingDefaults): typed
-			// by the declared parameter. Never by a neighbouring argument —
-			// guessing shifted the types by one and rendered a Bool or Int
-			// default as the first argument's type.
-			typ = declared.params[i]
+		} else if flowOffset == 1 && i == 0 {
+			typ = x.inputType
+		} else if j := i - flowOffset; j >= 0 && j < len(x.args) {
+			typ = x.args[j].typ
 		}
 		rendered[i] = traceValue(a, typ)
 	}

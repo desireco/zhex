@@ -38,7 +38,8 @@
 //
 // The capability boundary is coded: the filesystem words, file.stream,
 // console.arg, env.load, env.all, proc.run, proc.open-url, duration.sleep,
-// and the terminal.* words fail with not-available-in-build diagnostics
+// the terminal.* vocabulary, and the net.* HTTP client seam fail with
+// not-available-in-build diagnostics
 // (internal/lang/boundary.go); the lexical path words, read-line against the
 // supplied stdin or the delivered interactive stream, console.args-count,
 // and env.get keep working. timezone.load is not fenced either — the
