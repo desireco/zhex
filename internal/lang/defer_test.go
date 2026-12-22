@@ -675,3 +675,98 @@ word wrapped() -> Int
 		t.Fatalf("output %q, error %v; want module-body\\nmodule-cleanup\\n9\\n", out.String(), err)
 	}
 }
+
+func TestDeferReviewRegressions(t *testing.T) {
+	t.Run("flow try rejected inside defer", func(t *testing.T) {
+		for _, src := range []string{
+			`word work() -> Result<Unit, Error>
+    defer file.read("/no/such/file") catch e
+        let n = "bad" |> text.to-int try
+        print(n)
+        ""
+    ok(unit)
+`,
+			`word work() -> Result<Unit, Error>
+    defer print(("bad" |> text.to-int try))
+    ok(unit)
+`,
+		} {
+			_, err := runDefer(t, src)
+			if err == nil {
+				t.Fatalf("expected defer-result for:\n%s", src)
+			}
+			report, ok := Report(err)
+			if !ok || !strings.Contains(report, `"code":"defer-result"`) {
+				t.Fatalf("err = %v (report %q); want defer-result", err, report)
+			}
+		}
+	})
+
+	t.Run("defer inside collect catch drains at word exit", func(t *testing.T) {
+		src := `word work() -> List<String>
+    collect
+        file.read("/no/such/file") catch e
+            defer print("cleaned")
+            "fallback"
+
+let ys = work()
+print(ys[0])
+print("after")
+`
+		got, err := runDefer(t, src)
+		if err != nil || got != "cleaned\nfallback\nafter\n" {
+			t.Fatalf("output %q, err %v; want cleaned\\nfallback\\nafter\\n", got, err)
+		}
+		if _, err := CompileWat("defer-collect.zhex", src, nil, WatSkinWASI); err != nil {
+			t.Fatalf("CompileWat failed for defer inside collect catch: %v", err)
+		}
+	})
+
+	t.Run("local loop inside defer catch may break and continue", func(t *testing.T) {
+		src := `word work() -> Unit
+    defer text.to-int("bad") catch e
+        var sum = 0
+        for i in range(0, 6)
+            if i == 1
+                continue
+            if i == 4
+                break
+            sum = sum + i
+        print(sum)
+        0
+
+work()
+`
+		got, err := runDefer(t, src)
+		if err != nil || got != "5\n" {
+			t.Fatalf("output %q, err %v; want 5\\n", got, err)
+		}
+		if _, err := CompileWat("defer-local-loop.zhex", src, nil, WatSkinBrowser); err != nil {
+			t.Fatalf("CompileWat failed for local loop in defer catch: %v", err)
+		}
+	})
+
+	t.Run("laws stateful defer names defer statement", func(t *testing.T) {
+		src := `word requires(n: Int) -> Bool
+    true
+word expects(n: Int, result: Int) -> Bool
+    true
+word note(n: Int) -> Int
+    n
+word target(n: Int) -> Int
+    var x = n
+    for i in range(0, 2)
+        defer note(i)
+        x = x + i
+    x
+`
+		p, err := Compile("law.zhex", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+		if err == nil || !strings.Contains(err.Error(), "defer statement") {
+			t.Fatalf("err = %v; want defer statement", err)
+		}
+	})
+}

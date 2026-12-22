@@ -57,7 +57,7 @@ for k, v in m
     if k == "b"
         break
     print(k)
-`, "b\n")
+`, "")
 	diffCase(t, "loop-control-nested", `var hits = 0
 for a in range(0, 3)
     for b in range(0, 3)
@@ -158,4 +158,42 @@ print(int.to-string(a[0]))
     print(line)
 `, path), "")
 	})
+	diffCase(t, "loop-control-collect-for-break", `let inner = [1, 2, 3]
+for i in range(0, 2)
+    let ys = collect
+        for x in inner
+            text.to-int("bad") catch
+                break
+    print(int.to-string(i))
+list.append(inner, 4)
+print(int.to-string(list.length(inner)))
+`, "")
+	diffCase(t, "loop-control-collect-for-continue", `let inner = [1, 2, 3]
+var runs = 0
+for i in range(0, 2)
+    runs = runs + 1
+    let ys = collect
+        for x in inner
+            text.to-int("bad") catch
+                continue
+    print(int.to-string(i))
+list.append(inner, 4)
+print(int.to-string(runs))
+print(int.to-string(list.length(inner)))
+`, "")
+	diffCase(t, "loop-control-diverging-bindings", `var out = 0
+for i in range(0, 3)
+    if i == 1
+        let x: Int = if true
+            break
+        else
+            continue
+        out = x
+    if i == 0
+        out = if false
+            break
+        else
+            continue
+print(int.to-string(out))
+`, "")
 }

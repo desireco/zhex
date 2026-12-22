@@ -67,3 +67,16 @@ let show = print _
 show((cols: 1, rows: 2))
 let show-nested = print _
 show-nested((inner: (b: 7, a: 6), z: 8))
+word same(a, b)
+    a == b
+word area size: (cols: Int, rows: Int) -> Int
+    size.cols * size.rows
+const ceq: Bool = (cols: 80, rows: 24) == (rows: 24, cols: 80)
+print(ceq)
+print(same((x: 1, y: 2), (y: 2, x: 1)))
+print(area((cols: 3, rows: 4)))
+word noop() -> Unit
+    let x = 1
+let ur = (a: noop(), b: 42)
+ur.a
+print(ur.b)

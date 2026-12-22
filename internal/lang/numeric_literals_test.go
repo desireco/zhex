@@ -49,14 +49,23 @@ func TestNumericLiteralBases(t *testing.T) {
 
 func TestNumericLiteralDiagnostics(t *testing.T) {
 	for _, src := range []string{
-		"print(0o8)\n",    // invalid octal digit
-		"print(0b2)\n",    // invalid binary digit
-		"print(0x)\n",     // prefix with no digits
-		"print(0xG)\n",    // prefix with no digits before a name
-		"print(1_)\n",     // trailing separator
-		"print(1__0)\n",   // consecutive separators
-		"print(0x1_F_)\n", // trailing separator after prefix digits
-		"print(0x_1F)\n",  // separator directly after the prefix
+		"print(0o8)\n",                // invalid octal digit
+		"print(0o18)\n",               // invalid octal digit after valid digit
+		"print(0o7_8)\n",              // invalid octal digit after separator
+		"print(0b2)\n",                // invalid binary digit
+		"print(0b12)\n",               // invalid binary digit after valid digit
+		"print(0b1_2)\n",              // invalid binary digit after separator
+		"print(0x)\n",                 // prefix with no digits
+		"print(0xG)\n",                // prefix with no digits before a name
+		"print(0x1g)\n",               // invalid hex digit after valid digit
+		"print(0x1_g)\n",              // invalid hex digit after separator
+		"print(0b1 == 0b1and true)\n", // keyword glued onto binary literal
+		"print(0z1)\n",                // unknown base prefix
+		"print(123abc)\n",             // letters glued onto decimal literal
+		"print(1_)\n",                 // trailing separator
+		"print(1__0)\n",               // consecutive separators
+		"print(0x1_F_)\n",             // trailing separator after prefix digits
+		"print(0x_1F)\n",              // separator directly after the prefix
 	} {
 		got, err := runNumericLiterals(t, src)
 		if err == nil {
@@ -97,13 +106,32 @@ func TestTextToIntStaysDecimalOnly(t *testing.T) {
 	}
 }
 
+func TestNumericLiteralInvalidDigitColumnAndHint(t *testing.T) {
+	// 0o7_8 must point at the offending digit '8' (column 11) with a base hint,
+	// rather than blaming the preceding separator.
+	_, err := runNumericLiterals(t, "print(0o7_8)\n")
+	if err == nil {
+		t.Fatal("expected integer-literal error for 0o7_8")
+	}
+	report, ok := Report(err)
+	if !ok || !strings.Contains(report, `"code":"integer-literal"`) || !strings.Contains(report, `"column":11`) || !strings.Contains(err.Error(), `invalid digit "8"`) {
+		t.Fatalf("got err=%v report=%s; want invalid digit 8 at column 11", err, report)
+	}
+	if strings.Contains(report, "write separators between digits") {
+		t.Fatalf("non-separator error should not carry separator-only hint: %s", report)
+	}
+}
+
 func TestNumericLiteralWasm64FenceParity(t *testing.T) {
-	// The full-width hex literal is the same 128-bit value the decimal
-	// literal fences: beyond the signed 64-bit range the WAT lane refuses
-	// it exactly as it refuses the decimal spelling.
-	src := "print(0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)\n" // 2^128-1 is beyond the signed range
-	if _, err := CompileWat("fence.zhex", src, nil, WatSkinBrowser); err == nil {
+	// A valid 128-bit hex literal past signed 64-bit max (2^63) passes the
+	// parser and hits the 64-bit WAT fence (not-available-in-build), matching
+	// the decimal spelling.
+	src := "print(0x8000000000000000)\n"
+	_, err := CompileWat("fence.zhex", src, nil, WatSkinBrowser)
+	if err == nil {
 		t.Errorf("wide hex literal compiled; want the 64-bit wasm fence")
+	} else if report, ok := Report(err); !ok || !strings.Contains(report, `"code":"not-available-in-build"`) || !strings.Contains(err.Error(), "64-bit") {
+		t.Errorf("wide hex literal error = %v (report %q); want 64-bit not-available-in-build fence", err, report)
 	}
 	if _, err := CompileWat("fence.zhex", "print(0x7FFFFFFFFFFFFFFF)\n", nil, WatSkinBrowser); err != nil {
 		t.Errorf("in-width hex literal failed the fence: %v", err)

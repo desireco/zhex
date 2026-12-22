@@ -461,9 +461,13 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 				return err
 			}
 			if len(mp.body) > 0 {
+				end := mp.body[0].pos
+				if mp.body[0].expr != nil {
+					end = mp.body[0].expr.end
+				}
 				return withSpanRange(withHint(errorAt(mp.body[0].pos, CodeModuleBody,
 					"imported files declare words only; move the statements into the file you run"),
-					"move the run logic into a zero-argument word main in the file you run — zhex run and zhex compile invoke it as the entry point"), mp.body[0].pos, mp.body[0].expr.end)
+					"move the run logic into a zero-argument word main in the file you run — zhex run and zhex compile invoke it as the entry point"), mp.body[0].pos, end)
 			}
 			m := &module{name: u.name, path: src.Path, std: u.std, words: make(map[string]*word), consts: make(map[string]*constDecl)}
 			for _, record := range mp.records {
@@ -1052,9 +1056,12 @@ func (c *checker) checkDefer(s *statement, env *scope) (valueType, error) {
 	if call != nil && call.kind == "catch" {
 		call = call.left
 	}
+	savedLoopDepth := c.loopDepth
+	c.loopDepth = 0
 	c.inDefer++
 	typ, err := c.expressionExpected(s.expr, env, "")
 	c.inDefer--
+	c.loopDepth = savedLoopDepth
 	if err != nil {
 		return "", err
 	}
@@ -1099,6 +1106,9 @@ func deferHandlerCaptures(body []*statement, enclosing map[*binding]bool) []*bin
 		for _, s := range stmts {
 			if s == nil {
 				continue
+			}
+			if s.kind == "assign" {
+				add(s.binding)
 			}
 			walkExpr(s.expr)
 			walkExpr(s.end)
@@ -1164,6 +1174,11 @@ func statementHasDefer(s *statement) bool {
 	if statementsHaveDefer(s.body) || statementsHaveDefer(s.otherwise) {
 		return true
 	}
+	for _, step := range s.steps {
+		if exprHasDefer(step) {
+			return true
+		}
+	}
 	return exprHasDefer(s.expr) || exprHasDefer(s.end)
 }
 
@@ -1187,6 +1202,31 @@ func exprHasDefer(x *expression) bool {
 	}
 	for i := range x.arms {
 		if statementsHaveDefer(x.arms[i].body) {
+			return true
+		}
+	}
+	for _, entry := range x.entries {
+		if collectEntryHasDefer(entry) {
+			return true
+		}
+	}
+	return false
+}
+
+func collectEntryHasDefer(entry *collectEntry) bool {
+	if entry == nil {
+		return false
+	}
+	if exprHasDefer(entry.expr) {
+		return true
+	}
+	for _, inner := range entry.body {
+		if collectEntryHasDefer(inner) {
+			return true
+		}
+	}
+	for _, inner := range entry.otherwise {
+		if collectEntryHasDefer(inner) {
 			return true
 		}
 	}
@@ -1221,11 +1261,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			"let the deferred call finish normally")
 	}
 	if s.kind == "break" || s.kind == "continue" {
-		if c.inDefer > 0 {
-			return "", withHint(errorAt(s.pos, CodeDeferLocation, "%s is not allowed inside a defer", s.kind),
-				"let the deferred call finish normally; move the loop control out of the catch handler")
-		}
 		if c.loopDepth == 0 {
+			if c.inDefer > 0 {
+				return "", withHint(errorAt(s.pos, CodeDeferLocation, "%s is not allowed inside a defer", s.kind),
+					"let the deferred call finish normally; move the loop control out of the catch handler")
+			}
 			word := "break"
 			if s.kind == "continue" {
 				word = "continue"
@@ -1253,16 +1293,20 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		}
 		return unitType, nil
 	case "let", "var":
-		if s.annotation != "" && s.annotation != typ {
+		if s.annotation != "" && typ != neverType && s.annotation != typ {
 			return "", withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
 		}
-		s.binding, err = c.define(env, s.pos, s.name, typ, s.kind == "var")
+		bindType := typ
+		if typ == neverType && s.annotation != "" {
+			bindType = s.annotation
+		}
+		s.binding, err = c.define(env, s.pos, s.name, bindType, s.kind == "var")
 		if err == nil {
 			s.binding.origin = originOf(s.expr)
-			if typ == errorType && s.expr.binding != nil {
+			if bindType == errorType && s.expr.binding != nil {
 				s.binding.errorFamily = s.expr.binding.errorFamily
 			}
-			if typ == errorType && s.kind == "var" {
+			if bindType == errorType && s.kind == "var" {
 				return "", errorAt(s.pos, CodeAssignmentType, "Error bindings must be immutable")
 			}
 		}
@@ -1283,7 +1327,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if !s.binding.mutable {
 			return "", errorAt(s.pos, CodeImmutableName, "cannot assign to immutable name %q", s.name)
 		}
-		if typ != s.binding.typ {
+		if typ != neverType && typ != s.binding.typ {
 			err := errorAt(s.pos, CodeAssignmentType, "%s", narrated(fmt.Sprintf("assignment type %s does not match %s", typ, s.binding.typ), narrate(s.expr)))
 			return "", withSpanRange(err, s.pos, s.expr.end)
 		}
@@ -1433,6 +1477,10 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				if err := c.checkWithStep(step, s.with, func(name string) bool { return env.find(name) != nil }); err != nil {
 					return "", err
 				}
+			}
+			if step.propagate && c.inDefer > 0 {
+				return "", withHint(errorAt(step.pos, CodeDeferResult, "try cannot escape a deferred call"),
+					"handle the failure with catch inside the defer, or call a helper word returning Unit")
 			}
 			if step.propagate && isCheckedCollectionOperation(step.text) {
 				step.checkedCollection = true

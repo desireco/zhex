@@ -312,6 +312,14 @@ var builtinTypeNames = map[string]bool{
 }
 
 func (p *parser) parseType() valueType {
+	return p.parseTypeMode(true)
+}
+
+// parseTypeMode parses a type expression. allowInlineArrow is false for
+// unparenthesized short-form word parameters (`word f size: (a: Int, b: Int) -> Int`)
+// so a trailing `->` stays the word's return annotation instead of turning the
+// inline record parameter type into a function type.
+func (p *parser) parseTypeMode(allowInlineArrow bool) valueType {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > 256 {
@@ -328,7 +336,7 @@ func (p *parser) parseType() valueType {
 				close := p.take()
 				if p.at("->") {
 					p.take()
-					return functionType(nil, p.parseType())
+					return functionType(nil, p.parseTypeMode(allowInlineArrow))
 				}
 				panic(inlineRecordArityError(close.pos))
 			}
@@ -354,8 +362,8 @@ func (p *parser) parseType() valueType {
 				panic(inlineRecordArityError(open.pos))
 			}
 			rec := inlineRecordType(fields)
-			if p.accept("->") {
-				return functionType([]valueType{rec}, p.parseType())
+			if allowInlineArrow && p.accept("->") {
+				return functionType([]valueType{rec}, p.parseTypeMode(allowInlineArrow))
 			}
 			return rec
 		}
@@ -375,7 +383,7 @@ func (p *parser) parseType() valueType {
 		}
 		p.require(")")
 		p.require("->")
-		return functionType(args, p.parseType())
+		return functionType(args, p.parseTypeMode(allowInlineArrow))
 	}
 	t := p.require("name")
 	if p.accept("<") {
@@ -555,7 +563,7 @@ func (p *parser) parseWord() *word {
 			n := p.name()
 			param := parameter{name: n.text, pos: n.pos}
 			if p.accept(":") {
-				param.typ = p.parseType()
+				param.typ = p.parseTypeMode(parenthesized)
 			}
 			if p.accept("=") {
 				param.defaultExpr = p.expression(0)
@@ -679,6 +687,14 @@ func (p *parser) parseStatement() *statement {
 							errorAt(bindingTok.pos, CodeExpectedName, "pattern binding %q cannot be a built-in type name", bindingTok.text),
 							"rename with field: newName, not field: Type — for example let (cols: w, rows: h) = size"))
 					}
+					if strings.Contains(bindingTok.text, ".") {
+						panic(errorAt(bindingTok.pos, CodeExpectedName, "pattern binding %q must be a plain local name", bindingTok.text))
+					}
+				}
+				if bindingTok.text == "_" {
+					panic(withHint(
+						errorAt(bindingTok.pos, CodeExpectedName, "pattern binding cannot be \"_\""),
+						"bind every field to a local name; wildcard _ is not supported in destructuring"))
 				}
 				if seenField[fieldTok.text] {
 					panic(errorAt(fieldTok.pos, CodeDuplicateName, "field %q is defined more than once", fieldTok.text))

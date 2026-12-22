@@ -225,6 +225,13 @@ func (e *leanLawEmitter) stateBlock(stmts []*statement, mutated []*binding, env 
 		return leanBind(value, "_", body), nil
 	case "return":
 		return "", lawUnsupported(s.pos, "early return inside loop or branch")
+	case "defer":
+		return "", lawUnsupported(s.pos, "defer statement")
+	case "let-pattern":
+		if inline, ok := inlineRecordInType(s.expr.typ); ok {
+			return "", lawUnsupported(s.pos, "inline named record type %s in destructuring", inline)
+		}
+		return "", lawUnsupported(s.pos, "statement %q here", s.kind)
 	}
 	return "", lawUnsupported(s.pos, "statement %q here", s.kind)
 }

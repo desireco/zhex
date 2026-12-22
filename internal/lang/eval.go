@@ -608,15 +608,14 @@ func (r *runtime) runDeferred(d deferredCall) error {
 // replaces the pending result or earlier failure — last-run failure wins,
 // matching Go's panic replacement (#348).
 func (r *runtime) drainDefers(mark int, pending error) error {
-	for i := len(r.defers) - 1; i >= mark; i-- {
-		d := r.defers[i]
-		r.defers[i] = deferredCall{}
+	for len(r.defers) > mark {
+		last := len(r.defers) - 1
+		d := r.defers[last]
+		r.defers[last] = deferredCall{}
+		r.defers = r.defers[:last]
 		if err := r.runDeferred(d); err != nil {
 			pending = err
 		}
-	}
-	if mark < len(r.defers) {
-		r.defers = r.defers[:mark]
 	}
 	return pending
 }

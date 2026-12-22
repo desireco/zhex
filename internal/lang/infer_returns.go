@@ -188,10 +188,14 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		if stmt.annotation != "" {
 			typ, ok := s.checker.normalizeType(stmt.annotation)
 			if ok {
-				if stmt.expr != nil && stmt.expr.kind == "inline-record" && isInlineRecordType(typ) {
-					s.validateInlineLiteralTerm(stmt.expr, value, typ)
+				if value.root().name == string(neverType) {
+					value = termFromType(typ)
+				} else {
+					if stmt.expr != nil && stmt.expr.kind == "inline-record" && isInlineRecordType(typ) {
+						s.validateInlineLiteralTerm(stmt.expr, value, typ)
+					}
+					s.equal(value, termFromType(typ), stmt.pos)
 				}
-				s.equal(value, termFromType(typ), stmt.pos)
 			}
 		}
 		env[stmt.name] = value
@@ -205,7 +209,7 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		return namedType(string(unitType))
 	case "assign":
 		value := s.expr(stmt.expr, env, false)
-		if target := env[stmt.name]; target != nil {
+		if target := env[stmt.name]; target != nil && value.root().name != string(neverType) {
 			s.equal(target, value, stmt.pos)
 		}
 		return namedType(string(unitType))
@@ -214,6 +218,8 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 	case "defer":
 		s.expr(stmt.expr, env, false)
 		return namedType(string(unitType))
+	case "break", "continue":
+		return namedType(string(neverType))
 	case "return":
 		if stmt.expr != nil && stmt.expr.kind == "call" && stmt.expr.text == "err" {
 			family := namedType("Error")
@@ -705,10 +711,8 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			s.equal(left, namedType("Bool"), x.pos)
 			return namedType("Bool")
 		case "==", "!=":
-			if typ, ok := constraintType(left); ok && isInlineRecordType(typ) {
-				return namedType("Bool")
-			}
-			s.constrain(left, x.pos, "Int", "String", "Bool", "Bytes")
+			// Equality capability (scalars, Bytes, and recursively equality-capable
+			// inline records) is enforced by check.go once operand types settle.
 			return namedType("Bool")
 		case "<", "<=", ">", ">=":
 			s.equal(left, namedType("Int"), x.pos)
@@ -785,19 +789,15 @@ func (s *returnInference) recordField(record *typeConstraint, name string, pos p
 					return true
 				}
 			}
-			typ, ok := constraintType(root)
-			if !ok {
-				typ = valueType(root.name)
-			}
 			if s.err == nil {
-				s.err = withHint(errorAt(pos, CodeUnknownName, "type %s has no field %q", typ, name), suggestHint(name, names))
+				s.err = withHint(errorAt(pos, CodeUnknownName, "type %s has no field %q", displayConstraintType(root), name), suggestHint(name, names))
 			}
 			return true
 		}
 		declaration := s.checker.types.all[root.name]
 		if declaration == nil || declaration.choice || declaration.alias {
 			if s.err == nil {
-				s.err = errorAt(pos, CodeUnknownName, "type %s has no field %q", root.name, name)
+				s.err = errorAt(pos, CodeUnknownName, "type %s has no field %q", displayConstraintType(root), name)
 			}
 			return true
 		}
@@ -905,14 +905,40 @@ func (s *returnInference) destructurePattern(stmt *statement, value *typeConstra
 	s.resolveDestructure(stmt, root, env, nil)
 }
 
-func (s *returnInference) resolveDestructure(stmt *statement, root *typeConstraint, env inferScope, bound []*typeConstraint) {
-	if !strings.HasPrefix(root.name, "@record:") {
-		typ, ok := constraintType(root)
-		if !ok {
-			typ = valueType(root.name)
+func displayConstraintType(root *typeConstraint) string {
+	if typ, ok := constraintType(root); ok {
+		return string(typ)
+	}
+	if strings.HasPrefix(root.name, "@record:") {
+		names := strings.Split(strings.TrimPrefix(root.name, "@record:"), ",")
+		parts := make([]string, len(names))
+		for i, name := range names {
+			field := "_"
+			if i < len(root.args) {
+				if ft, ok := constraintType(root.args[i]); ok {
+					field = string(ft)
+				}
+			}
+			parts[i] = name + ": " + field
 		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
+	if root.name == "@function" {
+		return "function"
+	}
+	return root.name
+}
+
+func (s *returnInference) resolveDestructure(stmt *statement, root *typeConstraint, env inferScope, bound []*typeConstraint) {
+	if root.name == "Result" {
 		if s.err == nil {
-			s.err = errorAt(stmt.pos, CodeArgumentType, "cannot destructure %s as an inline named record", typ)
+			s.err = withHint(errorAt(stmt.pos, CodeUnhandledResult, "cannot destructure a Result"), "handle the Result with try or catch first")
+		}
+		return
+	}
+	if !strings.HasPrefix(root.name, "@record:") {
+		if s.err == nil {
+			s.err = errorAt(stmt.pos, CodeArgumentType, "cannot destructure %s as an inline named record", displayConstraintType(root))
 		}
 		return
 	}

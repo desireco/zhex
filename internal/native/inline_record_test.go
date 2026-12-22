@@ -101,3 +101,19 @@ let show-nested = print _
 show-nested((inner: (b: 4, a: 3), z: 5))
 `, "")
 }
+
+func TestNativeInlineRecordReviewRegressions(t *testing.T) {
+	diffCase(t, "inline-record-review", `word same(a, b)
+    a == b
+
+word area size: (cols: Int, rows: Int) -> Int
+    size.cols * size.rows
+
+const eq: Bool = (cols: 80, rows: 24) == (rows: 24, cols: 80)
+print(eq)
+print(same((x: 1, y: 2), (y: 2, x: 1)))
+print(area((cols: 3, rows: 4)))
+let u = (_: 7, b: 9)
+print(u._ + u.b)
+`, "")
+}

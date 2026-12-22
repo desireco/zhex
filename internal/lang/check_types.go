@@ -703,6 +703,16 @@ func (c *checker) containsResultResolved(typ valueType, seen map[*recordType]boo
 	if containsResultType(typ) {
 		return true
 	}
+	if params, _, ok := functionTypeParts(typ); ok {
+		// A function type may legally return a Result; only its parameters
+		// cannot carry one.
+		for _, param := range params {
+			if c.containsResultResolved(param, seen) {
+				return true
+			}
+		}
+		return false
+	}
 	if fields, ok := inlineRecordFields(typ); ok {
 		for _, field := range fields {
 			if c.containsResultResolved(field.typ, seen) {
@@ -722,6 +732,7 @@ func (c *checker) containsResultResolved(typ valueType, seen map[*recordType]boo
 	}
 	if rec := c.types.visible[string(typ)]; rec != nil && rec.alias && !seen[rec] {
 		seen[rec] = true
+		defer delete(seen, rec)
 		target := rec.aliasTarget
 		if target == "" {
 			target = rec.aliasSource
@@ -760,6 +771,7 @@ func (c *checker) typeHasResultInInline(typ valueType, seen map[*recordType]bool
 	}
 	if rec := c.types.visible[string(typ)]; rec != nil && rec.alias && !seen[rec] {
 		seen[rec] = true
+		defer delete(seen, rec)
 		target := rec.aliasTarget
 		if target == "" {
 			target = rec.aliasSource

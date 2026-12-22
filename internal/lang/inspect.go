@@ -1077,8 +1077,8 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 	if strings.HasPrefix(prefix, "std/") || prefix == "std" {
 		return f.stdCompletions(prefix)
 	}
-	if ns, part, hasDot := strings.Cut(prefix, "."); hasDot {
-		return f.dotCompletions(ns, part, line)
+	if dot := strings.LastIndexByte(prefix, '.'); dot >= 0 {
+		return f.dotCompletions(prefix[:dot], prefix[dot+1:], line)
 	}
 	seen := make(map[string]bool)
 	var items []CompletionItemInfo
@@ -1192,6 +1192,13 @@ func (f *FileInfo) dotCompletions(ns, part string, line int) []CompletionItemInf
 		seen[item.Label] = true
 		items = append(items, item)
 	}
+	addField := func(item CompletionItemInfo) {
+		if !strings.HasPrefix(item.Label, part) || seen[item.Label] {
+			return
+		}
+		seen[item.Label] = true
+		items = append(items, item)
+	}
 
 	// 1. Imported module members.
 	if f.program != nil && f.program.modules != nil {
@@ -1268,11 +1275,11 @@ func (f *FileInfo) dotCompletions(ns, part string, line int) []CompletionItemInf
 		})
 	}
 
-	// 3. Fields of a local binding receiver (inline named record or nominal
-	// record), including nested paths like outer.inner.
+	// 3. Fields of a local binding or const receiver (inline named record or
+	// nominal record), including nested paths like outer.inner.
 	if fields, ok := f.receiverFieldsAt(ns, line); ok {
 		for _, field := range fields {
-			add(CompletionItemInfo{
+			addField(CompletionItemInfo{
 				Label:  field.name,
 				Kind:   "field",
 				Detail: string(field.typ),
@@ -1287,7 +1294,7 @@ func (f *FileInfo) dotCompletions(ns, part string, line int) []CompletionItemInf
 }
 
 // receiverFieldsAt resolves a dotted receiver expression rooted at a local
-// binding in scope at line to the record fields it exposes.
+// binding or constant in scope at line to the record fields it exposes.
 func (f *FileInfo) receiverFieldsAt(ns string, line int) ([]parameter, bool) {
 	parts := strings.Split(ns, ".")
 	if len(parts) == 0 {
@@ -1295,16 +1302,33 @@ func (f *FileInfo) receiverFieldsAt(ns string, line int) ([]parameter, bool) {
 	}
 	var typ valueType
 	found := false
+	start := 1
 	for _, b := range f.localBindingsAt(line) {
 		if b.name == parts[0] && b.typ != "" {
 			typ, found = b.typ, true
 			break
 		}
 	}
+	if !found && f.program != nil {
+		for _, c := range f.program.consts {
+			if c.name == parts[0] && c.typ != "" {
+				typ, found = c.typ, true
+				break
+			}
+		}
+	}
+	if !found && f.program != nil && f.program.modules != nil && len(parts) >= 2 {
+		if m := f.program.modules[parts[0]]; m != nil {
+			if c := m.consts[parts[1]]; c != nil && !strings.HasPrefix(c.name, "_") && c.typ != "" {
+				typ, found = c.typ, true
+				start = 2
+			}
+		}
+	}
 	if !found {
 		return nil, false
 	}
-	for _, part := range parts[1:] {
+	for _, part := range parts[start:] {
 		fields, ok := f.recordFieldsForType(typ)
 		if !ok {
 			return nil, false

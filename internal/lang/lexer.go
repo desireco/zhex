@@ -135,14 +135,9 @@ func lex(file, source string) ([]token, error) {
 					}
 				}
 				// For a prefixed literal the leading 0 is the prefix, not a
-				// digit; for decimal it is one digit. firstUnderscore
-				// distinguishes a separator directly after the prefix from
-				// one between digits, and decimal keeps digits >= 1 because
-				// the loop consumed c as its first digit.
-				// For a prefixed literal the leading 0 is the prefix, not a
-				// digit; decimal counts it (the loop below never re-counts
-				// c), so digits stays 0 past a prefix and separators there
-				// report directly.
+				// digit; decimal counts it (the loop below never re-counts c),
+				// so digits stays 0 past a prefix and firstWasUnderscore
+				// distinguishes a separator directly after the prefix.
 				digits, lastWasUnderscore, firstWasUnderscore, doubleUnderscore := 0, false, false, false
 				if base == 0 {
 					digits = 1
@@ -169,21 +164,24 @@ func lex(file, source string) ([]token, error) {
 					break
 				}
 				text := string(runes[start:i])
-				bad := func(col int, format string, args ...any) error {
-					return withHint(errorAt(position{file: file, line: lineIndex + 1, column: col}, CodeIntegerLiteral, format, args...),
-						"write separators between digits, as in 1_000_000, 0o600, or 0b1010_0101")
+				bad := func(col int, hint, format string, args ...any) error {
+					return withHint(errorAt(position{file: file, line: lineIndex + 1, column: col}, CodeIntegerLiteral, format, args...), hint)
 				}
+				const (
+					sepHint  = "write separators between digits, as in 1_000_000, 0o600, or 0b1010_0101"
+					baseHint = "write hex as 0xFF, octal as 0o600, or binary as 0b1010_0101"
+				)
 				switch {
-				case base != 0 && digits == 0 && i < len(runes) && isAlphanumeric(runes[i]):
-					return nil, bad(i+1, "invalid digit %q after the base prefix in %q", string(runes[i]), string(runes[start:i+1]))
+				case i < len(runes) && isAlphanumeric(runes[i]):
+					return nil, bad(i+1, baseHint, "invalid digit %q in integer literal %q", string(runes[i]), string(runes[start:i+1]))
 				case doubleUnderscore:
-					return nil, bad(start+1, "integer literal %q has consecutive digit separators", text)
+					return nil, bad(start+1, sepHint, "integer literal %q has consecutive digit separators", text)
 				case firstWasUnderscore:
-					return nil, bad(start+1, "integer literal %q has a separator right after the base prefix", text)
+					return nil, bad(start+1, sepHint, "integer literal %q has a separator right after the base prefix", text)
 				case base != 0 && digits == 0:
-					return nil, bad(start+1, "integer literal %q has no digits after the base prefix", text)
+					return nil, bad(start+1, baseHint, "integer literal %q has no digits after the base prefix", text)
 				case lastWasUnderscore:
-					return nil, bad(start+1, "integer literal %q ends with a digit separator", text)
+					return nil, bad(start+1, sepHint, "integer literal %q ends with a digit separator", text)
 				}
 				tokens = append(tokens, token{"number", text, pos, position{file: file, line: lineIndex + 1, column: i + 1}})
 				continue

@@ -153,3 +153,92 @@ func TestLoopControlNotBindingRHS(t *testing.T) {
 		}
 	}
 }
+
+func TestLoopControlInferenceAndNeverBindings(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			"inferred word return with break",
+			`word first-even(xs: List<Int>)
+    var found = -1
+    for x in xs
+        if x % 2 == 0
+            found = x
+            break
+    found
+print(first-even([1, 3, 4, 6]))
+`,
+			"4\n",
+		},
+		{
+			"inferred parameter with continue and partial",
+			`word id(x) -> Int
+    x
+var sum = 0
+for i in range(0, 5)
+    if i % 2 == 0
+        continue
+    sum = sum + id(i)
+print(sum)
+`,
+			"4\n",
+		},
+		{
+			"break out of collect for releases guard",
+			`let inner = [1, 2, 3]
+for i in range(0, 2)
+    let ys = collect
+        for x in inner
+            text.to-int("bad") catch
+                break
+    print(i)
+list.append(inner, 4)
+print(list.length(inner))
+`,
+			"4\n",
+		},
+		{
+			"annotated let and assign with all-diverging if",
+			`var out = 0
+for i in range(0, 3)
+    if i == 1
+        let x: Int = if true
+            break
+        else
+            continue
+        out = x
+    if i == 0
+        out = if false
+            break
+        else
+            continue
+print(out)
+`,
+			"0\n",
+		},
+	}
+	for _, c := range cases {
+		got, err := runLoopControl(t, c.src)
+		if err != nil || got != c.want {
+			t.Errorf("%s: output %q, error %v; want %q", c.name, got, err, c.want)
+		}
+	}
+}
+
+func TestImportedModuleTopLevelLoopControlDoesNotPanic(t *testing.T) {
+	for _, stmt := range []string{"break\n", "continue\n"} {
+		files := map[string]string{"bad.zhex": stmt}
+		var out bytes.Buffer
+		err := RunWithModules("main.zhex", "use bad\n", strings.NewReader(""), &out, nil, nil, mapResolver(files))
+		if err == nil {
+			t.Fatalf("%q: expected module-body diagnostic", stmt)
+		}
+		report, ok := Report(err)
+		if !ok || !strings.Contains(report, `"code":"module-body"`) {
+			t.Fatalf("%q: err = %v (report %q); want module-body", stmt, err, report)
+		}
+	}
+}

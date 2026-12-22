@@ -46,8 +46,14 @@ type watCleanup struct{ local, structType string }
 // exit, continue to cont — a block around the body, so a continue lands on
 // the pass tail (the counter increment or condition re-eval) instead of
 // skipping it. cont is empty when the loop body contains no continue
-// targeting this loop, so no block is emitted.
-type watLoopLabel struct{ exit, cont string }
+// targeting this loop, so no block is emitted. cleanupMark and streamMark
+// record the cleanup depths at loop entry so break/continue out of a
+// transparent collect-for drains intervening guards before branching.
+type watLoopLabel struct {
+	exit, cont  string
+	cleanupMark int
+	streamMark  int
+}
 
 // watEmitter walks a checked Program and writes WAT. Statements are
 // stack-neutral; a block pushes its tail statement's value (nothing for
@@ -502,7 +508,11 @@ func (e *watEmitter) emitInlineType(out *strings.Builder, t valueType) {
 	fields, _ := inlineRecordFields(t)
 	fmt.Fprintf(out, "(type %s (struct", watInlineName(t))
 	for i, field := range fields {
-		fmt.Fprintf(out, " (field $f%d %s)", i, e.watLocalType(field.typ))
+		fieldType := "(ref null eq)"
+		if field.typ != unitType {
+			fieldType = e.watLocalType(field.typ)
+		}
+		fmt.Fprintf(out, " (field $f%d %s)", i, fieldType)
 	}
 	out.WriteString("))\n")
 }
@@ -758,7 +768,7 @@ func (e *watEmitter) local(b *binding) string {
 		return name
 	}
 	name := ""
-	if b.typ != unitType {
+	if b.typ != unitType && b.typ != neverType {
 		e.localCount++
 		name = fmt.Sprintf("$l%d_%s", e.localCount, watMangle(b.name))
 		e.locals = append(e.locals, name+" "+e.watLocalType(b.typ))
@@ -1093,8 +1103,10 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.emitDeferStatement(s)
 	case "let", "var", "assign":
 		e.expr(s.expr)
-		if name := e.local(s.binding); name != "" {
-			e.line("local.set " + name)
+		if s.expr.typ != neverType {
+			if name := e.local(s.binding); name != "" {
+				e.line("local.set " + name)
+			}
 		}
 	case "let-pattern":
 		e.emitLetPattern(s)
@@ -1182,9 +1194,10 @@ func (e *watEmitter) returnStatement(s *statement) {
 }
 
 func (e *watEmitter) ifStatement(s *statement) {
-	typ := e.statementValueType(s)
+	origTyp := e.statementValueType(s)
+	typ := origTyp
 	if typ == neverType {
-		typ = unitType // both branches only return; no value crosses
+		typ = unitType // both branches diverge; no value crosses
 	}
 	e.expr(s.expr) // Bool condition
 	if typ != unitType {
@@ -1202,6 +1215,11 @@ func (e *watEmitter) ifStatement(s *statement) {
 		e.depth--
 	}
 	e.line("end")
+	if origTyp == neverType {
+		// Closing a void if resets the Wasm stack to []; mark unreachable so
+		// an enclosing value-producing if/match/catch validates cleanly.
+		e.line("unreachable")
+	}
 }
 
 // nextID mints unique label/temp suffixes.
@@ -1231,7 +1249,7 @@ func (e *watEmitter) forRange(s *statement) {
 	if loopBodyContinues(s.body) {
 		cont = "$cont" + k
 	}
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -1266,21 +1284,21 @@ func (e *watEmitter) forRange(s *statement) {
 	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
-// whileStatement emits `while cond` — a Unit statement with no break or
-// continue. The condition is evaluated before the first pass and again after
-// every pass, and the loop consumes no depth budget: the interpreter's while
-// touches neither the counter nor any limit (DESIGN-M2 §5). A return inside
-// the body branches to $zhex_ret, crossing the loop labels legally.
+// whileStatement emits `while cond` — a Unit statement supporting break and
+// continue (#347). The condition is evaluated before the first pass and again
+// after every pass, and the loop consumes no depth budget: the interpreter's
+// while touches neither the counter nor any limit (DESIGN-M2 §5). A return
+// inside the body branches to $zhex_ret, crossing the loop labels legally.
 func (e *watEmitter) whileStatement(s *statement) {
 	k := e.nextID()
 	c := e.temp("while"+k, "i32")
 	e.expr(s.expr)
 	e.line("local.set " + c)
 	cont := ""
-	if loopBodyContinues(s.body) || exprContinues(s.expr) {
+	if loopBodyContinues(s.body) {
 		cont = "$cont" + k
 	}
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -1328,16 +1346,20 @@ func (e *watEmitter) bumpActive(local, structType string, delta int) {
 // traversals of one collection work. Writes and appends during traversal
 // fail 10 inside the prelude helpers.
 func (e *watEmitter) forCollection(s *statement) {
-	e.forCollectionBody(s.expr, s.pos, s.name, s.secondName, s.binding, s.secondBinding, loopBodyContinues(s.body), func() {
+	e.forCollectionBody(s.expr, s.pos, s.name, s.secondName, s.binding, s.secondBinding, loopBodyContinues(s.body), false, func() {
 		for _, st := range s.body {
 			e.statementNeutral(st)
 		}
 	})
 }
 
-func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, needsCont bool, body func()) {
+// forCollectionBody emits one list/array/map traversal. transparent is true
+// for a collect entry's for loop: it is not a Zhex loop target, so break and
+// continue inside it still reach the enclosing Zhex loop (draining this
+// traversal's guard first).
+func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, needsCont, transparent bool, body func()) {
 	if keyType, valType, isMap := mapTypes(expr.typ); isMap {
-		e.forMapBody(expr, pos, name, secondName, binding, secondBinding, keyType, valType, needsCont, body)
+		e.forMapBody(expr, pos, name, secondName, binding, secondBinding, keyType, valType, needsCont, transparent, body)
 		return
 	}
 	kind, inner, ok := collectionInner(expr.typ)
@@ -1374,10 +1396,12 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 	e.bumpActive(recv, recvType, 1)
 	e.cleanups = append(e.cleanups, watCleanup{recv, recvType})
 	cont := ""
-	if needsCont {
+	if needsCont && !transparent {
 		cont = "$cont" + k
 	}
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
+	if !transparent {
+		e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
+	}
 	e.line("i32.const 0")
 	e.line("local.set " + i)
 	e.line("block $exit" + k)
@@ -1435,14 +1459,16 @@ func (e *watEmitter) forCollectionBody(expr *expression, pos position, name, sec
 	e.line("end")
 	e.cleanups = e.cleanups[:len(e.cleanups)-1]
 	e.bumpActive(recv, recvType, -1)
-	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+	if !transparent {
+		e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+	}
 }
 
 // forMap emits `for v in m` (values) and `for k, v in m` (key first, value
 // second — eval's asymmetric binding order): snapshot the keys/vals arrays
 // into locals, raise the guard counter for the traversal, loop, restore
 // (DESIGN-M2 §3d). Mutating helpers fail 10 through the guard.
-func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, keyType, valType valueType, needsCont bool, body func()) {
+func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName string, binding, secondBinding *binding, keyType, valType valueType, needsCont, transparent bool, body func()) {
 	k := e.nextID()
 	kk, v := mapKeySpec(keyType), watSpecOf(valType)
 	mapT := watMapType(kk, v)
@@ -1461,10 +1487,12 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 	e.bumpActive(recv, mapT, 1)
 	e.cleanups = append(e.cleanups, watCleanup{recv, mapT})
 	cont := ""
-	if needsCont {
+	if needsCont && !transparent {
 		cont = "$cont" + k
 	}
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont})
+	if !transparent {
+		e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
+	}
 	e.line("i32.const 0")
 	e.line("local.set " + i)
 	e.line("block $exit" + k)
@@ -1521,7 +1549,9 @@ func (e *watEmitter) forMapBody(expr *expression, pos position, name, secondName
 	e.line("end")
 	e.cleanups = e.cleanups[:len(e.cleanups)-1]
 	e.bumpActive(recv, mapT, -1)
-	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+	if !transparent {
+		e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+	}
 }
 
 // forLines emits `for line in file.stream(path)`: open once, loop
@@ -1537,7 +1567,7 @@ func (e *watEmitter) forLines(s *statement) {
 	e.line("call " + watStreamOpen)
 	e.line("local.set " + handle)
 	e.streams = append(e.streams, handle)
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$loop" + k})
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$loop" + k, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
@@ -1568,15 +1598,22 @@ func (e *watEmitter) forLines(s *statement) {
 }
 
 // loopControlStatement emits break and continue (#347): branch to the
-// innermost loop's exit or continue label. A break lands after the loop's
-// $exit block, so the loop epilogue (traversal counter drop or stream close)
-// runs on the break path exactly like a normal exit; the pending cleanup
-// stacks stay untouched for early returns after the break.
+// innermost loop's exit or continue label. Any intervening transparent loops
+// (such as a collect entry's for loop) drain their traversal guards and
+// streams before branching; the target loop's own epilogue runs after $exit.
 func (e *watEmitter) loopControlStatement(s *statement) {
 	if len(e.loopLabels) == 0 {
 		watFence(s.pos, s.kind) // unreachable: the checker rejects this first
 	}
 	label := e.loopLabels[len(e.loopLabels)-1]
+	for i := len(e.streams) - 1; i >= label.streamMark; i-- {
+		e.line("local.get " + e.streams[i])
+		e.line("call " + watStreamClose)
+	}
+	for i := len(e.cleanups) - 1; i >= label.cleanupMark; i-- {
+		c := e.cleanups[i]
+		e.bumpActive(c.local, c.structType, -1)
+	}
 	if s.kind == "continue" {
 		if label.cont == "" {
 			watFence(s.pos, s.kind) // unreachable: the body scan saw the continue
@@ -1610,6 +1647,8 @@ func statementContinues(s *statement) bool {
 		return true
 	case "for", "for-collection", "for-lines", "while":
 		return exprContinues(s.expr) || exprContinues(s.end)
+	case "defer":
+		return false
 	}
 	if exprContinues(s.expr) || exprContinues(s.end) ||
 		loopBodyContinues(s.body) || loopBodyContinues(s.otherwise) {
@@ -2111,7 +2150,7 @@ func (e *watEmitter) collectEntries(entries []*collectEntry, b string, inner val
 			}
 			e.line("end")
 		case "for":
-			e.forCollectionBody(entry.expr, entry.pos, entry.name, entry.secondName, entry.binding, entry.secondBinding, false, func() {
+			e.forCollectionBody(entry.expr, entry.pos, entry.name, entry.secondName, entry.binding, entry.secondBinding, false, true, func() {
 				e.collectEntries(entry.body, b, inner)
 			})
 		}
@@ -2191,6 +2230,7 @@ func (e *watEmitter) nameExpr(x *expression) {
 			}
 			if at == len(x.fields)-1 {
 				if fieldType == unitType {
+					e.line("drop")
 					return // a Unit field carries no value
 				}
 				e.linef("struct.get %s $f%d", structName, idx)
@@ -2225,6 +2265,7 @@ func (e *watEmitter) nameExpr(x *expression) {
 		}
 		if at == len(x.fields)-1 {
 			if fieldType == unitType {
+				e.line("drop")
 				return // a Unit field carries no value
 			}
 			e.linef("struct.get %s $f%d", structName, idx)
@@ -3851,7 +3892,7 @@ func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
 	m := e.temp("m", "(ref null eq)")
 	e.expr(x.left)
 	e.line("local.set " + m)
-	withValue := !neutral && x.typ != unitType
+	withValue := !neutral && x.typ != unitType && x.typ != neverType
 	vtype := ""
 	if withValue {
 		vtype = e.watValueType(x.typ)
@@ -3875,6 +3916,9 @@ func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
 	for i := 0; i < len(x.arms)-1; i++ {
 		e.depth--
 		e.line("end")
+	}
+	if x.typ == neverType {
+		e.line("unreachable")
 	}
 }
 
@@ -4025,7 +4069,8 @@ func (e *watEmitter) emitResultUnwrap(res string, inner valueType) {
 		// (fail 16 since M3 — 12 stays the to-int mint; anything else keeps
 		// M1's generic unhandled failure, the defensive err() case,
 		// DESIGN-M2 §2d amended by DESIGN-M3 §8).
-		e.emitDefers() // top-level defers drain before the unhandled failure traps
+		e.emitExitDrain() // release active traversal guards and streams before top-level defers run
+		e.emitDefers()    // top-level defers drain before the unhandled failure traps
 		e.line("local.get " + res)
 		e.line("struct.get " + watTypeResult + " $payload")
 		e.line("ref.test (ref " + watTypeErr + ")")

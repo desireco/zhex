@@ -356,4 +356,74 @@ let text = file.read(%q) try
 print(text)
 `, path, path), "")
 	})
+	diffCase(t, "defer-inferred-result-word", `word risky() -> Int
+    text.to-int("nope") try
+
+word work() -> Unit
+    defer risky() catch e
+        print(error.code(e))
+        0
+    print("body")
+
+work()
+`, "")
+	diffCase(t, "defer-handler-assign", `word risky() -> Result<Unit, Error>
+    err(error.new("boom", "bad"))
+
+word work() -> Unit
+    var x = 1
+    var y = 10
+    defer risky() catch e
+        x = 2
+        y = 20
+        print(int.to-string(x))
+    x = 3
+    print(int.to-string(x))
+
+work()
+`, "")
+	diffCase(t, "defer-collect-catch", `word work() -> List<String>
+    collect
+        file.read("/no/such/file") catch e
+            defer print("cleaned")
+            "fallback"
+
+let ys = work()
+print(ys[0])
+print("after")
+`, "")
+	diffCase(t, "defer-checked-op-fails", `word work() -> Unit
+    let xs = [1, 2, 3]
+    defer list.remove-at(xs, 99)
+
+work()
+`, "")
+	diffCase(t, "defer-console-exit-releases-guard", `word fix(xs: List<Int>) -> Unit
+    xs[0] = 99
+    print(int.to-string(xs[0]))
+
+word work() -> Unit
+    let xs = [1, 2, 3]
+    for x in xs
+        defer fix(xs)
+        console.exit(0)
+
+work()
+`, "")
+	diffCase(t, "defer-local-loop-control", `word risky() -> Result<Unit, Error>
+    err(error.new("boom", "bad"))
+
+word work() -> Unit
+    defer risky() catch e
+        var sum = 0
+        for i in range(0, 6)
+            if i == 1
+                continue
+            if i == 4
+                break
+            sum = sum + i
+        print(int.to-string(sum))
+
+work()
+`, "")
 }

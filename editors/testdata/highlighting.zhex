@@ -69,3 +69,7 @@ let size: (cols: Int, rows: Int) = (rows: 24, cols: 80)
 let (cols: w, rows: h) = size
 word area(size: (cols: Int, rows: Int)) -> Int
     size.cols * size.rows
+let mask = 0xFF
+let mode = 0o600
+let bits = 0b1010_0101
+let million = 1_000_000

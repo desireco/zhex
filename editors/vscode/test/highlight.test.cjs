@@ -60,6 +60,10 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('let if-ready', 4, 'variable.other.zhex');
   expectScope('= true', 2, 'constant.language.boolean.zhex');
   expectScope('= -12', 3, 'constant.numeric.integer.zhex');
+  expectScope('= 0xFF', 2, 'constant.numeric.integer.zhex');
+  expectScope('= 0o600', 2, 'constant.numeric.integer.zhex');
+  expectScope('= 0b1010_0101', 2, 'constant.numeric.integer.zhex');
+  expectScope('= 1_000_000', 2, 'constant.numeric.integer.zhex');
   expectScope('text.reverse(value)', 0, 'support.function.builtin.zhex');
   expectScope('count - 1', 6, 'keyword.operator.zhex');
   expectScope('\"zhex\" |> text.upper', 7, 'keyword.operator.zhex');

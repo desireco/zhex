@@ -117,13 +117,21 @@ func constraintType(t *typeConstraint) (valueType, bool) {
 				return "", false
 			}
 			parts := make([]string, len(t.args))
-			height := 0
+			size, height := 2, 0
 			for i, arg := range t.args {
 				text, ok := render(arg, depth+1)
 				if !ok {
 					return "", false
 				}
-				parts[i] = names[i] + ": " + text
+				part := names[i] + ": " + text
+				parts[i] = part
+				size += len(part)
+				if i > 0 {
+					size += 2
+				}
+				if size > 1<<20 {
+					return "", false
+				}
 				if h := memo[arg.root()].height + 1; h > height {
 					height = h
 				}

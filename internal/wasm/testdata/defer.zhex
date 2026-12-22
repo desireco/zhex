@@ -164,5 +164,39 @@ word builtins() -> Buffer
 let buf = builtins()
 print(buffer.to-text(buf))
 
+word defer-in-collect() -> List<Int>
+    collect
+        text.to-int("bad") catch e
+            defer note("collect-defer")
+            7
+
+let collected = defer-in-collect()
+print(int.to-string(collected[0]))
+
+word defer-handler-assign() -> Unit
+    var x = 1
+    defer text.to-int("bad") catch e
+        x = 2
+        print(int.to-string(x))
+        0
+    x = 3
+    print(int.to-string(x))
+
+defer-handler-assign()
+
+word defer-local-loop() -> Unit
+    defer text.to-int("bad") catch e
+        var sum = 0
+        for i in range(0, 6)
+            if i == 1
+                continue
+            if i == 4
+                break
+            sum = sum + i
+        print(int.to-string(sum))
+        0
+
+defer-local-loop()
+
 defer note("top")
 print("end")

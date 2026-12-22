@@ -982,7 +982,7 @@ func formatValue(v value, typ valueType) string {
 func formatInlineRecordValue(v value, typ valueType) string {
 	fields, ok := inlineRecordFields(typ)
 	if !ok || v.record == nil {
-		return formatValue(v, typ)
+		return fmt.Sprintf("record(%s)", typ)
 	}
 	parts := make([]string, len(fields))
 	for i, field := range fields {

@@ -1,10 +1,17 @@
 word note(s: String) -> Unit
     print(s)
 
+word fix(xs: List<Int>) -> Unit
+    xs[0] = 99
+    print(int.to-string(xs[0]))
+
 word risky() -> Result<Int, Error>
     let n = text.to-int("bad") try
     return ok(n)
 
 defer note("top-cleanup")
-let n = risky() try
-print(int.to-string(n))
+let xs = [1, 2, 3]
+for x in xs
+    defer fix(xs)
+    let n = risky() try
+    print(int.to-string(n))

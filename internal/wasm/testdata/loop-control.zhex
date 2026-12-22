@@ -66,3 +66,64 @@ for val in grid
 grid[0] = 9
 print(int.to-string(asum))
 print(int.to-string(grid[0]))
+
+## break and continue out of collect for target the enclosing loop and release
+## the collect traversal guard.
+let inner = [1, 2, 3]
+for i in range(0, 2)
+    let ys = collect
+        for x in inner
+            text.to-int("bad") catch
+                break
+    print(int.to-string(i))
+list.append(inner, 4)
+print(int.to-string(list.length(inner)))
+
+let inner2 = [1, 2, 3]
+var passes = 0
+for i in range(0, 2)
+    passes = passes + 1
+    let ys = collect
+        for x in inner2
+            text.to-int("bad") catch
+                continue
+    print(int.to-string(i))
+list.append(inner2, 5)
+print(int.to-string(passes))
+print(int.to-string(list.length(inner2)))
+
+## Diverging if/match inside value-producing if, match, catch, and collect.
+for i in range(0, 3)
+    let x = if i == 0
+        if true
+            continue
+        else
+            break
+    else
+        i * 10
+    let y = match Option.Some(i)
+        case Option.Some(v)
+            if v == 2
+                if true
+                    break
+                else
+                    continue
+            v
+        case Option.None
+            0
+    let z = text.to-int("1") catch
+        if i == 9
+            break
+        else
+            continue
+    print(int.to-string(x + y + z))
+
+for i in range(0, 2)
+    let ys = collect
+        match Option.Some(i)
+            case Option.Some(v)
+                break
+            case Option.None
+                continue
+        1
+    print(int.to-string(list.length(ys)))

@@ -39,7 +39,13 @@ func TestZedGrammarPinContainsTheGrammar(t *testing.T) {
 	}
 	rev := string(pin[1])
 	if out, err := run("cat-file", "-e", rev+"^{commit}"); err != nil {
-		t.Skipf("commit %s is not in this checkout (a shallow clone): %s", rev, out)
+		if shallow, serr := run("rev-parse", "--is-shallow-repository"); serr == nil && shallow == "true" {
+			t.Skipf("commit %s is not in this shallow clone: %s", rev, out)
+		}
+		t.Fatalf("Zed's grammar pin %s is not in this repository: %s", rev, out)
+	}
+	if _, err := run("merge-base", "--is-ancestor", rev, "HEAD"); err != nil {
+		t.Fatalf("Zed's grammar pin %s is not an ancestor of HEAD; pin a commit on the current branch history (docs/editors.md)", rev)
 	}
 	changed, err := run(append([]string{"diff", "--name-only", rev, "--"}, zedGrammarPaths...)...)
 	if err != nil {

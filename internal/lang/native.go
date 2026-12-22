@@ -57,6 +57,7 @@ func nativeFence(pos position, what string) {
 type nativeFunc struct {
 	word      *word
 	fallible  bool // returns (T, *zhexrt.Error); the entry returns *zhexrt.Error
+	hasDefer  bool // emits __zhexCleanups / __zhexDefers top-level drain
 	locals    map[string]string
 	localUsed map[string]bool
 	pre       *strings.Builder
@@ -83,7 +84,7 @@ type nativeEmitter struct {
 
 	tempCount         int
 	loopCount         int
-	loopLabels        []string            // Go labels of the enclosing Zhex loops, innermost last
+	loopLabels        []nativeLoopLabel   // Go labels of the enclosing Zhex loops, innermost last
 	deferCaptures     map[*binding]string // binding -> defer-time temp, active inside a defer's handler
 	flowFirst         string
 	defaultRoots      map[*expression]bool
@@ -105,6 +106,11 @@ type nativeEmitter struct {
 	// does the generated main.go blank-import time/tzdata, so non-zone
 	// programs do not pay for the bundled zone database.
 	usesTZData bool
+}
+
+type nativeLoopLabel struct {
+	label       string
+	cleanupMark int
 }
 
 // line writes one Go line at the current depth. text is written verbatim:
@@ -165,6 +171,9 @@ func goMangle(name string) string {
 		}
 	}
 	out := b.String()
+	if out == "_" {
+		return "_zhex"
+	}
 	if strings.HasPrefix(out, "__") {
 		out = "_" + out // keep the __ prefix for emitter temps
 	}
@@ -265,7 +274,7 @@ func (e *nativeEmitter) goType(pos position, t valueType) string {
 		return "string"
 	case bytesType:
 		return "zhexrt.Bytes"
-	case unitType:
+	case unitType, neverType:
 		return "zhexrt.Unit"
 	case bufferType:
 		return "*zhexrt.Buffer"
@@ -478,6 +487,11 @@ func (e *nativeEmitter) walkStatements(body []*statement) {
 func (e *nativeEmitter) walkStatement(s *statement) {
 	if e.bindingRefs != nil && s.binding != nil && s.kind == "assign" {
 		e.bindingRefs[s.binding] = true
+	}
+	if e.bindingRefs != nil {
+		for _, b := range s.deferCaptures {
+			e.bindingRefs[b] = true
+		}
 	}
 	e.walkExpression(s.expr)
 	if s.kind == "let-pattern" {
@@ -771,7 +785,7 @@ func wordGoName(w *word) string {
 // word with an explicit Result signature returns the Result directly and
 // escaping failures become its Err.
 func (e *nativeEmitter) emitWord(w *word) {
-	e.fn = &nativeFunc{word: w, fallible: w.inferred, locals: map[string]string{}, localUsed: map[string]bool{}, refs: e.collectRefs(w.body)}
+	e.fn = &nativeFunc{word: w, fallible: w.inferred, hasDefer: w.hasDefer, locals: map[string]string{}, localUsed: map[string]bool{}, refs: e.collectRefs(w.body)}
 	e.fn.pre = &strings.Builder{}
 	resultType := e.goType(w.pos, w.result)
 	if w.inferred {
@@ -795,6 +809,7 @@ func (e *nativeEmitter) emitWord(w *word) {
 	e.depth++
 	e.linef("zhexrt.EnterWord(__site, %q)", wordGoName(w))
 	e.line("defer zhexrt.LeaveWord()")
+	e.emitDeferFrame()
 	e.linef("var __result %s", resultType)
 	if wordReturnsUnit(w) {
 		// A Unit word reads nothing: every line of its body is an
@@ -814,22 +829,85 @@ func (e *nativeEmitter) emitWord(w *word) {
 	e.line("}")
 }
 
+// emitDeferFrame installs one top-level defer for functions that contain a
+// defer statement (#348): on any exit (including console.exit/fail and
+// runtime diagnostic panics), active loop guards and open streams drain
+// first, then registered defers run LIFO even if an earlier defer panics
+// (last panic wins, matching eval.drainDefers).
+func (e *nativeEmitter) emitDeferFrame() {
+	if !e.fn.hasDefer {
+		return
+	}
+	e.line("var __zhexCleanups []func()")
+	e.line("var __zhexDefers []func()")
+	e.line("defer func() {")
+	e.depth++
+	e.line("var __zhexPanic any")
+	e.line("__zhexPanicked := false")
+	e.line("if __r := recover(); __r != nil {")
+	e.depth++
+	e.line("__zhexPanic = __r")
+	e.line("__zhexPanicked = true")
+	e.depth--
+	e.line("}")
+	e.line("for __i := len(__zhexCleanups) - 1; __i >= 0; __i-- {")
+	e.depth++
+	e.line("__zhexCleanups[__i]()")
+	e.depth--
+	e.line("}")
+	e.line("for __i := len(__zhexDefers) - 1; __i >= 0; __i-- {")
+	e.depth++
+	e.line("func() {")
+	e.depth++
+	e.line("defer func() {")
+	e.depth++
+	e.line("if __r := recover(); __r != nil {")
+	e.depth++
+	e.line("__zhexPanic = __r")
+	e.line("__zhexPanicked = true")
+	e.depth--
+	e.line("}")
+	e.depth--
+	e.line("}()")
+	e.line("__zhexDefers[__i]()")
+	e.depth--
+	e.line("}()")
+	e.depth--
+	e.line("}")
+	e.line("if __zhexPanicked {")
+	e.depth++
+	e.line("panic(__zhexPanic)")
+	e.depth--
+	e.line("}")
+	e.depth--
+	e.line("}()")
+}
+
 // pushCleanup registers a statement every early return inside the
 // current scope must run first (traversal guards, open streams).
 func (e *nativeEmitter) pushCleanup(statement string) {
 	e.fn.cleanups = append(e.fn.cleanups, statement)
+	if e.fn.hasDefer {
+		e.linef("__zhexCleanups = append(__zhexCleanups, func() { %s })", statement)
+	}
 }
 
 // popCleanup deregisters the innermost cleanup, emitting it for the
 // normal path.
 func (e *nativeEmitter) popCleanup() {
 	last := len(e.fn.cleanups) - 1
+	if e.fn.hasDefer {
+		e.line("__zhexCleanups = __zhexCleanups[:len(__zhexCleanups)-1]")
+	}
 	e.linef("%s", e.fn.cleanups[last])
 	e.fn.cleanups = e.fn.cleanups[:last]
 }
 
 // emitCleanups writes every pending cleanup, for an early return.
 func (e *nativeEmitter) emitCleanups() {
+	if e.fn.hasDefer && len(e.fn.cleanups) > 0 {
+		e.line("__zhexCleanups = __zhexCleanups[:0]")
+	}
 	for i := len(e.fn.cleanups) - 1; i >= 0; i-- {
 		e.linef("%s", e.fn.cleanups[i])
 	}
@@ -840,6 +918,9 @@ func (e *nativeEmitter) emitCleanups() {
 // zero of its success type, and an explicit-Result word makes it the
 // returned Result's Err.
 func (e *nativeEmitter) failReturn(errExpr string) {
+	if e.fn.hasDefer && len(e.fn.cleanups) > 0 {
+		e.pre("__zhexCleanups = __zhexCleanups[:0]")
+	}
 	for i := len(e.fn.cleanups) - 1; i >= 0; i-- {
 		e.pre("%s", e.fn.cleanups[i])
 	}
@@ -858,10 +939,11 @@ func (e *nativeEmitter) failReturn(errExpr string) {
 // emitEntry writes zhexMain (the top-level statements, or the entry's
 // zero-argument main word) and the Go main that runs it.
 func (e *nativeEmitter) emitEntry() {
-	e.fn = &nativeFunc{locals: map[string]string{}, localUsed: map[string]bool{}, refs: e.collectRefs(e.p.body)}
+	e.fn = &nativeFunc{hasDefer: statementsHaveDefer(e.p.body), locals: map[string]string{}, localUsed: map[string]bool{}, refs: e.collectRefs(e.p.body)}
 	e.fn.pre = &strings.Builder{}
 	e.line("func zhexMain() *zhexrt.Error {")
 	e.depth++
+	e.emitDeferFrame()
 	if len(e.p.body) == 0 {
 		if main := entryMainWord(e.p); main != nil {
 			name := e.packageName(wordKey(main), wordGoName(main))
@@ -1012,6 +1094,17 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 		return
 	}
 	name := e.localName(s.name)
+	if s.kind == "assign" && s.binding != nil {
+		name = e.bindingRef(s.binding)
+	}
+	if s.expr != nil && s.expr.typ == neverType {
+		if s.kind != "assign" {
+			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
+			e.linef("_ = %s", name)
+		}
+		e.emitExprStatement(s.expr, "")
+		return
+	}
 	if s.expr != nil && s.expr.kind == "statement-value" {
 		if s.kind != "assign" {
 			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
@@ -1431,7 +1524,7 @@ func (e *nativeEmitter) emitLoopLabel(label string) {
 }
 
 func (e *nativeEmitter) pushLoopLabel(label string) {
-	e.loopLabels = append(e.loopLabels, label)
+	e.loopLabels = append(e.loopLabels, nativeLoopLabel{label: label, cleanupMark: len(e.fn.cleanups)})
 }
 
 func (e *nativeEmitter) popLoopLabel() {
@@ -1469,6 +1562,8 @@ func statementHasLoopControl(s *statement) bool {
 		// A nested loop owns its body's break/continue; its header still
 		// evaluates in this loop's body.
 		return exprHasLoopControl(s.expr) || exprHasLoopControl(s.end)
+	case "defer":
+		return false
 	}
 	if exprHasLoopControl(s.expr) || exprHasLoopControl(s.end) {
 		return true
@@ -1537,23 +1632,28 @@ func collectEntryHasLoopControl(entry *collectEntry) bool {
 
 // emitLoopControl emits break and continue (#347) targeting the innermost
 // Zhex loop by its Go label: a bare break inside a match arm would break the
-// Go switch instead of the loop. Each loop's cleanup (the traversal counter
-// drop or the stream close) is emitted after the loop's closing brace, so a
-// break falls through to it exactly like a normal exit — no drain needed.
-// An early return inside the body still drains through emitCleanups.
+// Go switch instead of the loop. Any intervening transparent loops (such as a
+// collect entry's for loop) drain their cleanups before branching; the target
+// loop's own cleanup runs after its closing brace.
 func (e *nativeEmitter) emitLoopControl(kw string, pos position) {
-	label := ""
-	if n := len(e.loopLabels); n > 0 {
-		label = e.loopLabels[n-1]
+	if len(e.loopLabels) == 0 {
+		nativeFence(pos, kw+" statement")
 	}
-	if label == "" {
+	target := e.loopLabels[len(e.loopLabels)-1]
+	if target.label == "" {
 		// Unreachable: the checker rejects loop control outside a loop and
 		// loopNeedsControl labels every loop its scan finds control in, so
 		// an empty label means the scan missed a carrier — fail loudly
 		// instead of emitting a bare Go break that would bind to a switch.
 		nativeFence(pos, kw+" statement")
 	}
-	e.linef("%s %s", kw, label)
+	if e.fn.hasDefer && len(e.fn.cleanups) > target.cleanupMark {
+		e.linef("__zhexCleanups = __zhexCleanups[:len(__zhexCleanups)-%d]", len(e.fn.cleanups)-target.cleanupMark)
+	}
+	for i := len(e.fn.cleanups) - 1; i >= target.cleanupMark; i-- {
+		e.linef("%s", e.fn.cleanups[i])
+	}
+	e.linef("%s %s", kw, target.label)
 }
 
 // emitDefer lowers one defer statement (#348) to a Go deferred closure:
@@ -1579,6 +1679,7 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 		for _, b := range s.deferCaptures {
 			temp := e.temp()
 			e.pre("%s := %s", temp, e.localName(b.name))
+			e.pre("_ = %s", temp)
 			captures[b] = temp
 		}
 		e.deferCaptures = captures
@@ -1610,22 +1711,27 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 	e.flushPre()
 	body := e.deferClosureBody(call, catch, argTemps, calleeTemp)
 	e.deferCaptures = savedCaptures
-	e.line("defer func() {")
+	e.line("__zhexDefers = append(__zhexDefers, func() {")
 	for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
 		if line == "" {
 			continue
 		}
 		e.line(line)
 	}
-	e.line("}()")
+	e.line("})")
 }
 
 // deferClosureBody emits the deferred call and its catch handler into a
 // scratch buffer, returning the closure body's lines.
 func (e *nativeEmitter) deferClosureBody(call *expression, catch *expression, argTemps []string, calleeTemp string) string {
 	savedB, savedPre, savedDepth := e.b, e.fn.pre, e.depth
+	savedHasDefer, savedCleanups, savedLabels := e.fn.hasDefer, e.fn.cleanups, e.loopLabels
 	e.b, e.fn.pre, e.depth = strings.Builder{}, &strings.Builder{}, 1
-	defer func() { e.b, e.fn.pre, e.depth = savedB, savedPre, savedDepth }()
+	e.fn.hasDefer, e.fn.cleanups, e.loopLabels = false, nil, nil
+	defer func() {
+		e.b, e.fn.pre, e.depth = savedB, savedPre, savedDepth
+		e.fn.hasDefer, e.fn.cleanups, e.loopLabels = savedHasDefer, savedCleanups, savedLabels
+	}()
 
 	// emitHandler wraps the catch handler's failure branch around one
 	// Result error expression.
@@ -1660,12 +1766,11 @@ func (e *nativeEmitter) deferClosureBody(call *expression, catch *expression, ar
 		name := e.packageName(wordKey(w), wordGoName(w))
 		callText := fmt.Sprintf("%s(%s)", name, strings.Join(args, ", "))
 		if w.inferred {
-			v, errv := e.temp(), e.temp()
-			e.linef("%s, %s := %s", v, errv, callText)
+			errv := e.temp()
+			e.linef("_, %s := %s", errv, callText)
 			if catch != nil {
 				emitHandler(errv)
 			} else {
-				e.linef("_ = %s", v)
 				e.linef("_ = %s", errv)
 			}
 		} else if _, ok := resultInner(w.result); ok {
@@ -1685,7 +1790,15 @@ func (e *nativeEmitter) deferClosureBody(call *expression, catch *expression, ar
 			nativeFence(call.pos, call.text)
 		}
 		e.flushPre()
-		if isResult(call.typ) {
+		if isCheckedCollectionOperation(call.text) && !call.checkedCollection {
+			res := e.temp()
+			e.linef("%s := %s", res, callText)
+			e.linef("if %s.Err != nil {", res)
+			e.depth++
+			e.linef("panic(%s.Err)", res)
+			e.depth--
+			e.line("}")
+		} else if isResult(call.typ) {
 			res := e.temp()
 			e.linef("%s := %s", res, callText)
 			if catch != nil {
