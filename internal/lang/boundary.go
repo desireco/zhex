@@ -1,10 +1,12 @@
 package lang
 
 // engineBoundaryWords names the host words the browser engine build cannot
-// honor: every filesystem word plus console.arg and env.load (itself a file
-// read). The pure lexical path words (file.join, file.base, file.extension,
-// file.directory-of), read-line against the supplied stdin, console.args-count
-// (always 0), and env.get (always Option.None) keep working there. Only the
+// honor: every filesystem word, console.arg, env.load (itself a file read),
+// and duration.sleep (#334 — Go's timer would block the synchronous worker
+// and the browser has no OS signals to interrupt it). The pure lexical path
+// words (file.join, file.base, file.extension, file.directory-of), read-line
+// against the supplied stdin, console.args-count (always 0), env.get (always
+// Option.None), and the pure duration words keep working there. Only the
 // js build consults this set — boundary_js.go wires it, boundary_other.go
 // keeps every other build unfenced.
 var engineBoundaryWords = map[string]bool{
@@ -22,6 +24,7 @@ var engineBoundaryWords = map[string]bool{
 	"file.move":          true,
 	"console.arg":        true,
 	"env.load":           true,
+	"duration.sleep":     true,
 }
 
 // engineBoundary is the coded capability fence shared by the js build's word
@@ -29,5 +32,5 @@ var engineBoundaryWords = map[string]bool{
 // the word's own Result like any file failure.
 func engineBoundary(pos position, name string) error {
 	return withHint(errorAt(pos, CodeNotAvailableInBuild, "%s is not available in this build", name),
-		"this engine build has no filesystem or console arguments; run the program with zhex run instead")
+		"this engine build does not provide this word; run the program with zhex run instead")
 }

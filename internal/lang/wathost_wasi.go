@@ -871,6 +871,7 @@ var watWasiFailTextsMap = map[int]string{
 	22: "byte index is out of range",
 	23: "bytes.to-list exceeds element limit",
 	24: "bytes exceeds 64 MiB limit",
+	25: "duration is outside the supported range",
 }
 
 // watWasiFailTexts renders the runner's fixed fail strings (M1 §6a + M2 §2c)

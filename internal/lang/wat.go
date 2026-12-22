@@ -3041,6 +3041,17 @@ func (e *watEmitter) builtinCall(x *expression) {
 		}[x.text])
 	case "duration.new":
 		e.expr(x.args[0]) // passthrough: Duration is Int's unboxed i64 repr
+	case "duration.from-milliseconds":
+		// the prelude range-checks before multiplying (fixed fail code 25);
+		// Duration is Int's unboxed i64 repr, so the result flows through
+		e.expr(x.args[0])
+		e.line("call " + watDurationFromMs)
+	case "duration.to-milliseconds":
+		// time.Duration.Milliseconds is int64 division truncating toward
+		// zero — i64.div_s, also at the MinInt64 edge; no helper needed
+		e.expr(x.args[0])
+		e.line("i64.const 1000000")
+		e.line("i64.div_s")
 	case "duration.parse":
 		e.expr(x.args[0])
 		e.line("call " + watDurationParse)

@@ -225,11 +225,22 @@ const (
 // reimplements Go's time.ParseDuration (go1.27.3 unsigned arithmetic read
 // from the toolchain source) with every failure collapsed to "invalid
 // duration" in the common Error family; to-string reimplements
-// time.Duration.format (µ = U+00B5).
+// time.Duration.format (µ = U+00B5); from-milliseconds (#334) range-checks
+// the count against the signed 64-bit nanosecond bounds before multiplying.
+// duration.to-milliseconds needs no helper: it is i64.div_s by 1_000_000,
+// time.Duration.Milliseconds' truncation toward zero. duration.sleep is
+// fenced (not-available-in-build): no timer, no cancellation, in wasm.
 const (
 	watDurationParse    = "$zhex_duration_parse"     // (s) -> Result<Duration, Error>
 	watDurationToString = "$zhex_duration_to_string" // (i64) -> string
+	watDurationFromMs   = "$zhex_duration_from_ms"   // (ms i64) -> i64; fails temporal-range past the bounds
 )
+
+// watFailTemporalRange is duration.from-milliseconds' fixed fail code
+// (#334): the interpreter's temporal-range message for a count beyond the
+// signed 64-bit nanosecond range, the same message as duration.new. A fixed
+// text in the WASI table and both browser runners; never renumbered.
+const watFailTemporalRange = 25
 
 // json.* (§6). parse returns the Json tree; encode takes the schema ref
 // (null schema = Json tree path); decode parses once then schema-walks

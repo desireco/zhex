@@ -34,6 +34,7 @@ const failMessages = {
   22: "byte index is out of range",
   23: "bytes.to-list exceeds element limit",
   24: "bytes exceeds 64 MiB limit",
+  25: "duration is outside the supported range",
 };
 
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -62,6 +63,42 @@ func TestWatNamesM3PinnedNames(t *testing.T) {
 	}
 	if again := watStripSeamDefs(stripped); again != stripped {
 		t.Error("strip is not idempotent")
+	}
+}
+
+// TestWatDurationFromMsPinnedAcrossSkins pins #334's shared surface on
+// tool-less CI: the helper's name and range check in the prelude, fail code
+// 25 (temporal-range, never renumbered) in the WASI text table, and the
+// fixed message in the WASI layer and both browser runners.
+func TestWatDurationFromMsPinnedAcrossSkins(t *testing.T) {
+	for _, want := range []string{
+		"(func " + watDurationFromMs + " (param $ms i64) (result i64)",
+		"i64.const -9223372036854",
+		"i64.const 9223372036854",
+		"call $zhex_fail (i32.const " + strconv.Itoa(watFailTemporalRange) + ")",
+		"(i64.mul (local.get $ms) (i64.const 1000000))",
+	} {
+		if !strings.Contains(watPreludeM3, want) {
+			t.Errorf("M3 prelude is missing pinned text: %q", want)
+		}
+	}
+	if watFailTemporalRange != 25 {
+		t.Fatalf("temporal-range fail code renumbered: %d", watFailTemporalRange)
+	}
+	if got := watWasiFailTextsMap[watFailTemporalRange]; got != "duration is outside the supported range" {
+		t.Errorf("WASI fail text %d = %q", watFailTemporalRange, got)
+	}
+	if !strings.Contains(watWasiFailTexts(), "$wasi_msg_"+strconv.Itoa(watFailTemporalRange)) {
+		t.Errorf("the WASI layer must render fail text %d as a committed literal", watFailTemporalRange)
+	}
+	for _, runner := range []string{filepath.Join("..", "wasm", "testdata", "run.mjs"), filepath.Join("..", "..", "site", "src", "scripts", "zhex-run.mjs")} {
+		raw, err := os.ReadFile(runner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := strconv.Itoa(watFailTemporalRange) + `: "duration is outside the supported range"`; !strings.Contains(string(raw), want) {
+			t.Errorf("%s missing fixed fail row %s", runner, want)
+		}
 	}
 }
 
@@ -179,6 +216,11 @@ const watPreludeM3TestExports = `
         (ref.cast (ref $zhex_err)
           (struct.get $zhex_result $payload (call $zhex_duration_parse (call $t_in (i32.const 0) (local.get $len)))))))
     (i32.const 0)))
+(export "zhex_last_error" (func $zhex_last_error))
+(func (export "t_dur_from_ms") (param $ms i64) (result i64)
+  (call $zhex_duration_from_ms (local.get $ms)))
+(func (export "t_dur_to_ms") (param $d i64) (result i64)
+  (i64.div_s (local.get $d) (i64.const 1000000)))
 
 (func (export "t_buf_count") (param $b (ref $zhex_buffer)) (result i64)
   (call $zhex_buffer_line_count (local.get $b)))
@@ -932,6 +974,30 @@ for (const s of ['', 'abc', '1', '1x', '1.5', '-', 's', '1.5s1', '99999999999999
     fresh(); put(0, s);
     eq(exports.t_dur_tag(enc.encode(s).length), 1, 'tag');
     eq(outStr(exports.t_dur_msg(enc.encode(s).length)), 'invalid duration', 'msg');
+  });
+}
+// duration.from-milliseconds (#334): the range check precedes the multiply;
+// the bounds are the signed 64-bit nanosecond range over 1_000_000
+for (const [ms, want] of [
+  [0n, 0n], [1n, 1000000n], [-1n, -1000000n], [250n, 250000000n], [1500n, 1500000000n],
+  [9223372036854n, 9223372036854000000n], [-9223372036854n, -9223372036854000000n],
+]) {
+  t('duration from-ms ' + ms, () => { fresh(); eq(exports.t_dur_from_ms(ms), want, 'from-ms'); });
+  t('duration from-ms/to-ms round trip ' + ms, () => {
+    fresh(); eq(exports.t_dur_to_ms(exports.t_dur_from_ms(ms)), ms, 'round trip');
+  });
+}
+for (const ms of [9223372036855n, -9223372036855n, 9223372036854775807n, -9223372036854775808n]) {
+  t('duration from-ms out of range ' + ms, () => {
+    fresh(); let code = 0;
+    try { exports.t_dur_from_ms(ms); } catch (e) { code = exports.zhex_last_error(); }
+    eq(code, 25, 'from-ms fails temporal-range code 25');
+  });
+}
+for (const [d, want] of [[999999n, 0n], [-999999n, 0n], [1500000n, 1n], [-1500000n, -1n],
+                         [-9223372036854775808n, -9223372036854n]]) {
+  t('duration to-ms truncates toward zero ' + d, () => {
+    fresh(); eq(exports.t_dur_to_ms(d), want, 'to-ms');
   });
 }
 
