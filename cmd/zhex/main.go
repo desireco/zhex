@@ -517,17 +517,29 @@ func replWithSignals(args []string, input io.Reader, output, diagnostics io.Writ
 		return readModule(".", name)
 	})
 	session.SetDiagnostics(diagnostics)
+	defer session.Close()
 	var cancel *zhexrt.Cancel
 	if signals {
 		cancel = zhexrt.NewCancel()
-		session.SetCancel(cancel)
+		// The interactive editor owns the terminal reader synchronously: do
+		// not route its program read-line through the cancellation pump, or
+		// an abandoned read would race the editor for the terminal. Piped
+		// sessions share one interruptible pump across prompts and programs.
+		if editor == nil {
+			session.SetCancel(cancel)
+		}
 	}
 	enterEntry := func(source string) (string, error) {
 		if cancel == nil {
 			return session.Enter(source)
 		}
 		stop := zhexrt.InstallSignals(cancel)
-		defer stop()
+		defer func() {
+			stop()
+			// A signal arriving just as an entry finishes must not leak a
+			// pending cancellation into the next entry.
+			cancel.Consume()
+		}()
 		return session.Enter(source)
 	}
 	if _, err := enterEntry("word bye() -> Unit\n    console.exit(0)\n"); err != nil {
