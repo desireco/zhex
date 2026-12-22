@@ -16,9 +16,9 @@
 #   passes through to the reader unchecked. Chapter filenames are hrefs
 #   and entry names verbatim — the caller owns its paths, the same law
 #   as the zip module's entry names.
-# - All XML strings are UTF-8 encoded through utf8 (below) before they
-#   become bytes — text.to-code-points yields code points, which are
-#   bytes only for ASCII, so the assembly owns its encoder.
+# - All XML strings are UTF-8 encoded through utf8 (below, delegating to
+#   bytes.from-utf8) before they become Bytes — the assembly owns its
+#   encoding boundary.
 # - The OPF's dc:identifier and dcterms:modified are fixed values derived
 #   from the title and pinned constants, so one input always yields one
 #   book — no clocks, no randomness; a real publish date is the caller's
@@ -31,30 +31,13 @@ type Chapter = record
     title: String
     body: String
 
-## UTF-8 encodes a string: code points below 128 pass through as single
-## bytes, larger ones become the standard two-, three-, or four-byte
-## sequences. This is the encoder the zip module's docs left to the
-## caller — text.to-code-points alone is bytes only for ASCII.
-## > list.length(utf8("café"))
+## UTF-8 encodes a string to Bytes through the host bytes.from-utf8
+## (Zhex String is always valid UTF-8). This is the encoder the zip
+## module's docs leave to the caller.
+## > bytes.length(utf8("café"))
 ## 5
-word utf8(text: String) -> List<Int>
-    var out: List<Int> = list.new()
-    for cp in text.to-code-points(text)
-        if cp < 128
-            out = list.append(out, cp)
-        elif cp < 2048
-            out = list.append(out, 192 + cp / 64)
-            out = list.append(out, 128 + cp % 64)
-        elif cp < 65536
-            out = list.append(out, 224 + cp / 4096)
-            out = list.append(out, 128 + (cp / 64) % 64)
-            out = list.append(out, 128 + cp % 64)
-        else
-            out = list.append(out, 240 + cp / 262144)
-            out = list.append(out, 128 + (cp / 4096) % 64)
-            out = list.append(out, 128 + (cp / 64) % 64)
-            out = list.append(out, 128 + cp % 64)
-    out
+word utf8(text: String) -> Bytes
+    bytes.from-utf8(text)
 
 ## Text positions entity-escape the five XML characters, & first so no
 ## escaped form is re-escaped — a pinned twin of the html and md
@@ -178,12 +161,12 @@ word chapter-xhtml(chapter: Chapter) -> String
         "</html>"
     ], "\n")
 
-## Assembles a whole EPUB 3 book as archive bytes, mimetype first (see
-## the module doc), ready for file.write-bytes(path, book try). Every
+## Assembles a whole EPUB 3 book as archive Bytes, mimetype first (see
+## the module doc), ready for file.write-bytes(path, book). Every
 ## string entry is UTF-8 encoded on its way in.
-## > list.length(book("T", "A", []))
+## > bytes.length(book("T", "A", []))
 ## 1490
-word book(title: String, author: String, chapters: List<Chapter>) -> List<Int>
+word book(title: String, author: String, chapters: List<Chapter>) -> Bytes
     var entries: List<zip.Entry> = list.new()
     entries = list.append(entries, zip.Entry("mimetype", utf8("application/epub+zip")))
     entries = list.append(entries, zip.Entry("META-INF/container.xml", utf8(container-xml())))

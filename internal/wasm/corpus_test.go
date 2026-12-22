@@ -81,13 +81,14 @@ var corpusTable = map[string]corpusRow{
 	"modules/html-page/main.zhex":    {blockers: []string{"error.new"}},
 	"modules/math.test.zhex":         {blockers: []string{"check.equal"}},
 	"modules/md-report/md.test.zhex": {blockers: []string{"check.equal"}},
-	// the zip module's byte surfaces need text.to-code-points, still
-	// outside the compiled subset; the test files add check.equal
-	"modules/epub-book/main.zhex":      {blockers: []string{"text.to-code-points"}},
-	"modules/epub-book/epub.zhex":      {blockers: []string{"text.to-code-points"}},
-	"modules/epub-book/epub.test.zhex": {blockers: []string{"text.to-code-points", "check.equal"}},
-	"modules/epub-book/zip.zhex":       {blockers: []string{"text.to-code-points"}},
-	"modules/epub-book/zip.test.zhex":  {blockers: []string{"text.to-code-points", "check.equal"}},
+	// the epub-book modules now use Bytes and bytes.* (compiled), but their
+	// checked failure helpers call console.fail, still outside the wasm
+	// subset; the test files add check.equal
+	"modules/epub-book/main.zhex":      {blockers: []string{"console.fail", "check.equal"}},
+	"modules/epub-book/epub.zhex":      {blockers: []string{"console.fail", "check.equal"}},
+	"modules/epub-book/epub.test.zhex": {blockers: []string{"console.fail", "check.equal"}},
+	"modules/epub-book/zip.zhex":       {blockers: []string{"console.fail", "check.equal"}},
+	"modules/epub-book/zip.test.zhex":  {blockers: []string{"console.fail", "check.equal"}},
 	"modules/pdf-doc/main.zhex":        {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap"}},
 	"modules/pdf-doc/pdf.zhex":         {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap"}},
 	"modules/pdf-doc/pdf.test.zhex":    {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap", "check.equal"}},
