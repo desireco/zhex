@@ -5,7 +5,7 @@ section: Standard library
 order: 80
 ---
 
-A `Buffer` is a growable sequence of `String` lines. It is useful when a program needs to build or edit text one line at a time.
+A `Buffer` is a growable sequence of `String` lines. It is useful when a program needs to build or edit text one line at a time. The immutable binary twin of `String` is [Bytes](bytes.html); a mutable byte-backed `Buffer` is planned separately.
 
 ```zhex
 let lines = buffer.new()

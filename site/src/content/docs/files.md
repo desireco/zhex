@@ -48,16 +48,16 @@ The `file.stream` form is available only as the source of a `for` loop.
 | Signature | Result and behavior |
 | --- | --- |
 | `file.write(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the contents are written to the path. The optional third argument appends instead of truncating. |
-| `file.write-bytes(String, List<Int>) -> Result<Unit, Error>` | On success, `Unit`: the bytes are written to the path. Values must be 0 through 255. |
+| `file.write-bytes(String, Bytes) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. |
 
 `file.write(contents, path, append)` takes the contents first, then the path. Omitting `append` (or passing `false`) creates the file or truncates an existing one; `append = true` appends and creates the file if it is missing. The trailing `append` argument is a built-in constant default: calls may omit it, and a partial such as `file.write(_, "out.txt")` keeps it deferred, like a user-word default.
 
 No parent directory is created, and the write is not atomic — a failure can leave a partial or truncated file. The open, write, and close happen inside the operation, so no writable file resource escapes. A created file uses mode 0644 subject to the process umask, and the write follows symlinks.
 
-`file.write-bytes(path, bytes)` is the binary counterpart: the path first, then a `List<Int>` holding one byte per `Int`. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. Every value must be 0 through 255; the first value outside that range fails `file-bytes-range` inside the `Result` before the file is opened, so a range failure never creates or truncates anything. There is no byte read and no byte type: the list is the byte representation. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte.
+`file.write-bytes(path, data)` is the binary counterpart: the path first, then an immutable `Bytes` value. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. There is no byte read yet. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, WebAssembly targets, and browser engine all carry `file.write-bytes`. See [Bytes](bytes.html).
 
 ```zhex
-let saved = file.write-bytes("/tmp/mimetype", [109, 105, 109, 101, 116, 121, 112, 101]) catch problem
+let saved = file.write-bytes("/tmp/mimetype", bytes.from-utf8("application/epub+zip")) catch problem
     print("Byte save failed: " + error.code(problem))
 ```
 
@@ -142,6 +142,6 @@ See the [file-work example](../examples/file-work.html), which builds a work fol
 
 Line reading removes one trailing line feed (`LF`) and removes an immediately preceding carriage return (`CR`) with it. A bare final `CR` without `LF` is retained. A final nonempty line without a newline is still read. An empty file produces no lines in a loop.
 
-Opening or reading can fail, and invalid UTF-8 is rejected. Whole-file open failures use `file-open`; streaming read failures and end-of-file use `file-read`; invalid text uses `file-utf8`. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a byte value outside 0 through 255 fails `file-bytes-range` before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
+Opening or reading can fail, and invalid UTF-8 is rejected. Whole-file open failures use `file-open`; streaming read failures and end-of-file use `file-read`; invalid text uses `file-utf8`. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a malformed byte value fails earlier in `bytes.from-list` (`bytes-range`) or `bytes.from-utf8` (`bytes-limit`) before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
 
 See the [text-stats example](../examples/text-stats.html), which counts a whole file or streams its lines depending on the supplied arguments.
