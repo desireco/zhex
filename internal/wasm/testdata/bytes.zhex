@@ -1,0 +1,108 @@
+const E: Bytes = bytes.empty()
+const B = bytes.from-utf8("café")
+type Blob = record
+    data: Bytes
+    label: String
+type Body = choice
+    Bin(value: Bytes)
+    Empty
+print(E)
+print(B)
+print(bytes.length(B))
+print(B == bytes.from-utf8("café"))
+print(B != E)
+let b = bytes.from-list([0, 255, 65, 128, 10]) try
+print(b)
+print(bytes.length(b))
+let xs = bytes.to-list(b)
+print(list.length(xs))
+print(xs[0])
+print(xs[1])
+print(xs[2])
+print(xs[3])
+print(xs[4])
+print(bytes.at(b, 2))
+print(bytes.at(b, -1))
+print(b[0])
+print(b[-1])
+print(b[9] catch 7)
+print(bytes.at(b, 9) catch 8)
+let bad = bytes.at(b, 9) catch p
+    print(error.message(p))
+    0
+print(bad)
+let rangeErr = bytes.from-list([1, 256]) catch p
+    print(error.message(p))
+    bytes.empty()
+print(rangeErr)
+print(bytes.slice(b, 1, 4))
+print(b[1:4])
+print(b[:2])
+print(b[2:])
+print(b[:])
+print(b[-3:-1])
+print(bytes.slice(b, 3, 1))
+let c = bytes.concat([bytes.from-utf8("ab"), bytes.empty(), bytes.from-utf8("cd")]) try
+print(c)
+print(bytes.to-utf8(c) try)
+print(bytes.to-utf8-lossy(bytes.from-list([255, 254]) try) == "\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([97, 195]) try) == "a\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([226, 130]) try) == "\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([192, 175]) try) == "\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([224, 128, 175]) try) == "\uFFFD\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([240, 128, 128, 128]) try) == "\uFFFD\uFFFD\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([237, 160, 128]) try) == "\uFFFD\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([244, 144, 128, 128]) try) == "\uFFFD\uFFFD\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([128]) try) == "\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([191]) try) == "\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([240, 159, 146]) try) == "\uFFFD")
+print(bytes.to-utf8-lossy(B))
+let u = bytes.to-utf8(bytes.from-list([255]) try) catch p
+    print(error.message(p))
+    "bad"
+print(u)
+let blob = Blob(bytes.from-utf8("hi"), "x")
+print(blob.data)
+print(blob.label)
+let body = Body.Bin(bytes.from-utf8("yo"))
+match body
+    case Body.Bin(value)
+        print(value)
+    case Body.Empty
+        print("empty")
+let listBytes: List<Bytes> = [bytes.from-utf8("a"), bytes.empty()]
+print(list.length(listBytes))
+print(listBytes[0])
+let m: Map<String, Bytes> = {"k": bytes.from-utf8("v")}
+let mv = m["k"]
+match mv
+    case Option.Some(v)
+        print(v)
+    case Option.None
+        print("none")
+let o: Option<Bytes> = Option.Some(bytes.from-utf8("opt"))
+match o
+    case Option.Some(v)
+        print(bytes.length(v))
+    case Option.None
+        print(0)
+let len = bytes.length _
+print(len(bytes.from-utf8("abc")))
+let second = bytes.at _, 1
+print(second(bytes.from-list([5, 6]) try))
+let parse = bytes.from-list _
+print(parse([65]) try)
+let join = bytes.concat _
+print(join([bytes.empty()]))
+flow bytes.from-utf8("ab")
+    bytes.length
+    print
+var chunk = bytes.from-utf8("a")
+for i in range(0, 20)
+    chunk = bytes.concat([chunk, chunk]) try
+let joined = bytes.concat([chunk, chunk]) try
+print(bytes.length(joined))
+print(joined[0])
+print(joined[2097151])
+let emptyList = bytes.concat([]) try
+print(emptyList)

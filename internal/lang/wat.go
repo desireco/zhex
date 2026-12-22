@@ -304,7 +304,7 @@ func (e *watEmitter) emit() string {
 	// byte-identical for both skins with the browser-seam defs stripped, and
 	// only the host layer differs (DESIGN-M3 §1, watnames_m3's emit recipe).
 	out.WriteString(watHostImports(e.skin))
-	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer))
+	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7))
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
 	if len(e.inlineOrder) == 0 {
@@ -787,6 +787,8 @@ func (e *watEmitter) watValueType(t valueType) string {
 		return "i32"
 	case stringType:
 		return "(ref " + watTypeString + ")"
+	case bytesType:
+		return "(ref " + watTypeBytes + ")"
 	case durationType:
 		return "i64" // unboxed nanoseconds, Int's repr (DESIGN-M3 §5)
 	case bufferType:
@@ -884,6 +886,8 @@ func (e *watEmitter) refTarget(t valueType) string {
 	switch t {
 	case stringType:
 		return "(ref " + watTypeString + ")"
+	case bytesType:
+		return "(ref " + watTypeBytes + ")"
 	case bufferType:
 		return "(ref " + watTypeBuffer + ")"
 	case fileType:
@@ -2247,6 +2251,17 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 	case stringType:
 		e.stringConst(v.text)
 		return
+	case bytesType:
+		if len(v.data) == 0 {
+			e.line("i32.const 0")
+			e.line("array.new_default " + watTypeBytes)
+			return
+		}
+		for _, b := range v.data {
+			e.linef("i32.const %d", b)
+		}
+		e.linef("array.new_fixed %s %d", watTypeBytes, len(v.data))
+		return
 	}
 	if base, args, ok := typeApplication(typ); ok && base == "Option" && len(args) == 1 {
 		if v.choice.variant == 0 {
@@ -2419,6 +2434,11 @@ func (e *watEmitter) binaryExpr(x *expression) {
 			if x.text == "!=" {
 				e.line("i32.eqz")
 			}
+		case bytesType:
+			e.line("call " + watBytesEq)
+			if x.text == "!=" {
+				e.line("i32.eqz")
+			}
 		}
 	case "<", "<=", ">", ">=":
 		op := map[string]string{"<": "lt_s", "<=": "le_s", ">": "gt_s", ">=": "ge_s"}[x.text]
@@ -2478,7 +2498,7 @@ func (e *watEmitter) unaryExpr(x *expression) {
 
 func (e *watEmitter) call(x *expression) {
 	e.pos = x.pos
-	if x.checkedCollection {
+	if x.checkedCollection && x.text != "bytes.at" && x.text != "bytes.concat" {
 		watFence(x.pos, "checked "+x.text)
 	}
 	if x.partial {
@@ -2741,7 +2761,9 @@ func watThunkableBuiltin(text string) bool {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
 		"text.upper", "text.lower", "text.trim", "text.split", "text.join", "text.replace",
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
-		"text.to-int", "int.to-string", "print", "list.slice":
+		"text.to-int", "int.to-string", "print", "list.slice",
+		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
+		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy":
 		return true
 	}
 	return false
@@ -2792,6 +2814,34 @@ func (e *watEmitter) builtinCore(x *expression) {
 			e.line("i64.const 9223372036854775807")
 		}
 		e.line("call " + watListSlice(watSpecOf(inner)))
+	case "bytes.empty":
+		e.line("call " + watBytesEmpty)
+	case "bytes.from-list":
+		e.line("call " + watBytesFromList)
+	case "bytes.to-list":
+		e.line("call " + watBytesToList)
+	case "bytes.length":
+		e.line("call " + watBytesLength)
+	case "bytes.at":
+		if x.checkedCollection {
+			e.line("call " + watBytesAtChecked)
+		} else {
+			e.line("call " + watBytesAtPlain)
+		}
+	case "bytes.slice":
+		e.line("call " + watBytesSlice)
+	case "bytes.concat":
+		if x.checkedCollection {
+			e.line("call " + watBytesConcatChecked)
+		} else {
+			e.line("call " + watBytesConcatPlain)
+		}
+	case "bytes.from-utf8":
+		e.line("call " + watBytesFromUTF8)
+	case "bytes.to-utf8":
+		e.line("call " + watBytesToUTF8)
+	case "bytes.to-utf8-lossy":
+		e.line("call " + watBytesToUTF8Lossy)
 	case "print":
 		e.printCore(x, true)
 	case "file.close":
@@ -3010,6 +3060,46 @@ func (e *watEmitter) builtinCall(x *expression) {
 		}
 		e.pushBuiltinDefaults(x)
 		e.line("call " + watFileMove)
+	case "bytes.empty":
+		e.line("call " + watBytesEmpty)
+	case "bytes.from-list":
+		e.expr(x.args[0])
+		e.line("call " + watBytesFromList)
+	case "bytes.to-list":
+		e.expr(x.args[0])
+		e.line("call " + watBytesToList)
+	case "bytes.length":
+		e.expr(x.args[0])
+		e.line("call " + watBytesLength)
+	case "bytes.at":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		if x.checkedCollection {
+			e.line("call " + watBytesAtChecked)
+		} else {
+			e.line("call " + watBytesAtPlain)
+		}
+	case "bytes.slice":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.expr(x.args[2])
+		e.line("call " + watBytesSlice)
+	case "bytes.concat":
+		e.expr(x.args[0])
+		if x.checkedCollection {
+			e.line("call " + watBytesConcatChecked)
+		} else {
+			e.line("call " + watBytesConcatPlain)
+		}
+	case "bytes.from-utf8":
+		e.expr(x.args[0])
+		e.line("call " + watBytesFromUTF8)
+	case "bytes.to-utf8":
+		e.expr(x.args[0])
+		e.line("call " + watBytesToUTF8)
+	case "bytes.to-utf8-lossy":
+		e.expr(x.args[0])
+		e.line("call " + watBytesToUTF8Lossy)
 	case "buffer.new":
 		e.line("call " + watBufferNew)
 	case "buffer.add-line":
@@ -3558,6 +3648,9 @@ func (e *watEmitter) printCore(x *expression, stackHasArg bool) {
 		e.line("call " + watPrintLine)
 		e.depth--
 		e.line("end")
+	case bytesType:
+		e.line("call " + watBytesSummary)
+		e.line("call " + watPrintLine)
 	case unitType:
 		if stackHasArg {
 			e.line("drop")
@@ -3611,6 +3704,21 @@ func (e *watEmitter) fieldExpr(x *expression) {
 // Option); the checked List read is a Result helper (DESIGN-M4 §4) while
 // checked Array reads and all checked writes stay fenced.
 func (e *watEmitter) sliceExpr(x *expression) {
+	if x.left.typ == bytesType {
+		e.expr(x.left)
+		if x.args[0] != nil {
+			e.expr(x.args[0])
+		} else {
+			e.line("i64.const 0")
+		}
+		if x.args[1] != nil {
+			e.expr(x.args[1])
+		} else {
+			e.line("i64.const 9223372036854775807")
+		}
+		e.line("call " + watBytesSlice)
+		return
+	}
 	_, inner, _ := collectionInner(x.left.typ)
 	e.expr(x.left)
 	if x.args[0] != nil {
@@ -3627,6 +3735,16 @@ func (e *watEmitter) sliceExpr(x *expression) {
 }
 
 func (e *watEmitter) indexExpr(x *expression) {
+	if x.left.typ == bytesType {
+		e.expr(x.left)
+		e.expr(x.args[0])
+		if x.checkedIndex {
+			e.line("call " + watBytesAtChecked)
+		} else {
+			e.line("call " + watBytesAtPlain)
+		}
+		return
+	}
 	if x.checkedIndex {
 		kind, inner, ok := collectionInner(x.left.typ)
 		if !ok {
@@ -3944,7 +4062,7 @@ func (e *watEmitter) flowStatement(s *statement) {
 		e.line("local.set " + cur)
 	}
 	for idx, step := range s.steps {
-		if step.checkedCollection {
+		if step.checkedCollection && step.text != "bytes.at" && step.text != "bytes.concat" {
 			watFence(step.pos, "checked "+step.text)
 		}
 		e.flowCursor, e.flowCursorType = cur, curType

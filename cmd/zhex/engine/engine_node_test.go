@@ -359,6 +359,37 @@ func TestEngineIntShifts(t *testing.T) {
 	}
 }
 
+// TestEngineBytes pins #350's Bytes value type in the browser engine: the
+// interpreter-backed engine carries bytes.* and the pinned lossy vectors.
+func TestEngineBytes(t *testing.T) {
+	engineModule(t)
+	source := `let b = bytes.from-list([0, 255, 65, 128]) try
+print(b)
+print(bytes.length(b))
+print(bytes.at(b, 1))
+print(b[-1])
+print(b[1:3])
+print(bytes.concat([b, bytes.from-utf8("ok")]) try)
+print(bytes.to-utf8-lossy(bytes.from-list([255, 254]) try) == "\uFFFD\uFFFD")
+print(bytes.to-utf8-lossy(bytes.from-list([226, 130]) try) == "\uFFFD")
+let bad = bytes.to-utf8(bytes.from-list([255]) try) catch p
+    print(error.code(p))
+    "bad"
+print(bad)
+`
+	var interpreted bytes.Buffer
+	if err := lang.Run("probe.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatalf("interpreter run: %v", err)
+	}
+	result := runProbe(t, source, "")
+	if result.Output != interpreted.String() {
+		t.Fatalf("engine output %q, want interpreter %q", result.Output, interpreted.String())
+	}
+	if result.Exit != 0 {
+		t.Fatalf("engine exit %d, want 0; diagnostics %q", result.Exit, result.Diagnostics)
+	}
+}
+
 // TestEngineSetWords pins #235a in the browser engine: the six set words
 // flow through the evaluator (no engine code of their own), so the
 // differential oracle covers build, dedupe, remove, contains, length,

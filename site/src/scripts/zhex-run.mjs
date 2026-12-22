@@ -39,6 +39,9 @@ const failMessages = {
   13: "text.replace old text is empty",
   14: "text.split exceeds element limit",
   19: "division or remainder by zero",
+  22: "byte index is out of range",
+  23: "bytes.to-list exceeds element limit",
+  24: "bytes exceeds 64 MiB limit",
 };
 
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;

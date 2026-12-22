@@ -17,6 +17,7 @@ func TestWatM3ParenBalance(t *testing.T) {
 		"watPrelude":        watPrelude,
 		"watPreludeM2":      watPreludeM2,
 		"watPreludeM3":      watPreludeM3,
+		"watPreludeM7":      watPreludeM7,
 		"watBrowserImports": watBrowserImports,
 		"watBrowserFuncs":   watBrowserFuncs,
 		"watWasiImports":    watWasiImports,
@@ -88,6 +89,7 @@ func TestWatM3IfThenShape(t *testing.T) {
 		"watPrelude":      watPrelude,
 		"watPreludeM2":    watPreludeM2,
 		"watPreludeM3":    watPreludeM3,
+		"watPreludeM7":    watPreludeM7,
 		"watBrowserFuncs": watBrowserFuncs,
 		"watWasiFuncs":    watWasiFuncs,
 	} {

@@ -2538,3 +2538,81 @@ func TestWatDeferBuiltinFence(t *testing.T) {
 		})
 	}
 }
+
+// TestWatBytesEmission pins the M7 Bytes emission: the packed i8 array
+// type, const array literal, equality helper, summary print, indexed
+// reads/slices, every bytes.* helper call, and the checked bytes.at /
+// bytes.concat forms staying unfenced.
+func TestWatBytesEmission(t *testing.T) {
+	wat := watOf(t, `
+const B = bytes.from-utf8("café")
+let b = bytes.from-list([1, 2, 3]) try
+print(b)
+print(bytes.length(b))
+print(bytes.at(b, 0))
+print(bytes.at(b, 9) catch 0)
+print(b[1])
+print(b[9] catch 0)
+print(b[0:2])
+print(b[1:])
+print(bytes.slice(b, 0, 1))
+print(bytes.concat([b]) try)
+print(bytes.concat([b]))
+print(bytes.to-utf8(b) catch "x")
+print(bytes.to-utf8-lossy(b))
+print(bytes.to-list(b)[0])
+print(bytes.from-utf8("hi"))
+print(bytes.empty())
+print(B == bytes.empty())
+`)
+	for _, want := range []string{
+		"(type $zhex_bytes (array (mut i8)))",
+		"array.new_fixed $zhex_bytes 5",
+		"call " + watBytesFromList,
+		"call " + watBytesToList,
+		"call " + watBytesLength,
+		"call " + watBytesAtPlain,
+		"call " + watBytesAtChecked,
+		"call " + watBytesSlice,
+		"call " + watBytesConcatChecked,
+		"call " + watBytesConcatPlain,
+		"call " + watBytesFromUTF8,
+		"call " + watBytesToUTF8,
+		"call " + watBytesToUTF8Lossy,
+		"call " + watBytesSummary,
+		"call " + watBytesEq,
+		"call " + watBytesEmpty,
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(wat, "checked bytes.at") || strings.Contains(wat, "checked bytes.concat") {
+		t.Error("checked bytes.at/bytes.concat must not fence")
+	}
+}
+
+// TestWatBytesPartials pins that the bytes.* words are thunkable partial
+// targets.
+func TestWatBytesPartials(t *testing.T) {
+	wat := watOf(t, `
+let len = bytes.length _
+let second = bytes.at _, 1
+let parse = bytes.from-list _
+let join = bytes.concat _
+print(len(bytes.from-utf8("abc")))
+print(second(bytes.from-list([5, 6]) try))
+print(parse([65]) try)
+print(join([bytes.empty()]))
+`)
+	for _, want := range []string{
+		"call " + watBytesLength,
+		"call " + watBytesAtPlain,
+		"call " + watBytesFromList,
+		"call " + watBytesConcatPlain,
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q in partial emission", want)
+		}
+	}
+}
