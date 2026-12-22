@@ -3,7 +3,6 @@ package zhexrt
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"time"
 )
@@ -36,9 +35,59 @@ func (z TimeZone) Name() string {
 	return z.loc.String()
 }
 
-var dateText = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
-var instantText = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$`)
-var timeText = regexp.MustCompile(`^[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?$`)
+// The three text validators are hand-written instead of package-level
+// regexps so the Go linker can drop regexp entirely from non-temporal
+// native programs. They keep the anchored ASCII-only patterns' contract:
+// dateText was ^[0-9]{4}-[0-9]{2}-[0-9]{2}$, timeText was
+// ^[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?$, and instantText was
+// ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$.
+func asciiDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func validDateText(s string) bool {
+	return len(s) == 10 && s[4] == '-' && s[7] == '-' && asciiDigits(s[:4]) && asciiDigits(s[5:7]) && asciiDigits(s[8:])
+}
+
+func validClockText(s string) bool {
+	return len(s) == 8 && s[2] == ':' && s[5] == ':' && asciiDigits(s[:2]) && asciiDigits(s[3:5]) && asciiDigits(s[6:])
+}
+
+func validTimeText(s string) bool {
+	if len(s) < 8 || !validClockText(s[:8]) {
+		return false
+	}
+	if len(s) == 8 {
+		return true
+	}
+	return len(s) >= 10 && len(s) <= 18 && s[8] == '.' && asciiDigits(s[9:])
+}
+
+func validInstantText(s string) bool {
+	if len(s) < 20 || s[10] != 'T' || !validDateText(s[:10]) || !validClockText(s[11:19]) {
+		return false
+	}
+	rest := s[19:]
+	if rest[0] == '.' {
+		n := 1
+		for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+			n++
+		}
+		if n < 2 || n > 10 {
+			return false
+		}
+		rest = rest[n:]
+	}
+	if rest == "Z" {
+		return true
+	}
+	return len(rest) == 6 && (rest[0] == '+' || rest[0] == '-') && asciiDigits(rest[1:3]) && rest[3] == ':' && asciiDigits(rest[4:6])
+}
 
 // The widest spans a Duration can hold; Time.Sub saturates at these bounds,
 // so duration.between fences against them before reading the span.
@@ -75,7 +124,7 @@ func DateNew(pos Pos, year, month, day Int) Date {
 // DateParse is date.parse.
 func DateParse(pos Pos, text string) Result[Date] {
 	v, err := time.Parse("2006-01-02", text)
-	if err != nil || !dateText.MatchString(text) || v.Year() < 1 {
+	if err != nil || !validDateText(text) || v.Year() < 1 {
 		return temporalResultError[Date](pos, "date-parse", "date.parse", "invalid date")
 	}
 	return Ok(Date(v))
@@ -108,7 +157,7 @@ func TimeNew(pos Pos, hour, minute, second Int) Time {
 // TimeParse is time.parse.
 func TimeParse(pos Pos, text string) Result[Time] {
 	v, err := time.Parse("15:04:05", text)
-	if err != nil || !timeText.MatchString(text) {
+	if err != nil || !validTimeText(text) {
 		return temporalResultError[Time](pos, "time-parse", "time.parse", "invalid time")
 	}
 	return Ok(Time(v))
@@ -158,7 +207,7 @@ func InstantNow() Instant { return Instant(time.Now().UTC()) }
 
 // InstantParse is instant.parse.
 func InstantParse(pos Pos, text string) Result[Instant] {
-	valid := instantText.MatchString(text)
+	valid := validInstantText(text)
 	if valid && text[len(text)-1] != 'Z' {
 		h, _ := strconv.Atoi(text[len(text)-5 : len(text)-3])
 		m, _ := strconv.Atoi(text[len(text)-2:])

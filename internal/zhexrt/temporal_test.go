@@ -229,7 +229,7 @@ func TestTemporalTimeConstructorsParseFormatAndRange(t *testing.T) {
 			t.Errorf("time.parse(%q) = %q, %v", tc.in, TimeToString(res.Value), res.Err)
 		}
 	}
-	for _, bad := range []string{"", "12:00:60", "00:00:00.1234567890", "10:20:30,1", "1:02:03", "12:00"} {
+	for _, bad := range []string{"", "12:00:60", "12:00:00.", "00:00:00.1234567890", "10:20:30,1", "1:02:03", "12:00"} {
 		checkTemporalResultError(t, TimeParse(temporalPos, bad), "time-parse", "time.parse", "invalid time")
 	}
 }
@@ -347,6 +347,9 @@ func TestTemporalInstantParseStrictAndRange(t *testing.T) {
 		"0001-01-01T00:00:00+01:00",
 		"9999-12-31T23:00:00-02:00",
 		"2024-02-30T12:00:00Z",
+		"2024-01-01T12:00:00.Z",
+		"2024-01-01T12:00:00+00:00Z",
+		"2024-01-01T12:00:00.1234567890Z",
 	} {
 		checkTemporalResultError(t, InstantParse(temporalPos, bad), "instant-parse", "instant.parse", "invalid instant")
 	}
@@ -357,6 +360,9 @@ func TestTemporalInstantParseStrictAndRange(t *testing.T) {
 	}
 	edge := mustTemporalInstant(t, "9999-12-31T23:59:59.999999999Z")
 	err := temporalPanic(func() { InstantAddDuration(temporalPos, edge, Duration(1)) })
+	checkTemporalError(t, err, "temporal-range", "instant.add-duration", "instant is outside the supported range", nil)
+	floor := mustTemporalInstant(t, "0001-01-01T00:00:00Z")
+	err = temporalPanic(func() { InstantAddDuration(temporalPos, floor, Duration(-1)) })
 	checkTemporalError(t, err, "temporal-range", "instant.add-duration", "instant is outside the supported range", nil)
 }
 
@@ -420,6 +426,8 @@ func TestTemporalTimeZoneLoadIdentityAndZonedDST(t *testing.T) {
 
 	edge := ZonedNew(temporalPos, mustTemporalDate(t, 9999, 12, 31), mustTemporalTime(t, 23, 59, 59), utc)
 	err := temporalPanic(func() { ZonedAddDays(temporalPos, edge, I64(1)) })
+	checkTemporalError(t, err, "temporal-range", "zoned.add-days", "zoned arithmetic is outside the supported range", nil)
+	err = temporalPanic(func() { ZonedAddDays(temporalPos, day, Max) })
 	checkTemporalError(t, err, "temporal-range", "zoned.add-days", "zoned arithmetic is outside the supported range", nil)
 	err = temporalPanic(func() { ZonedAddDuration(temporalPos, edge, Duration(time.Second)) })
 	checkTemporalError(t, err, "temporal-range", "zoned.add-duration", "zoned time is outside the supported range", nil)
