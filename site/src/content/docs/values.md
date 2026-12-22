@@ -11,7 +11,7 @@ Every expression has a checked type. Local binding types are inferred from their
 
 | Type | Values and use |
 | --- | --- |
-| `Int` | Signed 128-bit integers. |
+| `Int` | Signed 128-bit integers. Integer literals carry an optional base prefix — `0x` hex, `0o` octal, `0b` binary — and `_` separators between digits (`0xFF`, `0o600`, `0b1010_0101`, `10_000_000`); both fold to the same `Int` as the decimal spelling. |
 | `Bool` | `true` or `false`. |
 | `String` | Valid UTF-8 text. |
 | `Unit` | The result of statements such as assignment, loops, and `print`. |
