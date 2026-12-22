@@ -367,3 +367,62 @@ func TestFormatCorpusGate(t *testing.T) {
 		t.Fatal("corpus gate found zero .zhex files")
 	}
 }
+
+// TestFormatDefer pins the defer statement's canonical spacing (#348): one
+// call after the keyword, the short bare-call form, and both catch forms.
+func TestFormatDefer(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{
+			name: "call with spaces",
+			in:   "word work(f: File) -> Unit\n    defer file.close( f )\n    print(1)\n",
+			want: "word work(f: File) -> Unit\n    defer file.close(f)\n    print(1)\n",
+		},
+		{
+			name: "short bare call form",
+			in:   "word work() -> Unit\n    defer print \"bye\"\n    print(1)\n",
+			want: "word work() -> Unit\n    defer print \"bye\"\n    print(1)\n",
+		},
+		{
+			name: "catch with block handler",
+			in:   "word work() -> Unit\n    defer risky() catch e\n        print( e )\n    print(1)\n",
+			want: "word work() -> Unit\n    defer risky() catch e\n        print(e)\n    print(1)\n",
+		},
+		{
+			name: "catch with same-line fallback",
+			in:   "word work() -> Unit\n    defer risky() catch  0\n    print(1)\n",
+			want: "word work() -> Unit\n    defer risky() catch 0\n    print(1)\n",
+		},
+		{
+			name: "eager arguments keep spacing",
+			in:   "word work() -> Unit\n    defer note( n +  1 , \"x\" )\n    print(1)\n",
+			want: "word work() -> Unit\n    defer note(n + 1, \"x\")\n    print(1)\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Format("test.zhex", tc.in)
+			if err != nil {
+				t.Fatalf("Format failed: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("Format mismatch:\ngot:\n%q\nwant:\n%q", got, tc.want)
+			}
+			again, err := Format("test.zhex", got)
+			if err != nil {
+				t.Fatalf("second Format failed: %v", err)
+			}
+			if again != got {
+				t.Fatalf("Format not idempotent:\nfirst:\n%q\nsecond:\n%q", got, again)
+			}
+		})
+	}
+	// A defer with no call is a diagnostic, not a formatting change.
+	_, err := Format("test.zhex", "word work() -> Unit\n    defer\n    print(1)\n")
+	if err == nil {
+		t.Fatal("defer alone must be a diagnostic, not formatted output")
+	}
+	report, ok := Report(err)
+	if !ok || !strings.Contains(report, `"code":"expected-expression"`) {
+		t.Fatalf("error %v; want expected-expression", err)
+	}
+}

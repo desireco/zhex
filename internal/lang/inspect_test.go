@@ -407,3 +407,21 @@ func TestInspectErrorTolerantFallback(t *testing.T) {
 		t.Fatalf("expected greet completion in fallback mode, got %+v", items)
 	}
 }
+
+// TestKeywordsIncludeDefer (#348): defer joins the reserved keywords, so
+// REPL/LSP completion offers it and the reserved-name rules reject it.
+func TestKeywordsIncludeDefer(t *testing.T) {
+	kws := Keywords()
+	found := false
+	for _, k := range kws {
+		if k == "defer" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Keywords() = %v, want defer listed", kws)
+	}
+	if !Reserved("defer") {
+		t.Fatal("Reserved(\"defer\") = false, want true")
+	}
+}
