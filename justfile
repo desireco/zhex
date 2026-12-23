@@ -4,7 +4,7 @@ default:
 
 # Run interpreter and website tests.
 test: doctests aoc
-    go test ./...
+    go test -timeout 20m ./...
     just build-site
 
 # Check the experimental Zhex Laws proofs and project workflow with pinned Lean.

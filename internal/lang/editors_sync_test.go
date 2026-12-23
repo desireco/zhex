@@ -117,6 +117,37 @@ func TestVSCodeBuiltinsMatchHostWords(t *testing.T) {
 	assertSameWords(t, "editors/vscode/syntaxes/zhex.tmLanguage.json", listed)
 }
 
+// TestVSCodeBuiltinsPrecedeCallPattern pins the grammar's pattern order: a
+// TextMate grammar takes the first pattern that matches at a position, so the
+// builtin words must come before the generic call pattern or `print(` scopes
+// as an ordinary call.
+func TestVSCodeBuiltinsPrecedeCallPattern(t *testing.T) {
+	content, err := os.ReadFile(editorFiles.vscode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var grammar struct {
+		Patterns []struct {
+			Name string `json:"name"`
+		} `json:"patterns"`
+	}
+	if err := json.Unmarshal(content, &grammar); err != nil {
+		t.Fatal(err)
+	}
+	builtin, call := -1, -1
+	for i, pattern := range grammar.Patterns {
+		switch pattern.Name {
+		case "support.function.builtin.zhex":
+			builtin = i
+		case "entity.name.function.call.zhex":
+			call = i
+		}
+	}
+	if builtin < 0 || call < 0 || builtin > call {
+		t.Fatalf("builtin pattern at %d must precede the call pattern at %d", builtin, call)
+	}
+}
+
 // splitAlternation splits a regex alternation on top-level `|`, honoring
 // parentheses and backslash escapes.
 func splitAlternation(pattern string) []string {
