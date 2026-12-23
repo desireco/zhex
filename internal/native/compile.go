@@ -77,8 +77,10 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	binary := binaryName(outDir)
 	// The emitted program lives outside any repository, and go's VCS stamping
 	// fails outright there under git 2.56+ ("error obtaining VCS status"); a
-	// generated program has no revision to stamp anyway.
-	build := exec.Command(tool, "build", "-buildvcs=false", "-o", binary, ".")
+	// generated program has no revision to stamp anyway. -trimpath keeps the
+	// output directory out of the build cache keys, so the runtime packages
+	// compile once rather than once per program directory.
+	build := exec.Command(tool, "build", "-buildvcs=false", "-trimpath", "-o", binary, ".")
 	build.Dir = outDir
 	if out, err := build.CombinedOutput(); err != nil {
 		return fmt.Errorf("go build failed: %s", strings.TrimSpace(string(out)))
