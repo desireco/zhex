@@ -1,4 +1,5 @@
 use std/mcp
+use std/http
 
 # The std/mcp test server (#354): one tool per behaviour under test, a
 # resource, a prompt, task hooks, and change notifications.
@@ -103,6 +104,40 @@ word _task-update(context: mcp.Context, id: String, responses: Map<String, Json>
 word _task-cancel(context: mcp.Context, id: String) -> Bool
     id == "task-1"
 
+# Mirrored into Mcp-Param-* headers over HTTP.
+word _route-schema() -> Json
+    json.parse("{\"type\":\"object\",\"properties\":{\"region\":{\"type\":\"string\",\"x-mcp-header\":\"Region\"},\"at\":{\"type\":\"object\",\"properties\":{\"count\":{\"type\":\"integer\",\"x-mcp-header\":\"Count\"},\"dry\":{\"type\":\"boolean\",\"x-mcp-header\":\"Dry\"}}}}}") catch problem
+        Json.Null
+
+word _route(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.ToolReply.Done(mcp.tool-text("routed " + _text(arguments, "region")))
+
+# Reports progress, then waits for the file named by the argument, so a test
+# can see the first event arrive while the handler is still running.
+word _wait(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.progress(context, 1)
+    while not file.exists(_text(arguments, "until"))
+        _nap()
+    mcp.ToolReply.Done(mcp.tool-text("released"))
+
+# Reports progress until the client goes away.
+word _until-gone(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    var step = 0
+    while not mcp.cancelled(context)
+        step = step + 1
+        mcp.progress(context, step)
+        _nap()
+    file.write("gone", _text(arguments, "mark")) catch problem
+        _unit()
+    mcp.ToolReply.Done(mcp.tool-text("stopped"))
+
+word _unit() -> Unit
+    0
+
+word _nap() -> Unit
+    let slept = duration.sleep(duration.from-milliseconds(5)) catch problem
+        _unit()
+
 word _tool(name: String) -> mcp.Tool
     mcp.Tool(name, _schema())
 
@@ -116,10 +151,48 @@ word _build() -> mcp.Server
     server = mcp.add-tool(server, _tool("greet"), _greet(_, _))
     server = mcp.add-tool(server, _tool("start"), _start(_, _))
     server = mcp.add-tool(server, _tool("touch"), _touch(_, _))
+    server = mcp.add-tool(server, mcp.Tool("route", _route-schema()), _route(_, _))
+    server = mcp.add-tool(server, _tool("wait"), _wait(_, _))
+    server = mcp.add-tool(server, _tool("until-gone"), _until-gone(_, _))
     server = mcp.add-resource(server, mcp.Resource("memo://a", "memo", "A memo", "text/plain"), _read(_, _))
     let argument = mcp.prompt-argument("code", "The code", true)
     server = mcp.add-prompt(server, mcp.Prompt("review", "Review code", [argument]), _prompt(_, _))
     server = mcp.with-tasks(server, mcp.TaskHooks(_task-get(_, _), _task-update(_, _, _), _task-cancel(_, _)))
     mcp.with-notifications(server)
 
-mcp.serve-stdio(_build()) try
+word _env(name: String) -> String
+    match env.get(name)
+        case Option.Some(value)
+            value
+        case Option.None
+            ""
+
+word _gate(token: String) -> Bool
+    token == _env("MCP_TOKEN")
+
+word _options() -> mcp.HttpOptions
+    var authorize: Option<(String) -> Bool> = Option.None
+    var servers: List<String> = []
+    if _env("MCP_TOKEN") != ""
+        authorize = Option.Some(_gate(_))
+        servers = ["https://auth.example.com"]
+    var origins: List<String> = []
+    if _env("MCP_ORIGIN") != ""
+        origins = [_env("MCP_ORIGIN")]
+    var hosts: List<String> = []
+    var scopes: List<String> = []
+    mcp.HttpOptions("/mcp", origins, hosts, 100_000, 300, _env("MCP_STREAM") != "", "", servers, scopes, authorize)
+
+# With a program argument the server listens on a free loopback port and
+# prints it.
+word _serve-http() -> Result<Unit, Error>
+    let listener = mcp.listen-http() try
+    console.write("port " + int.to-string(http.port(listener)) + "\n")
+    mcp.serve-http(_build(), listener, _options()) try
+    print("served")
+    ok(_unit())
+
+if console.args-count() == 0
+    mcp.serve-stdio(_build()) try
+else
+    _serve-http() try

@@ -7,6 +7,9 @@ tool report
 tool greet
 tool start
 tool touch
+tool route
+tool wait
+tool until-gone
 [{"type":"text","text":"echo hi"}]
 false
 [{"type":"text","text":"no luck"}]

@@ -29,6 +29,8 @@
 ## Import with `use std/mcp`.
 
 use std/jsonrpc
+use std/http
+use std/sse
 
 # The one protocol revision this module speaks.
 ## > protocol-version
@@ -181,6 +183,26 @@ type Filter = record
 type Subscription = record
     id: Int
     accepted: Json
+    streams: List<http.Body> = []
+    pending: List<String> = []
+
+# Streamable HTTP server settings. A request with an `Origin` header is
+# refused unless the origin is in `allowed-origins`; the `Host` header must be
+# a loopback name unless `allowed-hosts` lists others ("*" accepts any).
+# `authorize`, when given, decides each bearer token, and the server then
+# publishes RFC 9728 metadata naming `authorization-servers`; `resource` is
+# the server's public URL.
+type HttpOptions = record
+    path: String = "/mcp"
+    allowed-origins: List<String> = []
+    allowed-hosts: List<String> = []
+    max-bytes: Int = 4_194_304
+    timeout-ms: Int = 10_000
+    stream: Bool = false
+    resource: String = ""
+    authorization-servers: List<String> = []
+    scopes: List<String> = []
+    authorize: Option<(String) -> Bool> = Option.None
 
 # One notification delivered on a subscription.
 type Event = record
@@ -211,10 +233,19 @@ type PromptReply = choice
 type Listener = record
     id: jsonrpc.Id
     filter: Json
+    http: Bool
+    writers: List<NetResponseWriter>
 
 # The server's open subscriptions.
 type Hub = record
     listeners: List<Listener>
+
+# Where a request's notifications and response go: the process's stdout, or
+# one HTTP exchange, streamed once something is written before the response.
+type Channel = record
+    exchanges: List<http.ServerExchange>
+    writers: List<NetResponseWriter>
+    state: Map<String, Json>
 
 # What a handler knows about the request it serves. `capabilities` and `meta`
 # are the client's own claims. `input-responses` and `request-state` come from
@@ -227,6 +258,7 @@ type Context = record
     input-responses: Map<String, Json>
     request-state: Option<String>
     hub: Hub
+    channel: Channel
 
 # One registered tool and its handler. Arguments are untrusted.
 type ServerTool = record
@@ -274,6 +306,29 @@ type _Answer = choice
 const _max-listeners = 64
 const _max-inbox = 1000
 const _max-pages = 1000
+
+# The wait used where 0 means forever and the host needs a number, and how
+# much of an oversized request body is discarded before refusing it.
+const _forever-ms = 2_000_000_000
+const _discard-bytes = 16_777_216
+
+# A URL's parts; `host` is lowercased and `port` empty when it is the
+# scheme's default.
+type _Url = record
+    scheme: String
+    host: String
+    port: String
+    path: String
+
+# One `x-mcp-header` annotation: the header name and the argument's path.
+type _Param = record
+    header: String
+    path: List<String>
+
+type _Node = record
+    value: Json
+    path: List<String>
+    reachable: Bool
 
 # ----------------------------------------------------------------- builders ---
 
@@ -431,17 +486,49 @@ word _client(transport: Transport, config: ClientConfig) -> Client
     var state: Map<String, Json> = {}
     Client(transport, config, [], [], state)
 
+## A client for a Streamable HTTP endpoint such as
+## "https://example.com/mcp". Nothing is sent yet. A bearer token is sent only
+## to this URL, and never over plain http unless the host is a loopback name
+## (`mcp-auth`).
+word connect-http(url: String, config: ClientConfig = ClientConfig()) -> Result<Client, Error>
+    match _url(url)
+        case Option.Some(parts)
+            if parts.scheme != "http" and parts.scheme != "https"
+                return err(_protocol("the endpoint must be an http or https URL"))
+            if config.bearer-token != "" and not _secure(parts)
+                return err(_auth("a bearer token needs https or a loopback host"))
+            ok(_client(Transport.Http(url), config))
+        case Option.None
+            err(_protocol("the endpoint must be an http or https URL"))
+
 ## Ask the server which protocol versions and capabilities it has.
 word discover(client: Client) -> Result<ServerInfo, Error>
     var params: Map<String, Json> = {}
     let result = _call(client, "server/discover", params, ["complete"], Option.None) try
     ok(decode-server-info(result) try)
 
-## Every tool the server offers, following pagination.
+## Every tool the server offers, following pagination. Over HTTP a tool whose
+## `x-mcp-header` annotations are invalid is left out, as the specification
+## requires, and reported on stderr.
 word list-tools(client: Client) -> Result<List<Tool>, Error>
     var tools: List<Tool> = []
+    var mirrored = false
+    match client.transport
+        case Transport.Http(_)
+            mirrored = true
+        case Transport.Stdio(_)
+            0
     for item in _pages(client, "tools/list", "tools") try
-        list.append(tools, decode-tool(item) try)
+        let tool = decode-tool(item) try
+        if not mirrored
+            list.append(tools, tool)
+        else
+            match _params-of(tool.input-schema)
+                case Option.Some(_)
+                    map.put(client.state, "tool:" + tool.name, tool.input-schema)
+                    list.append(tools, tool)
+                case Option.None
+                    console.err("mcp: leaving out a tool with invalid x-mcp-header annotations: " + tool.name)
     ok(tools)
 
 ## Call a tool. A tool that ran and failed is `Ok` with `is-error` true. A
@@ -461,7 +548,18 @@ word call-tool(client: Client, name: String, arguments: Json, retry: Option<Retr
     var accepted = ["complete", "input_required"]
     if _declares-tasks(client.config.capabilities)
         list.append(accepted, "task")
-    let result = _call(client, "tools/call", params, accepted, on-progress) try
+    var stale = false
+    var result = Json.Null
+    let first = _call(client, "tools/call", params, accepted, on-progress) catch problem
+        if not _is(rpc-code(problem), header-mismatch)
+            return err(problem)
+        stale = true
+        Json.Null
+    result = first
+    if stale
+        # The tool's header annotations may have changed: list and retry once.
+        let tools = list-tools(client) try
+        result = _call(client, "tools/call", params, accepted, on-progress) try
     let kind = _result-kind(result)
     if kind == "input_required"
         ok(CallResult.NeedsInput(decode-input-required(result) try))
@@ -548,7 +646,7 @@ word listen(client: Client, filter: Filter) -> Result<Subscription, Error>
         case Transport.Stdio(child)
             ok(_stdio-listen(client, child, id, line) try)
         case Transport.Http(url)
-            err(_protocol("not yet"))
+            ok(_http-listen(client, url, id, params, line) try)
 
 ## The next notification of a subscription, or Option.None once the server
 ## has ended it. timeout-ms 0 waits forever; a timeout or `cancelled` leaves
@@ -558,7 +656,7 @@ word next-event(client: Client, subscription: Subscription, timeout-ms: Int = 0)
         case Transport.Stdio(child)
             ok(_stdio-next(client, child, subscription.id, timeout-ms) try)
         case Transport.Http(url)
-            err(_protocol("not yet"))
+            ok(_http-next(client, subscription, timeout-ms) try)
 
 ## End a subscription. Plain `Unit` and idempotent.
 word unlisten(client: Client, subscription: Subscription) -> Unit
@@ -575,7 +673,7 @@ word unlisten(client: Client, subscription: Subscription) -> Unit
             if open
                 _send-cancel(child, id)
         case Transport.Http(url)
-            0
+            _close-streams(subscription)
 
 ## Close the client. Over stdio: close the server's input, wait up to
 ## timeout-ms for it to exit, and kill its process group if it is still
@@ -675,7 +773,8 @@ word _call(client: Client, method: String, params: Map<String, Json>, accepted: 
             let response = _stdio-exchange(client, child, id, method, line, on-progress) try
             ok(_result(response, accepted) try)
         case Transport.Http(url)
-            err(_protocol("not yet"))
+            let response = _http-exchange(client, url, id, method, params, line, on-progress) try
+            ok(_result(response, accepted) try)
 
 word _pages(client: Client, method: String, key: String) -> Result<List<Json>, Error>
     var items: List<Json> = []
@@ -899,6 +998,258 @@ word _stdio-next(client: Client, child: Proc, id: Int, timeout-ms: Int) -> Resul
                 0
     ok(Option.None)
 
+# -------------------------------------------------------------- client http ---
+
+# The `Mcp-Name` source: the tool, prompt, resource, or task a request names.
+word _name-key(method: String) -> String
+    if method == "tools/call" or method == "prompts/get"
+        "name"
+    elif method == "resources/read"
+        "uri"
+    elif method == "tasks/get" or method == "tasks/update" or method == "tasks/cancel"
+        "taskId"
+    else
+        ""
+
+word _request-headers(client: Client, method: String, params: Map<String, Json>) -> http.Headers
+    var headers = http.header-set(http.headers-new(), "Content-Type", "application/json")
+    headers = http.header-set(headers, "Accept", "application/json, text/event-stream")
+    headers = http.header-set(headers, "MCP-Protocol-Version", protocol-version)
+    headers = http.header-set(headers, "Mcp-Method", method)
+    let key = _name-key(method)
+    if key != ""
+        headers = http.header-set(headers, "Mcp-Name", _header-value(_string(params, key)))
+    if method == "tools/call"
+        match client.state["tool:" + _string(params, "name")]
+            case Option.Some(schema)
+                match _params-of(schema)
+                    case Option.Some(mirrored)
+                        for param in mirrored
+                            match _argument(_json(params, "arguments"), param.path)
+                                case Option.Some(value)
+                                    headers = http.header-set(headers, "Mcp-Param-" + param.header, _header-value(value))
+                                case Option.None
+                                    0
+                    case Option.None
+                        0
+            case Option.None
+                0
+    if client.config.bearer-token != ""
+        headers = http.header-set(headers, "Authorization", "Bearer " + client.config.bearer-token)
+    headers
+
+word _wait-ms(timeout-ms: Int) -> Int
+    if timeout-ms > 0
+        timeout-ms
+    else
+        _forever-ms
+
+# Milliseconds a read may still take, -1 once the deadline passed.
+word _read-ms(started: Instant, timeout-ms: Int) -> Int
+    if timeout-ms <= 0
+        _forever-ms
+    else
+        _left(started, timeout-ms)
+
+word _content-type(response: http.Response) -> String
+    match http.header-get(response.headers, "content-type")
+        case Option.Some(value)
+            text.lower(value)
+        case Option.None
+            ""
+
+# A whole body within the deadline and the cap.
+word _read-body(body: http.Body, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<Bytes, Error>
+    let collected = buffer.new()
+    while true
+        let left = _read-ms(started, timeout-ms)
+        if left < 0
+            return err(_protocol("reading the body timed out"))
+        let got = http.body-read-chunk(body, 65_536, left) try
+        match got
+            case Option.None
+                break
+            case Option.Some(chunk)
+                if buffer.byte-length(collected) + bytes.length(chunk) > max-bytes
+                    return err(_protocol("the body exceeds max-bytes"))
+                buffer.append-bytes(collected, chunk)
+    ok(buffer.to-bytes(collected))
+
+word _drop-lines(lines: List<String>) -> Unit
+    var index = list.length(lines) - 1
+    while index >= 0
+        list.remove-at(lines, index)
+        index = index - 1
+
+# The next JSON-RPC message of an event stream, or Option.None at its end.
+# `lines` holds the event in progress, so a timed-out read loses nothing.
+# Comments are skipped, and the deadline holds against heartbeats.
+word _sse-message(body: http.Body, lines: List<String>, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<jsonrpc.Message>, Error>
+    var size = 0
+    for line in lines
+        size = size + text.length(line) + 1
+    var ended = false
+    while not ended
+        let left = _read-ms(started, timeout-ms)
+        if left < 0
+            return err(_protocol(waiting + " timed out"))
+        let got = http.body-read-line(body, left, max-bytes) try
+        var complete = false
+        match got
+            case Option.None
+                ended = true
+                complete = true
+            case Option.Some(line)
+                if line == ""
+                    complete = true
+                elif not text.starts-with(line, ":")
+                    size = size + text.length(line) + 1
+                    if size > max-bytes
+                        return err(_protocol("a message exceeds max-bytes"))
+                    list.append(lines, line)
+        if complete
+            let events = sse.parse(lines)
+            _drop-lines(lines)
+            size = 0
+            if list.length(events) > 0
+                return ok(Option.Some(_wire-message(events[0].data) try))
+    ok(Option.None)
+
+# A message off the wire. Nothing of the text goes into the error.
+word _wire-message(raw: String) -> Result<jsonrpc.Message, Error>
+    let message = jsonrpc.parse(raw) catch problem
+        return err(_protocol("the server sent an invalid message"))
+    ok(message)
+
+# A server that echoes the token must not get it into an error message.
+word _redact(response: jsonrpc.Response, token: String) -> jsonrpc.Response
+    match response.error
+        case Option.Some(problem)
+            if token == ""
+                response
+            else
+                let clean = text.replace(problem.message, token, "[redacted]")
+                jsonrpc.Response(response.id, Option.None, Option.Some(jsonrpc.RpcError(problem.code, clean, Option.None)))
+        case Option.None
+            response
+
+word _http-post(client: Client, url: String, method: String, params: Map<String, Json>, line: String) -> Result<http.Response, Error>
+    let headers = _request-headers(client, method, params)
+    ok(http.fetch(http.Request(url, "POST", headers, http.Body.Text(line)), _wait-ms(client.config.timeout-ms)) try)
+
+word _http-exchange(client: Client, url: String, id: Int, method: String, params: Map<String, Json>, line: String, on-progress: Option<(Json) -> Unit>) -> Result<jsonrpc.Response, Error>
+    let started = instant.now()
+    let response = _http-post(client, url, method, params, line) try
+    defer http.body-close(response.body)
+    if response.status == 200 and text.starts-with(_content-type(response), "text/event-stream")
+        var lines: List<String> = []
+        while true
+            let got = _sse-message(response.body, lines, started, client.config.timeout-ms, client.config.max-bytes, method) try
+            match got
+                case Option.Some(message)
+                    match message
+                        case jsonrpc.Message.Response(answer)
+                            if _answers(answer, id)
+                                return ok(_redact(answer, client.config.bearer-token))
+                        case jsonrpc.Message.Notification(note)
+                            if note.method == "notifications/progress"
+                                _progress-note(note, id, on-progress)
+                        case jsonrpc.Message.Request(_)
+                            0
+                case Option.None
+                    return err(_protocol("the stream ended without a response to " + method))
+    ok(_http-answer(client, response, id, started) try)
+
+# A response that is not a stream: a JSON-RPC answer, or a bare HTTP status.
+word _http-answer(client: Client, response: http.Response, id: Int, started: Instant) -> Result<jsonrpc.Response, Error>
+    let status = response.status
+    let shown = "the server answered HTTP " + int.to-string(status)
+    if status == 401 or status == 403
+        return err(_auth(shown))
+    var found: Option<jsonrpc.Response> = Option.None
+    if text.starts-with(_content-type(response), "application/json")
+        let data = _read-body(response.body, started, client.config.timeout-ms, client.config.max-bytes) try
+        let message = _wire-message(bytes.to-utf8-lossy(data)) try
+        match message
+            case jsonrpc.Message.Response(answer)
+                if _answers(answer, id)
+                    found = Option.Some(answer)
+            case _
+                0
+    match found
+        case Option.Some(answer)
+            var failed = false
+            match answer.error
+                case Option.Some(_)
+                    failed = true
+                case Option.None
+                    0
+            if failed or status == 200
+                ok(_redact(answer, client.config.bearer-token))
+            else
+                err(_protocol(shown))
+        case Option.None
+            err(_protocol(shown))
+
+word _close-streams(subscription: Subscription) -> Unit
+    for body in subscription.streams
+        http.body-close(body)
+
+word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json>, line: String) -> Result<Subscription, Error>
+    let started = instant.now()
+    let response = _http-post(client, url, "subscriptions/listen", params, line) try
+    if response.status != 200 or not text.starts-with(_content-type(response), "text/event-stream")
+        defer http.body-close(response.body)
+        let answer = _http-answer(client, response, id, started) try
+        let result = _result(answer, ["complete"]) try
+        return err(_protocol("the subscription ended before it was acknowledged"))
+    var subscription = Subscription(id, Json.Null, [response.body], [])
+    let got = _sse-message(response.body, subscription.pending, started, client.config.timeout-ms, client.config.max-bytes, "subscriptions/listen") catch problem
+        http.body-close(response.body)
+        return err(problem)
+    match got
+        case Option.Some(message)
+            match message
+                case jsonrpc.Message.Notification(note)
+                    let ack = _params(note.params)
+                    if note.method == "notifications/subscriptions/acknowledged" and _is(_subscription-of(ack), id)
+                        return ok(Subscription(id, _member(ack, "notifications"), [response.body], subscription.pending))
+                case jsonrpc.Message.Response(answer)
+                    http.body-close(response.body)
+                    let result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
+                case jsonrpc.Message.Request(_)
+                    0
+        case Option.None
+            0
+    http.body-close(response.body)
+    err(_protocol("the subscription was not acknowledged"))
+
+word _http-next(client: Client, subscription: Subscription, timeout-ms: Int) -> Result<Option<Event>, Error>
+    let id = subscription.id
+    let started = instant.now()
+    while not _ended(client, id)
+        let got = _sse-message(subscription.streams[0], subscription.pending, started, timeout-ms, client.config.max-bytes, "next-event") try
+        match got
+            case Option.Some(message)
+                match message
+                    case jsonrpc.Message.Notification(note)
+                        let params = _params(note.params)
+                        if _is(_subscription-of(params), id)
+                            return ok(Option.Some(Event(note.method, params)))
+                    case jsonrpc.Message.Response(answer)
+                        _end(client, subscription)
+                        let result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
+                    case jsonrpc.Message.Request(_)
+                        0
+            case Option.None
+                _end(client, subscription)
+                return err(_protocol("the subscription stream ended without a result"))
+    ok(Option.None)
+
+word _end(client: Client, subscription: Subscription) -> Unit
+    map.put(client.state, "ended:" + int.to-string(subscription.id), Json.Bool(true))
+    _close-streams(subscription)
+
 # ----------------------------------------------------------- server builders ---
 
 ## An empty server description.
@@ -1002,12 +1353,16 @@ word _check-meta(params: Map<String, Json>) -> Option<_Answer>
         rejected = Option.Some(_Answer.Problem(unsupported-version, "Unsupported protocol version", Option.Some(Json.Object(data))))
     rejected
 
-word _context(hub: Hub, id: jsonrpc.Id, params: Map<String, Json>) -> Context
+word _channel(exchanges: List<http.ServerExchange>) -> Channel
+    var state: Map<String, Json> = {}
+    Channel(exchanges, [], state)
+
+word _context(hub: Hub, channel: Channel, id: jsonrpc.Id, params: Map<String, Json>) -> Context
     let meta = _json(params, "_meta")
     var state: Option<String> = Option.None
     if _has-string(params, "requestState")
         state = Option.Some(_string(params, "requestState"))
-    Context(id, _member(meta, _capabilities-key), meta, _copy(_members(_json(params, "inputResponses"))), state, hub)
+    Context(id, _member(meta, _capabilities-key), meta, _copy(_members(_json(params, "inputResponses"))), state, hub, channel)
 
 # Answer one request whose `_meta` passed. A subscription answers `Open`
 # after registering; the caller sends its acknowledgement.
@@ -1380,11 +1735,17 @@ word _register(server: Server, context: Context, asked: Map<String, Json>) -> _A
     if list.length(_items(asked, "taskIds")) > 0 and not _declares-tasks(context.capabilities)
         _missing(capabilities(false, false, true))
     else
-        _remove-listener(context.hub, context.request-id)
+        let streamed = list.length(context.channel.exchanges) > 0
+        # HTTP clients number their requests independently, so only a stdio
+        # id replaces a subscription.
+        if streamed
+            _heartbeat(context.hub)
+        else
+            _remove-listener(context.hub, context.request-id)
         if list.length(context.hub.listeners) >= _max-listeners
             _problem(jsonrpc.internal-error, "Too many subscriptions")
         else
-            list.append(context.hub.listeners, Listener(context.request-id, _honored(server, asked)))
+            list.append(context.hub.listeners, Listener(context.request-id, _honored(server, asked), streamed, []))
             _Answer.Open
 
 # The subset of the asked filter this server supports.
@@ -1442,14 +1803,44 @@ word _notification-line(method: String, params: Json) -> String
         console.err("mcp: a notification could not be encoded")
         ""
 
-word _deliver(listener: Listener, line: String) -> Unit
+# Send one line on a subscription; false once its stream is gone.
+word _deliver(listener: Listener, line: String) -> Bool
+    var sent = true
     if line != ""
-        console.write(line + "\n")
+        if not listener.http
+            console.write(line + "\n")
+        else
+            for writer in listener.writers
+                let wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
+                    sent = false
+    sent
 
-word _acknowledge(listener: Listener) -> Unit
+word _acknowledge(listener: Listener) -> Bool
     var params: Map<String, Json> = {}
     params = map.put(params, "notifications", listener.filter)
     _deliver(listener, _tagged(listener, "notifications/subscriptions/acknowledged", params))
+
+word _drop-at(hub: Hub, dead: List<Int>) -> Unit
+    var index = list.length(dead) - 1
+    while index >= 0
+        list.remove-at(hub.listeners, dead[index])
+        index = index - 1
+
+# A comment on every HTTP stream finds the ones whose client left.
+word _heartbeat(hub: Hub) -> Unit
+    var dead: List<Int> = []
+    var index = 0
+    for listener in hub.listeners
+        for writer in listener.writers
+            let wrote = sse.write-comment(writer, "keep-alive") catch problem
+                list.append(dead, index)
+                _unit()
+        index = index + 1
+    _drop-at(hub, dead)
+
+word _finish(writer: NetResponseWriter) -> Unit
+    let done = http.finish-response(writer) catch problem
+        _unit()
 
 # The graceful end of every subscription: its empty result.
 word _close-listeners(server: Server, hub: Hub) -> Unit
@@ -1459,11 +1850,15 @@ word _close-listeners(server: Server, hub: Hub) -> Unit
         let meta = _server-meta(server)
         map.put(meta, _subscription-key, _id-json(listener.id))
         fields = map.put(fields, "_meta", Json.Object(meta))
-        _deliver(listener, _result-line(listener.id, Json.Object(fields)))
+        let sent = _deliver(listener, _result-line(listener.id, Json.Object(fields)))
+        for writer in listener.writers
+            _finish(writer)
     while list.length(hub.listeners) > 0
         list.remove-at(hub.listeners, 0)
 
 word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String, value: String) -> Unit
+    var dead: List<Int> = []
+    var index = 0
     for listener in hub.listeners
         let filter = _members(listener.filter)
         var wanted = _flag(filter, key)
@@ -1476,7 +1871,10 @@ word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String
                     case _
                         0
         if wanted
-            _deliver(listener, _tagged(listener, method, params))
+            if not _deliver(listener, _tagged(listener, method, params))
+                list.append(dead, index)
+        index = index + 1
+    _drop-at(hub, dead)
 
 ## Tell subscribers the tool list changed.
 word notify-tools-changed(context: Context) -> Unit
@@ -1525,7 +1923,32 @@ word progress(context: Context, value: Int, total: Option<Int> = Option.None, me
 
 word _emit(context: Context, line: String) -> Unit
     if line != ""
-        console.write(line + "\n")
+        if list.length(context.channel.exchanges) == 0
+            console.write(line + "\n")
+        else
+            _stream(context.channel, line)
+
+# Write one event on the request's own stream, opening it first. Once a write
+# fails the client is gone and nothing more is sent.
+word _stream(channel: Channel, line: String) -> Unit
+    if not _flag(channel.state, "gone")
+        if list.length(channel.writers) == 0
+            let opened = _start-stream(channel.exchanges[0], channel.writers) catch problem
+                _lost(channel, problem)
+        for writer in channel.writers
+            let wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
+                _lost(channel, problem)
+
+word _lost(channel: Channel, problem: Error) -> Unit
+    map.put(channel.state, "gone", Json.Bool(true))
+    if error.code(problem) == "cancelled"
+        map.put(channel.state, "stop", Json.Bool(true))
+
+## Whether the client of the request being served has gone: over HTTP it
+## closed the response stream, which cancels the request. A long handler
+## should check it after `progress` and stop.
+word cancelled(context: Context) -> Bool
+    _flag(context.channel.state, "gone")
 
 # -------------------------------------------------------------- server wire ---
 
@@ -1630,12 +2053,525 @@ word _serve-request(server: Server, hub: Hub, request: jsonrpc.Request) -> Unit
             if request.method == "initialize"
                 answer = _problem(jsonrpc.method-not-found, "initialize is not supported; this server speaks MCP " + protocol-version)
         case Option.None
-            answer = _dispatch(server, _context(hub, request.id, params), request.method, params)
+            answer = _dispatch(server, _context(hub, _channel([]), request.id, params), request.method, params)
     match answer
         case _Answer.Open
-            _acknowledge(hub.listeners[_find-listener(hub, request.id)])
+            let sent = _acknowledge(hub.listeners[_find-listener(hub, request.id)])
         case _
             console.write(_answer-line(request.id, answer) + "\n")
+
+# -------------------------------------------------------------- server http ---
+
+## Bind the server's listener, on the loopback address unless told otherwise;
+## port 0 picks a free one, read back with `http.port`.
+word listen-http(port: Int = 0, host: String = "127.0.0.1") -> Result<NetListener, Error>
+    ok(http.listen(host, port) try)
+
+## Serve Streamable HTTP on a listener until a cancellation or until the
+## listener is closed, both `Ok`; every subscription is then ended. One
+## exchange is handled at a time, so a slow handler delays the others. A
+## request's answer is one JSON object, or an event stream once its handler
+## reports progress (or always, with `stream: true`). A subscription's stream
+## stays open while other requests are served; its notifications are sent only
+## from handlers.
+word serve-http(server: Server, listener: NetListener, options: HttpOptions = HttpOptions()) -> Result<Unit, Error>
+    let hub = Hub([])
+    var stop = false
+    while not stop
+        var accepted = true
+        let picked = http.accept(listener, 0) catch problem
+            if error.code(problem) == "cancelled" or error.detail(problem, "reason") == "closed"
+                break
+            # A connection that sent no readable request does not stop the
+            # server.
+            if error.code(problem) != "net-accept"
+                return err(problem)
+            accepted = false
+            Option.None
+        if accepted
+            match picked
+                case Option.Some(exchange)
+                    stop = _serve-exchange(server, hub, options, exchange)
+                case Option.None
+                    0
+    _close-listeners(server, hub)
+    ok(_unit())
+
+# Send a whole response; true when a cancellation interrupted it.
+word _send-http(exchange: http.ServerExchange, status: Int, headers: http.Headers, body: String) -> Bool
+    var payload = http.Body.Empty
+    if body != ""
+        payload = http.Body.Text(body)
+    var cancelled-send = false
+    let sent = http.respond(exchange, http.Response(status, "", headers, payload)) catch problem
+        cancelled-send = error.code(problem) == "cancelled"
+    cancelled-send
+
+word _send-status(exchange: http.ServerExchange, status: Int) -> Bool
+    _send-http(exchange, status, http.headers-new(), "")
+
+word _send-json(exchange: http.ServerExchange, status: Int, body: String) -> Bool
+    _send-http(exchange, status, http.header-set(http.headers-new(), "Content-Type", "application/json"), body)
+
+# The single value of a header, "" when absent; repeated headers are joined
+# and so match nothing.
+word _header(exchange: http.ServerExchange, name: String) -> String
+    text.join(http.header-values(exchange.request.headers, name), ",")
+
+word _path-of(exchange: http.ServerExchange) -> String
+    let url = exchange.request.url
+    let prefix = "http://" + _header(exchange, "host")
+    var path = ""
+    if text.starts-with(url, prefix)
+        path = text.slice(url, text.length(prefix), text.length(url))
+    let query = text.index-of(path, "?")
+    if query >= 0
+        path = text.slice(path, 0, query)
+    path
+
+word _loopback(host: String) -> Bool
+    host == "localhost" or host == "127.0.0.1" or host == "[::1]"
+
+word _host-allowed(options: HttpOptions, header: String) -> Bool
+    let name = text.lower(header)
+    var allowed = false
+    if list.length(options.allowed-hosts) > 0
+        for entry in options.allowed-hosts
+            if entry == "*" or text.lower(entry) == name
+                allowed = true
+    else
+        match _url("http://" + name)
+            case Option.Some(parts)
+                allowed = parts.path == "" and _loopback(parts.host)
+            case Option.None
+                allowed = false
+    allowed
+
+word _origin-allowed(options: HttpOptions, exchange: http.ServerExchange) -> Bool
+    var allowed = not http.header-has(exchange.request.headers, "origin")
+    let origin = text.lower(_header(exchange, "origin"))
+    for entry in options.allowed-origins
+        if text.lower(entry) == origin
+            allowed = true
+    allowed
+
+# Read the request body before answering anything, so that closing does not
+# reset the connection under the answer. Option.None: refused already.
+word _request-body(options: HttpOptions, exchange: http.ServerExchange) -> Result<Bytes, Error>
+    ok(_read-body(exchange.request.body, instant.now(), options.timeout-ms, options.max-bytes) try)
+
+# Discard the rest of an oversized body, within a second cap.
+word _discard(options: HttpOptions, exchange: http.ServerExchange) -> Unit
+    let rest = _read-body(exchange.request.body, instant.now(), options.timeout-ms, _discard-bytes) catch problem
+        bytes.empty()
+
+# One exchange; true when the server should stop.
+word _serve-exchange(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange) -> Bool
+    var refused = 0
+    var cancelled-read = false
+    let body = _request-body(options, exchange) catch problem
+        cancelled-read = error.code(problem) == "cancelled"
+        if text.ends-with(error.message(problem), "exceeds max-bytes")
+            refused = 413
+        else
+            refused = 408
+        bytes.empty()
+    if cancelled-read
+        true
+    elif refused != 0
+        if refused == 413
+            _discard(options, exchange)
+        _send-status(exchange, refused)
+    elif not _host-allowed(options, _header(exchange, "host")) or not _origin-allowed(options, exchange)
+        _send-status(exchange, 403)
+    else
+        _route(server, hub, options, exchange, body)
+
+word _resource-url(options: HttpOptions, exchange: http.ServerExchange) -> String
+    if options.resource != ""
+        options.resource
+    else
+        "http://" + _header(exchange, "host") + options.path
+
+word _route(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange, body: Bytes) -> Bool
+    let path = _path-of(exchange)
+    var guarded = false
+    match options.authorize
+        case Option.Some(_)
+            guarded = true
+        case Option.None
+            0
+    if guarded and exchange.request.method == "GET" and path == _metadata-path(_resource-url(options, exchange))
+        _send-json(exchange, 200, _metadata-document(options, _resource-url(options, exchange)))
+    elif path != options.path
+        _send-status(exchange, 404)
+    elif exchange.request.method != "POST"
+        _send-http(exchange, 405, http.header-set(http.headers-new(), "Allow", "POST"), "")
+    elif not _authorized(options, exchange)
+        let challenge = _challenge(_resource-url(options, exchange), options.scopes)
+        _send-http(exchange, 401, http.header-set(http.headers-new(), "WWW-Authenticate", challenge), "")
+    else
+        _serve-post(server, hub, options, exchange, body)
+
+word _authorized(options: HttpOptions, exchange: http.ServerExchange) -> Bool
+    match options.authorize
+        case Option.Some(gate)
+            let header = _header(exchange, "authorization")
+            if text.lower(text.slice(header, 0, 7)) == "bearer "
+                gate(text.trim(text.slice(header, 7, text.length(header))))
+            else
+                false
+        case Option.None
+            true
+
+word _metadata-path(resource: String) -> String
+    match _url(resource)
+        case Option.Some(parts)
+            var path = parts.path
+            if path == "/"
+                path = ""
+            "/.well-known/oauth-protected-resource" + path
+        case Option.None
+            "/.well-known/oauth-protected-resource"
+
+word _challenge(resource: String, scopes: List<String>) -> String
+    var challenge = "Bearer"
+    match _url(resource)
+        case Option.Some(parts)
+            let url = _origin(parts) + _metadata-path(resource)
+            if not text.contains(url, "\"")
+                challenge = challenge + " resource_metadata=\"" + url + "\""
+                if list.length(scopes) > 0
+                    challenge = challenge + ", scope=\"" + text.join(scopes, " ") + "\""
+        case Option.None
+            0
+    challenge
+
+word _metadata-document(options: HttpOptions, resource: String) -> String
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "resource", Json.Text(resource))
+    fields = map.put(fields, "authorization_servers", _texts(options.authorization-servers))
+    if list.length(options.scopes) > 0
+        fields = map.put(fields, "scopes_supported", _texts(options.scopes))
+    fields = map.put(fields, "bearer_methods_supported", _texts(["header"]))
+    json.encode(Json.Object(fields)) catch problem
+        "{}"
+
+word _serve-post(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange, body: Bytes) -> Bool
+    var readable = true
+    let line = bytes.to-utf8(body) catch problem
+        readable = false
+        ""
+    var invalid = ""
+    var message = jsonrpc.Message.Notification(jsonrpc.Notification("#bad-line"))
+    if not readable
+        invalid = _error-line(Option.None, jsonrpc.parse-error, "Parse error", Option.None)
+    else
+        let parsed = _parse-line(line) catch problem
+            invalid = _bad-line(line, problem)
+            message
+        message = parsed
+    var stop = false
+    if invalid != ""
+        stop = _send-json(exchange, 400, invalid)
+    else
+        match message
+            case jsonrpc.Message.Response(_)
+                stop = _send-status(exchange, 400)
+            case jsonrpc.Message.Notification(_)
+                stop = _send-status(exchange, 202)
+            case jsonrpc.Message.Request(request)
+                stop = _serve-http-request(server, hub, options, exchange, request)
+    stop
+
+# What is wrong with the routing headers, "" when they agree with the body.
+word _header-fault(server: Server, exchange: http.ServerExchange, method: String, params: Map<String, Json>) -> String
+    let version = _header(exchange, "mcp-protocol-version")
+    let declared = _string(_members(_json(params, "_meta")), _version-key)
+    var fault = ""
+    if version == ""
+        fault = "MCP-Protocol-Version is missing"
+    elif declared != "" and version != declared
+        fault = "MCP-Protocol-Version does not match the body"
+    elif _header(exchange, "mcp-method") != method
+        fault = "Mcp-Method is missing or does not match the body"
+    else
+        let key = _name-key(method)
+        if key != "" and _has-string(params, key)
+            if not _header-matches(exchange, "mcp-name", _string(params, key))
+                fault = "Mcp-Name is missing or does not match the body"
+        if fault == "" and method == "tools/call"
+            fault = _param-fault(server, exchange, params)
+    fault
+
+word _header-matches(exchange: http.ServerExchange, name: String, expected: String) -> Bool
+    if not http.header-has(exchange.request.headers, name)
+        false
+    else
+        match _decode-header(_header(exchange, name))
+            case Option.Some(value)
+                value == expected or _whole(value) == _whole(expected)
+            case Option.None
+                false
+
+# "42.0" and "42" name one integer.
+word _whole(value: String) -> String
+    if text.ends-with(value, ".0") and _is-int(text.slice(value, 0, text.length(value) - 2))
+        text.slice(value, 0, text.length(value) - 2)
+    else
+        value
+
+word _is-int(value: String) -> Bool
+    match _int-literal(value)
+        case Option.Some(_)
+            true
+        case Option.None
+            false
+
+word _param-fault(server: Server, exchange: http.ServerExchange, params: Map<String, Json>) -> String
+    var fault = ""
+    match _find-tool(server, _string(params, "name"))
+        case Option.Some(entry)
+            match _params-of(entry.tool.input-schema)
+                case Option.Some(mirrored)
+                    for param in mirrored
+                        let name = "mcp-param-" + text.lower(param.header)
+                        match _argument(_json(params, "arguments"), param.path)
+                            case Option.Some(value)
+                                if not _header-matches(exchange, name, value)
+                                    fault = "Mcp-Param-" + param.header + " is missing or does not match the body"
+                            case Option.None
+                                if http.header-has(exchange.request.headers, name)
+                                    fault = "Mcp-Param-" + param.header + " has no value in the body"
+                case Option.None
+                    0
+        case Option.None
+            0
+    fault
+
+word _status-of(code: Int) -> Int
+    if code == missing-capability or code == unsupported-version or code == header-mismatch
+        400
+    elif code == jsonrpc.method-not-found
+        404
+    else
+        200
+
+word _serve-http-request(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange, request: jsonrpc.Request) -> Bool
+    let params = _members(_params(request.params))
+    let channel = _channel([exchange])
+    var answer = _Answer.Open
+    var status = 200
+    if request.method == "initialize"
+        answer = _problem(jsonrpc.method-not-found, "initialize is not supported; this server speaks MCP " + protocol-version)
+        status = 404
+    else
+        let fault = _header-fault(server, exchange, request.method, params)
+        if fault != ""
+            answer = _problem(header-mismatch, "Header mismatch: " + fault)
+            status = 400
+        else
+            match _check-meta(params)
+                case Option.Some(rejected)
+                    answer = rejected
+                    status = 400
+                case Option.None
+                    answer = _dispatch(server, _context(hub, channel, request.id, params), request.method, params)
+                    status = _status(answer)
+    var stop = false
+    match answer
+        case _Answer.Open
+            stop = _open-subscription(hub, exchange)
+        case _
+            stop = _send-answer(options, channel, exchange, status, _answer-line(request.id, answer))
+    stop or _flag(channel.state, "stop")
+
+word _status(answer: _Answer) -> Int
+    match answer
+        case _Answer.Problem(code, message, data)
+            _status-of(code)
+        case _
+            200
+
+word _send-answer(options: HttpOptions, channel: Channel, exchange: http.ServerExchange, status: Int, line: String) -> Bool
+    var stop = false
+    if list.length(channel.writers) > 0 or (options.stream and status == 200)
+        _stream(channel, line)
+        for writer in channel.writers
+            _finish(writer)
+    elif not _flag(channel.state, "gone")
+        stop = _send-json(exchange, status, line)
+    stop
+
+# The subscription registered last gets this exchange's stream.
+word _open-subscription(hub: Hub, exchange: http.ServerExchange) -> Bool
+    let index = list.length(hub.listeners) - 1
+    let listener = hub.listeners[index]
+    var cancelled-open = false
+    var writers: List<NetResponseWriter> = listener.writers
+    let started = _start-stream(exchange, writers) catch problem
+        cancelled-open = error.code(problem) == "cancelled"
+    if list.length(writers) == 0
+        list.remove-at(hub.listeners, index)
+    elif not _acknowledge(listener)
+        list.remove-at(hub.listeners, index)
+    cancelled-open
+
+word _start-stream(exchange: http.ServerExchange, writers: List<NetResponseWriter>) -> Result<Unit, Error>
+    let writer = sse.start(exchange) try
+    list.append(writers, writer)
+    ok(_unit())
+
+# ----------------------------------------------------------------- headers ---
+
+word _url(url: String) -> Option<_Url>
+    let mark = text.index-of(url, "://")
+    let scheme = text.lower(text.slice(url, 0, mark))
+    let rest = text.slice(url, mark + 3, text.length(url))
+    var end = text.length(rest)
+    for stop in ["/", "?", "#"]
+        let found = text.index-of(rest, stop)
+        if found >= 0 and found < end
+            end = found
+    let authority = text.lower(text.slice(rest, 0, end))
+    var host = authority
+    var tail = ""
+    if text.starts-with(authority, "[")
+        let close = text.index-of(authority, "]")
+        host = text.slice(authority, 0, close + 1)
+        tail = text.slice(authority, close + 1, text.length(authority))
+    else
+        let colon = text.index-of(authority, ":")
+        if colon >= 0
+            host = text.slice(authority, 0, colon)
+            tail = text.slice(authority, colon, text.length(authority))
+    var port = ""
+    var well-formed = tail == ""
+    if text.starts-with(tail, ":")
+        port = text.slice(tail, 1, text.length(tail))
+        well-formed = _is-int(port)
+    if (scheme == "http" and port == "80") or (scheme == "https" and port == "443")
+        port = ""
+    if mark < 1 or host == "" or host == "[" or text.contains(authority, "@") or not well-formed
+        Option.None
+    else
+        Option.Some(_Url(scheme, host, port, text.slice(rest, end, text.length(rest))))
+
+word _origin(parts: _Url) -> String
+    if parts.port == ""
+        parts.scheme + "://" + parts.host
+    else
+        parts.scheme + "://" + parts.host + ":" + parts.port
+
+word _secure(parts: _Url) -> Bool
+    parts.scheme == "https" or (parts.scheme == "http" and _loopback(parts.host))
+
+# Whether a header can carry the value as it is.
+word _plain(value: String) -> Bool
+    let printable = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t"
+    var plain = value == text.trim(value)
+    var index = 0
+    while plain and index < text.length(value)
+        plain = text.contains(printable, text.slice(value, index, index + 1))
+        index = index + 1
+    plain
+
+word _sentinel(value: String) -> Bool
+    text.starts-with(value, "=?base64?") and text.ends-with(value, "?=")
+
+word _header-value(value: String) -> String
+    if _plain(value) and not _sentinel(value)
+        value
+    else
+        "=?base64?" + encoding.base64-encode(bytes.from-utf8(value)) + "?="
+
+# Option.None for characters no header may carry or a bad encoding.
+word _decode-header(value: String) -> Option<String>
+    if not _sentinel(value)
+        if _plain(value)
+            Option.Some(value)
+        else
+            Option.None
+    else
+        var good = true
+        let data = encoding.base64-decode(text.slice(value, 9, text.length(value) - 2)) catch problem
+            good = false
+            bytes.empty()
+        let decoded = bytes.to-utf8(data) catch problem
+            good = false
+            ""
+        if good
+            Option.Some(decoded)
+        else
+            Option.None
+
+word _token(value: String) -> Bool
+    let allowed = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    var good = value != ""
+    var index = 0
+    while good and index < text.length(value)
+        good = text.contains(allowed, text.slice(value, index, index + 1))
+        index = index + 1
+    good
+
+# The `x-mcp-header` annotations of an input schema, or Option.None when one
+# breaks the specification's rules: a token, unique ignoring case, on a
+# string, integer, or boolean reached only through `properties`.
+word _params-of(schema: Json) -> Option<List<_Param>>
+    var found: List<_Param> = []
+    var seen: List<String> = []
+    var valid = true
+    var pending: List<_Node> = [_Node(schema, [], true)]
+    while list.length(pending) > 0
+        let node = pending[list.length(pending) - 1]
+        list.remove-at(pending, list.length(pending) - 1)
+        match node.value
+            case Json.Object(fields)
+                if _has-string(fields, "x-mcp-header")
+                    let header = _string(fields, "x-mcp-header")
+                    let kind = _string(fields, "type")
+                    let primitive = kind == "string" or kind == "integer" or kind == "boolean"
+                    if node.reachable and list.length(node.path) > 0 and primitive and _token(header) and not list.contains(seen, text.lower(header))
+                        list.append(seen, text.lower(header))
+                        list.append(found, _Param(header, node.path))
+                    else
+                        valid = false
+                for key in map.keys(fields)
+                    if key == "properties"
+                        let properties = _members(_json(fields, key))
+                        for property in map.keys(properties)
+                            let path = list.append(list.slice(node.path, 0), property)
+                            list.append(pending, _Node(_json(properties, property), path, node.reachable))
+                    elif key != "default" and key != "examples" and key != "const" and key != "enum"
+                        list.append(pending, _Node(_json(fields, key), node.path, false))
+            case Json.List(items)
+                for item in items
+                    list.append(pending, _Node(item, node.path, false))
+            case _
+                0
+    if valid
+        Option.Some(found)
+    else
+        Option.None
+
+# The header form of the argument at a path, Option.None when it is absent,
+# null, or not a primitive.
+word _argument(arguments: Json, path: List<String>) -> Option<String>
+    var value = arguments
+    for key in path
+        value = _member(value, key)
+    match value
+        case Json.Text(body)
+            Option.Some(body)
+        case Json.Number(literal)
+            Option.Some(literal)
+        case Json.Bool(flag)
+            if flag
+                Option.Some("true")
+            else
+                Option.Some("false")
+        case _
+            Option.None
 
 # ----------------------------------------------------------------- decoding ---
 
@@ -1832,6 +2768,9 @@ word _rpc(problem: jsonrpc.RpcError) -> Error
 
 word _protocol(message: String) -> Error
     error.new("mcp-protocol", message)
+
+word _auth(message: String) -> Error
+    error.new("mcp-auth", message)
 
 # ------------------------------------------------------------- json helpers ---
 
