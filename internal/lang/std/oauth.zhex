@@ -1,0 +1,721 @@
+## The standard OAuth module: the generic OAuth 2.0 Authorization Code flow
+## with PKCE (S256) for command-line programs, over `std/http` and
+## `std/process`. A browser signs the user in and redirects to a listener on
+## 127.0.0.1; the module exchanges the code for tokens, refreshes them, and
+## reads JWT claims. It knows no vendor, stores nothing, and prints nothing.
+##
+## Failures the module creates carry the codes `oauth-timeout`,
+## `oauth-state`, `oauth-callback`, `oauth-token`, and `oauth-claims`; host
+## `net-*`, `process-*`, `random-error`, and `cancelled` errors pass through
+## unchanged. No message carries a token, code, verifier, client secret, or
+## token response body.
+##
+## Import with `use std/oauth`.
+
+use std/http
+use std/process
+
+# One authorization server and client. The URLs must be https, or http on a
+# loopback host (localhost, 127.0.0.1, [::1]) for tests and local providers.
+# An empty scope or resource is not sent. redirect-host only spells the
+# redirect URI ("127.0.0.1" or "localhost"); the listener always binds
+# 127.0.0.1. redirect-port 0 takes a free port, and a busy preferred port
+# falls back to one. The extra maps add parameters; naming one the module
+# owns fails. A confidential client passes client_secret in
+# extra-token-params. timeout-ms bounds the wait for the browser.
+type Provider = record
+    authorize-url: String
+    token-url: String
+    client-id: String
+    scope: String = ""
+    resource: String = ""
+    redirect-host: String = "127.0.0.1"
+    redirect-port: Int = 0
+    redirect-path: String = "/auth/callback"
+    extra-authorize-params: Map<String, String> = {}
+    extra-token-params: Map<String, String> = {}
+    timeout-ms: Int = 600_000
+
+# One sign-in in progress: the listener is bound and url is ready to open.
+# verifier is a secret; never print or store it.
+type SignIn = record
+    provider: Provider
+    url: String
+    redirect-uri: String
+    state: String
+    nonce: String
+    verifier: String
+    _listener: NetListener
+
+# What the redirect carried: the authorization code and every query
+# parameter, for providers that return more (an issued client id).
+type Callback = record
+    code: String
+    params: Map<String, String>
+
+# One token response. An absent string is "" and an absent or unreadable
+# expires-in is 0. raw is the whole response; like the tokens, it is secret.
+type OAuthTokens = record
+    access-token: String
+    refresh-token: String = ""
+    id-token: String = ""
+    expires-in: Int = 0
+    token-type: String = ""
+    scope: String = ""
+    raw: Json = Json.Null
+
+# What check-claims compares. An empty string is not checked; exp is always
+# required and checked, allowing skew-seconds of clock difference.
+type ClaimChecks = record
+    issuer: String = ""
+    audience: String = ""
+    nonce: String = ""
+    subject: String = ""
+    skew-seconds: Int = 60
+
+## 32 bytes from the OS random source as 43 base64url characters: the code
+## verifier, state, and nonce of a sign-in.
+## > text.length(random-token() try)
+## 43
+word random-token() -> Result<String, Error>
+    ok(encoding.base64url-encode(random.secure-bytes(32) try))
+
+## The S256 code challenge of a PKCE verifier (RFC 7636).
+## > code-challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+## E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+word code-challenge(verifier: String) -> String
+    encoding.base64url-encode(hash.sha256(bytes.from-utf8(verifier)))
+
+## Check the provider, bind the loopback listener, and build the authorize
+## URL. Pair with `defer oauth.close(sign-in)`. A rejected provider fails
+## `oauth-callback` (authorize side) or `oauth-token` (token side) before
+## anything is bound or sent.
+word begin(provider: Provider) -> Result<SignIn, Error>
+    let checked = _check-provider(provider) try
+    let verifier = random-token() try
+    let state = random-token() try
+    let nonce = random-token() try
+    let listener = _listen(provider.redirect-port) try
+    let redirect-uri = "http://" + provider.redirect-host + ":" + int.to-string(http.port(listener)) + provider.redirect-path
+    var params: Map<String, String> = {"response_type": "code", "client_id": provider.client-id, "redirect_uri": redirect-uri}
+    if provider.scope != ""
+        params = map.put(params, "scope", provider.scope)
+    if provider.resource != ""
+        params = map.put(params, "resource", provider.resource)
+    params = map.put(params, "state", state)
+    params = map.put(params, "nonce", nonce)
+    params = map.put(params, "code_challenge", code-challenge(verifier))
+    params = map.put(params, "code_challenge_method", "S256")
+    for name, value in provider.extra-authorize-params
+        params = map.put(params, name, value)
+    var separator = "?"
+    if text.contains(provider.authorize-url, "?")
+        separator = "&"
+    let url = provider.authorize-url + separator + _encode(params)
+    ok(SignIn(provider, url, redirect-uri, state, nonce, verifier, listener))
+
+## Open the sign-in URL in the browser. On failure the listener stays open:
+## print sign-in.url for the user and go on to wait-callback.
+word open(sign-in: SignIn) -> Result<Unit, Error>
+    ok(process.open-url(sign-in.url) try)
+
+## Serve the loopback listener until the browser arrives on the redirect
+## path with this sign-in's state, then close it. Other paths get 404, other
+## methods 405, and another Host 400, and the wait goes on under one
+## timeout-ms deadline. So does a GET with a missing, repeated, or wrong
+## state: it gets 400 and nothing in it is used, because any local page can
+## send one. At the deadline the failure is `oauth-state` if such a request
+## came and `oauth-timeout` otherwise; a provider that omits state from its
+## error reply ends this way. With the right state, a provider error, or no
+## single code, fails `oauth-callback` at once. A sign-in waits once.
+word wait-callback(sign-in: SignIn) -> Result<Callback, Error>
+    defer http.close(sign-in._listener)
+    let limit = sign-in.provider.timeout-ms
+    let started = instant.now()
+    var mismatched = false
+    while true
+        let left = _remaining(limit, _milliseconds-since(started))
+        if left <= 0
+            break
+        var broken = false
+        let picked = http.accept(sign-in._listener, left) catch problem
+            # A connection closed or garbled before its request head (a
+            # browser preconnect does this) is not the callback.
+            if error.code(problem) != "net-accept" or error.detail(problem, "reason") != "other"
+                return err(problem)
+            broken = true
+            Option.None
+        if broken
+            continue
+        match picked
+            case Option.None
+                break
+            case Option.Some(exchange)
+                if _path(exchange) != sign-in.provider.redirect-path
+                    _reply(exchange, 404, "Not found.") try
+                elif exchange.request.method != "GET"
+                    _reply(exchange, 405, "Method not allowed.") try
+                elif not _own-host(sign-in, exchange)
+                    _reply(exchange, 400, "Wrong host.") try
+                else
+                    match _answer(sign-in, exchange) try
+                        case Option.Some(callback)
+                            return ok(callback)
+                        case Option.None
+                            mismatched = true
+    if mismatched
+        err(error.new("oauth-state", "oauth: no callback with this sign-in's state arrived within " + int.to-string(limit) + " ms"))
+    else
+        err(error.new("oauth-timeout", "oauth: no sign-in arrived within " + int.to-string(limit) + " ms"))
+
+## Close a sign-in's listener. Idempotent.
+word close(sign-in: SignIn) -> Unit
+    http.close(sign-in._listener)
+
+## Trade an authorization code for tokens: one form POST to token-url, which
+## never follows a redirect. needs-login and is-retryable classify a failure.
+## A token_type that is not Bearer (any case) fails `oauth-token`; an absent
+## one is "". timeout-ms bounds the wait for the response headers and each
+## stall in the body, not the request as a whole.
+word exchange-code(provider: Provider, code: String, redirect-uri: String, verifier: String, timeout-ms: Int = 30_000) -> Result<OAuthTokens, Error>
+    var params: Map<String, String> = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect-uri, "client_id": provider.client-id, "code_verifier": verifier}
+    if provider.resource != ""
+        params = map.put(params, "resource", provider.resource)
+    let tokens = _token-request(provider, params, timeout-ms) try
+    match tokens.raw
+        case Json.Object(fields)
+            match fields["token_type"]
+                case Option.Some(value)
+                    match value
+                        case Json.Text(kind)
+                            if text.lower(kind) != "bearer"
+                                return err(error.new("oauth-token", "oauth: token request failed: the token type is not Bearer"))
+                        case _
+                            0
+                case Option.None
+                    0
+        case _
+            0
+    ok(tokens)
+
+## Trade a refresh token for new tokens. The result's refresh-token is the
+## rotated one when the server sends one and the given one otherwise, so
+## always store it. Serialize refreshes of a shared store with file.lock.
+## token-type is returned as sent and not judged, unlike in exchange-code: a
+## refusal here would lose the rotated token.
+word refresh(provider: Provider, refresh-token: String, timeout-ms: Int = 30_000) -> Result<OAuthTokens, Error>
+    var params: Map<String, String> = {"grant_type": "refresh_token", "refresh_token": refresh-token, "client_id": provider.client-id}
+    if provider.resource != ""
+        params = map.put(params, "resource", provider.resource)
+    let tokens = _token-request(provider, params, timeout-ms) try
+    var kept = tokens.refresh-token
+    if kept == ""
+        kept = refresh-token
+    ok(OAuthTokens(tokens.access-token, kept, tokens.id-token, tokens.expires-in, tokens.token-type, tokens.scope, tokens.raw))
+
+## The whole flow: begin, open the browser, wait, exchange. An ID token must
+## repeat the sign-in's nonce (`oauth-claims`). If the browser cannot be
+## opened the error is returned and the listener closed; use begin, open,
+## and wait-callback to offer the URL by hand instead.
+word login(provider: Provider) -> Result<OAuthTokens, Error>
+    let sign-in = begin(provider) try
+    defer close(sign-in)
+    open(sign-in) try
+    let callback = wait-callback(sign-in) try
+    let tokens = exchange-code(provider, callback.code, sign-in.redirect-uri, sign-in.verifier) try
+    if tokens.id-token != ""
+        let claims = jwt-payload(tokens.id-token) try
+        let fields = _object(claims, "nonce") try
+        _equal-claim(fields, "nonce", sign-in.nonce) try
+    ok(tokens)
+
+## Whether a failure means the stored grant is dead and the user must sign
+## in again: the token endpoint answered `invalid_grant`.
+## > needs-login(error.new("oauth-token", "oauth: token request failed (status 500)"))
+## false
+word needs-login(problem: Error) -> Bool
+    error.code(problem) == "oauth-token" and text.starts-with(error.message(problem), "oauth: sign in again")
+
+## Whether the same token request may succeed later: a transport failure
+## (not an invalid request or a TLS failure), or a 408, 429, or 5xx status,
+## or `temporarily_unavailable`. After a lost response never retry
+## exchange-code: the code is spent. A retried refresh may send a token the
+## server has already rotated, which some providers answer by revoking the
+## grant.
+## > is-retryable(error.new("oauth-token", "oauth: token request may be retried (status 503)"))
+## true
+word is-retryable(problem: Error) -> Bool
+    let code = error.code(problem)
+    if code == "net-request" or code == "net-read"
+        not list.contains(["invalid-argument", "invalid-url", "invalid-header", "tls"], error.detail(problem, "reason"))
+    else
+        code == "oauth-token" and text.starts-with(error.message(problem), "oauth: token request may be retried")
+
+## The claims of a JWT: the decoded middle segment, as a Json object. This
+## does not verify the signature. It is safe only for a token received
+## directly from the token endpoint over TLS (as exchange-code and refresh
+## do, on an https token-url). Never trust the claims of a token that came
+## from anywhere else: a redirect, a request, a file others can write.
+## > json.encode(jwt-payload("e30.eyJzdWIiOiJ1MSJ9.c2ln") try) try
+## {"sub":"u1"}
+word jwt-payload(token: String) -> Result<Json, Error>
+    let segments = text.split(token, ".")
+    if list.length(segments) != 3
+        return err(error.new("oauth-claims", "oauth: not a three-segment JWT"))
+    let data = encoding.base64url-decode(segments[1]) catch _
+        return err(error.new("oauth-claims", "oauth: JWT payload is not base64url"))
+    let body = bytes.to-utf8(data) catch _
+        return err(error.new("oauth-claims", "oauth: JWT payload is not UTF-8"))
+    let claims = json.parse(body) catch _
+        return err(error.new("oauth-claims", "oauth: JWT payload is not JSON"))
+    match claims
+        case Json.Object(_)
+            ok(claims)
+        case _
+            err(error.new("oauth-claims", "oauth: JWT payload is not an object"))
+
+## Check the claims of an ID token from jwt-payload: exp always, and iss,
+## aud (a string or an array of strings), nonce, and sub when expected. An
+## empty expected value skips its check, so test values loaded from storage
+## before passing them. With an audience, an azp claim must equal it, and an
+## aud array of several entries needs one. Fails `oauth-claims` naming the
+## claim. exp must be whole seconds of at most twelve digits.
+word check-claims(claims: Json, checks: ClaimChecks) -> Result<Unit, Error>
+    let fields = _object(claims, "exp") try
+    if checks.skew-seconds < 0
+        return err(_claim-failed("skew"))
+    let expires = _expiry(fields) try
+    let epoch = instant.parse("1970-01-01T00:00:00Z") try
+    if _milliseconds-since(epoch) / 1000 - checks.skew-seconds >= expires
+        return err(_claim-failed("exp"))
+    if checks.issuer != ""
+        _equal-claim(fields, "iss", checks.issuer) try
+    if checks.audience != ""
+        _audience(fields, checks.audience) try
+        _authorized-party(fields, checks.audience) try
+    if checks.nonce != ""
+        _equal-claim(fields, "nonce", checks.nonce) try
+    if checks.subject != ""
+        _equal-claim(fields, "sub", checks.subject) try
+    ok(_done())
+
+# The Unit a successful check returns.
+word _done() -> Unit
+    0
+
+# The wait still left; a clock stepped backwards must not stretch it.
+word _remaining(limit: Int, elapsed: Int) -> Int
+    if elapsed < 0
+        limit
+    else
+        limit - elapsed
+
+word _milliseconds-since(start: Instant) -> Int
+    duration.to-milliseconds(duration.between(start, instant.now()))
+
+# Every rule a provider must pass before anything is bound or sent.
+word _check-provider(provider: Provider) -> Result<Unit, Error>
+    if not _safe-url(provider.authorize-url)
+        return err(_bad-provider("oauth-callback", "authorize-url must be https, or http on a loopback host"))
+    _check-token-side(provider) try
+    if provider.client-id == ""
+        return err(_bad-provider("oauth-callback", "client-id is empty"))
+    if provider.redirect-host != "127.0.0.1" and provider.redirect-host != "localhost"
+        return err(_bad-provider("oauth-callback", "redirect-host must be 127.0.0.1 or localhost"))
+    let path = provider.redirect-path
+    if not text.starts-with(path, "/") or text.contains(path, "?") or text.contains(path, "#") or text.contains(path, " ")
+        return err(_bad-provider("oauth-callback", "redirect-path must be an absolute path without query or fragment"))
+    if provider.timeout-ms <= 0
+        return err(_bad-provider("oauth-callback", "timeout-ms must be positive"))
+    let owned = ["response_type", "client_id", "redirect_uri", "scope", "resource", "state", "nonce", "code_challenge", "code_challenge_method", "code_verifier", "grant_type", "client_secret"]
+    for name in map.keys(provider.extra-authorize-params)
+        if list.contains(owned, name)
+            return err(_bad-provider("oauth-callback", "extra-authorize-params cannot set " + name))
+    let start = text.index-of(provider.authorize-url, "?")
+    if start >= 0
+        let query = text.slice(provider.authorize-url, start + 1, text.length(provider.authorize-url))
+        for part in text.split(query, "&")
+            let name = encoding.form-decode(_before(part, "=")) catch _
+                return err(error.new("oauth-callback", "oauth: authorize-url query is not percent-encoded"))
+            if list.contains(owned, name)
+                return err(_bad-provider("oauth-callback", "authorize-url cannot set " + name))
+    ok(_done())
+
+word _check-token-side(provider: Provider) -> Result<Unit, Error>
+    if not _safe-url(provider.token-url)
+        return err(_bad-provider("oauth-token", "token-url must be https, or http on a loopback host"))
+    let owned = ["grant_type", "code", "redirect_uri", "client_id", "code_verifier", "refresh_token", "response_type", "state", "code_challenge", "code_challenge_method", "resource"]
+    for name in map.keys(provider.extra-token-params)
+        if list.contains(owned, name)
+            return err(_bad-provider("oauth-token", "extra-token-params cannot set " + name))
+    ok(_done())
+
+# Messages name only the field and a parameter the module owns.
+word _bad-provider(code: String, message: String) -> Error
+    error.new(code, "oauth: " + message)
+
+# https anywhere, http on a loopback host. Anything a browser and the host
+# seam could read differently (userinfo, backslashes, spaces, controls, a
+# fragment) is refused.
+word _safe-url(url: String) -> Bool
+    let marker = text.index-of(url, "://")
+    if marker < 0 or list.any(text.to-code-points(url), _unsafe-point(_))
+        false
+    else
+        let scheme = text.lower(text.slice(url, 0, marker))
+        let authority = _before(_before(text.slice(url, marker + 3, text.length(url)), "/"), "?")
+        if authority == "" or text.contains(authority, "@") or text.starts-with(authority, ":")
+            false
+        else
+            scheme == "https" or scheme == "http" and _loopback(text.lower(authority))
+
+# Space, a control, "#", or a backslash.
+word _unsafe-point(point: Int) -> Bool
+    point <= 32 or point == 35 or point == 92 or point == 127
+
+word _loopback(authority: String) -> Bool
+    var found = false
+    for host in ["localhost", "127.0.0.1", "[::1]"]
+        if authority == host
+            found = true
+        elif text.starts-with(authority, host + ":")
+            found = _digits(text.slice(authority, text.length(host) + 1, text.length(authority)), 5)
+    found
+
+# Whether value is 1 to width ASCII digits.
+word _digits(value: String, width: Int) -> Bool
+    let points = text.to-code-points(value)
+    list.length(points) > 0 and list.length(points) <= width and list.all(points, _digit(_))
+
+word _digit(point: Int) -> Bool
+    point >= 48 and point <= 57
+
+# value up to the first marker, or all of it.
+word _before(value: String, marker: String) -> String
+    let at = text.index-of(value, marker)
+    if at < 0
+        value
+    else
+        text.slice(value, 0, at)
+
+# A plain-http URL (loopback only, by _safe-url) with its host in lowercase:
+# the HTTP proxy bypass matches "localhost" no other way, and the request
+# would leave in clear text through the proxy.
+word _lowercase-host(url: String) -> String
+    let start = text.index-of(url, "://") + 3
+    if text.lower(text.slice(url, 0, start)) != "http://"
+        url
+    else
+        let rest = text.slice(url, start, text.length(url))
+        let authority = _before(_before(rest, "/"), "?")
+        "http://" + text.lower(authority) + text.slice(rest, text.length(authority), text.length(rest))
+
+# Whether the request names the loopback host and port of the redirect URI,
+# as a browser following it does (port 80 goes unwritten).
+word _own-host(sign-in: SignIn, exchange: http.ServerExchange) -> Bool
+    let expected = sign-in.provider.redirect-host + ":" + int.to-string(http.port(sign-in._listener))
+    match http.header-get(exchange.request.headers, "host")
+        case Option.Some(host)
+            let sent = text.lower(host)
+            sent == expected or sent + ":80" == expected
+        case Option.None
+            false
+
+# The preferred port, or a free one when it is busy.
+word _listen(port: Int) -> Result<NetListener, Error>
+    if port == 0
+        return ok(http.listen("127.0.0.1", 0) try)
+    let preferred = http.listen("127.0.0.1", port) catch problem
+        if error.detail(problem, "reason") != "address-in-use"
+            return err(problem)
+        http.listen("127.0.0.1", 0) try
+    ok(preferred)
+
+# Form encoding, in the map's insertion order.
+word _encode(params: Map<String, String>) -> String
+    let out = buffer.new()
+    for name, value in params
+        if buffer.byte-length(out) > 0
+            buffer.append(out, "&")
+        buffer.append(out, encoding.form-encode(name))
+        buffer.append(out, "=")
+        buffer.append(out, encoding.form-encode(value))
+    buffer.to-text-lossy(out)
+
+# The request target exactly as sent: request-url is "http://", the Host
+# header (or, without one, the bound address), then the target.
+word _target(exchange: http.ServerExchange) -> String
+    let url = exchange.request.url
+    match http.header-get(exchange.request.headers, "host")
+        case Option.Some(host)
+            text.slice(url, 7 + text.length(host), text.length(url))
+        case Option.None
+            let rest = text.slice(url, 7, text.length(url))
+            text.slice(rest, text.length(_before(rest, "/")), text.length(rest))
+
+word _path(exchange: http.ServerExchange) -> String
+    _before(_target(exchange), "?")
+
+# Judge the callback request and answer the browser; Option.None is a request
+# without this sign-in's state, of which nothing is used. state, code, error,
+# and error_description must decode; any other parameter that does not is
+# left out.
+word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Callback>, Error>
+    let target = _target(exchange)
+    let start = text.index-of(target, "?")
+    var query = ""
+    if start >= 0
+        query = text.slice(target, start + 1, text.length(target))
+    var params: Map<String, String> = {}
+    var seen: Map<String, String> = {}
+    var repeated: Map<String, String> = {}
+    var broken: Map<String, String> = {}
+    for part in text.split(query, "&")
+        if part == ""
+            continue
+        let raw-name = _before(part, "=")
+        let raw-value = text.slice(part, text.length(raw-name) + 1, text.length(part))
+        var readable = true
+        let name = encoding.form-decode(raw-name) catch _
+            readable = false
+            ""
+        if not readable
+            continue
+        if map.contains(seen, name)
+            repeated = map.put(repeated, name, "")
+        seen = map.put(seen, name, "")
+        let value = encoding.form-decode(raw-value) catch _
+            readable = false
+            ""
+        if readable
+            params = map.put(params, name, value)
+        else
+            broken = map.put(broken, name, "")
+    if map.contains(repeated, "state") or map.contains(broken, "state") or _param(params, "state") != sign-in.state
+        _reply(exchange, 400, "This request does not belong to the current sign-in.") try
+        return ok(Option.None)
+    if map.contains(params, "error") or map.contains(broken, "error")
+        let reason = _clean(_param(params, "error"), 60)
+        let description = _clean(_param(params, "error_description"), 200)
+        _reply(exchange, 400, "Sign-in failed: " + reason + " " + description) try
+        var message = "oauth: the provider returned an error: " + reason
+        if description != ""
+            message = message + ": " + description
+        return err(error.new("oauth-callback", message))
+    let code = _param(params, "code")
+    if code == "" or map.contains(repeated, "code") or map.contains(broken, "code") or map.contains(broken, "error_description")
+        _reply(exchange, 400, "Sign-in failed: the callback carried no usable code.") try
+        return err(error.new("oauth-callback", "oauth: the callback did not carry one authorization code"))
+    _reply(exchange, 200, "Sign-in complete. You can close this window.") try
+    ok(Option.Some(Callback(code, params)))
+
+word _param(params: Map<String, String>, name: String) -> String
+    match params[name]
+        case Option.Some(value)
+            value
+        case Option.None
+            ""
+
+# Untrusted provider text: at most width characters, with controls, line
+# separators, and direction overrides replaced by spaces.
+word _clean(value: String, width: Int) -> String
+    let points = collect
+        for point in text.to-code-points(text.slice(value, 0, width))
+            if point < 32 or point >= 127 and point <= 159 or point >= 8_203 and point <= 8_207 or point >= 8_232 and point <= 8_238 or point >= 8_294 and point <= 8_297
+                32
+            else
+                point
+    text.trim(text.from-code-points(points))
+
+word _escape(value: String) -> String
+    let amp = text.replace(value, "&", "&amp;")
+    let less = text.replace(amp, "<", "&lt;")
+    let greater = text.replace(less, ">", "&gt;")
+    let quoted = text.replace(greater, "\"", "&quot;")
+    text.replace(quoted, "'", "&#39;")
+
+# One small page. A browser that went away does not fail the sign-in; a
+# cancellation consumed by the write still ends it.
+word _reply(exchange: http.ServerExchange, status: Int, message: String) -> Result<Unit, Error>
+    let page = "<!doctype html><meta charset=\"utf-8\"><title>Sign-in</title><p>" + _escape(message) + "</p>"
+    var headers = http.header-set(http.headers-new(), "Content-Type", "text/html; charset=utf-8")
+    headers = http.header-set(headers, "Cache-Control", "no-store")
+    headers = http.header-set(headers, "Referrer-Policy", "no-referrer")
+    headers = http.header-set(headers, "X-Content-Type-Options", "nosniff")
+    headers = http.header-set(headers, "Content-Security-Policy", "default-src 'none'")
+    let sent = http.respond(exchange, http.Response(status, "", headers, http.body-from-text(page))) catch problem
+        if error.code(problem) == "cancelled"
+            return err(problem)
+        _done()
+    ok(_done())
+
+# One form POST to token-url and its judged response.
+word _token-request(provider: Provider, params: Map<String, String>, timeout-ms: Int) -> Result<OAuthTokens, Error>
+    _check-token-side(provider) try
+    # params is the caller's fresh map.
+    for name, value in provider.extra-token-params
+        map.put(params, name, value)
+    var headers = http.header-set(http.headers-new(), "Content-Type", "application/x-www-form-urlencoded")
+    headers = http.header-set(headers, "Accept", "application/json")
+    # net.fetch decompresses nothing, so ask for the body as it is.
+    headers = http.header-set(headers, "Accept-Encoding", "identity")
+    let response = http.fetch(http.Request(_lowercase-host(provider.token-url), "POST", headers, http.body-from-text(_encode(params))), timeout-ms) try
+    defer http.body-close(response.body)
+    let status = response.status
+    let body = http.body-text(response.body, timeout-ms, 1_048_576) catch problem
+        if error.code(problem) != "http-body"
+            return err(problem)
+        return err(_token-failure(status, "", "the response is too large"))
+    let document = json.parse(body) catch _
+        Json.Null
+    var fields: Map<String, Json> = {}
+    var detail = "the response is not a JSON object"
+    match document
+        case Json.Object(found)
+            fields = found
+            detail = "no access token in the response"
+        case _
+            0
+    if not http.is-ok(response)
+        detail = "the request was refused"
+    let access = _field-text(fields, "access_token")
+    if not http.is-ok(response) or access == ""
+        return err(_token-failure(status, _field-text(fields, "error"), detail))
+    # A wrong scope or token_type is read as absent: refusing the response
+    # would lose a rotated refresh token.
+    for name in ["refresh_token", "id_token"]
+        match fields[name]
+            case Option.Some(value)
+                match value
+                    case Json.Text(_)
+                        continue
+                    case Json.Null
+                        continue
+                    case _
+                        return err(_token-failure(status, "", name + " is not a string"))
+            case Option.None
+                continue
+    ok(OAuthTokens(access, _field-text(fields, "refresh_token"), _field-text(fields, "id_token"), _lifetime(fields), _field-text(fields, "token_type"), _field-text(fields, "scope"), document))
+
+# The oauth-token error for a refused request. The message's opening words
+# are what needs-login and is-retryable read; of the response it repeats
+# only a registered error code, never other text.
+word _token-failure(status: Int, reason: String, detail: String) -> Error
+    var opening = "oauth: token request failed"
+    if reason == "invalid_grant"
+        opening = "oauth: sign in again, the token request failed"
+    elif status == 408 or status == 429 or status >= 500 or reason == "temporarily_unavailable"
+        opening = "oauth: token request may be retried"
+    var shown = detail
+    let registered = ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "invalid_target", "temporarily_unavailable", "server_error"]
+    if list.contains(registered, reason)
+        shown = reason
+    error.new("oauth-token", opening + " (status " + int.to-string(status) + "): " + shown)
+
+# A string field, "" when absent or not a string.
+word _field-text(fields: Map<String, Json>, name: String) -> String
+    match fields[name]
+        case Option.Some(value)
+            match value
+                case Json.Text(content)
+                    content
+                case _
+                    ""
+        case Option.None
+            ""
+
+# expires_in as a number or a numeric string; 0 when unreadable, because a
+# rotated refresh token must not be lost over it.
+word _lifetime(fields: Map<String, Json>) -> Int
+    var digits = _field-text(fields, "expires_in")
+    match fields["expires_in"]
+        case Option.Some(value)
+            match value
+                case Json.Number(literal)
+                    digits = literal
+                case _
+                    0
+        case Option.None
+            0
+    if _digits(digits, 12)
+        text.to-int(digits) catch 0
+    else
+        0
+
+word _claim-failed(name: String) -> Error
+    error.new("oauth-claims", "oauth: claim check failed: " + name)
+
+word _object(claims: Json, name: String) -> Result<Map<String, Json>, Error>
+    match claims
+        case Json.Object(fields)
+            ok(fields)
+        case _
+            err(_claim-failed(name))
+
+word _expiry(fields: Map<String, Json>) -> Result<Int, Error>
+    match fields["exp"]
+        case Option.Some(value)
+            match value
+                case Json.Number(literal)
+                    if _digits(literal, 12)
+                        return ok(text.to-int(literal) try)
+                case _
+                    0
+        case Option.None
+            0
+    err(_claim-failed("exp"))
+
+word _equal-claim(fields: Map<String, Json>, name: String, expected: String) -> Result<Unit, Error>
+    match fields[name]
+        case Option.Some(value)
+            match value
+                case Json.Text(actual)
+                    if actual == expected
+                        return ok(_done())
+                case _
+                    0
+        case Option.None
+            0
+    err(_claim-failed(name))
+
+word _audience(fields: Map<String, Json>, expected: String) -> Result<Unit, Error>
+    match fields["aud"]
+        case Option.Some(value)
+            match value
+                case Json.Text(actual)
+                    if actual == expected
+                        return ok(_done())
+                case Json.List(items)
+                    var found = false
+                    for item in items
+                        match item
+                            case Json.Text(actual)
+                                if actual == expected
+                                    found = true
+                            case _
+                                return err(_claim-failed("aud"))
+                    if found
+                        return ok(_done())
+                case _
+                    0
+        case Option.None
+            0
+    err(_claim-failed("aud"))
+
+# OpenID Connect's azp: it must be the expected audience when present, and be
+# present when the token names several audiences.
+word _authorized-party(fields: Map<String, Json>, expected: String) -> Result<Unit, Error>
+    if map.contains(fields, "azp")
+        _equal-claim(fields, "azp", expected) try
+    else
+        match fields["aud"]
+            case Option.Some(value)
+                match value
+                    case Json.List(items)
+                        if list.length(items) > 1
+                            return err(_claim-failed("azp"))
+                    case _
+                        0
+            case Option.None
+                0
+    ok(_done())

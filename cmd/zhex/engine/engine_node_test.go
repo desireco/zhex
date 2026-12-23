@@ -1280,6 +1280,32 @@ let l = http.listen("127.0.0.1", 0) catch problem
 	}
 }
 
+// TestEngineOAuth pins std/oauth in the browser engine (#339): the pure
+// words work, and the words that reach the net.* seams fence.
+func TestEngineOAuth(t *testing.T) {
+	engineModule(t)
+	source := "use std/oauth\n" + `print(oauth.code-challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+print(text.length(oauth.random-token() try))
+print(json.encode(oauth.jwt-payload("e30.eyJzdWIiOiJ1MSJ9.c2ln") try) try)
+let provider = oauth.Provider("https://a.example/authorize", "https://a.example/token", "c")
+let tokens = oauth.refresh(provider, "r") catch problem
+    print("fenced:" + error.code(problem))
+    oauth.OAuthTokens("")
+let other = oauth.login(provider) catch problem
+    print("fenced:" + error.code(problem))
+    oauth.OAuthTokens("")
+`
+	result := runProbe(t, source, "")
+	want := "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM\n" +
+		"43\n" +
+		"{\"sub\":\"u1\"}\n" +
+		"fenced:not-available-in-build\n" +
+		"fenced:not-available-in-build\n"
+	if result.Output != want || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d, want %q exit 0", result.Output, result.Diagnostics, result.Exit, want)
+	}
+}
+
 func TestEngineConsoleWritesAndTerminalFence(t *testing.T) {
 	t.Run("console writes stream without newlines", func(t *testing.T) {
 		result := runProbe(t, "console.write(\"a\")\nconsole.err-write(\"b\")\nconsole.write(\"\")\nprint(\"c\")\n", "")
