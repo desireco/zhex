@@ -33,7 +33,7 @@ word sign-in(provider: oauth.Provider) -> Unit
     print("signed in")
 ```
 
-`callback.params` holds every query parameter of the redirect, for providers that return more than a code, such as an issued client id. `login` checks that an ID token repeats the sign-in's `nonce`; when you use the steps, pass `attempt.nonce` to `check-claims` yourself.
+`callback.params` holds the redirect's query parameters, for providers that return more than a code, such as an issued client id. A parameter other than `state`, `code`, `error`, and `error_description` that is badly encoded is left out. A provider's `iss` parameter (RFC 9207) is there too and is not checked: compare it yourself if your program talks to more than one provider. `login` checks that an ID token repeats the sign-in's `nonce`; when you use the steps, pass `attempt.nonce` to `check-claims` yourself.
 
 ## Provider
 
@@ -51,23 +51,28 @@ word sign-in(provider: oauth.Provider) -> Unit
 | `extra-token-params` | `{}` | added to every token request |
 | `timeout-ms` | `600_000` | how long to wait for the browser |
 
-Both URLs must be `https`, or `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`). The listener always binds `127.0.0.1`, whatever the redirect URI says.
+Both URLs must be `https`, or `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); such a token request is not sent through an HTTP proxy. The listener always binds `127.0.0.1`, whatever the redirect URI says.
 
 The extra maps cannot replace what the module sends: naming `response_type`, `client_id`, `redirect_uri`, `scope`, `resource`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `code_verifier`, `grant_type`, or `client_secret` in `extra-authorize-params`, or `grant_type`, `code`, `refresh_token`, `redirect_uri`, `client_id`, `code_verifier`, `response_type`, `state`, `code_challenge`, `code_challenge_method`, or `resource` in `extra-token-params`, fails before anything is sent. A confidential client passes `client_secret` in `extra-token-params`; it is sent in the form body (HTTP Basic client authentication is not supported).
 
 ## The callback
 
-The listener answers any other path with `404` and any other method on the redirect path with `405`, and keeps waiting under one `timeout-ms` deadline. The first `GET` of the redirect path ends the wait:
+The listener answers any other path with `404`, any other method on the redirect path with `405`, and a `Host` other than the redirect URI's host and port with `400`, and keeps waiting under one `timeout-ms` deadline.
 
-- a missing, repeated, or wrong `state` fails `oauth-state`, and nothing else in the request is used;
+A `GET` of the redirect path with a missing, repeated, or wrong `state` also gets `400`, nothing in it is used, and the wait goes on: any page in the browser or program on the machine can send one, so it must not end your sign-in. If the deadline passes after such a request, the failure is `oauth-state` instead of `oauth-timeout`. A provider that leaves `state` out of its error reply therefore ends this way, at the deadline.
+
+With the right state, the request ends the wait:
+
 - a provider `error` fails `oauth-callback`, with the provider's text shortened and stripped of control characters;
 - anything other than exactly one non-empty `code` fails `oauth-callback`.
 
-Because a wrong state ends the sign-in, another page or program on the same machine that finds the port can make a sign-in fail (it cannot complete one). Start the sign-in again.
+The authorize URL, with its `state`, `code_challenge`, and any extra parameters such as a login hint, is passed to the system's URL opener as an argument, so other users of the machine may see it in the process list. It holds no verifier or client secret.
 
 ## Tokens
 
-`exchange-code` and `refresh` POST a form to `token-url`, never follow a redirect, and give up after `timeout-ms` (30 seconds by default) without response headers or with a stalled body. They return `OAuthTokens`: `access-token`, `refresh-token`, `id-token`, `expires-in` (`0` when the server gives none), `token-type`, `scope`, and `raw`, the whole response as `Json`.
+`exchange-code` and `refresh` POST a form to `token-url`, and never follow a redirect. `timeout-ms` (30 seconds by default) is a stall timeout, not an overall deadline: it bounds the wait for the response headers and then each pause in the body. They return `OAuthTokens`: `access-token`, `refresh-token`, `id-token`, `expires-in` (`0` when the server gives none), `token-type`, `scope`, and `raw`, the whole response as `Json`. A `scope` or `token_type` that is not a string is read as absent. `exchange-code` fails a `token_type` other than `Bearer` (any case). `refresh` does not judge it, because failing there would lose a rotated refresh token; check `tokens.token-type` if your provider could change it.
+
+Printing tokens prints secrets, and so does a failing `check.equal` on an `OAuthTokens` value: compare single fields that are not secret in tests of your own.
 
 `refresh(provider, refresh-token)` returns the rotated refresh token when the server sends one and the one you gave otherwise, so always store the result. Processes that share a token store should read, refresh, and write under one `file.lock`, and keep the store private with `file.make-folder-private` and `file.write-private` (see [Files](files.html)).
 
@@ -76,7 +81,7 @@ Because a wrong state ends the sign-in, another page or program on the same mach
 | Code | Meaning |
 |---|---|
 | `oauth-timeout` | no sign-in arrived in time |
-| `oauth-state` | the callback's state did not match |
+| `oauth-state` | only callbacks with the wrong state arrived in time |
 | `oauth-callback` | the provider refused, the callback had no usable code, or the authorize side of the provider is invalid |
 | `oauth-token` | the token endpoint refused or answered badly, or the token side of the provider is invalid |
 | `oauth-claims` | an unreadable JWT or a claim that does not match |
@@ -96,7 +101,9 @@ let tokens = oauth.refresh(provider, saved) catch problem
     console.exit(1)
 ```
 
-`needs-login` is true when the endpoint answers `invalid_grant`. `is-retryable` is true for a transport failure, a `408`, `429`, or `5xx` status, and `temporarily_unavailable`. A refresh whose response was lost may already have rotated the token, so a retry can end in `needs-login`. Both read the error as the module made it, so ask them before adding context with `error.wrap`.
+`needs-login` is true when the endpoint answers `invalid_grant`. `is-retryable` is true for a transport failure other than an invalid request or a TLS failure, a `408`, `429`, or `5xx` status, and `temporarily_unavailable`.
+
+Retrying needs care after a lost response. Never retry `exchange-code`: the code may be spent, and a code is good once. A retried `refresh` may send a token the server has already rotated; some providers treat that reuse as theft and revoke the whole grant, so prefer asking the user to sign in again when the provider does that. Both read the error as the module made it, so ask them before adding context with `error.wrap`.
 
 No message carries a token, code, verifier, client secret, or token response body. `--trace` is different: it prints the arguments and values of every word, secrets included, so do not share a trace of a sign-in.
 
@@ -109,7 +116,7 @@ let claims = oauth.jwt-payload(tokens.id-token) try
 oauth.check-claims(claims, oauth.ClaimChecks(issuer: "https://auth.example", audience: "my-client", nonce: attempt.nonce)) try
 ```
 
-`check-claims` always requires `exp`, as whole seconds, and allows `skew-seconds` (60 by default) of clock difference. `issuer`, `audience` (matched against a string or an array of strings), `nonce`, and `subject` are checked when set; an empty string is not checked.
+`check-claims` always requires `exp`, as whole seconds, and allows `skew-seconds` (60 by default) of clock difference. `issuer`, `audience` (matched against a string or an array of strings), `nonce`, and `subject` are checked when set. **An empty expected value skips that check**, so before passing a value loaded from storage, make sure it is not empty. With an `audience`, an `azp` claim must equal it, and an `aud` array of several entries needs one.
 
 ## Words
 

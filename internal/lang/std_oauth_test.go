@@ -11,11 +11,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -251,7 +255,7 @@ func TestOAuthLogin(t *testing.T) {
 		if status != 200 {
 			t.Errorf("callback status %d", status)
 		}
-		for name, want := range map[string]string{"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"} {
+		for name, want := range map[string]string{"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'"} {
 			if got := header.Get(name); got != want {
 				t.Errorf("callback header %s = %q, want %q", name, got, want)
 			}
@@ -362,7 +366,9 @@ go(provider) try
 	}
 }
 
-func TestOAuthStateFailures(t *testing.T) {
+// A request without the right state is anyone's: it gets 400, nothing in it
+// is used, and the sign-in goes on.
+func TestOAuthStateMismatchKeepsWaiting(t *testing.T) {
 	for name, query := range map[string]string{
 		"missing":    "code=SECRET-CODE",
 		"wrong":      "code=SECRET-CODE&state=nope",
@@ -370,24 +376,79 @@ func TestOAuthStateFailures(t *testing.T) {
 		"duplicated": "code=SECRET-CODE&state={state}&state={state}",
 		"escaped":    "code=SECRET-CODE&state={state}&st%61te=x",
 		"undecoded":  "code=SECRET-CODE&state=%zz",
+		"half bad":   "code=SECRET-CODE&state={state}&state=%zz",
 		"error":      "error=access_denied&error_description=SECRET-TEXT&state=nope",
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := newOAuthServer(t, oauthOK)
-			opened := fakeBrowser(t, func(b *oauthBrowser) {
+			fakeBrowser(t, func(b *oauthBrowser) {
 				status, body, _ := b.callback(query)
-				if status != 400 || strings.Contains(body, "SECRET") {
-					t.Errorf("callback = %d %q", status, body)
+				if status != 400 || strings.Contains(body, "SECRET") || strings.Contains(body, "access_denied") {
+					t.Errorf("stray callback = %d %q", status, body)
+				}
+				if status, _, _ := b.callback("code=good&state={state}"); status != 200 {
+					t.Errorf("real callback = %d", status)
 				}
 			})
-			out := runOAuth(t, oauthProvider(server.URL)+oauthLogin)
-			if !strings.HasPrefix(out, "oauth-state\n") || strings.Contains(out, "SECRET") || strings.Contains(out, "access_denied") {
-				t.Fatalf("output: %q", out)
+			wantOutput(t, runOAuth(t, oauthProvider(server.URL)+oauthLogin), "signed-in 3600\n")
+			forms := server.seen()
+			if len(forms) != 1 || forms[0].Get("code") != "good" {
+				t.Errorf("token requests: %v", forms)
 			}
-			if len(server.seen()) != 0 {
-				t.Error("the code was used without a matching state")
+		})
+	}
+}
+
+// At the deadline a seen mismatch is reported as such. A provider whose
+// error reply omits state ends here too.
+func TestOAuthStateMismatchAtDeadline(t *testing.T) {
+	server := newOAuthServer(t, oauthOK)
+	opened := fakeBrowser(t, func(b *oauthBrowser) {
+		if status, _, _ := b.callback("error=access_denied&error_description=SECRET-TEXT"); status != 400 {
+			t.Errorf("stray callback = %d", status)
+		}
+	})
+	out := runOAuth(t, oauthProvider(server.URL, "timeout-ms: 3000")+oauthLogin)
+	if !strings.HasPrefix(out, "oauth-state\n") || strings.Contains(out, "SECRET") || strings.Contains(out, "access_denied") {
+		t.Fatalf("output: %q", out)
+	}
+	if len(server.seen()) != 0 {
+		t.Error("the token endpoint was called")
+	}
+	oauthRefused(t, (*opened)[0].redirect.Host)
+}
+
+// Only the loopback host and port in use may deliver the callback.
+func TestOAuthCallbackHost(t *testing.T) {
+	for _, redirectHost := range []string{"127.0.0.1", "localhost"} {
+		t.Run(redirectHost, func(t *testing.T) {
+			server := newOAuthServer(t, oauthOK)
+			fakeBrowser(t, func(b *oauthBrowser) {
+				port := b.redirect.Port()
+				other := "localhost"
+				if redirectHost == "localhost" {
+					other = "127.0.0.1"
+				}
+				for _, host := range []string{"attacker.example:" + port, "attacker.example", redirectHost, redirectHost + ":1", other + ":" + port} {
+					conn, err := net.Dial("tcp", "127.0.0.1:"+port)
+					if err != nil {
+						t.Errorf("dial: %v", err)
+						return
+					}
+					fmt.Fprintf(conn, "GET /auth/callback?code=SECRET&state=%s HTTP/1.1\r\nHost: %s\r\n\r\n", url.QueryEscape(b.state), host)
+					reply, _ := io.ReadAll(conn)
+					conn.Close()
+					if !strings.HasPrefix(string(reply), "HTTP/1.1 400 ") {
+						t.Errorf("Host %s: %q", host, reply)
+					}
+				}
+				b.callback("code=good&state={state}")
+			})
+			wantOutput(t, runOAuth(t, oauthProvider(server.URL, "redirect-host: "+strconv.Quote(redirectHost))+oauthLogin), "signed-in 3600\n")
+			forms := server.seen()
+			if len(forms) != 1 || forms[0].Get("code") != "good" {
+				t.Errorf("token requests: %v", forms)
 			}
-			oauthRefused(t, (*opened)[0].redirect.Host)
 		})
 	}
 }
@@ -399,6 +460,9 @@ func TestOAuthCallbackFailures(t *testing.T) {
 		"duplicated code":  "code=SECRET-A&code=SECRET-B&state={state}",
 		"duplicated error": "error=a&error=b&state={state}",
 		"bad encoding":     "code=%zz&state={state}",
+		"half bad code":    "code=SECRET-A&code=%zz&state={state}",
+		"bad error":        "error=%zz&code=SECRET-A&state={state}",
+		"bad description":  "code=SECRET-A&error_description=%zz&state={state}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := newOAuthServer(t, oauthOK)
@@ -651,17 +715,17 @@ func TestOAuthRefreshRotation(t *testing.T) {
 		n++
 		return 200, replies[n-1]
 	})
-	source := oauthProvider(server.URL, `scope: "a"`, `extra-token-params: {"client_secret": "SECRET-CLIENT"}`) + oauthExchange
+	source := oauthProvider(server.URL, `scope: "a"`, `resource: "https://api.example"`, `extra-token-params: {"client_secret": "SECRET-CLIENT"}`) + oauthExchange
 	wantOutput(t, runOAuth(t, source), "SECRET-ACCESS\nSECRET-REFRESH\nSECRET-ID\n3600\nBearer\na b\ntrue\n")
 	wantOutput(t, runOAuth(t, source), "A2\nSECRET-OLD\n\n60\n\n\ntrue\n")
 	wantOutput(t, runOAuth(t, source), "A3\nSECRET-OLD\n\n0\n\n\ntrue\n")
 	form := server.seen()[0]
-	for name, want := range map[string]string{"grant_type": "refresh_token", "refresh_token": "SECRET-OLD", "client_id": "client one", "client_secret": "SECRET-CLIENT"} {
+	for name, want := range map[string]string{"grant_type": "refresh_token", "refresh_token": "SECRET-OLD", "client_id": "client one", "client_secret": "SECRET-CLIENT", "resource": "https://api.example"} {
 		if got := form.Get(name); got != want {
 			t.Errorf("refresh %s = %q, want %q", name, got, want)
 		}
 	}
-	for _, name := range []string{"scope", "code", "redirect_uri", "code_verifier", "resource"} {
+	for _, name := range []string{"scope", "code", "redirect_uri", "code_verifier"} {
 		if form.Has(name) {
 			t.Errorf("refresh sends %s", name)
 		}
@@ -693,6 +757,7 @@ func TestOAuthTokenFailures(t *testing.T) {
 		{"access token type", `{"access_token":["SECRET-BODY"]}`, 200, false, false},
 		{"refresh token type", `{"access_token":"a","refresh_token":["SECRET-BODY"]}`, 200, false, false},
 		{"redirect", trap.URL, 307, false, false},
+		{"refused with a token", oauthTokenJSON(), 400, false, false},
 		{"oversized", `{"access_token":"` + strings.Repeat("S", 2<<20) + `"}`, 200, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -772,7 +837,13 @@ func TestOAuthCheckClaims(t *testing.T) {
 		name, claims, checks, failed string
 	}{
 		{"all match", full(nil), all, ""},
-		{"audience array", full(map[string]any{"aud": []string{"x", "me"}}), all, ""},
+		{"audience array of one", full(map[string]any{"aud": []string{"me"}}), all, ""},
+		{"audience array", full(map[string]any{"aud": []string{"x", "me"}, "azp": "me"}), all, ""},
+		{"audience array without azp", full(map[string]any{"aud": []string{"x", "me"}}), all, "azp"},
+		{"audience array for another party", full(map[string]any{"aud": []string{"x", "me"}, "azp": "x"}), all, "azp"},
+		{"another authorized party", full(map[string]any{"azp": "x"}), all, "azp"},
+		{"authorized party not text", full(map[string]any{"azp": 1}), all, "azp"},
+		{"authorized party unchecked", full(map[string]any{"azp": "x"}), "oauth.ClaimChecks()", ""},
 		{"unchecked claims", full(map[string]any{"iss": nil, "aud": nil, "nonce": nil, "sub": nil}), "oauth.ClaimChecks()", ""},
 		{"expired within skew", full(map[string]any{"exp": now - 30}), "oauth.ClaimChecks(skew-seconds: 3600)", ""},
 		{"expired", full(map[string]any{"exp": now - 120}), all, "exp"},
@@ -939,5 +1010,287 @@ func TestStdOAuthDocs(t *testing.T) {
 	}
 	if !strings.Contains(doc, "does not verify") {
 		t.Error("jwt-payload docs must say signatures are not verified")
+	}
+}
+
+// Another parameter the provider encodes badly does not fail the callback,
+// and is left out of params.
+func TestOAuthOtherParamsMayBeBadlyEncoded(t *testing.T) {
+	fakeBrowser(t, func(b *oauthBrowser) {
+		b.callback("code=good&state={state}&session=%zz&%zz=1&iss=https%3A%2F%2Fi.example")
+	})
+	out := runOAuth(t, oauthProvider("https://auth.example/token")+`word go(provider: oauth.Provider) -> Unit
+    let sign-in = oauth.begin(provider) try
+    defer oauth.close(sign-in)
+    oauth.open(sign-in) try
+    let callback = oauth.wait-callback(sign-in) try
+    print(callback.code)
+    print(text.join(map.keys(callback.params), " "))
+    match callback.params["iss"]
+        case Option.Some(value)
+            print(value)
+        case Option.None
+            print("none")
+
+go(provider) try
+`)
+	wantOutput(t, out, "good\ncode state iss\nhttps://i.example\n")
+}
+
+func TestOAuthRetryableTransport(t *testing.T) {
+	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
+	defer untrusted.Close()
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	for _, tc := range []struct {
+		name, url, timeout, reason string
+		retryable                  bool
+	}{
+		{"refused", closed.URL, "30_000", "refused", true},
+		{"tls", untrusted.URL, "30_000", "tls", false},
+		{"invalid url", "https://a.example:99999/t", "30_000", "invalid-url", false},
+		{"invalid argument", "https://a.example/t", "0", "invalid-argument", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := runOAuth(t, oauthProvider(tc.url)+`let t = oauth.refresh(provider, "r", `+tc.timeout+`) catch problem
+    print(error.code(problem) + " " + error.detail(problem, "reason"))
+    print(oauth.is-retryable(problem))
+    oauth.OAuthTokens("")
+`)
+			wantOutput(t, out, "net-request "+tc.reason+"\n"+strconv.FormatBool(tc.retryable)+"\n")
+		})
+	}
+	var buffer bytes.Buffer
+	// console.exit ends the program before the failed fetch needs a value.
+	err := Run("test.zhex", `use std/oauth
+let empty: Map<String, List<String>> = {"bad name": ["v"]}
+let r = net.fetch("GET", "https://a.example/", empty, bytes.empty()) catch problem
+    print(error.detail(problem, "reason"))
+    print(oauth.is-retryable(problem))
+    console.exit(0)
+`, strings.NewReader(""), &buffer)
+	if err == nil || !strings.Contains(err.Error(), "exit status 0") {
+		t.Fatalf("run: %v", err)
+	}
+	wantOutput(t, buffer.String(), "invalid-header\nfalse\n")
+}
+
+// Go's proxy bypass knows only lowercase "localhost", so a loopback token
+// URL must reach the seam in that form. The proxy settings are read once
+// per process, hence the child.
+func TestOAuthLoopbackSkipsProxy(t *testing.T) {
+	if target := os.Getenv("ZHEX_OAUTH_PROXY_CHILD"); target != "" {
+		wantOutput(t, runOAuth(t, oauthProvider(target)+oauthExchange), os.Getenv("ZHEX_OAUTH_PROXY_WANT"))
+		return
+	}
+	var proxied atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxied.Add(1)
+		w.WriteHeader(502)
+	}))
+	defer proxy.Close()
+	for _, tc := range []struct{ name, listen, host string }{
+		{"mixed case", "127.0.0.1:0", "LocalHost"},
+		{"upper case", "127.0.0.1:0", "LOCALHOST"},
+		{"ipv4", "127.0.0.1:0", "127.0.0.1"},
+		{"ipv6", "[::1]:0", "[::1]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", tc.listen)
+			if err != nil {
+				t.Skipf("no %s: %v", tc.listen, err)
+			}
+			server := &httptest.Server{Listener: ln, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, `{"access_token":"A"}`)
+			})}}
+			server.Start()
+			defer server.Close()
+			target := fmt.Sprintf("HTTP://%s:%d/Token?Case=Kept", tc.host, ln.Addr().(*net.TCPAddr).Port)
+			cmd := exec.Command(os.Args[0], "-test.run=^TestOAuthLoopbackSkipsProxy$", "-test.v")
+			cmd.Env = append(os.Environ(), "ZHEX_OAUTH_PROXY_CHILD="+target, "ZHEX_OAUTH_PROXY_WANT=A\nSECRET-OLD\n\n0\n\n\ntrue\n",
+				"HTTP_PROXY="+proxy.URL, "http_proxy="+proxy.URL, "NO_PROXY=", "no_proxy=", "REQUEST_METHOD=")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("child: %v\n%s", err, out)
+			}
+		})
+	}
+	if n := proxied.Load(); n != 0 {
+		t.Errorf("%d token requests went through the proxy", n)
+	}
+}
+
+// A response that succeeded must not lose its tokens over a field nobody
+// needs; a token that is not a bearer token is refused at sign-in only.
+func TestOAuthTokenFieldTypes(t *testing.T) {
+	const exchange = `word go(provider: oauth.Provider) -> Unit
+    var failed = false
+    let tokens = oauth.exchange-code(provider, "c", "http://127.0.0.1:1/cb", "v") catch problem
+        print(error.code(problem) + " " + error.message(problem))
+        failed = true
+        oauth.OAuthTokens("")
+    if not failed
+        print(tokens.refresh-token + "|" + tokens.token-type + "|" + tokens.scope)
+
+go(provider)
+`
+	const refused = "oauth-token oauth: token request failed: the token type is not Bearer\n"
+	for _, tc := range []struct{ name, fields, exchanged, refreshed string }{
+		{"scope array", `,"scope":["a"]`, "R||\n", "R||\n"},
+		{"scope number", `,"scope":7`, "R||\n", "R||\n"},
+		{"type number", `,"token_type":7`, "R||\n", "R||\n"},
+		{"type null", `,"token_type":null`, "R||\n", "R||\n"},
+		{"bearer any case", `,"token_type":"bEARER"`, "R|bEARER|\n", "R|bEARER|\n"},
+		{"other type", `,"token_type":"SECRET-TYPE"`, refused, "R|SECRET-TYPE|\n"},
+		{"empty type", `,"token_type":""`, refused, "R||\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newOAuthServer(t, func(url.Values) (int, string) {
+				return 200, `{"access_token":"A","refresh_token":"R"` + tc.fields + `}`
+			})
+			wantOutput(t, runOAuth(t, oauthProvider(server.URL)+exchange), tc.exchanged)
+			refresh := strings.Replace(exchange, `oauth.exchange-code(provider, "c", "http://127.0.0.1:1/cb", "v")`, `oauth.refresh(provider, "old")`, 1)
+			wantOutput(t, runOAuth(t, oauthProvider(server.URL)+refresh), tc.refreshed)
+		})
+	}
+}
+
+// refresh and exchange-code check the URL themselves; begin is not the gate.
+func TestOAuthDirectCallsCheckTheTokenURL(t *testing.T) {
+	for _, call := range []string{`oauth.refresh(provider, "SECRET")`, `oauth.exchange-code(provider, "SECRET", "http://127.0.0.1:1/cb", "SECRET")`} {
+		out := runOAuth(t, oauthProvider("http://a.example.invalid/token")+`let t = `+call+` catch problem
+    print(error.code(problem) + " " + error.message(problem))
+    oauth.OAuthTokens("")
+`)
+		wantOutput(t, out, "oauth-token oauth: token-url must be https, or http on a loopback host\n")
+	}
+}
+
+func TestOAuthWaitCallbackClosesTheListener(t *testing.T) {
+	var redirect atomic.Value
+	refused := make(chan bool, 1)
+	server := newOAuthServer(t, func(url.Values) (int, string) {
+		conn, err := net.DialTimeout("tcp", redirect.Load().(string), 5*time.Second)
+		if err == nil {
+			conn.Close()
+		}
+		refused <- err != nil
+		return 200, oauthTokenJSON()
+	})
+	fakeBrowser(t, func(b *oauthBrowser) {
+		redirect.Store(b.redirect.Host)
+		b.callback("code=c&state={state}")
+	})
+	out := runOAuth(t, oauthProvider(server.URL)+`word go(provider: oauth.Provider) -> Unit
+    let sign-in = oauth.begin(provider) try
+    oauth.open(sign-in) try
+    let callback = oauth.wait-callback(sign-in) try
+    let tokens = oauth.exchange-code(provider, callback.code, sign-in.redirect-uri, sign-in.verifier) try
+    print("done")
+
+go(provider) try
+`)
+	wantOutput(t, out, "done\n")
+	if !<-refused {
+		t.Error("wait-callback left the listener open")
+	}
+}
+
+// oauthInside is a copy of std/oauth with test words appended, which reach
+// its private words.
+func oauthInside(t *testing.T, words, program string) (string, func(string) (ModuleSource, bool)) {
+	t.Helper()
+	ms, ok := StdModule("oauth")
+	if !ok {
+		t.Fatal("std/oauth missing")
+	}
+	module := ModuleSource{Path: "inside.zhex", Source: ms.Source + "\n" + words}
+	return "use inside\n" + program, func(name string) (ModuleSource, bool) { return module, name == "inside" }
+}
+
+// A clock stepped backwards must not stretch the wait.
+func TestOAuthClockClamp(t *testing.T) {
+	source, resolve := oauthInside(t, `word left-for(limit: Int, elapsed: Int) -> Int
+    _remaining(limit, elapsed)
+`, `print(inside.left-for(1000, -600_000))
+print(inside.left-for(1000, 400))
+`)
+	var out bytes.Buffer
+	if err := RunWithModules("test.zhex", source, strings.NewReader(""), &out, nil, nil, resolve); err != nil {
+		t.Fatal(err)
+	}
+	wantOutput(t, out.String(), "1000\n600\n")
+}
+
+// The page write consumes a pending cancellation, so it has to pass it on.
+func TestOAuthReplyPassesCancellation(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "gate")
+	source, resolve := oauthInside(t, `word answer(exchange: http.ServerExchange) -> Result<Unit, Error>
+    ok(_reply(exchange, 404, "Not found.") try)
+`, `use std/http
+
+word go(gate: String) -> Unit
+    let listener = http.listen("127.0.0.1", 0) try
+    defer http.close(listener)
+    print("PORT " + int.to-string(http.port(listener)))
+    let picked = http.accept(listener, 60_000) try
+    match picked
+        case Option.Some(exchange)
+            print("accepted")
+            while not file.exists(gate)
+                print("")
+                duration.sleep(duration.from-milliseconds(0))
+            var failed = false
+            let sent = inside.answer(exchange) catch problem
+                print(error.code(problem))
+                failed = true
+            if not failed
+                print("sent")
+        case Option.None
+            print("none")
+
+go(console.arg(0) try) try
+`)
+	source = strings.Replace(source, `                print("")
+                duration.sleep(duration.from-milliseconds(0))
+`, `                console.write("")
+`, 1)
+	cancel := zhexrt.NewCancel()
+	out := &safeBuffer{}
+	done := make(chan error, 1)
+	go func() {
+		done <- RunWithModulesOptions("test.zhex", source, strings.NewReader(""), out, RunOptions{Cancel: cancel, Args: []string{gate}}, resolve)
+	}()
+	waitFor := func(want string) {
+		for deadline := time.Now().Add(oauthWait); !strings.Contains(out.String(), want); time.Sleep(5 * time.Millisecond) {
+			select {
+			case err := <-done:
+				t.Fatalf("ended early: %v %q", err, out.String())
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no %q in %q", want, out.String())
+			}
+		}
+	}
+	waitFor("PORT ")
+	port := strings.TrimSpace(strings.TrimPrefix(out.String(), "PORT "))
+	conn, err := net.Dial("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+	waitFor("accepted")
+	// The program waits on the gate file, which nothing interrupts, so the
+	// signal is pending when the reply is written.
+	cancel.Signal()
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitRun(t, done); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "accepted\ncancelled\n") {
+		t.Fatalf("output: %q", out.String())
 	}
 }

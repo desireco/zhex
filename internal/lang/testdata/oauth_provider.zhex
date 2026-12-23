@@ -43,12 +43,16 @@ word renew(base: String, store: String) -> Unit
     save(store, client-id, tokens.refresh-token) try
     print("refreshed")
 
-# Write a private temporary file, then move it over auth.json.
+# A durable replacement of auth.json: write a private temporary file, sync it,
+# move it over, and sync the folder, so a crash leaves the old file or the
+# new one and never a half.
 word save(store: String, client-id: String, refresh-token: String) -> Unit
     let text = json.encode(Json.Object({"client_id": Json.Text(client-id), "refresh_token": Json.Text(refresh-token)})) try
     let temporary = file.join(store, "auth.json.tmp")
     file.write-private(text, temporary) try
+    file.sync(temporary) try
     file.move(temporary, file.join(store, "auth.json"), true) try
+    file.sync(store) try
 
 word field(document: Json, name: String) -> Result<String, Error>
     match document
