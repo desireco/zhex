@@ -311,11 +311,15 @@ Start with pure words over `Int`, `Bool`, `String`, `List<T>`, and `Array<T>` us
 
 The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash under the user cache directory Go reports for your platform (`~/.cache/zhex/laws` on Linux), bounds each Lean run at ten minutes, and keeps project manifest paths scoped inside the manifest directory. In the JSON report each law carries its `expect` and, on a mismatch, `mismatch: true`, and the summary counts `verified`, `rejected`, `failed`, and `mismatched` laws.
 
+The cache key includes the toolchain and the hash of `Laws.lean` so stale compiled semantics cannot be reused after the model changes. This matters for soundness: a stale cache can make a false statement appear to verify. The runner recompiles the generated model, proof, and checker for each run.
+
 Mutable collection operations, `Map`, `Set`, inline named records (exporting any word or const whose type involves one fails `unsupported-code` with a positioned `laws: inline named record type ...` fence), `break` and `continue` (a range loop containing either fails with `laws: statement "break" here` at the keyword), `Bytes` (the parameter, return, or expression that carries one fails with `laws: parameter type Bytes ...`, `laws: return type Bytes ...`, or `laws: expression type Bytes`) and the host words over it or over the OS — `bytes.*`, `encoding.*`, `hash.*`, and `random.*` (a call fails with `laws: call to ...`) — file and console I/O (including `read-line` and the interruptible `duration.sleep`), the `terminal` host surface, temporal types and words (`Date` through `ZonedDateTime`, `duration.from-milliseconds` included), unbounded `while` loops, and `defer` statements fall outside the current subset. Keep the words selected for proof focused on pure behavior, as in the absolute value example where `print` runs only in the sample program.
 
 ## What a verified proof covers
 
 The theorem describes a top-level call in the signed 128-bit interpreter model. It relies on the checked-tree exporter and the model matching interpreter behavior. Keep ordinary tests for integration and for code outside the law. Run the tool with local Lean proof sources you trust; the checker's guarantee is about the proof, not about what checking a file can do to the machine.
+
+A green proof does not rule out resource exhaustion or timing problems, and it says nothing about words outside the exported subset. Zhex reports runtime diagnostics for conditions the checker cannot decide, including the 256-frame call-depth limit. A `while` loop can run forever by design. The sampled `just laws-targets` checks compare native and Browser WebAssembly execution with the model and interpreter.
 
 | Execution mode | What Laws checks |
 | --- | --- |
