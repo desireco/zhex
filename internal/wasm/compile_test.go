@@ -1412,6 +1412,34 @@ print(text.join(http.header-names(h), ","))
 	}
 }
 
+// TestSSEWasm pins std/sse's compiled-wasm ruling (#344): the pure codec,
+// sse.format and sse.parse, compiles and matches the interpreter in both
+// skins (byte order mark, NUL id, and repairs included), while sse.next
+// reaches the Body stream and fences on NetStream.
+func TestSSEWasm(t *testing.T) {
+	wasmInlineParity(t, "sse-codec", `use std/sse
+let nul = bytes.to-utf8-lossy(bytes.from-list([0]) catch bytes.empty())
+let mark = bytes.to-utf8-lossy(bytes.from-list([239, 187, 191]) catch bytes.empty())
+let frame = sse.format(sse.Event("add", "a\r\nb\rc", "7"))
+console.write(frame)
+console.write(sse.format(sse.Event("mess\nage", "", nul)))
+let lines = [mark + ": hi", "data: x\r", "id: 1" + nul, "", "event: e", "data", "data:  é"]
+for ev in sse.parse(list.concat([lines, text.split(frame, "\n")]))
+    print(ev.event + "|" + ev.data + "|" + ev.id)
+`)
+	source := "use std/http\nuse std/sse\n" + `let m = sse.next(http.body-from-text("x")) catch problem
+    print(error.code(problem))
+    Option.None
+print("done")
+`
+	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
+		err := Compile("sse-fence.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+		if err == nil || !strings.Contains(err.Error(), "NetStream is not available in this build") {
+			t.Fatalf("sse.next must fence at NetStream: %v", err)
+		}
+	}
+}
+
 // Runtime diagnostics in the artifact print the pinned §6a strings without
 // positions; stdout produced before the failure still matches the
 // interpreter byte for byte. The milestone-2 rows add the staged-message

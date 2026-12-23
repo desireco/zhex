@@ -1,0 +1,286 @@
+## The standard Server-Sent Events module: the WHATWG `text/event-stream`
+## framing for both directions, over `std/http` and `Buffer`, in pure Zhex.
+## Clients read events with `sse.next` (one at a time, off a streaming
+## body) or `sse.parse` (from lines already in hand); servers write them
+## with `sse.start`, `sse.write`, and `sse.write-comment`, or build the wire
+## frame themselves with `sse.format`.
+##
+## Reading follows the specification: comment lines and unknown fields
+## (`retry` included) are ignored, a field splits at its first colon and
+## loses at most one leading space, a line with no colon is a field with an
+## empty value, several `data` lines join with a newline, the last `event`
+## name wins and an empty one is `message`, an `id` holding NUL is ignored,
+## and a blank line dispatches only when a `data` line was collected.
+##
+## Reading differs from the specification in two ways. An event still
+## pending at end of file is delivered, not discarded. And a lone `\r` does
+## not end a line: lines end at `\n` or `\r\n`, as `net.read-line` splits
+## them, so a stream that uses bare `\r` line ends is not read correctly.
+##
+## There are no vendor sentinels: `data: [DONE]` is an ordinary event, and
+## the caller decides what it means. There is no reconnection or
+## `Last-Event-ID` policy, and `id` is only what the event itself carried.
+##
+## Sizes: `max-line-bytes` bounds each line, not the event. The data of one
+## event is bounded at 64 MiB; `sse.next` fails with the application code
+## `sse-too-large` rather than growing past it, and closes the body.
+## `sse.write` and `sse.write-comment` fail with the same code for a frame
+## over 64 MiB. The module's other application code is `sse-event`, for an
+## event `sse.write` cannot send. Host `net-*` errors and `cancelled` pass through unchanged.
+##
+## `sse.parse` and `sse.format` also compile to WebAssembly; the other words
+## reach the network and do not.
+##
+## Import with `use std/sse`.
+
+use std/http
+
+# One event. `data` comes second to keep the positional order (event, data,
+# id); it defaults only because required fields cannot follow a default.
+type Event = record
+    event: String = "message"
+    data: String = ""
+    id: String = ""
+
+# The fields collected for the event still in progress. No field defaults:
+# compiled WebAssembly does not carry them, and sse.parse runs there.
+type _Pending = record
+    data: Buffer
+    event: String
+    id: String
+
+# The cap on one event's data and on one frame sent: 64 MiB, what a Buffer
+# or a Bytes value can hold.
+const _max-bytes = 67_108_864
+
+## The next event from a streaming body, or Option.None at end of file,
+## which stays None. Only Stream bodies stream; an in-memory body fails
+## `http-body` (read it with sse.parse).
+##
+## timeout-ms is the idle limit of each line read, not a deadline for the
+## event: a server that keeps sending heartbeats keeps sse.next waiting.
+## Host errors (timeout, too-large, used, closed, cancelled) pass through
+## unchanged. When one arrives between events the body is left as the host
+## left it, so after a timeout or a cancellation calling again loses
+## nothing. When one interrupts an event whose `data`, `event`, or `id`
+## lines were already read, those lines cannot be kept, so sse.next closes
+## the body: a later call fails `net-read` `reason=closed` instead of
+## returning a truncated event.
+##
+## A byte order mark opening the stream is ignored. sse.next keeps nothing
+## between calls and knows the first line by the body being unused, so if a
+## timeout or cancellation arrives with only part of that line received, a
+## retry keeps the mark, so that line's field is not recognized and is lost:
+## a stream holding one event of one `data` line then yields nothing.
+word next(body: http.Body, timeout-ms: Int = 300_000, max-line-bytes: Int = 1_048_576) -> Result<Option<Event>, Error>
+    var first = not http.body-used(body)
+    var pending = _fresh()
+    while true
+        let got = http.body-read-line(body, timeout-ms, max-line-bytes) catch problem
+            if _started(pending)
+                http.body-close(body)
+            return err(problem)
+        match got
+            case Option.None
+                return ok(_dispatch(pending))
+            case Option.Some(raw)
+                var line = raw
+                if first
+                    line = _without-bom(raw)
+                    first = false
+                if line == ""
+                    match _dispatch(pending)
+                        case Option.Some(event)
+                            return ok(Option.Some(event))
+                        case Option.None
+                            pending = _fresh()
+                else
+                    let field = _split(line)
+                    if field.name == "data" and _longer-than(field.value, _max-bytes - 1 - buffer.byte-length(pending.data))
+                        http.body-close(body)
+                        return err(error.new("sse-too-large", "sse.next: event data exceeds 64 MiB"))
+                    pending = _apply(pending, field)
+    ok(Option.None)
+
+## Every event in lines already split at `\n`, as by
+## `text.split(body-text, "\n")`; one trailing `\r` per line is dropped. The
+## same framing as sse.next, the event pending after the last line included.
+## > list.length(parse([": ping", "", "data: a", "data: b", ""]))
+## 1
+## > parse(["event: add", "data: x"])[0].event
+## add
+word parse(lines: List<String>) -> List<Event>
+    var out: List<Event> = []
+    var pending = _fresh()
+    var first = true
+    for raw in lines
+        var line = _chomp(raw)
+        if first
+            line = _without-bom(line)
+            first = false
+        if line == ""
+            match _dispatch(pending)
+                case Option.Some(event)
+                    list.append(out, event)
+                case Option.None
+                    0
+            pending = _fresh()
+        else
+            pending = _apply(pending, _split(line))
+    match _dispatch(pending)
+        case Option.Some(event)
+            list.append(out, event)
+        case Option.None
+            0
+    out
+
+## The wire frame of one event, ending in the blank line that dispatches it:
+## an `event` line unless the name is empty or `message`, an `id` line unless
+## the id is empty, then one `data` line per line of data. Total, so it
+## repairs what cannot be framed: `\r\n` and a lone `\r` in data become
+## `\n`, line breaks are removed from the name and id, and an id holding NUL
+## is left out. For an event with a non-empty name, no `\r` in its data, no
+## line break in name or id, and no NUL in id,
+## `sse.parse(text.split(sse.format(ev), "\n"))` is exactly that event.
+## > text.replace(format(Event(data: "a\nb")), "\n", "|")
+## data: a|data: b||
+## > text.replace(format(Event("add", "x", "7")), "\n", "|")
+## event: add|id: 7|data: x||
+word format(event: Event) -> String
+    var frame = ""
+    let name = _one-line(event.event)
+    if name != "" and name != "message"
+        frame = "event: " + name + "\n"
+    let id = _one-line(event.id)
+    if id != "" and not _has-nul(id)
+        frame = frame + "id: " + id + "\n"
+    # One replace, not a split: data may hold more lines than a List can.
+    frame + "data: " + text.replace(_unix-lines(event.data), "\n", "\ndata: ") + "\n\n"
+
+## Open the event stream for an accepted exchange: a 200 streamed response
+## with `Content-Type: text/event-stream` and `Cache-Control: no-cache`, set
+## over any the caller passed; the caller's other headers are kept and its
+## Headers value is not changed. Close it with a deferred handled
+## `http.finish-response(writer)`.
+word start(exchange: http.ServerExchange, headers: http.Headers = http.headers-new()) -> Result<NetResponseWriter, Error>
+    let typed = http.header-set(headers, "Content-Type", "text/event-stream")
+    let all = http.header-set(typed, "Cache-Control", "no-cache")
+    ok(http.respond-stream(exchange, 200, "", all) try)
+
+## Send one event, flushed at once. Where sse.format repairs, sse.write
+## refuses: a line break in the name or id, or a NUL in the id, fails
+## `sse-event` with nothing written. Data is framed as sse.format does it,
+## and a frame over 64 MiB fails `sse-too-large`, also with nothing written:
+## each data line adds seven bytes, so an event sse.next accepted can be too
+## large to send. Host write errors (disconnect, finished writer, cancellation) pass
+## through unchanged.
+word write(writer: NetResponseWriter, event: Event) -> Result<Unit, Error>
+    if _one-line(event.event) != event.event
+        return err(error.new("sse-event", "sse.write: event name must not contain a line break"))
+    if _one-line(event.id) != event.id or _has-nul(event.id)
+        return err(error.new("sse-event", "sse.write: id must not contain a line break or NUL"))
+    let frame = format(event)
+    if _longer-than(frame, _max-bytes)
+        return err(error.new("sse-too-large", "sse.write: event frame exceeds 64 MiB"))
+    ok(http.write-text(writer, frame) try)
+
+## Send one comment, flushed at once — the keep-alive heartbeat that readers
+## skip. Every line of the text is prefixed with `: `, so it cannot add a
+## field or dispatch an event. A frame over 64 MiB fails `sse-too-large`
+## with nothing written.
+word write-comment(writer: NetResponseWriter, text: String) -> Result<Unit, Error>
+    let body = text.replace(_unix-lines(text), "\n", "\n: ")
+    let frame = ": " + body + "\n\n"
+    if _longer-than(frame, _max-bytes)
+        return err(error.new("sse-too-large", "sse.write-comment: comment frame exceeds 64 MiB"))
+    ok(http.write-text(writer, frame) try)
+
+word _fresh() -> _Pending
+    _Pending(buffer.new(), "", "")
+
+# One non-blank line split into its field. A comment has an empty field
+# name, so it falls through with the unknown fields.
+word _split(line: String) -> (name: String, value: String)
+    let colon = text.index-of(line, ":")
+    var name = line
+    var value = ""
+    if colon >= 0
+        name = text.slice(line, 0, colon)
+        value = text.slice(line, colon + 1, text.length(line))
+        if text.starts-with(value, " ")
+            value = text.slice(value, 1, text.length(value))
+    (name: name, value: value)
+
+# Apply one field to the pending event.
+word _apply(pending: _Pending, field: (name: String, value: String)) -> _Pending
+    if field.name == "data"
+        buffer.add-line(pending.data, field.value)
+        pending
+    elif field.name == "event"
+        _Pending(pending.data, field.value, pending.id)
+    elif field.name == "id" and not _has-nul(field.value)
+        _Pending(pending.data, pending.event, field.value)
+    else
+        pending
+
+# Whether value's UTF-8 form is longer than limit bytes, for a limit up to
+# 64 MiB. bytes.from-utf8 stops the program past 64 MiB, so a long value is
+# measured in pieces that cannot reach it (a code point is at most 4 bytes).
+word _longer-than(value: String, limit: Int) -> Bool
+    let length = text.length(value)
+    if length * 4 <= limit
+        false
+    elif length > limit
+        true
+    else
+        var total = 0
+        var start = 0
+        while start < length
+            let piece = text.slice(value, start, start + _max-bytes / 4)
+            total = total + bytes.length(bytes.from-utf8(piece))
+            start = start + _max-bytes / 4
+        total > limit
+
+# What a blank line or end of file dispatches: an event only when at least
+# one data line was collected (an empty one counts).
+word _dispatch(pending: _Pending) -> Option<Event>
+    if buffer.line-count(pending.data) == 0
+        Option.None
+    else
+        var name = pending.event
+        if name == ""
+            name = "message"
+        Option.Some(Event(name, buffer.to-text-lossy(pending.data), pending.id))
+
+# Whether anything of an event would be lost by dropping the pending state.
+word _started(pending: _Pending) -> Bool
+    buffer.line-count(pending.data) > 0 or pending.event != "" or pending.id != ""
+
+# Drop the byte order mark a stream may open with.
+word _without-bom(line: String) -> String
+    if text.starts-with(line, _char([239, 187, 191]))
+        text.slice(line, 1, text.length(line))
+    else
+        line
+
+# The one-character string with these UTF-8 bytes: the source has no escape
+# for NUL, and the byte order mark would be invisible in it.
+word _char(utf8: List<Int>) -> String
+    let data = bytes.from-list(utf8) catch bytes.empty()
+    bytes.to-utf8-lossy(data)
+
+# One trailing carriage return, as net.read-line strips it.
+word _chomp(line: String) -> String
+    if text.ends-with(line, "\r")
+        text.slice(line, 0, text.length(line) - 1)
+    else
+        line
+
+word _unix-lines(value: String) -> String
+    text.replace(text.replace(value, "\r\n", "\n"), "\r", "\n")
+
+word _one-line(value: String) -> String
+    text.replace(text.replace(value, "\r", ""), "\n", "")
+
+word _has-nul(value: String) -> Bool
+    text.contains(value, _char([0]))
