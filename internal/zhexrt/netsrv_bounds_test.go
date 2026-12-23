@@ -227,3 +227,59 @@ func TestNetBlockedWritesAreCancellable(t *testing.T) {
 		})
 	}
 }
+
+// A client that stops reading fails the write instead of holding the program.
+func TestNetWriteToStalledClientFails(t *testing.T) {
+	saved := netWriteStall
+	netWriteStall = 200 * time.Millisecond
+	defer func() { netWriteStall = saved }()
+	payload := BytesFromBytes(make([]byte, 64<<20))
+	for _, cancel := range []*Cancel{nil, NewCancel()} {
+		l := mustListen(t)
+		dialListener(t, l, plainGet)
+		r := acceptOne(t, l)
+		got := make(chan Result[Unit], 1)
+		go func() { got <- NetRespond(Pos{}, r, I64(200), "OK", nil, payload, cancel) }()
+		select {
+		case res := <-got:
+			if res.Err == nil || res.Err.Code != "net-respond" || res.Err.Details["reason"] != "write-failed" {
+				t.Fatalf("got %+v, want net-respond write-failed", res.Err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("a stalled client held net.respond")
+		}
+	}
+}
+
+// The limit is on a stall, not on the whole response: a slow client that keeps
+// reading gets every byte.
+func TestNetWriteToSlowReaderCompletes(t *testing.T) {
+	saved := netWriteStall
+	netWriteStall = 2 * time.Second
+	defer func() { netWriteStall = saved }()
+	l := mustListen(t)
+	conn := dialListener(t, l, plainGet)
+	r := acceptOne(t, l)
+	const size = 24 << 20
+	got := make(chan Result[Unit], 1)
+	go func() { got <- NetRespond(Pos{}, r, I64(200), "OK", nil, BytesFromBytes(make([]byte, size)), nil) }()
+	started := time.Now()
+	total := 0
+	buf := make([]byte, 1<<20)
+	for {
+		n, err := conn.Read(buf)
+		total += n
+		if err != nil {
+			break
+		}
+		if time.Since(started) < 3*time.Second {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if res := <-got; res.Err != nil {
+		t.Fatalf("respond: %v", res.Err)
+	}
+	if total < size {
+		t.Fatalf("read %d bytes, want at least %d", total, size)
+	}
+}
