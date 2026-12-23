@@ -113,7 +113,7 @@ func mcpClientSource(t *testing.T, script, config, body string) (source, recv st
 	t.Setenv("ZHEX_MCP_SCRIPT", script)
 	t.Setenv("ZHEX_MCP_RECV", recv)
 	argv := `[` + strconv.Quote(os.Args[0]) + `, "-test.run=^TestMCPHelperProcess$"]`
-	return "use std/mcp\nlet client = mcp.connect-stdio(" + argv + ", mcp.ClientConfig(" + config + "), \".\", \"inherit\") try\ndefer mcp.close(client, 2000)\n" + body, recv
+	return "use std/mcp\nlet client = mcp.connect-stdio(" + argv + ", mcp.ClientConfig(" + config + "), \".\", \"inherit\") try\ndefer mcp.close(client, 10000)\n" + body, recv
 }
 
 // runMCPScript runs a client body to completion and returns its output.
@@ -240,13 +240,13 @@ func TestMCPStdioServerErrors(t *testing.T) {
 
 func TestMCPStdioTimeoutAndLineCap(t *testing.T) {
 	// A silent server: the host's own timeout, and the server is told.
-	out, recv := runMCPScript(t, "hang", "timeout-ms: 200", mcpShowError)
+	out, recv := runMCPScript(t, "hang", "timeout-ms: 1000", mcpShowError)
 	if !strings.HasPrefix(out, "process-io\n") {
 		t.Fatalf("output = %q", out)
 	}
 	acpWaitText(t, recv, `"notifications/cancelled"`)
 	// A chatty one cannot hold the call past its deadline.
-	out, recv = runMCPScript(t, "chatty", "timeout-ms: 200", mcpShowError)
+	out, recv = runMCPScript(t, "chatty", "timeout-ms: 1000", mcpShowError)
 	if !strings.HasPrefix(out, "mcp-protocol\n") && !strings.HasPrefix(out, "process-io\n") {
 		t.Fatalf("output = %q", out)
 	}

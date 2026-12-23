@@ -33,7 +33,7 @@ var mcpPortLine = regexp.MustCompile(`port (\d+)\n`)
 // name, value pairs the fixture reads.
 func startMCPHTTP(t *testing.T, env ...string) *mcpHTTPServer {
 	t.Helper()
-	values := map[string]string{"MCP_TOKEN": "", "MCP_STREAM": "", "MCP_ORIGIN": ""}
+	values := map[string]string{"MCP_TOKEN": "", "MCP_STREAM": "", "MCP_ORIGIN": "", "MCP_AUTH_SERVER": ""}
 	for i := 0; i+1 < len(env); i += 2 {
 		values[env[i]] = env[i+1]
 	}

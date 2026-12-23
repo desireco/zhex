@@ -175,7 +175,10 @@ word _options() -> mcp.HttpOptions
     var servers: List<String> = []
     if _env("MCP_TOKEN") != ""
         authorize = Option.Some(_gate(_))
-        servers = ["https://auth.example.com"]
+        var issuer = _env("MCP_AUTH_SERVER")
+        if issuer == ""
+            issuer = "https://auth.example.com"
+        servers = [issuer]
     var origins: List<String> = []
     if _env("MCP_ORIGIN") != ""
         origins = [_env("MCP_ORIGIN")]

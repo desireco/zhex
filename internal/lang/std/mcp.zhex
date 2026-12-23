@@ -209,6 +209,22 @@ type Event = record
     method: String
     params: Json
 
+# What authorization discovery found for a protected server. `resource` is
+# the RFC 8707 resource indicator to send with the authorization and token
+# requests: the server's own URL. `scopes` are the ones the server asked for,
+# else the ones it lists.
+type AuthInfo = record
+    resource: String
+    issuer: String
+    authorization-endpoint: String
+    token-endpoint: String
+    registration-endpoint: String = ""
+    scopes: List<String> = []
+    client-id-metadata: Bool = false
+    iss-parameter: Bool = false
+    resource-metadata: Json = Json.Null
+    server-metadata: Json = Json.Null
+
 # What a tool handler answers. `Failed` is a JSON-RPC error; a tool that ran
 # and failed answers `Done(tool-error(...))`.
 type ToolReply = choice
@@ -1249,6 +1265,250 @@ word _http-next(client: Client, subscription: Subscription, timeout-ms: Int) -> 
 word _end(client: Client, subscription: Subscription) -> Unit
     map.put(client.state, "ended:" + int.to-string(subscription.id), Json.Bool(true))
     _close-streams(subscription)
+
+# ----------------------------------------------------------- authorization ---
+
+## The parameters of the Bearer challenge in one `WWW-Authenticate` value,
+## names lowercased.
+## > parse-challenge("Bearer realm=a, scope=\"x y\"")["scope"]
+## Option.Some("x y")
+word parse-challenge(header: String) -> Map<String, String>
+    var params: Map<String, String> = {}
+    var bearer = false
+    var index = 0
+    let length = text.length(header)
+    while index < length
+        while index < length and text.contains(" ,\t", text.slice(header, index, index + 1))
+            index = index + 1
+        let start = index
+        while index < length and not text.contains(" ,=\t", text.slice(header, index, index + 1))
+            index = index + 1
+        let name = text.lower(text.slice(header, start, index))
+        var next = index
+        while next < length and text.contains(" \t", text.slice(header, next, next + 1))
+            next = next + 1
+        if text.slice(header, next, next + 1) != "="
+            if name != ""
+                bearer = name == "bearer"
+        else
+            index = next + 1
+            while index < length and text.contains(" \t", text.slice(header, index, index + 1))
+                index = index + 1
+            var value = ""
+            if text.slice(header, index, index + 1) == "\""
+                index = index + 1
+                while index < length and text.slice(header, index, index + 1) != "\""
+                    if text.slice(header, index, index + 1) == "\\"
+                        index = index + 1
+                    value = value + text.slice(header, index, index + 1)
+                    index = index + 1
+                index = index + 1
+            else
+                let from = index
+                while index < length and not text.contains(" ,\t", text.slice(header, index, index + 1))
+                    index = index + 1
+                value = text.slice(header, from, index)
+            if bearer
+                map.put(params, name, value)
+    params
+
+## Where a server's protected resource metadata may be: under the endpoint's
+## path first, then at the root. Empty for an unusable URL.
+## > text.join(resource-metadata-urls("https://a.example/team/mcp"), " ")
+## https://a.example/.well-known/oauth-protected-resource/team/mcp https://a.example/.well-known/oauth-protected-resource
+word resource-metadata-urls(server-url: String) -> List<String>
+    var urls: List<String> = []
+    match _url(server-url)
+        case Option.Some(parts)
+            list.append(urls, _origin(parts) + _metadata-path(server-url))
+            let root = _origin(parts) + "/.well-known/oauth-protected-resource"
+            if urls[0] != root
+                list.append(urls, root)
+        case Option.None
+            0
+    urls
+
+## Where an authorization server's metadata may be, in the order the
+## specification gives. Empty for an unusable issuer.
+## > list.length(authorization-metadata-urls("https://a.example"))
+## 2
+word authorization-metadata-urls(issuer: String) -> List<String>
+    var urls: List<String> = []
+    match _url(issuer)
+        case Option.Some(parts)
+            let origin = _origin(parts)
+            var path = parts.path
+            if text.ends-with(path, "/")
+                path = text.slice(path, 0, text.length(path) - 1)
+            list.append(urls, origin + "/.well-known/oauth-authorization-server" + path)
+            list.append(urls, origin + "/.well-known/openid-configuration" + path)
+            if path != ""
+                list.append(urls, origin + path + "/.well-known/openid-configuration")
+        case Option.None
+            0
+    urls
+
+# A URL in the form two names of one resource share.
+word _canonical(url: String) -> String
+    match _url(url)
+        case Option.Some(parts)
+            var path = parts.path
+            if path == "/"
+                path = ""
+            _origin(parts) + path
+        case Option.None
+            url
+
+word _secure-url(url: String) -> Bool
+    match _url(url)
+        case Option.Some(parts)
+            _secure(parts)
+        case Option.None
+            false
+
+word _origin-of(url: String) -> String
+    match _url(url)
+        case Option.Some(parts)
+            _origin(parts)
+        case Option.None
+            ""
+
+word _strings(fields: Map<String, Json>, key: String) -> List<String>
+    var values: List<String> = []
+    for item in _items(fields, key)
+        match item
+            case Json.Text(value)
+                list.append(values, value)
+            case _
+                0
+    values
+
+## Check an RFC 9728 document: its `resource` must be one of `resources`, and
+## it must name an authorization server. Answers the first one's issuer.
+word decode-resource-metadata(document: Json, resources: List<String>) -> Result<String, Error>
+    let fields = _members(document)
+    let resource = _canonical(_string(fields, "resource"))
+    var matches = false
+    for candidate in resources
+        if resource == _canonical(candidate)
+            matches = true
+    if not matches
+        return err(_auth("the resource metadata is for another resource"))
+    let servers = _strings(fields, "authorization_servers")
+    if list.length(servers) == 0
+        return err(_auth("the resource metadata names no authorization server"))
+    if not _secure-url(servers[0])
+        return err(_auth("the authorization server must use https"))
+    ok(servers[0])
+
+## Check authorization server metadata (RFC 8414 or OpenID Connect): the
+## issuer must be exactly the one asked for, the endpoints must use https (or
+## a loopback host), and PKCE with S256 must be listed.
+word decode-server-metadata(document: Json, issuer: String, resource: String) -> Result<AuthInfo, Error>
+    let fields = _members(document)
+    if _string(fields, "issuer") != issuer
+        return err(_auth("the metadata issuer does not match the authorization server"))
+    let authorize = _string(fields, "authorization_endpoint")
+    let token = _string(fields, "token_endpoint")
+    let register = _string(fields, "registration_endpoint")
+    if not _secure-url(authorize) or not _secure-url(token) or (register != "" and not _secure-url(register))
+        return err(_auth("the authorization server needs https endpoints"))
+    if not list.contains(_strings(fields, "code_challenge_methods_supported"), "S256")
+        return err(_auth("the authorization server does not support PKCE with S256"))
+    ok(AuthInfo(resource, issuer, authorize, token, register, [], _flag(fields, "client_id_metadata_document_supported"), _flag(fields, "authorization_response_iss_parameter_supported"), Json.Null, document))
+
+# A document fetched without credentials: Option.None when the URL does not
+# answer 200.
+word _fetch-document(url: String, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<Option<Json>, Error>
+    let left = _read-ms(started, timeout-ms)
+    if left < 0
+        return err(_auth("authorization discovery timed out"))
+    let headers = http.header-set(http.headers-new(), "Accept", "application/json")
+    let response = http.fetch(http.Request(url, "GET", headers, http.Body.Empty), left) try
+    defer http.body-close(response.body)
+    var found: Option<Json> = Option.None
+    if response.status == 200
+        let data = _read-body(response.body, started, timeout-ms, max-bytes) try
+        let document = json.parse(bytes.to-utf8-lossy(data)) catch problem
+            return err(_auth("an authorization metadata document is not JSON"))
+        found = Option.Some(document)
+    ok(found)
+
+## Find how to authorize against a Streamable HTTP server: ask it without a
+## token, read its protected resource metadata (RFC 9728), then its
+## authorization server's metadata. No token is sent anywhere. A metadata URL
+## named by the server must have the server's own origin. Fails `mcp-auth`;
+## host errors pass through. Getting the token is the caller's.
+word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int = 1_048_576) -> Result<AuthInfo, Error>
+    if not _secure-url(server-url)
+        return err(_auth("authorization needs an https or loopback server URL"))
+    let started = instant.now()
+    var headers = http.header-set(http.headers-new(), "Content-Type", "application/json")
+    headers = http.header-set(headers, "Accept", "application/json, text/event-stream")
+    headers = http.header-set(headers, "MCP-Protocol-Version", protocol-version)
+    headers = http.header-set(headers, "Mcp-Method", "server/discover")
+    var params: Map<String, Json> = {}
+    params = map.put(params, "_meta", request-meta("zhex", "0", _empty()))
+    let line = jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(1), "server/discover", Option.Some(Json.Object(params)))) try
+    let probe = http.fetch(http.Request(server-url, "POST", headers, http.Body.Text(line)), _wait-ms(timeout-ms)) try
+    http.body-close(probe.body)
+    var challenge: Map<String, String> = {}
+    if probe.status == 401
+        for value in http.header-values(probe.headers, "www-authenticate")
+            let found = parse-challenge(value)
+            for key in map.keys(found)
+                match found[key]
+                    case Option.Some(param)
+                        map.put(challenge, key, param)
+                    case Option.None
+                        0
+    ok(_discover-from(server-url, challenge, started, timeout-ms, max-bytes) try)
+
+# The resource metadata, from the URL the server named or the well-known
+# ones.
+word _discover-from(server-url: String, challenge: Map<String, String>, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<AuthInfo, Error>
+    var urls = resource-metadata-urls(server-url)
+    let origin = _origin-of(server-url)
+    match challenge["resource_metadata"]
+        case Option.Some(named)
+            if _origin-of(named) != origin
+                return err(_auth("the resource metadata URL is on another origin"))
+            urls = [named]
+        case Option.None
+            0
+    for url in urls
+        let got = _fetch-document(url, started, timeout-ms, max-bytes) try
+        match got
+            case Option.Some(document)
+                var resources = [server-url]
+                # The root document may describe the whole origin.
+                if url == origin + "/.well-known/oauth-protected-resource"
+                    list.append(resources, origin)
+                let issuer = decode-resource-metadata(document, resources) try
+                return ok(_discover-issuer(server-url, issuer, document, challenge, started, timeout-ms, max-bytes) try)
+            case Option.None
+                0
+    err(_auth("the server publishes no protected resource metadata"))
+
+word _discover-issuer(server-url: String, issuer: String, resource-metadata: Json, challenge: Map<String, String>, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<AuthInfo, Error>
+    for url in authorization-metadata-urls(issuer)
+        let got = _fetch-document(url, started, timeout-ms, max-bytes) try
+        match got
+            case Option.Some(document)
+                let info = decode-server-metadata(document, issuer, server-url) try
+                var scopes = _strings(_members(resource-metadata), "scopes_supported")
+                match challenge["scope"]
+                    case Option.Some(asked)
+                        scopes = []
+                        for scope in text.split(asked, " ")
+                            if scope != ""
+                                list.append(scopes, scope)
+                    case Option.None
+                        0
+                return ok(AuthInfo(info.resource, info.issuer, info.authorization-endpoint, info.token-endpoint, info.registration-endpoint, scopes, info.client-id-metadata, info.iss-parameter, resource-metadata, info.server-metadata))
+            case Option.None
+                0
+    err(_auth("the authorization server publishes no metadata"))
 
 # ----------------------------------------------------------- server builders ---
 
