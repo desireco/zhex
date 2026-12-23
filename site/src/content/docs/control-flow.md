@@ -101,7 +101,7 @@ print(int.to-string(n)) # 3
 
 ## Clean up with defer
 
-`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes — omitted word-parameter defaults in a direct deferred word call evaluate there too, not at word exit, while ordinary calls keep lazy defaults — and the call runs last-registered-first — on the normal tail, on an explicit `return`, when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
+`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes — omitted word-parameter defaults in a direct deferred word call evaluate there too, not at word exit, while ordinary calls keep lazy defaults — and the call runs last-registered-first — on the normal tail, on an explicit `return` (`return` exists only in a word whose result is a `Result`), when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
 
 ```zhex
 word work(path: String) -> Result<Int, Error>

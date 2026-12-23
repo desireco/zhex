@@ -1323,7 +1323,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		return typ, nil
 	case "return":
 		if !isResult(c.wordResult) || typ != c.wordResult {
-			return "", errorAt(s.pos, CodeWordResult, "return requires the enclosing word's declared Result type")
+			err := errorAt(s.pos, CodeWordResult, "return requires the enclosing word's declared Result type")
+			if hint := returnHint(typ, c.wordResult); hint != "" {
+				return "", withHint(err, hint)
+			}
+			return "", err
 		}
 		return neverType, nil
 	case "let-pattern":
