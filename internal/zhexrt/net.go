@@ -130,12 +130,13 @@ func SetNetTLSConfigForTest(fn func(*tls.Config)) {
 	netTLSConfigForTest = fn
 }
 
-// netClient is the shared production client: one transport for connection
-// reuse, redirects never followed, and no client-side timeout (the fetch
-// context's timer bounds the whole header wait).
+// netShared is the one production transport, kept for connection reuse.
+// net.fetch calls it directly rather than through http.Client, so a redirect
+// is never followed or even parsed, and it has no timeout of its own (the
+// fetch context's timer bounds the whole header wait).
 var (
-	netClientOnce sync.Once
-	netClientProd *http.Client
+	netSharedOnce sync.Once
+	netShared     *http.Transport
 )
 
 func newNetTransport() *http.Transport {
@@ -144,6 +145,7 @@ func newNetTransport() *http.Transport {
 		Proxy:                  http.ProxyFromEnvironment,
 		DialContext:            dialer.DialContext,
 		ForceAttemptHTTP2:      true,
+		DisableCompression:     true, // headers and body arrive as sent
 		MaxIdleConns:           100,
 		IdleConnTimeout:        90 * time.Second,
 		TLSHandshakeTimeout:    0, // timeout-ms governs the whole header wait
@@ -152,19 +154,15 @@ func newNetTransport() *http.Transport {
 	}
 }
 
-func errUseLastResponse(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-func netClient() *http.Client {
+func netTransport() *http.Transport {
 	if hook := netTLSConfigForTest; hook != nil {
 		transport := newNetTransport()
 		transport.TLSClientConfig = &tls.Config{}
 		hook(transport.TLSClientConfig)
-		return &http.Client{Transport: transport, CheckRedirect: errUseLastResponse}
+		return transport
 	}
-	netClientOnce.Do(func() {
-		netClientProd = &http.Client{Transport: newNetTransport(), CheckRedirect: errUseLastResponse}
-	})
-	return netClientProd
+	netSharedOnce.Do(func() { netShared = newNetTransport() })
+	return netShared
 }
 
 // netFailure builds one net-request failure: operation net.fetch, code
@@ -369,7 +367,7 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 			req.Header.Add(name, value)
 		}
 	}
-	resp, err := netClient().Do(req)
+	resp, err := netTransport().RoundTrip(req)
 	headersArrived()
 	stopWatcher()
 	timer.Stop()
@@ -396,10 +394,15 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 		cancelCtx()
 		return CancelledResult[*NetResponse](pos, "net.fetch")
 	}
+	// HTTP/2 has no reason phrase; Go synthesizes one in resp.Status.
+	statusText := ""
+	if resp.ProtoMajor < 2 {
+		statusText = netStatusText(resp.Status)
+	}
 	stream := &NetStream{body: resp.Body, closedCh: make(chan struct{})}
 	return Ok(&NetResponse{
 		status:     resp.StatusCode,
-		statusText: netStatusText(resp.Status),
+		statusText: statusText,
 		url:        u.String(),
 		headers:    resp.Header,
 		stream:     stream,
