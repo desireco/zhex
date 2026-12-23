@@ -483,3 +483,24 @@ nonsense
 		t.Fatalf("output = %s", out)
 	}
 }
+
+// A line that is not UTF-8 is answered -32700 and skipped, both while serving
+// and while a turn waits for the client's answer to a reverse request.
+func TestACPServerSkipsLinesThatAreNotUTF8(t *testing.T) {
+	fixture := acpAgentFixture("zhex-agent", "0.1.0", `let keep = 0`)
+	fixture = strings.Replace(fixture, "let on-prompt = _on-prompt(_, _)", "let on-prompt = _on-permission-prompt(_, _)", 1) + "\n" + acpPermissionPromptFixture
+	script := "\xff\xfe\n" + `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1}}
+{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}
+{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"sess-1","prompt":[]}}
+` + "\xff\n" + `{"jsonrpc":"2.0","result":{"outcome":{"outcome":"selected","optionId":"allow-once"}},"id":0}
+`
+	out := runACPServer(t, script, fixture)
+	if strings.Count(out, "-32700") != 2 {
+		t.Fatalf("want two parse errors:\n%s", out)
+	}
+	for _, want := range []string{"permission chosen allow-once", `"stopReason":"end_turn"`, "serve-done"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+}
