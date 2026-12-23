@@ -135,6 +135,8 @@ match r
 	}
 	_, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
+	// The client has its response before the program prints the last line.
+	waitForNativeOutput(t, p.out, "already-responded")
 	_ = p.cmd.Process.Kill()
 	<-p.waitDone
 	out := p.out.String()
