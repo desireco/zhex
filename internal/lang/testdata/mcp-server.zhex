@@ -1,0 +1,125 @@
+use std/mcp
+
+# The std/mcp test server (#354): one tool per behaviour under test, a
+# resource, a prompt, task hooks, and change notifications.
+
+word _schema() -> Json
+    json.parse("{\"type\":\"object\"}") catch problem
+        Json.Null
+
+word _text(arguments: Json, key: String) -> String
+    match arguments
+        case Json.Object(fields)
+            match fields[key]
+                case Option.Some(value)
+                    match value
+                        case Json.Text(body)
+                            body
+                        case _
+                            ""
+                case Option.None
+                    ""
+        case _
+            ""
+
+word _echo(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.ToolReply.Done(mcp.tool-text("echo " + _text(arguments, "text")))
+
+word _fail(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.ToolReply.Done(mcp.tool-error("no luck"))
+
+word _refuse(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.ToolReply.Failed(-32603, "the handler's own words")
+
+word _unencodable(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    let block = mcp.text-content("secret detail")
+    mcp.ToolReply.Done(mcp.ToolResult([block], false, Option.Some(Json.Number("secret detail"))))
+
+word _report(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.progress(context, 1, Option.Some(2), "half")
+    mcp.progress(context, 2, Option.Some(2), "done")
+    mcp.ToolReply.Done(mcp.tool-text("reported"))
+
+word _name-input(state: String) -> mcp.InputRequired
+    var requests: Map<String, Json> = {}
+    requests = map.put(requests, "who", mcp.elicit-form("Your name?", _schema()))
+    mcp.InputRequired(requests, Option.Some(state))
+
+word _greet(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    match context.input-responses["who"]
+        case Option.Some(response)
+            let state = _state(context)
+            mcp.ToolReply.Done(mcp.tool-text("hello " + _content-name(response) + " " + state))
+        case Option.None
+            mcp.ToolReply.NeedsInput(_name-input("s1"))
+
+word _state(context: mcp.Context) -> String
+    match context.request-state
+        case Option.Some(state)
+            state
+        case Option.None
+            "no-state"
+
+word _content-name(response: Json) -> String
+    match response
+        case Json.Object(fields)
+            match fields["content"]
+                case Option.Some(content)
+                    _text(content, "name")
+                case Option.None
+                    ""
+        case _
+            ""
+
+word _start(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.ToolReply.Started(mcp.Task("task-1", "working", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
+
+word _touch(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    mcp.notify-tools-changed(context)
+    mcp.notify-resource-updated(context, "memo://a")
+    mcp.notify-resource-updated(context, "memo://other")
+    mcp.notify-task(context, mcp.Task("task-1", "working"))
+    mcp.ToolReply.Done(mcp.tool-text("touched"))
+
+word _read(context: mcp.Context, uri: String) -> mcp.ResourceReply
+    let contents = mcp.text-resource(uri, "remember", "text/plain")
+    mcp.ResourceReply.Done([contents])
+
+word _prompt(context: mcp.Context, arguments: Json) -> mcp.PromptReply
+    let message = mcp.prompt-message("user", "Review " + _text(arguments, "code"))
+    mcp.PromptReply.Done("review", [message])
+
+word _task-get(context: mcp.Context, id: String) -> Option<mcp.Task>
+    if id == "task-1"
+        let done = json.parse("{\"content\":[],\"isError\":false}") catch problem
+            Json.Null
+        Option.Some(mcp.Task("task-1", "completed", "c", "u", "", Option.None, Option.None, Option.Some(done)))
+    else
+        Option.None
+
+word _task-update(context: mcp.Context, id: String, responses: Map<String, Json>) -> Bool
+    id == "task-1"
+
+word _task-cancel(context: mcp.Context, id: String) -> Bool
+    id == "task-1"
+
+word _tool(name: String) -> mcp.Tool
+    mcp.Tool(name, _schema())
+
+word _build() -> mcp.Server
+    var server = mcp.server("zhex-test-server", "0.1.0", "test instructions")
+    server = mcp.add-tool(server, _tool("echo"), _echo(_, _))
+    server = mcp.add-tool(server, _tool("fail"), _fail(_, _))
+    server = mcp.add-tool(server, _tool("refuse"), _refuse(_, _))
+    server = mcp.add-tool(server, _tool("unencodable"), _unencodable(_, _))
+    server = mcp.add-tool(server, _tool("report"), _report(_, _))
+    server = mcp.add-tool(server, _tool("greet"), _greet(_, _))
+    server = mcp.add-tool(server, _tool("start"), _start(_, _))
+    server = mcp.add-tool(server, _tool("touch"), _touch(_, _))
+    server = mcp.add-resource(server, mcp.Resource("memo://a", "memo", "A memo", "text/plain"), _read(_, _))
+    let argument = mcp.prompt-argument("code", "The code", true)
+    server = mcp.add-prompt(server, mcp.Prompt("review", "Review code", [argument]), _prompt(_, _))
+    server = mcp.with-tasks(server, mcp.TaskHooks(_task-get(_, _), _task-update(_, _, _), _task-cancel(_, _)))
+    mcp.with-notifications(server)
+
+mcp.serve-stdio(_build()) try

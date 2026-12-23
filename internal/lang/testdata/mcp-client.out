@@ -1,0 +1,37 @@
+server zhex-test-server test instructions
+tool echo
+tool fail
+tool refuse
+tool unencodable
+tool report
+tool greet
+tool start
+tool touch
+[{"type":"text","text":"echo hi"}]
+false
+[{"type":"text","text":"no luck"}]
+true
+mcp-rpc server error -32603: the handler's own words
+-32603
+progress {"progressToken":6,"progress":1,"total":2,"message":"half"}
+progress {"progressToken":6,"progress":2,"total":2,"message":"done"}
+[{"type":"text","text":"reported"}]
+false
+asked who Your name?
+[{"type":"text","text":"hello Ann s1"}]
+false
+task task-1
+completed
+resource memo://a text/plain
+0
+[{"uri":"memo://a","mimeType":"text/plain","text":"remember"}]
+prompt review
+review [{"role":"user","content":{"type":"text","text":"Review x = 1"}}]
+listening {"toolsListChanged":true,"resourceSubscriptions":["memo://a"],"taskIds":["task-1"]}
+[{"type":"text","text":"touched"}]
+false
+event notifications/tools/list_changed
+event notifications/resources/updated
+event notifications/tasks
+ended
+done

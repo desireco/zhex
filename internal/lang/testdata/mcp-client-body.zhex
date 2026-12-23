@@ -1,0 +1,104 @@
+let info = mcp.discover(client) try
+print("server " + info.name + " " + info.instructions)
+
+for tool in mcp.list-tools(client) try
+    print("tool " + tool.name)
+
+word _show(result: mcp.CallResult)
+    match result
+        case mcp.CallResult.Done(done)
+            print(json.encode(Json.List(done.content)) try)
+            print(done.is-error)
+        case mcp.CallResult.NeedsInput(input)
+            print("needs input")
+        case mcp.CallResult.Started(task)
+            print("task " + task.id)
+
+word _text-args(value: String) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "text", Json.Text(value))
+    Json.Object(fields)
+
+word _no-args() -> Json
+    var fields: Map<String, Json> = {}
+    Json.Object(fields)
+
+_show(mcp.call-tool(client, "echo", _text-args("hi")) try) try
+_show(mcp.call-tool(client, "fail", _no-args()) try) try
+
+let refused = mcp.call-tool(client, "refuse", _no-args()) catch problem
+    print(error.code(problem) + " " + error.message(problem))
+    match mcp.rpc-code(problem)
+        case Option.Some(code)
+            print(code)
+        case Option.None
+            print("no code")
+    mcp.CallResult.Done(mcp.tool-text(""))
+
+word _on-progress(params: Json) -> Unit
+    let line = json.encode(params) catch problem
+        "?"
+    print("progress " + line)
+
+_show(mcp.call-tool(client, "report", _no-args(), Option.None, Option.Some(_on-progress(_))) try) try
+
+word _greet(client: mcp.Client)
+    let first = mcp.call-tool(client, "greet", _no-args()) try
+    match first
+        case mcp.CallResult.NeedsInput(input)
+            var responses: Map<String, Json> = {}
+            for key, request in input.requests
+                let asked = mcp.elicitation(request) try
+                print("asked " + key + " " + asked.message)
+                var content: Map<String, Json> = {}
+                content = map.put(content, "name", Json.Text("Ann"))
+                responses = map.put(responses, key, mcp.accept(Json.Object(content)))
+            _show(mcp.call-tool(client, "greet", _no-args(), Option.Some(mcp.answer(input, responses))) try) try
+        case _
+            print("unexpected")
+
+_greet(client) try
+_show(mcp.call-tool(client, "start", _no-args()) try) try
+let task = mcp.task-get(client, "task-1") try
+print(task.status)
+var none: Map<String, Json> = {}
+mcp.task-update(client, "task-1", none) try
+mcp.task-cancel(client, "task-1") try
+
+for resource in mcp.list-resources(client) try
+    print("resource " + resource.uri + " " + resource.mime-type)
+print(int.to-string(list.length(mcp.list-resource-templates(client) try)))
+match mcp.read-resource(client, "memo://a") try
+    case mcp.ResourceResult.Done(contents)
+        print(json.encode(Json.List(contents)) try)
+    case mcp.ResourceResult.NeedsInput(input)
+        print("needs input")
+for prompt in mcp.list-prompts(client) try
+    print("prompt " + prompt.name)
+var code: Map<String, Json> = {}
+code = map.put(code, "code", Json.Text("x = 1"))
+match mcp.get-prompt(client, "review", Json.Object(code)) try
+    case mcp.PromptResult.Done(description, messages)
+        print(description + " " + json.encode(Json.List(messages)) try)
+    case mcp.PromptResult.NeedsInput(input)
+        print("needs input")
+
+let subscription = mcp.listen(client, mcp.Filter(tools: true, resource-uris: ["memo://a"], task-ids: ["task-1"])) try
+print("listening " + json.encode(subscription.accepted) try)
+# The notifications arrive before the call's response and are queued.
+_show(mcp.call-tool(client, "touch", _no-args()) try) try
+
+word _next(client: mcp.Client, subscription: mcp.Subscription)
+    match mcp.next-event(client, subscription, 5000) try
+        case Option.Some(event)
+            print("event " + event.method)
+        case Option.None
+            print("ended")
+
+_next(client, subscription) try
+_next(client, subscription) try
+_next(client, subscription) try
+mcp.unlisten(client, subscription)
+mcp.unlisten(client, subscription)
+_next(client, subscription) try
+print("done")
