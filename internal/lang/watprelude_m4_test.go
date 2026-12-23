@@ -95,13 +95,14 @@ func TestWatPreludeM4(t *testing.T) {
 	if err := os.WriteFile(mjsPath, []byte(watPreludeM4Runner), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, mjsPath, wasmPath).CombinedOutput()
+	out, err := exec.Command(node, "--expose-gc", mjsPath, wasmPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node runner failed: %v\n%s", err, out)
 	}
 	var report struct {
-		Total  int              `json:"total"`
-		Failed []map[string]any `json:"failed"`
+		Total  int                  `json:"total"`
+		Growth map[string][]float64 `json:"growth"`
+		Failed []map[string]any     `json:"failed"`
 	}
 	if err := json.Unmarshal(out, &report); err != nil {
 		t.Fatalf("runner output is not the JSON report: %v\n%s", err, out)
@@ -109,6 +110,7 @@ func TestWatPreludeM4(t *testing.T) {
 	if report.Total < 50 {
 		t.Errorf("runner executed only %d cases; the suite shrank", report.Total)
 	}
+	t.Logf("XML growth (ms): %v", report.Growth)
 	for _, f := range report.Failed {
 		t.Errorf("case %v failed: %v", f["name"], f["error"])
 	}
@@ -242,6 +244,15 @@ const watPreludeM4TestExports = `
     (i32.const 0)))
 (func (export "t_parse_tag") (param $len i32) (result i32)
   (struct.get $zhex_result $tag (call $zxml_parse (call $t_in (i32.const 0) (local.get $len)))))
+(func $t_parse_root (param $len i32) (result (ref $zxml_elem))
+  (ref.cast (ref $zxml_elem)
+    (struct.get $zhex_result $payload (call $zxml_parse (call $t_in (i32.const 0) (local.get $len))))))
+(func (export "t_parse_text") (param $len i32) (result i32)
+  (call $zhex_stage_utf8_at (call $zxml_text (call $t_parse_root (local.get $len))) (i32.const 0)))
+(func (export "t_parse_children") (param $len i32) (result i32)
+  (array.len (ref.as_non_null (struct.get $zxml_elem $children (call $t_parse_root (local.get $len))))))
+(func (export "t_parse_attrs") (param $len i32) (result i32)
+  (array.len (ref.as_non_null (struct.get $zxml_elem $attrs (call $t_parse_root (local.get $len))))))
 (func (export "t_parse_msg") (param $len i32) (result i32)
   (call $zhex_stage_utf8_at
     (ref.as_non_null
@@ -330,7 +341,7 @@ function fresh() {
 const cases = [];
 const t = (name, fn) => cases.push({ name, fn });
 const eq = (got, want, what) => { if (got !== want) throw new Error(what + ': got ' + JSON.stringify(got) + ', want ' + JSON.stringify(JSON.stringify(want))); };
-const put = (s) => { const b = enc.encode(s); new Uint8Array(exports.memory.buffer).set(b, 0); return b.length; };
+const put = (s) => { const b = enc.encode(s); if (b.length > exports.memory.buffer.byteLength) exports.memory.grow(Math.ceil((b.length - exports.memory.buffer.byteLength) / 65536)); new Uint8Array(exports.memory.buffer).set(b, 0); return b.length; };
 const outStr = (len) => new TextDecoder().decode(new Uint8Array(exports.memory.buffer, 0, len));
 const msg = (op, s, ...rest) => { put(s); return outStr(exports[op](enc.encode(s).length, ...rest)); };
 
@@ -446,6 +457,64 @@ t('xml depth 255 parses, 257 fails with the pinned path', () => {
   eq(outStr(exports.t_parse_msg(enc.encode(deep).length)), 'XML nesting limit exceeded at "' + '/a'.repeat(256) + '"', 'path is the 256 open ancestors');
 });
 
+// ---- XML parser growth (#283) ---------------------------------------
+// The growth sample uses a warmed module and medians to reduce timer noise.
+// A generous absolute bound at larger sizes catches a quadratic regression
+// even on a machine where timing ratios fluctuate due to GC or scheduling.
+const growth = {};
+for (const [name, make] of [
+  ['text', n => '<d>' + 'x'.repeat(n) + '</d>'],
+  ['attribute', n => '<d a="' + 'x'.repeat(n) + '"/>'],
+  ['chunks', n => '<d>' + 'x<!--c-->'.repeat(n) + '</d>'],
+  ['children', n => '<d>' + '<c/>'.repeat(n) + '</d>'],
+  ['document', n => '<d>' + '<c a="v">text<![CDATA[x]]><b/></c>'.repeat(n) + '</d>'],
+]) {
+  t('xml linear ' + name, () => {
+    const times = [];
+    // The nested document allocates several objects per row; keep this
+    // timing sample below the nursery collection threshold.
+    const sizes = name === "document" ? [4000, 8000, 16000] : [8000, 16000, 32000];
+    for (const n of sizes) {
+      const raw = make(n);
+      fresh();
+      let len = put(raw);
+      for (let i = 0; i < 3; i++) eq(exports.t_parse_tag(len), 0, 'warmup tag');
+      const samples = [];
+      for (let i = 0; i < 7; i++) {
+        fresh();
+        len = put(raw);
+        global.gc();
+        const start = performance.now();
+        eq(exports.t_parse_tag(len), 0, 'tag');
+        samples.push(performance.now() - start);
+      }
+      times.push(samples.sort((a, b) => a - b)[3]);
+    }
+    growth[name] = times;
+    // Allow a small absolute noise floor for the sub-millisecond samples.
+    for (let i = 1; i < times.length; i++) {
+      if (times[i] > times[i - 1] * 2.5 + 2)
+        throw new Error(name + ' growth: ' + times.map(x => x.toFixed(2)).join(', '));
+    }
+    fresh();
+    const len = put(make(128000));
+    const start = performance.now();
+    eq(exports.t_parse_tag(len), 0, 'large tag');
+    const ms = performance.now() - start;
+    if (ms > 10000) throw new Error(name + ' took ' + ms.toFixed(0) + ' ms');
+  });
+}
+t('xml builders finalize exact text, attrs and children', () => {
+  fresh();
+  const raw = '<d>' + 'a&amp;é<!--comment--><![CDATA[🌱]]>b\r\n<c>x</c>'.repeat(1000) + '</d>';
+  eq(msg('t_parse_text', raw), 'a&é🌱b\n'.repeat(1000), 'text chunks');
+  eq(exports.t_parse_children(put(raw)), 1000, 'children');
+  const attr = '<d ' + Array.from({length: 1000}, (_, i) => 'a' + i + '="v"').join(' ') + '/>';
+  eq(exports.t_parse_attrs(put(attr)), 1000, 'attrs');
+  const value = 'é&amp;🌱'.repeat(1000);
+  eq(msg('t_xml_name', '<server name="' + value + '"/>'), 'é&🌱'.repeat(1000), 'attribute value');
+});
+
 // ---- checked List reads (DESIGN-M4 4) -------------------------------
 t('checked read in bounds and out, family 5', () => {
   fresh();
@@ -474,6 +543,6 @@ for (const c of cases) {
   total++;
   try { c.fn(); } catch (e) { failed.push({ name: c.name, error: String(e && e.message || e) }); }
 }
-console.log(JSON.stringify({ total, failed }));
+console.log(JSON.stringify({ total, failed, growth }));
 if (failed.length) process.exit(1);
 `
