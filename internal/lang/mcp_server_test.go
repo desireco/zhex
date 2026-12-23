@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -271,4 +272,14 @@ func TestMCPServerSubscriptions(t *testing.T) {
 func TestMCPServerTaskSubscriptionNeedsTheExtension(t *testing.T) {
 	replies := serveMCP(t, mcpLine("1", "subscriptions/listen", `"notifications":{"taskIds":["task-1"]}`, mcpBareMeta))
 	wantAt(t, replies[0], float64(-32021), "error", "code")
+}
+
+func TestMCPServerBoundsSubscriptions(t *testing.T) {
+	var lines []string
+	for id := range 65 {
+		lines = append(lines, mcpLine(strconv.Itoa(id), "subscriptions/listen", `"notifications":{}`, mcpBareMeta))
+	}
+	replies := serveMCP(t, lines...)
+	wantAt(t, replies[63], "notifications/subscriptions/acknowledged", "method")
+	wantAt(t, replies[64], "Too many subscriptions", "error", "message")
 }

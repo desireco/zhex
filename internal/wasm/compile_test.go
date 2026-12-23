@@ -646,6 +646,7 @@ func TestDifferential(t *testing.T) {
 		"defer", "defer-top-try", "defer-fn", "defer-lazy",
 		"std-module",
 		"acp-helpers",
+		"mcp-helpers",
 		"console-write",
 	} {
 		t.Run(name, func(t *testing.T) {
