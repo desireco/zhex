@@ -206,4 +206,4 @@ Messages are built only from safe fields — the host, port, status, and timeout
 
 ## Later stories
 
-The pure-Zhex `std/http` client and server wrappers shipped in #343 (see the [HTTP reference](http.html)) and build on this seam, and the host client `net.fetch` shipped in #331. `std/sse` (#344) and `std/oauth` (#339) are still to come.
+The pure-Zhex `std/http` client and server wrappers shipped in #343 (see the [HTTP reference](http.html)) and build on this seam, and the host client `net.fetch` shipped in #331. `std/sse` (#344) shipped as the [Server-Sent Events module](sse.html); `std/oauth` (#339) is still to come.
