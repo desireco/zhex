@@ -940,10 +940,16 @@ word serve(agent: Agent) -> Result<Unit, Error>
     var stop = false
     var problem: Option<Error> = Option.None
     while (not failed) and (not stop)
+        # A line that is not UTF-8 is answered and skipped, like bad JSON.
+        var skip = false
         if not stop
             let line = read-line("") catch trouble
                 if error.code(trouble) == "cancelled"
                     stop = true
+                    ""
+                elif error.code(trouble) == "console-utf8"
+                    skip = true
+                    _serve-bad-line("", trouble)
                     ""
                 else
                     if error.detail(trouble, "reason") == "end-of-file"
@@ -953,7 +959,7 @@ word serve(agent: Agent) -> Result<Unit, Error>
                         failed = true
                         problem = Option.Some(trouble)
                         ""
-            if (not failed) and (not stop)
+            if (not failed) and (not stop) and (not skip)
                 let outcome = _serve-line(agent, conn, line) catch serve-problem
                     failed = true
                     problem = Option.Some(serve-problem)
@@ -1429,8 +1435,13 @@ word _await-result(turn: Turn, expected: Int) -> Result<Json, Error>
     var problem: Option<Error> = Option.None
     var found: Option<Json> = Option.None
     while not done
+        var skip = false
         let line = read-line("") catch trouble
-            if error.detail(trouble, "reason") == "end-of-file"
+            if error.code(trouble) == "console-utf8"
+                skip = true
+                _serve-bad-line("", trouble)
+                ""
+            elif error.detail(trouble, "reason") == "end-of-file"
                 problem = Option.Some(error.new("acp-agent-exit", "the client closed its end of the connection while a reverse request was pending"))
                 done = true
                 ""
@@ -1438,7 +1449,7 @@ word _await-result(turn: Turn, expected: Int) -> Result<Json, Error>
                 problem = Option.Some(trouble)
                 done = true
                 ""
-        if not done
+        if (not done) and (not skip)
             let message = jsonrpc.parse(line) catch parse-problem
                 _serve-bad-line(line, parse-problem)
                 jsonrpc.Message.Notification(jsonrpc.Notification("#bad-line"))

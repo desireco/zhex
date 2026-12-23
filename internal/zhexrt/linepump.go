@@ -49,6 +49,7 @@ type LinePump struct {
 	mu        sync.Mutex
 	queue     []*pumpRequest
 	buf       []byte
+	scanned   int // prefix of buf known to hold no LF; reset when its front moves
 	readErr   error
 	wake      chan struct{}
 	startOnce sync.Once
@@ -170,6 +171,7 @@ func (p *LinePump) abandon(req *pumpRequest) {
 
 // requeueLocked prepends a delivered result's bytes to the stream buffer.
 func (p *LinePump) requeueLocked(isByte bool, res pumpResult) {
+	p.scanned = 0
 	if isByte {
 		if res.ok {
 			p.buf = append([]byte{res.b}, p.buf...)
@@ -285,6 +287,7 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 		if len(p.buf) > 0 {
 			b := p.buf[0]
 			p.buf = p.buf[1:]
+			p.scanned = 0
 			return pumpResult{b: b, ok: true}, true
 		}
 		if p.readErr != nil {
@@ -295,14 +298,18 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 		}
 		return pumpResult{}, false
 	}
-	if idx := bytes.IndexByte(p.buf, '\n'); idx >= 0 {
-		line := string(p.buf[:idx+1])
-		p.buf = p.buf[idx+1:]
+	if i := bytes.IndexByte(p.buf[p.scanned:], '\n'); i >= 0 {
+		end := p.scanned + i + 1
+		line := string(p.buf[:end])
+		p.buf = p.buf[end:]
+		p.scanned = 0
 		return pumpResult{line: line}, true
 	}
+	p.scanned = len(p.buf)
 	if p.readErr != nil {
 		line := string(p.buf)
 		p.buf = nil
+		p.scanned = 0
 		return pumpResult{line: line, err: p.readErr}, true
 	}
 	return pumpResult{}, false
@@ -310,7 +317,7 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 
 // readMore reads one chunk from the shared reader into the stream buffer.
 func (p *LinePump) readMore() {
-	chunk := make([]byte, 512)
+	chunk := make([]byte, 4096)
 	n, err := p.reader.Read(chunk)
 	p.mu.Lock()
 	if n > 0 {
