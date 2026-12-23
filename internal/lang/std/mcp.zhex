@@ -1270,8 +1270,8 @@ word _end(client: Client, subscription: Subscription) -> Unit
 
 ## The parameters of the Bearer challenge in one `WWW-Authenticate` value,
 ## names lowercased.
-## > parse-challenge("Bearer realm=a, scope=\"x y\"")["scope"]
-## Option.Some("x y")
+## > text.join(map.keys(parse-challenge("Bearer realm=a, scope=\"x y\"")), " ")
+## realm scope
 word parse-challenge(header: String) -> Map<String, String>
     var params: Map<String, String> = {}
     var bearer = false
