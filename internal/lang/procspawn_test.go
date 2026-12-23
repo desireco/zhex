@@ -149,15 +149,16 @@ proc.kill(child)
 
 func TestProcReadLineIdleResetTrickle(t *testing.T) {
 	source := procProgram(t, `let child = `+procSpawnExpr("trickle-stream", ".", "inherit")+`
-print(option-text(proc.read-line(child, 300) try, "<eof>"))
+print(option-text(proc.read-line(child, 30000) try, "<eof>"))
+print(option-text(proc.read-line(child, 800) try, "<eof>"))
 proc.kill(child)
 `)
 	out, err := runFile(t, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != "ttttttdone\n" {
-		t.Fatalf("output = %q, want ttttttdone", out)
+	if want := "ready\nttttttttttttdone\n"; out != want {
+		t.Fatalf("output = %q, want %q", out, want)
 	}
 }
 
@@ -584,7 +585,12 @@ print(result)
 	cancel := zhexrt.NewCancel()
 	outBuf, done := startCancellableRun(t, source, strings.NewReader(""), cancel, RunOptions{})
 	go func() {
-		time.Sleep(300 * time.Millisecond)
+		// Signal only once the grandchild exists, so the kill has a group.
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if info, err := os.Stat(pidfile); err == nil && info.Size() > 0 {
+				break
+			}
+		}
 		cancel.Signal()
 	}()
 	err := <-done

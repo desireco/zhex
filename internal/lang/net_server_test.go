@@ -315,8 +315,11 @@ func TestNetWriteChunkPeerDisconnectCaught(t *testing.T) {
 	var out netOutBuffer
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- Run("t.zhex", `word push(w: NetResponseWriter) -> Result<Unit, Error>
-    ok(net.write-chunk(w, bytes.from-utf8("xxxxxxxxxxxxxxxxxxxx")) try)
+		// 1000 chunks of 64 KiB overrun every socket buffer, so a write must
+		// meet the closed connection.
+		errCh <- Run("t.zhex", `let chunk = bytes.from-utf8(text.repeat("x", 65536))
+word push(w: NetResponseWriter, data: Bytes) -> Result<Unit, Error>
+    ok(net.write-chunk(w, data) try)
 
 let l = net.listen("127.0.0.1", 0) try
 print("PORT " + net.port(l))
@@ -328,7 +331,7 @@ match r
         let w = net.respond-stream(req, 200, "OK", {}) try
         var i = 0
         while i < 1000
-            push(w) catch e
+            push(w, chunk) catch e
                 print(error.code(e))
                 print(error.detail(e, "reason"))
                 print("stopped")
