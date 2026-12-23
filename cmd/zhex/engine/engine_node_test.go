@@ -1199,6 +1199,28 @@ func TestEngineStdModule(t *testing.T) {
 	}
 }
 
+// TestEngineSSE pins std/sse in the browser engine (#344): the pure codec
+// works with no sibling sse.zhex beside the probe, and a stream cannot be
+// opened there.
+func TestEngineSSE(t *testing.T) {
+	engineModule(t)
+	source := "use std/http\nuse std/sse\n" + `let frame = sse.format(sse.Event("add", "a\nb", "7"))
+for ev in sse.parse(text.split(frame, "\n"))
+    print(ev.event + "|" + text.replace(ev.data, "\n", "+") + "|" + ev.id)
+let refused = http.fetch(http.Request("http://127.0.0.1:1/x")) catch problem
+    print("fenced:" + error.code(problem))
+    http.Response(0)
+let none = sse.next(http.body-from-text("data: x")) catch problem
+    print(error.code(problem))
+    Option.None
+`
+	result := runProbe(t, source, "")
+	want := "add|a+b|7\nfenced:not-available-in-build\nhttp-body\n"
+	if result.Output != want || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d, want %q exit 0", result.Output, result.Diagnostics, result.Exit, want)
+	}
+}
+
 // TestEngineConsoleWritesAndTerminalFence pins the terminal story in the
 // browser engine (#338): console.write and console.err-write reach the
 // engine's output and diagnostics buffers with no newline, while every

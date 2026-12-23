@@ -467,7 +467,7 @@ func TestInspectStdModuleHoverDefinitionCompletions(t *testing.T) {
 	for _, item := range stdItems {
 		stdDetails[item.Label] = item.Detail
 	}
-	for _, name := range []string{"std/acp", "std/http", "std/jsonrpc", "std/math", "std/process"} {
+	for _, name := range []string{"std/acp", "std/http", "std/jsonrpc", "std/math", "std/process", "std/sse"} {
 		if stdDetails[name] != "standard module" {
 			t.Errorf("std/ completions = %+v, want %s present with Detail standard module", stdItems, name)
 		}
