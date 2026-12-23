@@ -1,0 +1,76 @@
+# A provider built on std/oauth, kept outside the module: a ChatGPT-shaped
+# sign-in where a placeholder client id is exchanged for an issued one, with
+# the tokens in a private, locked auth.json. The module stores nothing, so
+# the file format and its locking belong to the application.
+#
+# Arguments: <auth base URL> <store folder> <login|refresh>
+
+use std/oauth
+
+const host-id = "urn:uuid:00000000-0000-4000-8000-000000000000"
+
+word provider(base: String, client-id: String) -> oauth.Provider
+    oauth.Provider(authorize-url: base + "/authorize", token-url: base + "/token", client-id: client-id, scope: "openid offline_access", extra-authorize-params: {"ext_agent_host_id": host-id, "agent_name_hint": "zhex"})
+
+word sign-in(base: String, store: String) -> Unit
+    let attempt = oauth.begin(provider(base, "dynamic_agent_client")) try
+    defer oauth.close(attempt)
+    let opened = oauth.open(attempt) catch problem
+        console.err("open this URL: " + attempt.url)
+    let callback = oauth.wait-callback(attempt) try
+    # The provider issues the real client id on the redirect.
+    var issued = "dynamic_agent_client"
+    match callback.params["client_id"]
+        case Option.Some(value)
+            issued = value
+        case Option.None
+            issued = "dynamic_agent_client"
+    let tokens = oauth.exchange-code(provider(base, issued), callback.code, attempt.redirect-uri, attempt.verifier) try
+    let lock = file.lock(file.join(store, "auth.lock"), false, true) try
+    defer file.unlock(lock)
+    save(store, issued, tokens.refresh-token) try
+    print("signed in")
+
+# Refresh under the lock: read, rotate, and write as one step, so two
+# processes never spend the same refresh token.
+word renew(base: String, store: String) -> Unit
+    let lock = file.lock(file.join(store, "auth.lock"), false, true) try
+    defer file.unlock(lock)
+    let saved = file.read(file.join(store, "auth.json")) try
+    let document = json.parse(saved) try
+    let client-id = field(document, "client_id") try
+    let tokens = oauth.refresh(provider(base, client-id), field(document, "refresh_token") try) try
+    save(store, client-id, tokens.refresh-token) try
+    print("refreshed")
+
+# Write a private temporary file, then move it over auth.json.
+word save(store: String, client-id: String, refresh-token: String) -> Unit
+    let text = json.encode(Json.Object({"client_id": Json.Text(client-id), "refresh_token": Json.Text(refresh-token)})) try
+    let temporary = file.join(store, "auth.json.tmp")
+    file.write-private(text, temporary) try
+    file.move(temporary, file.join(store, "auth.json"), true) try
+
+word field(document: Json, name: String) -> Result<String, Error>
+    match document
+        case Json.Object(fields)
+            match fields[name]
+                case Option.Some(value)
+                    match value
+                        case Json.Text(content)
+                            return ok(content)
+                        case _
+                            return err(error.new("auth-store", "auth.json field is not text: " + name))
+                case Option.None
+                    return err(error.new("auth-store", "auth.json lacks " + name))
+        case _
+            return err(error.new("auth-store", "auth.json is not an object"))
+
+word main()
+    let base = console.arg(0) try
+    let store = console.arg(1) try
+    let command = console.arg(2) try
+    file.make-folder-private(store, true) try
+    if command == "refresh"
+        renew(base, store) try
+    else
+        sign-in(base, store) try

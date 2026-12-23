@@ -197,7 +197,7 @@ func TestUseStdMissingDidYouMean(t *testing.T) {
 	if !strings.HasPrefix(far, `main.zhex:1:1: standard module "std/zzz" is not a shipped standard module`) {
 		t.Fatalf("far first line changed: %q", far)
 	}
-	if !strings.Contains(far, "hint: shipped standard modules: std/acp, std/http, std/jsonrpc, std/math, std/process") {
+	if !strings.Contains(far, "hint: shipped standard modules: std/acp, std/http, std/jsonrpc, std/math, std/oauth") {
 		t.Fatalf("missing shipped list hint: %q", far)
 	}
 
@@ -472,8 +472,8 @@ func TestSessionUseStd(t *testing.T) {
 
 func TestStdModuleInventory(t *testing.T) {
 	names := StdModuleNames()
-	if !slices.Equal(names, []string{"acp", "http", "jsonrpc", "math", "process", "sse"}) {
-		t.Fatalf("StdModuleNames() = %q, want [acp http jsonrpc math process sse]", names)
+	if !slices.Equal(names, []string{"acp", "http", "jsonrpc", "math", "oauth", "process", "sse"}) {
+		t.Fatalf("StdModuleNames() = %q, want [acp http jsonrpc math oauth process sse]", names)
 	}
 	for _, name := range names {
 		ms, ok := StdModule(name)

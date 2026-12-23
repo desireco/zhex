@@ -1440,6 +1440,22 @@ print("done")
 	}
 }
 
+// TestOAuthWasmFence pins std/oauth's compiled-wasm ruling (#339): the
+// module stands on std/http, whose resource types the compiled subset does
+// not carry, so a program reaching the module fences; it typechecks first.
+func TestOAuthWasmFence(t *testing.T) {
+	source := "use std/oauth\nprint(oauth.code-challenge(\"v\"))\nlet p = oauth.jwt-payload(\"a.b.c\") catch problem\n    Json.Null\n"
+	login := "use std/oauth\nlet t = oauth.refresh(oauth.Provider(\"https://a.example\", \"https://a.example\", \"c\"), \"r\") catch problem\n    oauth.OAuthTokens(\"\")\nprint(t.access-token)\n"
+	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
+		for _, program := range []string{source, login} {
+			err := Compile("oauth-fenced.zhex", program, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+			if err == nil || !strings.Contains(err.Error(), "is not available in this build") {
+				t.Fatalf("std/oauth must fence: %v", err)
+			}
+		}
+	}
+}
+
 // Runtime diagnostics in the artifact print the pinned §6a strings without
 // positions; stdout produced before the failure still matches the
 // interpreter byte for byte. The milestone-2 rows add the staged-message
