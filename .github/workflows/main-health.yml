@@ -55,7 +55,7 @@ jobs:
                 pending+="${name} ($status)"$'\n' ;;
             esac
           done < <(gh api "repos/$GH_REPO/actions/workflows" --paginate \
-            --jq '.workflows[] | select(.path != ".github/workflows/main-health.yml" and .state == "active") | [.path, .name] | @tsv')
+            --jq '.workflows[] | select((.path | startswith(".github/workflows/")) and .path != ".github/workflows/main-health.yml" and .state == "active") | [.path, .name] | @tsv')
 
           table() {
             printf '| workflow | run | commit | created |\n|---|---|---|---|\n'
