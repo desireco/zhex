@@ -1,0 +1,604 @@
+## The standard Model Context Protocol module: an MCP client and a stateless
+## MCP server for protocol revision `2026-07-28`, over stdio and Streamable
+## HTTP, in pure Zhex.
+##
+## Every request is self-contained: there is no `initialize` handshake and no
+## session. Each one carries the protocol version and the client capabilities
+## in `_meta`, and `server/discover` reports what a server offers.
+##
+## Clients: `connect-stdio` spawns a server, `connect-http` names a Streamable
+## HTTP endpoint; then `discover`, `list-tools`, `call-tool`, the resource,
+## prompt, and task words, `listen`, and `close`. Servers: build a value with
+## `server` and the `add-*` words, then run it with `serve-stdio`, or with
+## `listen-http` and `serve-http`.
+##
+## A tool that fails is data: `Ok` with a `ToolResult` whose `is-error` is
+## true. A protocol failure is an `Err` with one of the application codes
+## `mcp-protocol`, `mcp-rpc` (the peer answered with a JSON-RPC error; the
+## message starts `server error <code>: `, read it with `rpc-code`), and
+## `mcp-auth`. Host `net-*`, `process-*`, and `cancelled` errors pass through
+## unchanged.
+##
+## Not supported: earlier protocol revisions and their `initialize`
+## handshake, the legacy HTTP+SSE transport, sampling, roots, logging,
+## completion, resource templates on the server, pagination on the server,
+## JSON Schema validation, and obtaining OAuth tokens (`discover-auth` finds
+## the endpoints; the token is the caller's). The module has been tested
+## only against itself, Zhex client to Zhex server.
+##
+## Import with `use std/mcp`.
+
+use std/jsonrpc
+
+# The one protocol revision this module speaks.
+## > protocol-version
+## 2026-07-28
+const protocol-version = "2026-07-28"
+
+# The JSON-RPC error codes MCP adds to the standard five.
+## > int.to-string(header-mismatch)
+## -32020
+const header-mismatch = -32020
+## > int.to-string(missing-capability)
+## -32021
+const missing-capability = -32021
+## > int.to-string(unsupported-version)
+## -32022
+const unsupported-version = -32022
+
+const _version-key = "io.modelcontextprotocol/protocolVersion"
+const _capabilities-key = "io.modelcontextprotocol/clientCapabilities"
+const _client-info-key = "io.modelcontextprotocol/clientInfo"
+const _server-info-key = "io.modelcontextprotocol/serverInfo"
+const _subscription-key = "io.modelcontextprotocol/subscriptionId"
+const _tasks-extension = "io.modelcontextprotocol/tasks"
+
+# -------------------------------------------------------------------- types ---
+
+# What `server/discover` reported.
+type ServerInfo = record
+    supported-versions: List<String>
+    capabilities: Json
+    raw: Json
+    name: String = ""
+    version: String = ""
+    instructions: String = ""
+
+# One tool definition. `input-schema` is a JSON Schema object; the module
+# never validates arguments against it and never follows a `$ref`.
+type Tool = record
+    name: String
+    input-schema: Json
+    description: String = ""
+    title: String = ""
+    output-schema: Option<Json> = Option.None
+
+# One tool result. `is-error` marks a failure the model should read.
+type ToolResult = record
+    content: List<Json> = []
+    is-error: Bool = false
+    structured-content: Option<Json> = Option.None
+
+# One resource definition.
+type Resource = record
+    uri: String
+    name: String
+    description: String = ""
+    mime-type: String = ""
+    title: String = ""
+
+# One prompt definition; `arguments` are objects with `name`, `description`,
+# and `required`.
+type Prompt = record
+    name: String
+    description: String = ""
+    arguments: List<Json> = []
+    title: String = ""
+
+# A multi round-trip interim result: the server's requests by key, and the
+# opaque state to echo back unchanged on the retry.
+type InputRequired = record
+    requests: Map<String, Json> = {}
+    request-state: Option<String> = Option.None
+
+# What a retried request carries; build one with `answer`.
+type Retry = record
+    input-responses: Map<String, Json>
+    request-state: Option<String> = Option.None
+
+# One parsed elicitation request: `mode` is "form" or "url".
+type Elicitation = record
+    mode: String
+    message: String
+    requested-schema: Json = Json.Null
+    url: String = ""
+
+# A task of the `io.modelcontextprotocol/tasks` extension. `status` is
+# "working", "input_required", "completed", "failed", or "cancelled".
+type Task = record
+    id: String
+    status: String
+    created-at: String = ""
+    last-updated-at: String = ""
+    status-message: String = ""
+    ttl-ms: Option<Int> = Option.None
+    poll-interval-ms: Option<Int> = Option.None
+    result: Option<Json> = Option.None
+    error: Option<Json> = Option.None
+    input-requests: Map<String, Json> = {}
+
+# What `call-tool` returns.
+type CallResult = choice
+    Done(result: ToolResult)
+    NeedsInput(input: InputRequired)
+    Started(task: Task)
+
+# What `read-resource` returns.
+type ResourceResult = choice
+    Done(contents: List<Json>)
+    NeedsInput(input: InputRequired)
+
+# What `get-prompt` returns.
+type PromptResult = choice
+    Done(description: String, messages: List<Json>)
+    NeedsInput(input: InputRequired)
+
+# ----------------------------------------------------------------- builders ---
+
+## A client capabilities object: elicitation in form or URL mode, and the
+## tasks extension. Only declared capabilities let a server ask for input or
+## answer with a task.
+## > json.encode(capabilities()) try
+## {}
+## > json.encode(capabilities(true, false, true)) try
+## {"elicitation":{"form":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}
+word capabilities(form: Bool = false, url: Bool = false, tasks: Bool = false) -> Json
+    var caps: Map<String, Json> = {}
+    if form or url
+        var modes: Map<String, Json> = {}
+        if form
+            modes = map.put(modes, "form", _empty())
+        if url
+            modes = map.put(modes, "url", _empty())
+        caps = map.put(caps, "elicitation", Json.Object(modes))
+    if tasks
+        var extensions: Map<String, Json> = {}
+        extensions = map.put(extensions, _tasks-extension, _empty())
+        caps = map.put(caps, "extensions", Json.Object(extensions))
+    Json.Object(caps)
+
+## The `_meta` object every request carries: protocol version, client info,
+## and client capabilities.
+## > json.encode(request-meta("zhex", "1", Json.Object({}))) try
+## {"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"zhex","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}
+word request-meta(name: String, version: String, client-capabilities: Json) -> Json
+    var info: Map<String, Json> = {}
+    info = map.put(info, "name", Json.Text(name))
+    info = map.put(info, "version", Json.Text(version))
+    var meta: Map<String, Json> = {}
+    meta = map.put(meta, _version-key, Json.Text(protocol-version))
+    meta = map.put(meta, _client-info-key, Json.Object(info))
+    meta = map.put(meta, _capabilities-key, client-capabilities)
+    Json.Object(meta)
+
+## One text content block.
+## > json.encode(text-content("hi")) try
+## {"type":"text","text":"hi"}
+word text-content(value: String) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "type", Json.Text("text"))
+    fields = map.put(fields, "text", Json.Text(value))
+    Json.Object(fields)
+
+## A successful tool result holding one text block.
+## > tool-text("hi").is-error
+## false
+word tool-text(value: String) -> ToolResult
+    let block = text-content(value)
+    ToolResult([block], false, Option.None)
+
+## A tool execution error: data for the model, not a protocol failure.
+## > tool-error("no such city").is-error
+## true
+word tool-error(message: String) -> ToolResult
+    let block = text-content(message)
+    ToolResult([block], true, Option.None)
+
+## A text resource content object.
+## > json.encode(text-resource("memo://a", "hi", "text/plain")) try
+## {"uri":"memo://a","mimeType":"text/plain","text":"hi"}
+word text-resource(uri: String, value: String, mime-type: String = "text/plain") -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "uri", Json.Text(uri))
+    fields = map.put(fields, "mimeType", Json.Text(mime-type))
+    fields = map.put(fields, "text", Json.Text(value))
+    Json.Object(fields)
+
+## One prompt message holding one text block; role is "user" or "assistant".
+## > json.encode(prompt-message("user", "hi")) try
+## {"role":"user","content":{"type":"text","text":"hi"}}
+word prompt-message(role: String, value: String) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "role", Json.Text(role))
+    fields = map.put(fields, "content", text-content(value))
+    Json.Object(fields)
+
+## One prompt argument definition.
+## > json.encode(prompt-argument("city", "The city", true)) try
+## {"name":"city","description":"The city","required":true}
+word prompt-argument(name: String, description: String = "", required: Bool = false) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "name", Json.Text(name))
+    fields = map.put(fields, "description", Json.Text(description))
+    fields = map.put(fields, "required", Json.Bool(required))
+    Json.Object(fields)
+
+## A form-mode elicitation request, for a server's `inputRequests`. Never ask
+## for passwords, keys, or tokens in a form; use `elicit-url`.
+## > json.encode(elicit-form("Your name?", Json.Object({}))) try
+## {"method":"elicitation/create","params":{"mode":"form","message":"Your name?","requestedSchema":{}}}
+word elicit-form(message: String, requested-schema: Json) -> Json
+    var params: Map<String, Json> = {}
+    params = map.put(params, "mode", Json.Text("form"))
+    params = map.put(params, "message", Json.Text(message))
+    params = map.put(params, "requestedSchema", requested-schema)
+    _input-request("elicitation/create", Json.Object(params))
+
+## A URL-mode elicitation request: the user visits the URL out of band.
+## > json.encode(elicit-url("Sign in", "https://example.com/go")) try
+## {"method":"elicitation/create","params":{"mode":"url","message":"Sign in","url":"https://example.com/go"}}
+word elicit-url(message: String, url: String) -> Json
+    var params: Map<String, Json> = {}
+    params = map.put(params, "mode", Json.Text("url"))
+    params = map.put(params, "message", Json.Text(message))
+    params = map.put(params, "url", Json.Text(url))
+    _input-request("elicitation/create", Json.Object(params))
+
+## The client's answer to an elicitation the user accepted.
+## > json.encode(accept(Json.Object({}))) try
+## {"action":"accept","content":{}}
+word accept(content: Json) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "action", Json.Text("accept"))
+    fields = map.put(fields, "content", content)
+    Json.Object(fields)
+
+## The client's answer to an elicitation the user declined.
+## > json.encode(decline()) try
+## {"action":"decline"}
+word decline() -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "action", Json.Text("decline"))
+    Json.Object(fields)
+
+## The client's answer to an elicitation the user dismissed.
+## > json.encode(dismiss()) try
+## {"action":"cancel"}
+word dismiss() -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "action", Json.Text("cancel"))
+    Json.Object(fields)
+
+## The retry that answers an `InputRequired`: the responses by request key,
+## and the request state copied exactly.
+word answer(input: InputRequired, responses: Map<String, Json>) -> Retry
+    Retry(_copy(responses), input.request-state)
+
+# ----------------------------------------------------------------- decoding ---
+
+## The `code` of an `mcp-rpc` error, or Option.None for any other error.
+word rpc-code(problem: Error) -> Option<Int>
+    let message = error.message(problem)
+    let colon = text.index-of(message, ": ")
+    if error.code(problem) == "mcp-rpc" and colon > 13 and text.starts-with(message, "server error ")
+        _int-literal(text.slice(message, 13, colon))
+    else
+        Option.None
+
+## Decode one elicitation entry of `InputRequired.requests`. An absent mode
+## means form. Fails `mcp-protocol` for any other request.
+word elicitation(request: Json) -> Result<Elicitation, Error>
+    let method = _string(_members(request), "method")
+    if method != "elicitation/create"
+        return err(_protocol("not an elicitation request"))
+    let params = _members(_member(request, "params"))
+    var mode = _string(params, "mode")
+    if mode == ""
+        mode = "form"
+    if mode == "form"
+        ok(Elicitation(mode, _string(params, "message"), _json(params, "requestedSchema"), ""))
+    elif mode == "url"
+        ok(Elicitation(mode, _string(params, "message"), Json.Null, _string(params, "url")))
+    else
+        err(_protocol("unknown elicitation mode"))
+
+## Decode a `server/discover` result.
+word decode-server-info(result: Json) -> Result<ServerInfo, Error>
+    let fields = _members(result)
+    var versions: List<String> = []
+    for item in _items(fields, "supportedVersions")
+        match item
+            case Json.Text(value)
+                list.append(versions, value)
+            case _
+                return err(_protocol("supportedVersions must hold strings"))
+    if list.length(versions) == 0
+        return err(_protocol("server/discover result has no supportedVersions"))
+    let info = _members(_member(_member(result, "_meta"), _server-info-key))
+    ok(ServerInfo(versions, _json(fields, "capabilities"), result, _string(info, "name"), _string(info, "version"), _string(fields, "instructions")))
+
+## Decode one tool definition of a `tools/list` result.
+word decode-tool(value: Json) -> Result<Tool, Error>
+    let fields = _members(value)
+    let name = _string(fields, "name")
+    if name == ""
+        return err(_protocol("a tool needs a name"))
+    match _json(fields, "inputSchema")
+        case Json.Object(_)
+            ok(Tool(name, _json(fields, "inputSchema"), _string(fields, "description"), _string(fields, "title"), fields["outputSchema"]))
+        case _
+            err(_protocol("a tool needs an object inputSchema"))
+
+## Decode a complete `tools/call` result.
+word decode-tool-result(result: Json) -> Result<ToolResult, Error>
+    let fields = _members(result)
+    match fields["content"]
+        case Option.Some(value)
+            match value
+                case Json.List(items)
+                    ok(ToolResult(list.slice(items, 0), _flag(fields, "isError"), fields["structuredContent"]))
+                case _
+                    err(_protocol("tool result content must be a list"))
+        case Option.None
+            err(_protocol("a tool result needs content"))
+
+## Decode one resource definition.
+word decode-resource(value: Json) -> Result<Resource, Error>
+    let fields = _members(value)
+    let uri = _string(fields, "uri")
+    if uri == ""
+        return err(_protocol("a resource needs a uri"))
+    ok(Resource(uri, _string(fields, "name"), _string(fields, "description"), _string(fields, "mimeType"), _string(fields, "title")))
+
+## Decode one prompt definition.
+word decode-prompt(value: Json) -> Result<Prompt, Error>
+    let fields = _members(value)
+    let name = _string(fields, "name")
+    if name == ""
+        return err(_protocol("a prompt needs a name"))
+    ok(Prompt(name, _string(fields, "description"), list.slice(_items(fields, "arguments"), 0), _string(fields, "title")))
+
+## Decode an `input_required` result. It must hold `inputRequests`,
+## `requestState`, or both.
+word decode-input-required(result: Json) -> Result<InputRequired, Error>
+    let fields = _members(result)
+    var state: Option<String> = Option.None
+    match fields["requestState"]
+        case Option.Some(value)
+            match value
+                case Json.Text(body)
+                    state = Option.Some(body)
+                case _
+                    return err(_protocol("requestState must be a string"))
+        case Option.None
+            0
+    let requests = _copy(_members(_json(fields, "inputRequests")))
+    if list.length(map.keys(requests)) == 0
+        match state
+            case Option.Some(_)
+                0
+            case Option.None
+                return err(_protocol("an input_required result needs inputRequests or requestState"))
+    ok(InputRequired(requests, state))
+
+## Decode a task, from a `tasks/get` result, a task-creating result, or a
+## `notifications/tasks` notification.
+word decode-task(value: Json) -> Result<Task, Error>
+    let fields = _members(value)
+    let id = _string(fields, "taskId")
+    let status = _string(fields, "status")
+    if id == ""
+        return err(_protocol("a task needs a taskId"))
+    if not list.contains(["working", "input_required", "completed", "failed", "cancelled"], status)
+        return err(_protocol("a task has an unknown status"))
+    ok(Task(id, status, _string(fields, "createdAt"), _string(fields, "lastUpdatedAt"), _string(fields, "statusMessage"), _int(fields, "ttlMs"), _int(fields, "pollIntervalMs"), fields["result"], fields["error"], _copy(_members(_json(fields, "inputRequests")))))
+
+## The wire object of a task.
+word task-json(task: Task) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "taskId", Json.Text(task.id))
+    fields = map.put(fields, "status", Json.Text(task.status))
+    if task.status-message != ""
+        fields = map.put(fields, "statusMessage", Json.Text(task.status-message))
+    fields = map.put(fields, "createdAt", Json.Text(task.created-at))
+    fields = map.put(fields, "lastUpdatedAt", Json.Text(task.last-updated-at))
+    fields = map.put(fields, "ttlMs", _number-or-null(task.ttl-ms))
+    match task.poll-interval-ms
+        case Option.Some(interval)
+            fields = map.put(fields, "pollIntervalMs", Json.Number(int.to-string(interval)))
+        case Option.None
+            0
+    if task.status == "completed"
+        fields = _put-some(fields, "result", task.result)
+    elif task.status == "failed"
+        fields = _put-some(fields, "error", task.error)
+    elif task.status == "input_required"
+        fields = map.put(fields, "inputRequests", Json.Object(_copy(task.input-requests)))
+    Json.Object(fields)
+
+# The result object of a response: a JSON-RPC error is `mcp-rpc`, and a
+# result must be an object whose resultType, "complete" when absent, is one
+# the caller accepts.
+word _result(response: jsonrpc.Response, accepted: List<String>) -> Result<Json, Error>
+    match response.error
+        case Option.Some(problem)
+            return err(_rpc(problem))
+        case Option.None
+            0
+    var result = Json.Null
+    match response.result
+        case Option.Some(value)
+            result = value
+        case Option.None
+            0
+    match result
+        case Json.Object(fields)
+            var kind = "complete"
+            match fields["resultType"]
+                case Option.Some(value)
+                    match value
+                        case Json.Text(body)
+                            kind = body
+                        case _
+                            kind = ""
+                case Option.None
+                    0
+            if list.contains(accepted, kind)
+                ok(result)
+            else
+                err(_protocol("unrecognized resultType in the response"))
+        case _
+            err(_protocol("the result must be a JSON object"))
+
+word _rpc(problem: jsonrpc.RpcError) -> Error
+    var message = "server error " + int.to-string(problem.code) + ": " + problem.message
+    if problem.code == unsupported-version
+        match problem.data
+            case Option.Some(data)
+                var supported: List<String> = []
+                for item in _items(_members(data), "supported")
+                    match item
+                        case Json.Text(value)
+                            list.append(supported, value)
+                        case _
+                            0
+                message = message + " (server supports " + text.join(supported, ", ") + ")"
+            case Option.None
+                0
+    error.new("mcp-rpc", message)
+
+word _protocol(message: String) -> Error
+    error.new("mcp-protocol", message)
+
+# ------------------------------------------------------------- json helpers ---
+
+word _unit() -> Unit
+    0
+
+word _empty() -> Json
+    var fields: Map<String, Json> = {}
+    Json.Object(fields)
+
+word _input-request(method: String, params: Json) -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "method", Json.Text(method))
+    fields = map.put(fields, "params", params)
+    Json.Object(fields)
+
+# The members of an object, empty for anything else. The map is the value's
+# own: read it, never change it (use `_copy` first).
+word _members(value: Json) -> Map<String, Json>
+    match value
+        case Json.Object(fields)
+            fields
+        case _
+            var none: Map<String, Json> = {}
+            none
+
+word _copy(fields: Map<String, Json>) -> Map<String, Json>
+    var fresh: Map<String, Json> = {}
+    for key in map.keys(fields)
+        match fields[key]
+            case Option.Some(value)
+                fresh = map.put(fresh, key, value)
+            case Option.None
+                0
+    fresh
+
+word _json(fields: Map<String, Json>, key: String) -> Json
+    match fields[key]
+        case Option.Some(value)
+            value
+        case Option.None
+            Json.Null
+
+word _member(value: Json, key: String) -> Json
+    _json(_members(value), key)
+
+word _string(fields: Map<String, Json>, key: String) -> String
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Text(body)
+                    body
+                case _
+                    ""
+        case Option.None
+            ""
+
+word _has-string(fields: Map<String, Json>, key: String) -> Bool
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Text(_)
+                    true
+                case _
+                    false
+        case Option.None
+            false
+
+word _flag(fields: Map<String, Json>, key: String) -> Bool
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Bool(flag)
+                    flag
+                case _
+                    false
+        case Option.None
+            false
+
+word _items(fields: Map<String, Json>, key: String) -> List<Json>
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.List(items)
+                    items
+                case _
+                    var none: List<Json> = []
+                    none
+        case Option.None
+            var absent: List<Json> = []
+            absent
+
+word _int(fields: Map<String, Json>, key: String) -> Option<Int>
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Number(literal)
+                    _int-literal(literal)
+                case _
+                    Option.None
+        case Option.None
+            Option.None
+
+word _int-literal(literal: String) -> Option<Int>
+    let n = text.to-int(literal) catch 0
+    if int.to-string(n) == literal or literal == "0"
+        Option.Some(n)
+    else
+        Option.None
+
+word _number-or-null(value: Option<Int>) -> Json
+    match value
+        case Option.Some(n)
+            Json.Number(int.to-string(n))
+        case Option.None
+            Json.Null
+
+word _put-some(fields: Map<String, Json>, key: String, value: Option<Json>) -> Map<String, Json>
+    match value
+        case Option.Some(item)
+            map.put(fields, key, item)
+        case Option.None
+            fields
