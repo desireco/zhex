@@ -180,7 +180,7 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 		stdinWrite.Close()
 		stdoutRead.Close()
 		stdoutWrite.Close()
-		if f, ok := stderrSink.(*os.File); ok {
+		if f, ok := stderrSink.(*os.File); ok && f != os.Stderr {
 			f.Close()
 		}
 		return procSpawnResult[*Proc](pos, "launch", "proc.spawn could not launch %q: %v", argv.Items[0], startErr)
@@ -189,7 +189,7 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 	// The child holds its own dups; the parent copies of the child ends go.
 	stdinRead.Close()
 	stdoutWrite.Close()
-	if f, ok := stderrSink.(*os.File); ok {
+	if f, ok := stderrSink.(*os.File); ok && f != os.Stderr {
 		f.Close()
 	}
 	p := &Proc{
@@ -227,7 +227,8 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 // procStderrSink validates stderr-mode and returns the child's stderr: the
 // parent's stderr for "inherit", nil for "discard" (os/exec routes nil at
 // /dev/null), or an append log for "file:<path>". Stderr is never a pipe a
-// parent would have to drain.
+// parent would have to drain. The caller closes its copy of a log file, never
+// the inherited os.Stderr.
 func procStderrSink(pos Pos, mode string) (io.Writer, Result[Unit]) {
 	switch {
 	case mode == procStderrInherit:

@@ -829,3 +829,28 @@ func TestProcConcurrentReadsNeverRace(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// "inherit" lends the parent's stderr to the child; the parent keeps its own
+// handle open after a launch and after a launch failure.
+func TestProcSpawnInheritKeepsParentStderrOpen(t *testing.T) {
+	log, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stderr
+	os.Stderr = log
+	defer func() { os.Stderr = saved; log.Close() }()
+
+	p := spawnHelper(t, "echo-lines", nil, "inherit")
+	defer ProcKill(p)
+	if _, err := os.Stderr.WriteString("after launch\n"); err != nil {
+		t.Fatalf("parent stderr after an inherit spawn: %v", err)
+	}
+	missing := &List[string]{Items: []string{"zhex-missing-executable-4271"}}
+	if res := ProcSpawn(Pos{}, missing, ".", true, nil, "inherit", nil); res.Err == nil {
+		t.Fatal("spawning a missing program succeeded")
+	}
+	if _, err := os.Stderr.WriteString("after failure\n"); err != nil {
+		t.Fatalf("parent stderr after a failed inherit spawn: %v", err)
+	}
+}
