@@ -69,6 +69,7 @@ type NetStream struct {
 	eof      bool          // the pump reached end of body
 	pumpErr  error         // the pump hit a transport error (sticky)
 	buf      []byte        // pending raw bytes (partial line, chunk remainder)
+	scan     int           // prefix of buf already searched and holding no LF
 	chunks   chan netPumpEvent
 	closedCh chan struct{}
 }
@@ -130,12 +131,13 @@ func SetNetTLSConfigForTest(fn func(*tls.Config)) {
 	netTLSConfigForTest = fn
 }
 
-// netClient is the shared production client: one transport for connection
-// reuse, redirects never followed, and no client-side timeout (the fetch
-// context's timer bounds the whole header wait).
+// netShared is the one production transport, kept for connection reuse.
+// net.fetch calls it directly rather than through http.Client, so a redirect
+// is never followed or even parsed, and it has no timeout of its own (the
+// fetch context's timer bounds the whole header wait).
 var (
-	netClientOnce sync.Once
-	netClientProd *http.Client
+	netSharedOnce sync.Once
+	netShared     *http.Transport
 )
 
 func newNetTransport() *http.Transport {
@@ -144,6 +146,7 @@ func newNetTransport() *http.Transport {
 		Proxy:                  http.ProxyFromEnvironment,
 		DialContext:            dialer.DialContext,
 		ForceAttemptHTTP2:      true,
+		DisableCompression:     true, // headers and body arrive as sent
 		MaxIdleConns:           100,
 		IdleConnTimeout:        90 * time.Second,
 		TLSHandshakeTimeout:    0, // timeout-ms governs the whole header wait
@@ -152,19 +155,15 @@ func newNetTransport() *http.Transport {
 	}
 }
 
-func errUseLastResponse(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-func netClient() *http.Client {
+func netTransport() *http.Transport {
 	if hook := netTLSConfigForTest; hook != nil {
 		transport := newNetTransport()
 		transport.TLSClientConfig = &tls.Config{}
 		hook(transport.TLSClientConfig)
-		return &http.Client{Transport: transport, CheckRedirect: errUseLastResponse}
+		return transport
 	}
-	netClientOnce.Do(func() {
-		netClientProd = &http.Client{Transport: newNetTransport(), CheckRedirect: errUseLastResponse}
-	})
-	return netClientProd
+	netSharedOnce.Do(func() { netShared = newNetTransport() })
+	return netShared
 }
 
 // netFailure builds one net-request failure: operation net.fetch, code
@@ -369,7 +368,7 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 			req.Header.Add(name, value)
 		}
 	}
-	resp, err := netClient().Do(req)
+	resp, err := netTransport().RoundTrip(req)
 	headersArrived()
 	stopWatcher()
 	timer.Stop()
@@ -396,10 +395,15 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 		cancelCtx()
 		return CancelledResult[*NetResponse](pos, "net.fetch")
 	}
+	// HTTP/2 has no reason phrase; Go synthesizes one in resp.Status.
+	statusText := ""
+	if resp.ProtoMajor < 2 {
+		statusText = netStatusText(resp.Status)
+	}
 	stream := &NetStream{body: resp.Body, closedCh: make(chan struct{})}
 	return Ok(&NetResponse{
 		status:     resp.StatusCode,
-		statusText: netStatusText(resp.Status),
+		statusText: statusText,
 		url:        u.String(),
 		headers:    resp.Header,
 		stream:     stream,
@@ -783,6 +787,31 @@ func overCapBytes(buf []byte) int {
 	return n
 }
 
+// lineReady reports whether the buffered bytes already answer a line read.
+func (s *NetStream) lineReady(max int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.newlineLocked() >= 0 || int64(overCapBytes(s.buf)) > max
+}
+
+// newlineLocked is the index of the first LF in buf, or -1, searching only
+// the bytes not already searched. The caller holds mu.
+func (s *NetStream) newlineLocked() int {
+	if i := bytes.IndexByte(s.buf[s.scan:], '\n'); i >= 0 {
+		s.scan += i
+		return s.scan
+	}
+	s.scan = len(s.buf)
+	return -1
+}
+
+// chunkReady reports whether the buffered bytes fill a chunk read.
+func (s *NetStream) chunkReady(max int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return int64(len(s.buf)) >= max
+}
+
 // NetReadLine is net.read-line: one chomped line (split on \n, one trailing
 // \r stripped), UTF-8 decoded across internal read boundaries with the #350
 // maximal-subpart rule, or Option.None at end of file — sticky. timeout-ms
@@ -815,9 +844,10 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 	timer := time.NewTimer(stall)
 	defer timer.Stop()
 	for {
-		// Drain everything queued, then settle the attempt's state.
+		// Take queued blocks only until the call can be answered, so the
+		// sender is held back instead of the body piling up here.
 		draining := true
-		for draining {
+		for draining && !s.lineReady(max64) {
 			select {
 			case ev, ok := <-chunks:
 				if !ok {
@@ -833,25 +863,25 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 			}
 		}
 		s.mu.Lock()
-		if i := bytes.IndexByte(s.buf, '\n'); i >= 0 {
+		if i := s.newlineLocked(); i >= 0 {
 			line := chompCRLF(s.buf[:i])
 			if int64(len(line)) > max64 {
 				s.overCap = true
 				if int64(len(s.buf)) > max64 {
-					s.buf = s.buf[:max64]
+					s.buf, s.scan = s.buf[:max64], 0
 				}
 				s.mu.Unlock()
 				return netReadFail[Option[string]](pos, op, "too-large",
 					fmt.Sprintf("%s: line exceeds max-bytes %s", op, Str(maxBytes)))
 			}
-			s.buf = s.buf[i+1:]
+			s.buf, s.scan = s.buf[i+1:], 0
 			s.mu.Unlock()
 			return Ok(Some(UTF8DecodeLossy(line)))
 		}
 		if int64(overCapBytes(s.buf)) > max64 {
 			s.overCap = true
 			if int64(len(s.buf)) > max64 {
-				s.buf = s.buf[:max64]
+				s.buf, s.scan = s.buf[:max64], 0
 			}
 			s.mu.Unlock()
 			return netReadFail[Option[string]](pos, op, "too-large",
@@ -874,7 +904,7 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 		case eof:
 			s.mu.Lock()
 			buf := s.buf
-			s.buf = nil
+			s.buf, s.scan = nil, 0
 			s.used = true
 			s.mu.Unlock()
 			return Ok(Some(UTF8DecodeLossy(chompCRLF(buf))))
@@ -932,7 +962,7 @@ func NetReadChunk(pos Pos, s *NetStream, maxBytes, timeoutMS Int, cancel *Cancel
 	defer timer.Stop()
 	for {
 		draining := true
-		for draining {
+		for draining && !s.chunkReady(max64) {
 			select {
 			case ev, ok := <-chunks:
 				if !ok {
@@ -964,7 +994,7 @@ func NetReadChunk(pos Pos, s *NetStream, maxBytes, timeoutMS Int, cancel *Cancel
 				take = take[:max64]
 			}
 			s.mu.Lock()
-			s.buf = buf[len(take):]
+			s.buf, s.scan = buf[len(take):], 0
 			s.mu.Unlock()
 			return Ok(Some(BytesFromBytes(take)))
 		case perr != nil:

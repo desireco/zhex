@@ -27,10 +27,16 @@ import (
 
 // Request-head limits (pinned v1 constants).
 const (
-	netMaxRequestLine = 16 << 10              // request line ≤ 16 KiB
-	netMaxHeadBytes   = 1 << 20               // total head ≤ 1 MiB
-	netAcceptSlice    = 50 * time.Millisecond // accept deadline polling slice
+	netMaxRequestLine = 16 << 10               // request line ≤ 16 KiB
+	netMaxHeadBytes   = 1 << 20                // total head ≤ 1 MiB
+	netMaxPendingHead = 64                     // connections read or queued at once
+	netMaxDrain       = 256 << 10              // unread body discarded at close
+	netLinger         = 500 * time.Millisecond // and the longest that may take
 )
+
+// netHeadTimeout bounds one connection's head read, so a client that sends
+// nothing is dropped. A variable so tests can shorten it.
+var netHeadTimeout = 10 * time.Second
 
 // netSrvErr builds a server-seam diagnostic carrying the reason detail.
 func netSrvErr(pos Pos, code, operation, reason, format string, args ...any) *Error {
@@ -45,6 +51,22 @@ type NetListener struct {
 	port   int
 	mu     sync.Mutex
 	closed bool
+
+	// Connections are accepted and their heads read in the background, from
+	// the first net.accept on, so one idle client delays nobody.
+	accepting sync.Once
+	ready     chan netAccepted      // unbuffered: net.accept takes one
+	done      chan struct{}         // closed by net.close-listener
+	slots     chan struct{}         // bounds the connections read or queued
+	pending   map[net.Conn]struct{} // accepted, not yet delivered; under mu
+}
+
+// netAccepted is one connection ready for net.accept: its parsed head, or a
+// failure when failed is set.
+type netAccepted struct {
+	conn   net.Conn
+	head   netHead
+	failed bool
 }
 
 // NetRequest is Zhex NetRequest: one accepted connection with its parsed
@@ -190,7 +212,15 @@ func NetListen(pos Pos, host string, port Int) Result[*NetListener] {
 		return Result[*NetListener]{Err: netSrvErr(pos, "net-listen", "net.listen", "other", "net.listen %s:%s: listen failed", host, port.String())}
 	}
 	bound := tcp.Addr().(*net.TCPAddr).Port
-	return Ok(&NetListener{ln: tcp, host: host, port: bound})
+	return Ok(&NetListener{
+		ln:      tcp,
+		host:    host,
+		port:    bound,
+		ready:   make(chan netAccepted),
+		done:    make(chan struct{}),
+		slots:   make(chan struct{}, netMaxPendingHead),
+		pending: map[net.Conn]struct{}{},
+	})
 }
 
 // validListenPort reports whether port fits 0..65535.
@@ -214,7 +244,7 @@ func NetPort(l *NetListener) Int {
 }
 
 // NetCloseListener is net.close-listener: idempotent; unblocks a blocked
-// accept with the closed reason.
+// accept with the closed reason and drops the connections not yet accepted.
 func NetCloseListener(l *NetListener) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -222,7 +252,11 @@ func NetCloseListener(l *NetListener) {
 		return
 	}
 	l.closed = true
+	close(l.done)
 	_ = l.ln.Close()
+	for conn := range l.pending {
+		_ = conn.Close()
+	}
 }
 
 func (l *NetListener) isClosed() bool {
@@ -231,19 +265,86 @@ func (l *NetListener) isClosed() bool {
 	return l.closed
 }
 
-// netAcceptTimeoutError reports whether err is the listener deadline
-// expiry (a poll slice, not a failure).
-func netAcceptTimeoutError(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
+// track records an accepted connection so close-listener can drop it; false
+// means the listener is already closed.
+func (l *NetListener) track(conn net.Conn) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false
+	}
+	l.pending[conn] = struct{}{}
+	return true
 }
 
-// NetAccept is net.accept: wait for one connection (timeoutMS = 0 waits
+func (l *NetListener) untrack(conn net.Conn) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.pending, conn)
+}
+
+// acceptLoop accepts until the listener closes, reading each head on its own
+// goroutine.
+func (l *NetListener) acceptLoop() {
+	for {
+		select {
+		case l.slots <- struct{}{}:
+		case <-l.done:
+			return
+		}
+		conn, err := l.ln.Accept()
+		if err != nil {
+			if l.isClosed() || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			select {
+			case l.ready <- netAccepted{failed: true}:
+			case <-l.done:
+				return
+			}
+			<-l.slots
+			time.Sleep(50 * time.Millisecond) // a persistent failure must not spin
+			continue
+		}
+		if !l.track(conn) {
+			_ = conn.Close()
+			return
+		}
+		go l.readHead(conn, netHeadTimeout)
+	}
+}
+
+// readHead reads one connection's head within limit and queues it for
+// net.accept. A client that runs out the limit is dropped without a word; a
+// malformed, oversized, or truncated head fails one accept.
+func (l *NetListener) readHead(conn net.Conn, limit time.Duration) {
+	defer func() { <-l.slots }()
+	defer l.untrack(conn)
+	_ = conn.SetReadDeadline(time.Now().Add(limit))
+	head, err := netReadHead(conn)
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		_ = conn.Close()
+		return
+	}
+	in := netAccepted{conn: conn, head: head, failed: err != nil}
+	if in.failed {
+		_ = conn.Close()
+	} else {
+		_ = conn.SetReadDeadline(time.Time{})
+	}
+	select {
+	case l.ready <- in:
+	case <-l.done:
+		_ = conn.Close()
+	}
+}
+
+// NetAccept is net.accept: wait for one request (timeoutMS = 0 waits
 // forever, > 0 returns Ok(nil) — the interpreter's Option.None — on
-// timeout), read and parse its request head, and return the request. The
-// head is fully read before returning; the body streams via the request's
-// NetStream. Cancel (nil in library-embedded builds) interrupts a blocked
-// wait or head read with the cataloged cancelled error.
+// timeout). The head is fully read before the request is returned; the body
+// streams via the request's NetStream. Cancel (nil in library-embedded
+// builds) interrupts the wait with the cataloged cancelled error.
 func NetAccept(pos Pos, l *NetListener, timeoutMS Int, cancel *Cancel) Result[*NetRequest] {
 	if timeoutMS.Negative() {
 		return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "invalid-argument", "net.accept: timeout must be non-negative, found %s", timeoutMS.String())}
@@ -260,53 +361,49 @@ func NetAccept(pos Pos, l *NetListener, timeoutMS Int, cancel *Cancel) Result[*N
 	} else {
 		timeout = maxNetTimeoutMS
 	}
-	if l.isClosed() {
+	closed := func() Result[*NetRequest] {
 		return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "closed", "net.accept: listener is closed")}
+	}
+	if l.isClosed() {
+		return closed()
 	}
 	if cancel != nil && cancel.Pending() {
 		cancel.Consume()
 		return CancelledResult[*NetRequest](pos, "net.accept")
 	}
-	var deadline time.Time
+	l.accepting.Do(func() { go l.acceptLoop() })
+	var expired <-chan time.Time
 	if timeout > 0 {
-		deadline = time.Now().Add(time.Duration(timeout) * time.Millisecond)
+		timer := time.NewTimer(time.Duration(timeout) * time.Millisecond)
+		defer timer.Stop()
+		expired = timer.C
 	}
+	deliver := func(in netAccepted) Result[*NetRequest] {
+		if in.failed {
+			return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "other", "net.accept: request read failed")}
+		}
+		return Ok(netNewRequest(in.conn, in.head, l))
+	}
+	wait := cancel.Wait()
 	for {
-		slice := netAcceptSlice
-		if timeout > 0 {
-			remaining := time.Until(deadline)
-			if remaining <= 0 {
-				return Ok[*NetRequest](nil) // Ok(Option.None): the timeout elapsed
-			}
-			if remaining < slice {
-				slice = remaining
-			}
-		}
-		_ = l.ln.SetDeadline(time.Now().Add(slice))
-		conn, err := l.ln.Accept()
-		if err == nil {
-			head, note := netReadHead(conn, cancel)
-			if note != "" {
-				_ = conn.Close()
-				if note == "cancelled" {
-					return CancelledResult[*NetRequest](pos, "net.accept")
-				}
-				return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "other", "net.accept: request read failed")}
-			}
-			return Ok(netNewRequest(conn, head, l))
-		}
-		if netAcceptTimeoutError(err) {
-			if cancel != nil && cancel.Pending() {
-				cancel.Consume()
+		select {
+		case in := <-l.ready:
+			return deliver(in)
+		case <-l.done:
+			return closed()
+		case <-wait:
+			if cancel.Consume() {
 				return CancelledResult[*NetRequest](pos, "net.accept")
 			}
-			continue
+			wait = cancel.Wait()
+		case <-expired:
+			select {
+			case in := <-l.ready:
+				return deliver(in)
+			default:
+				return Ok[*NetRequest](nil) // Ok(Option.None): the timeout elapsed
+			}
 		}
-		// Listener closed while blocked (or another accept failure).
-		if l.isClosed() || errors.Is(err, net.ErrClosed) {
-			return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "closed", "net.accept: listener is closed")}
-		}
-		return Result[*NetRequest]{Err: netSrvErr(pos, "net-accept", "net.accept", "other", "net.accept: request read failed")}
 	}
 }
 
@@ -334,70 +431,37 @@ type netHead struct {
 	req *http.Request
 }
 
-// netReadHead reads the bounded head (request line ≤ 16 KiB, total ≤
-// 1 MiB) and parses it with http.ReadRequest. The returned note is "" on
-// success, "cancelled" when the installed cancellation fired, or the
-// failure marker otherwise. With a cancel installed the read runs on a
-// short-lived goroutine unblocked by closing the conn.
-func netReadHead(conn net.Conn, cancel *Cancel) (netHead, string) {
-	type outcome struct {
-		head netHead
-		note string
-	}
-	done := make(chan outcome, 1)
-	run := func() {
-		head, note := netReadHeadSync(conn)
-		done <- outcome{head, note}
-	}
-	if cancel == nil {
-		run()
-		o := <-done
-		return o.head, o.note
-	}
-	go run()
-	select {
-	case <-cancel.Wait():
-		_ = conn.Close() // unblocks the reader
-		<-done           // join: no leaked goroutine
-		cancel.Consume()
-		return netHead{}, "cancelled"
-	case o := <-done:
-		return o.head, o.note
-	}
-}
-
-// netReadHeadSync performs the bounded head read inline, then hands the
-// head bytes plus the SAME buffered reader to http.ReadRequest so the
-// body streams unbounded from the connection — bytes bufio over-read past
-// the blank line stay buffered for the body instead of being abandoned.
-func netReadHeadSync(conn net.Conn) (netHead, string) {
+// netReadHead performs the bounded head read (request line ≤ 16 KiB, total ≤
+// 1 MiB, checked as the bytes arrive), then hands the head bytes plus the
+// SAME buffered reader to http.ReadRequest so the body streams unbounded
+// from the connection — bytes bufio over-read past the blank line stay
+// buffered for the body instead of being abandoned.
+func netReadHead(conn net.Conn) (netHead, error) {
 	var head bytes.Buffer
 	br := bufio.NewReader(conn)
-	first := true
+	lineStart := 0
 	for {
-		line, err := br.ReadString('\n')
+		part, err := br.ReadSlice('\n')
+		head.Write(part)
+		if head.Len() > netMaxHeadBytes || (lineStart == 0 && head.Len() > netMaxRequestLine) {
+			return netHead{}, errors.New("request head too large")
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
 		if err != nil {
-			return netHead{}, "failed"
+			return netHead{}, err
 		}
-		if head.Len()+len(line) > netMaxHeadBytes {
-			return netHead{}, "failed"
-		}
-		head.WriteString(line)
-		if first {
-			if head.Len() > netMaxRequestLine {
-				return netHead{}, "failed" // request line ≤ 16 KiB
-			}
-			first = false
-		}
-		if line == "\r\n" || line == "\n" {
+		if line := string(head.Bytes()[lineStart:]); line == "\r\n" || line == "\n" {
 			break
 		}
+		lineStart = head.Len()
 	}
 	req, err := http.ReadRequest(bufio.NewReader(io.MultiReader(bytes.NewReader(head.Bytes()), br)))
 	if err != nil {
-		return netHead{}, "failed"
+		return netHead{}, err
 	}
-	return netHead{req: req}, ""
+	return netHead{req: req}, nil
 }
 
 // netNewRequest wraps an accepted connection and its parsed head into the
@@ -423,25 +487,26 @@ func netNewRequest(conn net.Conn, head netHead, l *NetListener) *NetRequest {
 		host:       req.Host,
 		listenHost: l.host,
 		listenPort: l.port,
-		stream:     &NetStream{body: netServerBody{ReadCloser: req.Body, conn: conn}},
+		stream:     &NetStream{body: netServerBody{ReadCloser: req.Body, conn: conn}, closedCh: make(chan struct{})},
 	}
 }
 
 // netServerBody is the request-body ReadCloser for the stream handle:
-// closing it releases the body and the connection (the pinned v1
-// Connection: close policy discards any unread bytes).
+// closing it releases the connection (the pinned v1 Connection: close policy
+// discards any unread bytes).
 type netServerBody struct {
 	io.ReadCloser
 	conn net.Conn
 }
 
+// Close discards a bounded amount of unread body first, so that a response
+// already written is not lost to a connection reset, but never waits long for
+// bytes the client has not sent. The deadline also releases a body reader
+// parked in a read.
 func (b netServerBody) Close() error {
-	bodyErr := b.ReadCloser.Close()
-	connErr := b.conn.Close()
-	if bodyErr != nil {
-		return bodyErr
-	}
-	return connErr
+	_ = b.conn.SetReadDeadline(time.Now().Add(netLinger))
+	_, _ = io.CopyN(io.Discard, b.ReadCloser, netMaxDrain)
+	return b.conn.Close()
 }
 
 // NetMethod is net.method: the method exactly as received.
@@ -513,8 +578,9 @@ func NetCloseRequest(r *NetRequest) {
 		return
 	}
 	r.closed = true
-	r.stream.Close()
+	// No response is owed, so close first: nothing is left to drain for.
 	_ = r.conn.Close()
+	r.stream.Close()
 }
 
 // respondable reports whether the request still accepts a response.
@@ -537,13 +603,34 @@ func (r *NetRequest) netFinishRequest() {
 	}
 }
 
-// netRespondCancelledError is the cancelled diagnostic for the response
-// path; it consumes the pending flag.
-func netRespondCancelledError(pos Pos, operation string) *Error {
-	if activeCancel != nil {
-		activeCancel.Consume()
+// netWrite writes data whole. A cancellation arriving while the write is
+// blocked ends it through the write deadline; cancelled then reports that the
+// failure is the cancellation, which is consumed.
+func netWrite(conn net.Conn, data []byte, cancel *Cancel) (cancelled bool, err error) {
+	if cancel == nil {
+		_, err = conn.Write(data)
+		return false, err
 	}
-	return CancelledError(pos, operation)
+	wait := cancel.Wait()
+	stop := make(chan struct{})
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		select {
+		case <-wait:
+			_ = conn.SetWriteDeadline(time.Unix(1, 0))
+		case <-stop:
+		}
+	}()
+	_, err = conn.Write(data)
+	close(stop)
+	<-watched
+	if err != nil {
+		return cancel.Consume(), err
+	}
+	// A signal that lost the race stays pending for the next call.
+	_ = conn.SetWriteDeadline(time.Time{})
+	return false, nil
 }
 
 // netValidateResponseHead runs the shared validation order for both
@@ -595,7 +682,7 @@ func netValidateResponseHead(pos Pos, operation string, r *NetRequest, status In
 // netWriteHead writes the response head: status line, caller headers in
 // map order with MIME-canonical names (multi-value lines in value order),
 // then the host framing block, then the blank line. One write.
-func netWriteHead(conn net.Conn, status Int, statusText string, headers *Map[string, *List[string]], framing []byte) error {
+func netWriteHead(conn net.Conn, status Int, statusText string, headers *Map[string, *List[string]], framing []byte, cancel *Cancel) (bool, error) {
 	var head bytes.Buffer
 	head.WriteString("HTTP/1.1 " + strconv.FormatInt(status.AsInt64(), 10) + " " + statusText + "\r\n")
 	if headers != nil {
@@ -608,15 +695,7 @@ func netWriteHead(conn net.Conn, status Int, statusText string, headers *Map[str
 	}
 	head.Write(framing)
 	head.WriteString("\r\n")
-	_, err := conn.Write(head.Bytes())
-	return err
-}
-
-// netWriteAll writes the whole slice, reporting whether the failure is a
-// cancellation rather than a broken pipe (the caller decides the reason).
-func netWriteAll(conn net.Conn, data []byte) error {
-	_, err := conn.Write(data)
-	return err
+	return netWrite(conn, head.Bytes(), cancel)
 }
 
 // NetRespond is net.respond: validate everything, then write the whole
@@ -632,18 +711,17 @@ func NetRespond(pos Pos, r *NetRequest, status Int, statusText string, headers *
 		return CancelledResult[Unit](pos, "net.respond")
 	}
 	framing := []byte("Content-Length: " + strconv.Itoa(len(BytesData(body))) + "\r\nConnection: close\r\n")
-	if err := netWriteHead(r.conn, status, statusText, headers, framing); err != nil {
-		r.netFinishRequest()
-		return Result[Unit]{Err: netSrvErr(pos, "net-respond", "net.respond", "write-failed", "net.respond: write failed")}
-	}
-	if err := netWriteAll(r.conn, BytesData(body)); err != nil {
-		r.netFinishRequest()
-		if cancel != nil && cancel.Pending() {
-			return Result[Unit]{Err: netRespondCancelledError(pos, "net.respond")}
-		}
-		return Result[Unit]{Err: netSrvErr(pos, "net-respond", "net.respond", "write-failed", "net.respond: write failed")}
+	cancelled, err := netWriteHead(r.conn, status, statusText, headers, framing, cancel)
+	if err == nil {
+		cancelled, err = netWrite(r.conn, BytesData(body), cancel)
 	}
 	r.netFinishRequest()
+	if cancelled {
+		return CancelledResult[Unit](pos, "net.respond")
+	}
+	if err != nil {
+		return Result[Unit]{Err: netSrvErr(pos, "net-respond", "net.respond", "write-failed", "net.respond: write failed")}
+	}
 	return Ok(Unit{})
 }
 
@@ -667,8 +745,11 @@ func NetRespondStream(pos Pos, r *NetRequest, status Int, statusText string, hea
 		return CancelledResult[*NetResponseWriter](pos, "net.respond-stream")
 	}
 	framing := []byte("Transfer-Encoding: chunked\r\nConnection: close\r\n")
-	if err := netWriteHead(r.conn, status, statusText, headers, framing); err != nil {
+	if cancelled, err := netWriteHead(r.conn, status, statusText, headers, framing, cancel); err != nil {
 		r.netFinishRequest()
+		if cancelled {
+			return CancelledResult[*NetResponseWriter](pos, "net.respond-stream")
+		}
 		return Result[*NetResponseWriter]{Err: netSrvErr(pos, "net-respond", "net.respond-stream", "write-failed", "net.respond-stream: write failed")}
 	}
 	r.mu.Lock()
@@ -716,10 +797,10 @@ func NetWriteChunk(pos Pos, w *NetResponseWriter, data Bytes, cancel *Cancel) Re
 	frame = append(frame, '\r', '\n')
 	frame = append(frame, payload...)
 	frame = append(frame, '\r', '\n')
-	if _, err := w.req.conn.Write(frame); err != nil {
+	if cancelled, err := netWrite(w.req.conn, frame, cancel); err != nil {
 		netCloseWriter(w)
-		if cancel != nil && cancel.Pending() {
-			return Result[Unit]{Err: netRespondCancelledError(pos, "net.write-chunk")}
+		if cancelled {
+			return CancelledResult[Unit](pos, "net.write-chunk")
 		}
 		return Result[Unit]{Err: netSrvErr(pos, "net-respond", "net.write-chunk", "write-failed", "net.write-chunk: write failed")}
 	}

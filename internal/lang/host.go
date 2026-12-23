@@ -1038,7 +1038,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "file.lock":
 		return lockFile(x.pos, args[0].text, args[1].boolean, args[2].boolean, r.cancel), nil
 	case "file.unlock":
-		unlockLock(args[0].lock)
+		zhexrt.LockUnlock(args[0].lock)
 		return value{}, nil
 	case "net.listen":
 		res := zhexrt.NetListen(rtPos(x.pos), args[0].text, args[1].number)
@@ -1173,7 +1173,7 @@ func formatValue(v value, typ valueType) string {
 	case fileType:
 		return fmt.Sprintf("file(%q)", v.file.path)
 	case lockType:
-		return fmt.Sprintf("lock(%q)", v.lock.path)
+		return fmt.Sprintf("lock(%q)", v.lock.Path())
 	case netResponseType:
 		return zhexrt.NetResponseSummary(v.net.response)
 	case netStreamType:

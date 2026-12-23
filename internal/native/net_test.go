@@ -578,7 +578,7 @@ func compileAndBuildNetTLS(t *testing.T, name, source, extraRuntime string) stri
 		t.Skip("go is not installed; skipping")
 	}
 	binary := filepath.Join(outDir, name)
-	build := exec.Command(tool, "build", "-buildvcs=false", "-o", binary, ".")
+	build := exec.Command(tool, "build", "-buildvcs=false", "-trimpath", "-o", binary, ".")
 	build.Dir = outDir
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build failed: %s", strings.TrimSpace(string(out)))

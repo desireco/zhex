@@ -49,24 +49,32 @@ type Proc struct {
 	exitDone chan struct{}
 	killFn   func()
 
-	// Reader state: one lazy goroutine, the sole reader of stdout.
-	readerOnce   sync.Once
-	events       chan procReadEvent // capacity 1; sending is the backpressure
-	progress     chan struct{}      // capacity 1; non-blocking progress notes
-	pending      []byte             // partial line bytes, preserved across timeouts
-	scan         int                // scan offset into pending (no rescanning)
-	discarding   bool               // past the cap; dropping until the next LF
-	maxBytes     int64              // cap for the active read-line call
-	eofSeen      bool               // reader-side EOF observed
-	eofDelivered bool               // sticky Ok(None) decided
+	// Reader state: one lazy goroutine is the sole reader of stdout and hands
+	// raw chunks over; the calling proc.read-line frames them under its own
+	// max-bytes, so the reader never reads ahead by more than one chunk. The
+	// rest of an over-cap line is dropped by the reader itself, so a child
+	// still writing it is never left blocked between calls.
+	readerOnce sync.Once
+	arrived    chan struct{} // capacity 1; the reader made progress
+	room       chan struct{} // capacity 1; the slot emptied or a discard began
+	done       chan struct{} // closed by terminate; releases the reader
+
+	slotMu     sync.Mutex     // guards slot and discarding
+	slot       *procReadChunk // the one chunk handed over, nil when taken
+	discarding bool           // past the cap; dropping until the next LF
+
+	readMu  sync.Mutex // serializes read-line calls and guards the fields below
+	pending []byte     // unconsumed bytes, preserved across timeouts
+	scan    int        // prefix of pending already known to hold no LF
+	eof     bool       // the reader reached the end of the stream
+	readErr error      // a stream failure, reported once
 }
 
-type procReadEvent struct {
-	line       []byte // complete (LF-terminated, chomped) or final partial at EOF
-	eof        bool   // stream ended; line holds the unterminated tail (may be empty)
-	tooLarge   bool
-	readErr    error
-	terminated bool // line ended with LF (the \r before it is stripped)
+// procReadChunk is one reader step: the bytes of one read, or the error that
+// ended the stream (io.EOF for a normal end).
+type procReadChunk struct {
+	data []byte
+	err  error
 }
 
 func procSpawnResult[T any](pos Pos, reason, format string, args ...any) Result[T] {
@@ -149,10 +157,14 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 			}
 		}
 	}
-	var stderrSink io.Writer
 	stderrSink, check := procStderrSink(pos, stderrMode)
 	if check.Err != nil {
 		return Result[*Proc]{Err: check.Err}
+	}
+	// The parent's copy of a log file goes on every path; the child holds its
+	// own dup. The inherited os.Stderr stays open.
+	if f, ok := stderrSink.(*os.File); ok && f != os.Stderr {
+		defer f.Close()
 	}
 	if info, statErr := os.Stat(workdir); statErr != nil || !info.IsDir() {
 		return procSpawnResult[*Proc](pos, "workdir", "proc.spawn workdir %q is not a directory: %v", workdir, statErr)
@@ -180,18 +192,12 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 		stdinWrite.Close()
 		stdoutRead.Close()
 		stdoutWrite.Close()
-		if f, ok := stderrSink.(*os.File); ok && f != os.Stderr {
-			f.Close()
-		}
 		return procSpawnResult[*Proc](pos, "launch", "proc.spawn could not launch %q: %v", argv.Items[0], startErr)
 	}
 	attachProcessGroup(cmd)
 	// The child holds its own dups; the parent copies of the child ends go.
 	stdinRead.Close()
 	stdoutWrite.Close()
-	if f, ok := stderrSink.(*os.File); ok && f != os.Stderr {
-		f.Close()
-	}
 	p := &Proc{
 		argv0:    argv.Items[0],
 		workdir:  workdir,
@@ -199,8 +205,9 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 		stdin:    stdinWrite,
 		stdout:   stdoutRead,
 		exitDone: make(chan struct{}),
-		events:   make(chan procReadEvent, 1),
-		progress: make(chan struct{}, 1),
+		arrived:  make(chan struct{}, 1),
+		room:     make(chan struct{}, 1),
+		done:     make(chan struct{}),
 	}
 	p.killFn = func() { killProcessGroup(cmd) }
 	go func() {
@@ -256,141 +263,160 @@ func (p *Proc) terminatedProc() bool {
 	return p.terminated
 }
 
-func (p *Proc) noteProgress() {
+// ensureReader starts the single lazy reader goroutine on the first
+// proc.read-line; a spawned child whose stdout is never read pays nothing.
+func (p *Proc) ensureReader() {
+	p.readerOnce.Do(func() {
+		// Capture the read end once: terminate nils the field under the lock
+		// and closes the captured handle to unblock the reader.
+		p.mu.Lock()
+		out := p.stdout
+		p.mu.Unlock()
+		if out != nil {
+			go p.runReader(out)
+		}
+	})
+}
+
+// runReader is the sole reader of the stdout pipe. It ends with the stream,
+// or when terminate closes done while it waits for a caller.
+func (p *Proc) runReader(out *os.File) {
+	buf := make([]byte, procChunkSize)
+	for {
+		n, err := out.Read(buf)
+		step := procReadChunk{data: append([]byte(nil), buf[:n]...), err: err}
+		for !p.offer(&step) {
+			select {
+			case <-p.room:
+			case <-p.done:
+				return
+			}
+		}
+		if err != nil {
+			_ = out.Close()
+			return
+		}
+	}
+}
+
+// notify marks a capacity-1 signal channel without blocking.
+func notify(c chan struct{}) {
 	select {
-	case p.progress <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }
 
-// ensureReader starts the single lazy reader goroutine on the first
-// proc.read-line; a spawned child whose stdout is never read pays nothing.
-func (p *Proc) ensureReader() {
-	p.readerOnce.Do(func() { go p.runReader() })
+// offer hands step to the callers, after dropping what belongs to an over-cap
+// line; false means the previous chunk is still waiting to be taken.
+func (p *Proc) offer(step *procReadChunk) bool {
+	p.slotMu.Lock()
+	defer p.slotMu.Unlock()
+	p.trim(step)
+	if len(step.data) > 0 || step.err != nil {
+		if p.slot != nil {
+			return false
+		}
+		p.slot = step
+	}
+	notify(p.arrived)
+	return true
 }
 
-// runReader is the sole reader of the stdout pipe: it scans bytes for LF,
-// keeps the partial line bounded by the active max-bytes, and delivers one
-// event at a time (sending blocks until a read-line call consumes it).
-func (p *Proc) runReader() {
-	// Capture the read end once: terminate() nils the field under the lock
-	// while this goroutine reads it unlocked, and the captured handle is
-	// closed by terminate to unblock the loop.
-	p.mu.Lock()
-	out := p.stdout
-	p.mu.Unlock()
-	if out == nil {
+// trim drops the bytes of step that belong to an over-cap line. The caller
+// holds slotMu.
+func (p *Proc) trim(step *procReadChunk) {
+	if !p.discarding {
 		return
 	}
-	chunk := make([]byte, procChunkSize)
-	for {
-		n, err := out.Read(chunk)
-		if n > 0 {
-			p.noteProgress()
-			p.consume(chunk[:n])
-		}
-		if err == nil {
-			continue
-		}
-		if p.terminatedProc() {
-			return // the read end was closed by kill; nothing to deliver
-		}
-		if errors.Is(err, io.EOF) {
-			p.deliverEOF()
-			return
-		}
-		// A dead stream never yields another line: mark the sticky EOF so
-		// later reads answer None instead of hanging.
-		p.mu.Lock()
-		p.eofDelivered = true
-		p.mu.Unlock()
-		p.events <- procReadEvent{readErr: err}
-		return
-	}
-}
-
-// consume appends bytes and scans; discard mode drops bytes until the next
-// LF so an oversized line never buffers past the cap.
-func (p *Proc) consume(data []byte) {
-	p.mu.Lock()
-	if p.discarding {
-		i := bytes.IndexByte(data, '\n')
-		if i < 0 {
-			p.mu.Unlock()
-			return
-		}
+	if i := bytes.IndexByte(step.data, '\n'); i >= 0 {
 		p.discarding = false
-		p.pending = append([]byte(nil), data[i+1:]...)
+		step.data = step.data[i+1:]
+	} else {
+		step.data = nil
+	}
+}
+
+// discardLine drops the rest of the current line: what is already handed
+// over here, what is still to come in the reader.
+func (p *Proc) discardLine() {
+	p.slotMu.Lock()
+	p.discarding = true
+	if p.slot != nil {
+		p.trim(p.slot)
+		if len(p.slot.data) == 0 && p.slot.err == nil {
+			p.slot = nil
+		}
+	}
+	p.slotMu.Unlock()
+	notify(p.room)
+}
+
+// absorb moves the handed-over chunk, if any, to the pending bytes. The
+// caller holds readMu.
+func (p *Proc) absorb() bool {
+	p.slotMu.Lock()
+	step := p.slot
+	p.slot = nil
+	p.slotMu.Unlock()
+	if step == nil {
+		return false
+	}
+	notify(p.room)
+	p.pending = append(p.pending, step.data...)
+	if step.err != nil {
+		p.eof = true
+		if !errors.Is(step.err, io.EOF) {
+			p.readErr = step.err
+		}
+	}
+	return true
+}
+
+// takeLine settles the call from the pending bytes under this call's cap;
+// done is false while more bytes are needed. The caller holds readMu.
+func (p *Proc) takeLine(pos Pos, limit int64) (Result[Option[string]], bool) {
+	tooLarge := func() (Result[Option[string]], bool) {
+		return procIOResult[Option[string]](pos, "proc.read-line", "too-large", "proc.read-line line exceeds the max-bytes limit"), true
+	}
+	if i := bytes.IndexByte(p.pending[p.scan:], '\n'); i >= 0 {
+		end := p.scan + i
+		line := procChomp(p.pending[:end])
+		p.pending = p.pending[end+1:]
 		p.scan = 0
-		p.mu.Unlock()
-		p.scanPending()
-		return
+		if int64(len(line)) > limit {
+			return tooLarge()
+		}
+		return Ok(Some(UTF8DecodeLossy(line))), true
 	}
-	p.pending = append(p.pending, data...)
-	p.mu.Unlock()
-	p.scanPending()
-	// The cap applies to the unconsumed partial line: complete lines shorter
-	// than the cap are delivered above, a leftover longer than it enters
-	// discard mode (O(1) memory) with a too-large event.
-	p.mu.Lock()
-	if p.maxBytes > 0 && int64(len(p.pending)-p.scan) > p.maxBytes {
-		p.pending = nil
-		p.scan = 0
-		p.discarding = true
-		p.mu.Unlock()
-		p.events <- procReadEvent{tooLarge: true}
-		return
+	p.scan = len(p.pending)
+	// A trailing CR may still be half of a CRLF pair, so it does not count.
+	if int64(overCapBytes(p.pending)) > limit {
+		p.pending, p.scan = nil, 0
+		if !p.eof {
+			p.discardLine()
+		}
+		return tooLarge()
 	}
-	p.mu.Unlock()
+	if !p.eof {
+		return Result[Option[string]]{}, false
+	}
+	rest := p.pending
+	p.pending, p.scan = nil, 0
+	if err := p.readErr; err != nil {
+		// A dead stream never yields another line: report it once, then None.
+		p.readErr = nil
+		return procIOResult[Option[string]](pos, "proc.read-line", "read-failed", "proc.read-line failed: %v", err), true
+	}
+	if len(rest) > 0 {
+		// An unterminated final line is delivered once, verbatim (including
+		// any trailing CR), then the sticky EOF.
+		return Ok(Some(UTF8DecodeLossy(rest))), true
+	}
+	return Ok(None[string]()), true
 }
 
-// scanPending delivers every complete line in the pending buffer, in order.
-// A complete line longer than the active cap is dropped with a too-large
-// event so the next read resynchronizes.
-func (p *Proc) scanPending() {
-	for {
-		p.mu.Lock()
-		i := bytes.IndexByte(p.pending[p.scan:], '\n')
-		if i < 0 {
-			p.mu.Unlock()
-			return
-		}
-		rawLen := int64(i)
-		line := procChomp(p.pending[p.scan : p.scan+i])
-		over := p.maxBytes > 0 && rawLen > p.maxBytes
-		p.scan += i + 1
-		if p.scan >= len(p.pending) {
-			p.pending = nil
-			p.scan = 0
-		}
-		p.mu.Unlock()
-		if over {
-			p.events <- procReadEvent{tooLarge: true}
-			continue
-		}
-		p.events <- procReadEvent{line: line, terminated: true}
-	}
-}
-
-// deliverEOF hands over the unterminated tail (if any) and marks the sticky
-// EOF so every later read returns None at once.
-func (p *Proc) deliverEOF() {
-	p.mu.Lock()
-	rest := p.pending[p.scan:]
-	discarding := p.discarding
-	p.pending = nil
-	p.scan = 0
-	p.eofSeen = true
-	p.eofDelivered = true
-	p.mu.Unlock()
-	if discarding || len(rest) == 0 {
-		p.events <- procReadEvent{eof: true}
-		return
-	}
-	p.events <- procReadEvent{line: rest, eof: true}
-}
-
-// procChomp strips one CR immediately before the LF the reader removed. A CR
+// procChomp strips one CR immediately before the LF that ended the line. A CR
 // not immediately before a line break is data, and an unterminated final
 // line keeps its trailing CR verbatim.
 func procChomp(line []byte) []byte {
@@ -398,12 +424,6 @@ func procChomp(line []byte) []byte {
 		return line[:len(line)-1]
 	}
 	return line
-}
-
-func (p *Proc) setMaxBytes(maxBytes int64) {
-	p.mu.Lock()
-	p.maxBytes = maxBytes
-	p.mu.Unlock()
 }
 
 // terminate kills the process group, releases the pipes, and reaps the
@@ -416,6 +436,7 @@ func (p *Proc) terminate() {
 		return
 	}
 	p.terminated = true
+	close(p.done)
 	kill := p.killFn
 	stdin := p.stdin
 	stdout := p.stdout
@@ -533,59 +554,44 @@ func ProcReadLine(pos Pos, p *Proc, timeoutMs Int, maxBytes Int, cancel *Cancel)
 		return Ok(None[string]())
 	}
 	p.ensureReader()
-	p.setMaxBytes(limit)
-	p.mu.Lock()
-	eof := p.eofDelivered
-	p.mu.Unlock()
-	if eof {
-		return Ok(None[string]())
-	}
+	p.readMu.Lock()
+	defer p.readMu.Unlock()
 
+	// The timer is an idle window: every arriving chunk restarts it.
 	var timer *time.Timer
-	var deadline time.Time
 	if timeout > 0 {
 		timer = time.NewTimer(timeout)
 		defer timer.Stop()
-		deadline = time.Now().Add(timeout)
 	}
 	wait := cancel.Wait()
 	for {
 		// A completed line already buffered wins over a pending cancellation
 		// or a firing timer: no completed result is lost.
-		select {
-		case ev := <-p.events:
-			if res, done := procReadEventResult(pos, p, ev); done {
-				return res
-			}
+		if res, done := p.takeLine(pos, limit); done {
+			return res
+		}
+		if p.absorb() {
 			continue
-		default:
-		}
-		if timeout > 0 {
-			// The idle window is an absolute deadline recomputed from the
-			// last progress note; a Reset race can never extend it.
-			if remaining := time.Until(deadline); remaining > 0 {
-				timer.Reset(remaining)
-			}
 		}
 		select {
-		case ev := <-p.events:
-			if res, done := procReadEventResult(pos, p, ev); done {
-				return res
+		case <-p.arrived:
+			if timer != nil {
+				timer.Reset(timeout)
 			}
-		case <-p.progress:
-			if timeout > 0 {
-				deadline = time.Now().Add(timeout)
-			}
+		case <-p.done:
+			return Ok(None[string]())
 		case <-timerC(timer):
-			// A stale fire (this select chose another ready case before)
-			// only times out when the deadline has really passed.
-			if !time.Now().Before(deadline) {
+			select {
+			case <-p.arrived:
+				timer.Reset(timeout)
+			default:
 				return procIOResult[Option[string]](pos, "proc.read-line", "timeout", "proc.read-line received no line within %d ms; the stream stays open", millis)
 			}
 		case <-wait:
 			if cancel.Consume() {
 				return CancelledResult[Option[string]](pos, "proc.read-line")
 			}
+			wait = cancel.Wait()
 		}
 	}
 }
@@ -596,30 +602,6 @@ func timerC(timer *time.Timer) <-chan time.Time {
 		return nil
 	}
 	return timer.C
-}
-
-// procReadEventResult converts one reader event into the call's Result; done
-// is false only for events a waiting call must ignore (none today). Lines
-// decode lossily through #350's shared maximal-subpart helper — invalid
-// bytes become U+FFFD, never an error — so a line, complete or the
-// unterminated final tail, is delivered as decoded; the bytes are consumed
-// and the stream continues.
-func procReadEventResult(pos Pos, p *Proc, ev procReadEvent) (Result[Option[string]], bool) {
-	switch {
-	case ev.tooLarge:
-		return procIOResult[Option[string]](pos, "proc.read-line", "too-large", "proc.read-line line exceeds the max-bytes limit"), true
-	case ev.readErr != nil:
-		return procIOResult[Option[string]](pos, "proc.read-line", "read-failed", "proc.read-line failed: %v", ev.readErr), true
-	case ev.eof:
-		if len(ev.line) > 0 {
-			// An unterminated final line is delivered once, verbatim
-			// (including any trailing CR), then the sticky EOF.
-			return Ok(Some(UTF8DecodeLossy(ev.line))), true
-		}
-		return Ok(None[string]()), true
-	default:
-		return Ok(Some(UTF8DecodeLossy(ev.line))), true
-	}
 }
 
 // ProcWait is proc.wait: the recorded exit code (0..255, or -1 when the
