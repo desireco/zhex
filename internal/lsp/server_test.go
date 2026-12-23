@@ -688,7 +688,7 @@ func TestLSPServerStdModule(t *testing.T) {
 	for i := range items {
 		stdDetails[items[i].Label] = items[i].Detail
 	}
-	for _, name := range []string{"std/http", "std/jsonrpc", "std/math", "std/process"} {
+	for _, name := range []string{"std/acp", "std/http", "std/jsonrpc", "std/math", "std/process"} {
 		if stdDetails[name] != "standard module" {
 			t.Fatalf("std/ completions = %+v, want %s present with Detail standard module", items, name)
 		}

@@ -1,0 +1,21 @@
+use std/acp
+
+# The pure ACP helper surface, byte-identical interpreted and compiled to
+# browser WebAssembly. Client and server words fence at their host seams
+# (proc.* and error.new) and are pinned in the fence tests, so this fixture
+# covers only the seam-free helpers.
+
+print(json.encode(acp.client-capabilities(true, false, false)) try)
+print(json.encode(acp.client-capabilities(true, true, true)) try)
+print(json.encode(acp.client-capabilities(false, false, false)) try)
+print(json.encode(acp.text-block("hi")) try)
+print(int.to-string(list.length(acp.text-prompt("hi"))))
+print(json.encode(acp.new-session-result("s1")) try)
+print(json.encode(acp.prompt-result("end_turn", Option.None)) try)
+print(json.encode(acp.prompt-result("end_turn", Option.Some(json.parse("{\"tokens\":5}") try))) try)
+print(json.encode(acp.permission-option("allow-once", "Allow once", "allow_once")) try)
+print(int.to-string(acp.auth-required))
+print(int.to-string(acp.resource-not-found))
+print(int.to-string(acp.request-cancelled))
+print("[" + acp.update-kind(acp.SessionUpdate("s1", json.parse("{}") try)) + "]")
+print(acp.update-kind(acp.SessionUpdate("s1", json.parse("{\"sessionUpdate\":\"tool_call\"}") try)))

@@ -1,0 +1,85 @@
+use std/acp
+
+# The end-to-end Zhex ACP client: spawns the server binary given as argv[0],
+# runs three turns (plain, permission, cancel), and prints one deterministic
+# line per update and per stop reason. argv[0] is the first program argument
+# after the file.
+
+word _on-update(update: acp.SessionUpdate)
+    print("update " + acp.update-kind(update) + ": " + _update-text(update))
+
+# The text of a message chunk's content block, or of a tool call update's
+# first content item.
+word _update-text(update: acp.SessionUpdate) -> String
+    match update.update
+        case Json.Object(fields)
+            match fields["content"]
+                case Option.Some(value)
+                    match value
+                        case Json.List(items)
+                            _item-text(items[0])
+                        case _
+                            _block-text(value)
+                case Option.None
+                    ""
+        case _
+            ""
+
+word _item-text(item: Json) -> String
+    match item
+        case Json.Object(fields)
+            match fields["content"]
+                case Option.Some(value)
+                    _block-text(value)
+                case Option.None
+                    ""
+        case _
+            ""
+
+word _block-text(block: Json) -> String
+    match block
+        case Json.Object(fields)
+            match fields["text"]
+                case Option.Some(value)
+                    match value
+                        case Json.Text(body)
+                            body
+                        case _
+                            ""
+                case Option.None
+                    ""
+        case _
+            ""
+
+# Always allows: a cancelled turn answers without asking.
+word _on-permission(request: acp.PermissionRequest) -> acp.PermissionOutcome
+    acp.PermissionOutcome.Selected("allow-once")
+
+word _on-reverse(request: acp.ReverseRequest) -> acp.Reply
+    acp.Reply.Ok(Json.Object({}))
+
+var argv: List<String> = []
+let server = console.arg(0) try
+argv = list.append(argv, server)
+if console.args-count() > 1
+    let flag = console.arg(1) try
+    argv = list.append(argv, flag)
+let client = acp.spawn(argv, ".", "inherit") try
+defer acp.close(client)
+let info = acp.initialize(client, acp.client-capabilities(true, true, false)) try
+print("agent " + info.agent-name)
+let session-id = acp.new-session(client, "/tmp/work") try
+print("session " + session-id)
+let onupd = _on-update _
+let permit = _on-permission _
+let onrev = _on-reverse _
+
+let first = acp.prompt(client, session-id, acp.text-prompt("hello"), onupd, permit, onrev) try
+print("stop " + first.stop-reason)
+
+let second = acp.prompt(client, session-id, acp.text-prompt("permission"), onupd, permit, onrev) try
+print("stop " + second.stop-reason)
+
+print("cancel-marker")
+let third = acp.prompt(client, session-id, acp.text-prompt("cancel"), onupd, permit, onrev) try
+print("stop " + third.stop-reason)
