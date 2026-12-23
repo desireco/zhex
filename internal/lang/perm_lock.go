@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"zhex/internal/zhexrt"
 )
@@ -154,102 +153,12 @@ func makeFolderPrivate(pos position, path string, parents bool) value {
 	return value{result: &inputResult{}}
 }
 
-// lockPollInterval is the blocking wait's tick: one non-blocking attempt
-// per tick, checking the cancellation channel between attempts so a
-// pending cancellation interrupts within one tick (#337).
-const lockPollInterval = 25 * time.Millisecond
-
-// fileLockError reports a failed lock naming the path and reason; the
-// operation is the word (set so caught errors report file.lock).
-func fileLockError(pos position, path, reason, format string, args ...any) error {
-	d := errorAt(pos, CodeFileLock, format, args...).(*diagnostic)
-	d.details = map[string]string{"path": path, "reason": reason}
-	d.operation = "file.lock"
-	return d
-}
-
-// openLockFile opens path for locking, creating it at 0o600 when missing.
-// Unix adds O_NOFOLLOW so a symlink swapped in after the Lstat check still
-// fails; created reports whether this call created the file.
-func openLockFile(path string) (*os.File, bool, error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL|osNoFollow, 0o600)
-	if err == nil {
-		return f, true, nil
-	}
-	if !os.IsExist(err) {
-		return nil, false, err
-	}
-	f, err = os.OpenFile(path, os.O_RDWR|osNoFollow, 0o600)
-	if err != nil {
-		return nil, false, err
-	}
-	return f, false, nil
-}
-
-// lockFile takes the advisory lock, shared or exclusive, non-blocking or
-// polling; a blocking wait consumes a pending cancellation as the cataloged
-// cancelled error with operation file.lock (#337).
+// lockFile is file.lock over the shared runtime, waiting on the
+// interpreter's own cancellation.
 func lockFile(pos position, path string, shared, blocking bool, cancel *zhexrt.Cancel) value {
-	if info, err := osLstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return value{result: &inputResult{err: fileLockError(pos, path, "other", "cannot lock %q: the path is a symbolic link", path)}}
+	res := zhexrt.FileLockCancel(rtPos(pos), path, shared, blocking, cancel)
+	if res.Err != nil {
+		return value{result: &inputResult{err: fromRT(res.Err)}}
 	}
-	f, created, err := openLockFile(path)
-	if err != nil {
-		return value{result: &inputResult{err: fileLockError(pos, path, osFailureReason(err), "cannot lock %q: %v", path, err)}}
-	}
-	acquired := false
-	defer func() {
-		if !acquired {
-			_ = f.Close()
-		}
-	}()
-	for {
-		ok, lerr := zhexrt.TryLock(f, shared)
-		if lerr != nil {
-			return value{result: &inputResult{err: fileLockError(pos, path, lockReason(lerr), "cannot lock %q: %v", path, lerr)}}
-		}
-		if ok {
-			break
-		}
-		if !blocking {
-			return value{result: &inputResult{err: fileLockError(pos, path, "busy", "cannot lock %q: the file is locked", path)}}
-		}
-		if cancel != nil {
-			select {
-			case <-cancel.Wait():
-				cancel.Consume()
-				return value{result: &inputResult{err: fromRT(zhexrt.CancelledError(rtPos(pos), "file.lock"))}}
-			case <-time.After(lockPollInterval):
-			}
-		} else {
-			time.Sleep(lockPollInterval)
-		}
-	}
-	if created {
-		if err := f.Chmod(0o600); err != nil {
-			return value{result: &inputResult{err: fileLockError(pos, path, osFailureReason(err), "cannot lock %q: %v", path, err)}}
-		}
-	}
-	acquired = true
-	return value{result: &inputResult{value: value{lock: &lockValue{path: path, handle: f}}}}
-}
-
-// lockReason classifies a lock-syscall failure; contention maps to busy,
-// everything else to the shared taxonomy.
-func lockReason(cause error) string {
-	if zhexrt.IsLockBusy(cause) {
-		return "busy"
-	}
-	return osFailureReason(cause)
-}
-
-// unlockLock releases the lock and closes the handle; unlocking again is a
-// no-op, so defer file.unlock(lock) composes like defer file.close(f).
-func unlockLock(l *lockValue) {
-	if l == nil || l.closed {
-		return
-	}
-	l.closed = true
-	zhexrt.UnlockHandle(l.handle)
-	l.handle.Close()
+	return value{result: &inputResult{value: value{lock: res.Value}}}
 }

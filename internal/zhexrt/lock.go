@@ -38,6 +38,12 @@ func fileLockErr(pos Pos, path, reason, format string, args ...any) *Error {
 // cataloged cancelled error with operation file.lock; blocking=false fails
 // with reason=busy on contention.
 func FileLock(pos Pos, path string, shared, blocking bool) Result[*Lock] {
+	return FileLockCancel(pos, path, shared, blocking, activeCancel)
+}
+
+// FileLockCancel is FileLock over an explicit cancellation state: the
+// interpreter passes its own; nil waits plainly.
+func FileLockCancel(pos Pos, path string, shared, blocking bool, cancel *Cancel) Result[*Lock] {
 	// Symlink refusal: deterministic on every platform, with O_NOFOLLOW as
 	// the backstop on Unix for a symlink swapped in after this check.
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
@@ -64,9 +70,10 @@ func FileLock(pos Pos, path string, shared, blocking bool) Result[*Lock] {
 		if !blocking {
 			return Result[*Lock]{Err: fileLockErr(pos, path, "busy", "cannot lock %q: the file is locked", path)}
 		}
-		if wait := CancelChan(); wait != nil {
+		if cancel != nil {
 			select {
-			case <-wait:
+			case <-cancel.Wait():
+				cancel.Consume()
 				return CancelledResult[*Lock](pos, "file.lock")
 			case <-time.After(lockPollInterval):
 			}
@@ -94,6 +101,9 @@ func LockUnlock(l *Lock) Unit {
 	return Unit{}
 }
 
+// Path is the lock file's path, for traces and echoes.
+func (l *Lock) Path() string { return l.path }
+
 // Unlock releases the held lock; idempotent.
 func (l *Lock) Unlock() Unit { return LockUnlock(l) }
 
@@ -105,13 +115,3 @@ func lockReason(cause error) string {
 	}
 	return osFailureReason(cause)
 }
-
-// TryLock is one non-blocking lock attempt over the interpreter's own
-// seam; ok is false on contention.
-func TryLock(f *os.File, shared bool) (ok bool, err error) { return tryLock(f, shared) }
-
-// IsLockBusy reports whether a lock attempt failed on contention.
-func IsLockBusy(cause error) bool { return isLockBusy(cause) }
-
-// UnlockHandle releases the advisory lock on the handle.
-func UnlockHandle(f *os.File) error { return unlockHandle(f) }

@@ -19,7 +19,7 @@ type value struct {
 	fault    error
 	buffer   *bufferValue
 	file     *fileValue
-	lock     *lockValue
+	lock     *zhexrt.Lock
 	net      *netValue
 	proc     *zhexrt.Proc
 	record   *recordValue
@@ -80,14 +80,6 @@ type fileValue struct {
 	mode    fileMode
 	eof     bool
 	readErr error
-}
-
-// lockValue keeps the handle so unlock can release it; closed makes unlock
-// idempotent (#340). Two names observe one lock.
-type lockValue struct {
-	path   string
-	handle *os.File
-	closed bool
 }
 
 type errorOccurrence struct {
