@@ -184,7 +184,7 @@ net.write-chunk(w, bytes.from-utf8("data: one\n\n")) try
 net.write-chunk(w, bytes.from-utf8("data: two\n\n")) try
 ```
 
-A peer disconnect surfaces on the next write as `net-respond` with reason `write-failed` (later writes report `closed`). Cancellation interrupts a blocked respond or chunk write with the cataloged `cancelled` code. Note the idiom: `net.finish-response` returns a `Result`, and a deferred call must be plain or handled, so the deferrable shape is a small `Unit` word (or `defer net.finish-response(w) catch …` with a `Unit` fallback).
+A peer disconnect surfaces on the next write as `net-respond` with reason `write-failed` (later writes report `closed`). A client that stops reading fails the write the same way once it takes no data for 30 seconds; a slow client that keeps reading is not cut off. Cancellation interrupts a blocked respond or chunk write with the cataloged `cancelled` code. Note the idiom: `net.finish-response` returns a `Result`, and a deferred call must be plain or handled, so the deferrable shape is a small `Unit` word (or `defer net.finish-response(w) catch …` with a `Unit` fallback).
 
 ## Close
 

@@ -32,11 +32,16 @@ const (
 	netMaxPendingHead = 64                     // connections read or queued at once
 	netMaxDrain       = 256 << 10              // unread body discarded at close
 	netLinger         = 500 * time.Millisecond // and the longest that may take
+	netWritePiece     = 64 << 10               // response bytes sent under one deadline
 )
 
 // netHeadTimeout bounds one connection's head read, so a client that sends
 // nothing is dropped. A variable so tests can shorten it.
 var netHeadTimeout = 10 * time.Second
+
+// netWriteStall bounds how long a client may take to accept one piece of a
+// response. A variable so tests can shorten it.
+var netWriteStall = 30 * time.Second
 
 // netSrvErr builds a server-seam diagnostic carrying the reason detail.
 func netSrvErr(pos Pos, code, operation, reason, format string, args ...any) *Error {
@@ -603,30 +608,46 @@ func (r *NetRequest) netFinishRequest() {
 	}
 }
 
-// netWrite writes data whole. A cancellation arriving while the write is
-// blocked ends it through the write deadline; cancelled then reports that the
-// failure is the cancellation, which is consumed.
+// netWrite writes data whole, in pieces that must each be taken within
+// netWriteStall, so a client that stops reading cannot hold the program. A
+// cancellation arriving while the write is blocked ends it through the write
+// deadline; cancelled then reports that the failure is the cancellation,
+// which is consumed.
 func netWrite(conn net.Conn, data []byte, cancel *Cancel) (cancelled bool, err error) {
-	if cancel == nil {
-		_, err = conn.Write(data)
-		return false, err
-	}
-	wait := cancel.Wait()
+	var mu sync.Mutex // orders the stall deadline against the cancellation's
+	interrupted := false
 	stop := make(chan struct{})
 	watched := make(chan struct{})
-	go func() {
-		defer close(watched)
-		select {
-		case <-wait:
-			_ = conn.SetWriteDeadline(time.Unix(1, 0))
-		case <-stop:
+	if cancel == nil {
+		close(watched)
+	} else {
+		wait := cancel.Wait()
+		go func() {
+			defer close(watched)
+			select {
+			case <-wait:
+				mu.Lock()
+				interrupted = true
+				_ = conn.SetWriteDeadline(time.Unix(1, 0))
+				mu.Unlock()
+			case <-stop:
+			}
+		}()
+	}
+	for len(data) > 0 && err == nil {
+		piece := data[:min(len(data), netWritePiece)]
+		data = data[len(piece):]
+		mu.Lock()
+		if !interrupted {
+			_ = conn.SetWriteDeadline(time.Now().Add(netWriteStall))
 		}
-	}()
-	_, err = conn.Write(data)
+		mu.Unlock()
+		_, err = conn.Write(piece)
+	}
 	close(stop)
 	<-watched
 	if err != nil {
-		return cancel.Consume(), err
+		return cancel != nil && cancel.Consume(), err
 	}
 	// A signal that lost the race stays pending for the next call.
 	_ = conn.SetWriteDeadline(time.Time{})
@@ -823,7 +844,7 @@ func NetFinishResponse(pos Pos, w *NetResponseWriter) Result[Unit] {
 	if finished {
 		return Ok(Unit{})
 	}
-	if _, err := w.req.conn.Write([]byte("0\r\n\r\n")); err != nil {
+	if _, err := netWrite(w.req.conn, []byte("0\r\n\r\n"), nil); err != nil {
 		netCloseWriter(w)
 		return Result[Unit]{Err: netSrvErr(pos, "net-respond", "net.finish-response", "write-failed", "%s: write failed", "net.finish-response")}
 	}
