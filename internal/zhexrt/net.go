@@ -783,6 +783,20 @@ func overCapBytes(buf []byte) int {
 	return n
 }
 
+// lineReady reports whether the buffered bytes already answer a line read.
+func (s *NetStream) lineReady(max int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.IndexByte(s.buf, '\n') >= 0 || int64(overCapBytes(s.buf)) > max
+}
+
+// chunkReady reports whether the buffered bytes fill a chunk read.
+func (s *NetStream) chunkReady(max int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return int64(len(s.buf)) >= max
+}
+
 // NetReadLine is net.read-line: one chomped line (split on \n, one trailing
 // \r stripped), UTF-8 decoded across internal read boundaries with the #350
 // maximal-subpart rule, or Option.None at end of file — sticky. timeout-ms
@@ -815,9 +829,10 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 	timer := time.NewTimer(stall)
 	defer timer.Stop()
 	for {
-		// Drain everything queued, then settle the attempt's state.
+		// Take queued blocks only until the call can be answered, so the
+		// sender is held back instead of the body piling up here.
 		draining := true
-		for draining {
+		for draining && !s.lineReady(max64) {
 			select {
 			case ev, ok := <-chunks:
 				if !ok {
@@ -932,7 +947,7 @@ func NetReadChunk(pos Pos, s *NetStream, maxBytes, timeoutMS Int, cancel *Cancel
 	defer timer.Stop()
 	for {
 		draining := true
-		for draining {
+		for draining && !s.chunkReady(max64) {
 			select {
 			case ev, ok := <-chunks:
 				if !ok {
