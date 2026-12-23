@@ -133,3 +133,16 @@ func TestProcSpawnFailureClosesTheStderrLog(t *testing.T) {
 		t.Fatalf("open files grew from %d to %d over 20 failed spawns", before, after)
 	}
 }
+
+// The rest of an over-cap line is dropped without another read, so a child
+// still writing it gets on with its work.
+func TestProcReadLineDiscardsOverCapLineBetweenCalls(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "wrote")
+	// Far more than a pipe holds, so the write only ends if someone reads.
+	p := spawnShell(t, `head -c 2000000 /dev/zero | tr '\0' x; : > '`+marker+`'; printf '\nnext\n'; sleep 30`)
+	wantTooLarge(t, p, 100)
+	waitFor(t, func() bool { _, err := os.Stat(marker); return err == nil }, "the child to finish its long line")
+	if got := mustReadLine(t, p, 0, 100); got != "next" {
+		t.Fatalf("got %q, want next", got)
+	}
+}

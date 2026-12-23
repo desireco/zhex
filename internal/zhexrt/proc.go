@@ -51,17 +51,23 @@ type Proc struct {
 
 	// Reader state: one lazy goroutine is the sole reader of stdout and hands
 	// raw chunks over; the calling proc.read-line frames them under its own
-	// max-bytes, so the reader never reads ahead by more than one chunk.
+	// max-bytes, so the reader never reads ahead by more than one chunk. The
+	// rest of an over-cap line is dropped by the reader itself, so a child
+	// still writing it is never left blocked between calls.
 	readerOnce sync.Once
-	chunks     chan procReadChunk // capacity 1; sending is the backpressure
-	done       chan struct{}      // closed by terminate; releases the reader
+	arrived    chan struct{} // capacity 1; the reader made progress
+	room       chan struct{} // capacity 1; the slot emptied or a discard began
+	done       chan struct{} // closed by terminate; releases the reader
 
-	readMu     sync.Mutex // serializes read-line calls and guards the fields below
-	pending    []byte     // unconsumed bytes, preserved across timeouts
-	scan       int        // prefix of pending already known to hold no LF
-	discarding bool       // past the cap; dropping until the next LF
-	eof        bool       // the reader reached the end of the stream
-	readErr    error      // a stream failure, reported once
+	slotMu     sync.Mutex     // guards slot and discarding
+	slot       *procReadChunk // the one chunk handed over, nil when taken
+	discarding bool           // past the cap; dropping until the next LF
+
+	readMu  sync.Mutex // serializes read-line calls and guards the fields below
+	pending []byte     // unconsumed bytes, preserved across timeouts
+	scan    int        // prefix of pending already known to hold no LF
+	eof     bool       // the reader reached the end of the stream
+	readErr error      // a stream failure, reported once
 }
 
 // procReadChunk is one reader step: the bytes of one read, or the error that
@@ -199,7 +205,8 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 		stdin:    stdinWrite,
 		stdout:   stdoutRead,
 		exitDone: make(chan struct{}),
-		chunks:   make(chan procReadChunk, 1),
+		arrived:  make(chan struct{}, 1),
+		room:     make(chan struct{}, 1),
 		done:     make(chan struct{}),
 	}
 	p.killFn = func() { killProcessGroup(cmd) }
@@ -278,10 +285,12 @@ func (p *Proc) runReader(out *os.File) {
 	for {
 		n, err := out.Read(buf)
 		step := procReadChunk{data: append([]byte(nil), buf[:n]...), err: err}
-		select {
-		case p.chunks <- step:
-		case <-p.done:
-			return
+		for !p.offer(&step) {
+			select {
+			case <-p.room:
+			case <-p.done:
+				return
+			}
 		}
 		if err != nil {
 			_ = out.Close()
@@ -290,25 +299,78 @@ func (p *Proc) runReader(out *os.File) {
 	}
 }
 
-// absorb adds one reader step to the pending bytes, dropping the rest of an
-// over-cap line. The caller holds readMu.
-func (p *Proc) absorb(step procReadChunk) {
-	data := step.data
-	if p.discarding {
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			p.discarding = false
-			data = data[i+1:]
-		} else {
-			data = nil
+// notify marks a capacity-1 signal channel without blocking.
+func notify(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// offer hands step to the callers, after dropping what belongs to an over-cap
+// line; false means the previous chunk is still waiting to be taken.
+func (p *Proc) offer(step *procReadChunk) bool {
+	p.slotMu.Lock()
+	defer p.slotMu.Unlock()
+	p.trim(step)
+	if len(step.data) > 0 || step.err != nil {
+		if p.slot != nil {
+			return false
+		}
+		p.slot = step
+	}
+	notify(p.arrived)
+	return true
+}
+
+// trim drops the bytes of step that belong to an over-cap line. The caller
+// holds slotMu.
+func (p *Proc) trim(step *procReadChunk) {
+	if !p.discarding {
+		return
+	}
+	if i := bytes.IndexByte(step.data, '\n'); i >= 0 {
+		p.discarding = false
+		step.data = step.data[i+1:]
+	} else {
+		step.data = nil
+	}
+}
+
+// discardLine drops the rest of the current line: what is already handed
+// over here, what is still to come in the reader.
+func (p *Proc) discardLine() {
+	p.slotMu.Lock()
+	p.discarding = true
+	if p.slot != nil {
+		p.trim(p.slot)
+		if len(p.slot.data) == 0 && p.slot.err == nil {
+			p.slot = nil
 		}
 	}
-	p.pending = append(p.pending, data...)
+	p.slotMu.Unlock()
+	notify(p.room)
+}
+
+// absorb moves the handed-over chunk, if any, to the pending bytes. The
+// caller holds readMu.
+func (p *Proc) absorb() bool {
+	p.slotMu.Lock()
+	step := p.slot
+	p.slot = nil
+	p.slotMu.Unlock()
+	if step == nil {
+		return false
+	}
+	notify(p.room)
+	p.pending = append(p.pending, step.data...)
 	if step.err != nil {
 		p.eof = true
 		if !errors.Is(step.err, io.EOF) {
 			p.readErr = step.err
 		}
 	}
+	return true
 }
 
 // takeLine settles the call from the pending bytes under this call's cap;
@@ -331,7 +393,9 @@ func (p *Proc) takeLine(pos Pos, limit int64) (Result[Option[string]], bool) {
 	// A trailing CR may still be half of a CRLF pair, so it does not count.
 	if int64(overCapBytes(p.pending)) > limit {
 		p.pending, p.scan = nil, 0
-		p.discarding = !p.eof
+		if !p.eof {
+			p.discardLine()
+		}
 		return tooLarge()
 	}
 	if !p.eof {
@@ -499,12 +563,6 @@ func ProcReadLine(pos Pos, p *Proc, timeoutMs Int, maxBytes Int, cancel *Cancel)
 		timer = time.NewTimer(timeout)
 		defer timer.Stop()
 	}
-	receive := func(step procReadChunk) {
-		p.absorb(step)
-		if timer != nil && len(step.data) > 0 {
-			timer.Reset(timeout)
-		}
-	}
 	wait := cancel.Wait()
 	for {
 		// A completed line already buffered wins over a pending cancellation
@@ -512,15 +570,20 @@ func ProcReadLine(pos Pos, p *Proc, timeoutMs Int, maxBytes Int, cancel *Cancel)
 		if res, done := p.takeLine(pos, limit); done {
 			return res
 		}
+		if p.absorb() {
+			continue
+		}
 		select {
-		case step := <-p.chunks:
-			receive(step)
+		case <-p.arrived:
+			if timer != nil {
+				timer.Reset(timeout)
+			}
 		case <-p.done:
 			return Ok(None[string]())
 		case <-timerC(timer):
 			select {
-			case step := <-p.chunks:
-				receive(step)
+			case <-p.arrived:
+				timer.Reset(timeout)
 			default:
 				return procIOResult[Option[string]](pos, "proc.read-line", "timeout", "proc.read-line received no line within %d ms; the stream stays open", millis)
 			}
