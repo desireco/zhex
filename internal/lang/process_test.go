@@ -139,10 +139,12 @@ func TestProcessHelper(t *testing.T) {
 		time.Sleep(10 * time.Second)
 		os.Exit(0)
 	case "trickle-stream":
-		// One partial byte every 50 ms, then the line — exercises idle resets.
-		for i := 0; i < 6; i++ {
-			_, _ = os.Stdout.Write([]byte("t"))
-			time.Sleep(50 * time.Millisecond)
+		// A first line proves the child is up; then partial bytes keep
+		// arriving for longer than the test's idle timeout.
+		_, _ = os.Stdout.WriteString("ready\n")
+		for i := 0; i < 12; i++ {
+			_, _ = os.Stdout.WriteString("t")
+			time.Sleep(100 * time.Millisecond)
 		}
 		_, _ = os.Stdout.WriteString("done\n")
 		time.Sleep(10 * time.Second)
