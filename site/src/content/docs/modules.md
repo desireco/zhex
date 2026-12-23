@@ -72,6 +72,38 @@ let build = process.run(["bash", "-lc", "make"], process.ProcessOptions(
 
 Build child-environment filters in pure Zhex over `env.all()` and pass `inherit-env: false`. The module is carried by the interpreter and native target; compiled WebAssembly fences the `proc.*` calls with `not-available-in-build`, and the browser engine propagates the same catchable boundary errors.
 
+`std/acp` speaks the Agent Client Protocol — the [ACP reference](acp.html) has the full contract: an ACP client that drives an agent subprocess over `proc.spawn`, and an ACP server that exposes a Zhex agent over the process's own stdio. The wire is strict single-message NDJSON — one JSON-RPC 2.0 message per LF-delimited line over `std/jsonrpc` — with independent client and agent id spaces.
+
+```zhex
+use std/acp
+
+word _on-update(update: acp.SessionUpdate)
+    print("update " + acp.update-kind(update))
+
+word _on-permission(request: acp.PermissionRequest) -> acp.PermissionOutcome
+    acp.PermissionOutcome.Selected("allow-once")
+
+word _on-reverse(request: acp.ReverseRequest) -> acp.Reply
+    acp.Reply.Ok(Json.Object({}))
+
+let client = acp.spawn(["opencode", "acp"]) try
+defer acp.close(client)
+let info = acp.initialize(client, acp.client-capabilities(true, true)) try
+let session-id = acp.new-session(client, "/work") try
+let onupd = _on-update _
+let permit = _on-permission _
+let reject = _on-reverse _
+let result = acp.prompt(client, session-id, acp.text-prompt("refactor the parser"),
+    onupd, permit, reject) try
+print(result.stop-reason)
+```
+
+- Client: `acp.spawn`, `acp.initialize`, `acp.new-session`, `acp.load-session`, `acp.prompt` (the bidirectional turn loop: streaming `session/update` notifications go to `on-update`, `session/request_permission` goes to `on-permission`, advertised `fs/*` and `terminal/*` reverse requests go to `on-reverse`, unadvertised ones are refused `-32601` before the hook), `acp.cancel`, and `acp.close` — plain `Unit`, so `defer acp.close(client)` composes. A #337 Ctrl-C during a turn (or `acp.cancel` from a callback) writes `session/cancel` once and drains to the agent's stop reason, for at most 30 seconds. `acp.client-capabilities`, `acp.text-block`, and `acp.text-prompt` build the capability and prompt objects; `acp.reject-reverse` and `acp.ignore-update` are the fallback hooks.
+- Server: `acp.serve(agent)` dispatches `initialize`, `session/new`, `session/load` (gated on the advertised `loadSession`), and `session/prompt`; handlers return `acp.Reply.Ok`/`Failure`, stream updates with `acp.emit-update`, ask approval with `acp.request-permission`, and read/write files with `acp.request-read-file`/`acp.request-write-file` (failing `acp-unadvertised` before any write when the client did not advertise). A completed turn whose cancel flag was set is rewritten to stop reason `"cancelled"`.
+- Errors are application codes only (`acp-uninitialized`, `acp-invalid-state`, `acp-protocol-version`, `acp-protocol-error`, `acp-agent-exit`, `acp-error`, `acp-unadvertised`); the ACP wire constants `auth-required` (−32000), `resource-not-found` (−32002), and `request-cancelled` (−32800) sit beside JSON-RPC's five.
+
+The server is single-threaded, so a `session/cancel` is observed at the next blocking read. The interpreter and the native target carry the module end to end; the browser engine carries the server and fences the client at the `proc.*` boundary; compiled WebAssembly compiles the pure helpers, and client words fence at the `proc.*` seam while server words fence at the pre-existing `error.new` fence.
+
 The language server hovers and completes standard modules like siblings: `math.` completes public members (never `_`-private ones), `use std/` completes shipped module names, and go-to-definition returns the embedded location `std/<name>.zhex:line:column`. That virtual path is not a file on disk, so editors cannot open the target directly in v1; hover shows the signature and `##` doc.
 
 ## Call imported words

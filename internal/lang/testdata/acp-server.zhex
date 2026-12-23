@@ -1,0 +1,115 @@
+use std/acp
+
+# The end-to-end Zhex ACP server: a deterministic test agent served over the
+# process's own stdio. Prompts answer with two streaming updates; a prompt
+# text of "permission" adds a permission round trip that emits the chosen
+# option id; a prompt text of "cancel" waits two seconds so the client can be
+# signalled, then requests permission with a "cancel-me" option.
+
+word _skip() -> Unit
+    0
+
+word _on-new-session(conn: acp.Conn, params: Json) -> acp.Reply
+    acp.Reply.Ok(acp.new-session-result("sess-1"))
+
+word _on-load(turn: acp.Turn, params: Json) -> acp.Reply
+    acp.Reply.Ok(Json.Object({}))
+
+word _on-prompt(turn: acp.Turn, params: Json) -> acp.Reply
+    let first = _emit-chunk(turn, "hello from zhex") catch problem
+        _skip()
+    let second = _emit-chunk(turn, "still working") catch problem
+        _skip()
+    let text = _prompt-text(params)
+    if text == "permission"
+        let options = [acp.permission-option("allow-once", "Allow once", "allow_once"), acp.permission-option("reject-once", "Reject once", "reject_once")]
+        let outcome = acp.request-permission(turn, _tool-call(), options) catch problem
+            acp.PermissionOutcome.Cancelled
+        let option-id = _option-id(outcome)
+        var update: Map<String, Json> = {}
+        let emitted = _emit-choice(turn, "chose " + option-id) catch problem
+            _skip()
+    elif text == "cancel"
+        let slept = duration.sleep(duration.from-milliseconds(2000)) catch problem
+            _skip()
+        let options = [acp.permission-option("cancel-me", "Cancel", "reject_once")]
+        let outcome = acp.request-permission(turn, _tool-call(), options) catch problem
+            acp.PermissionOutcome.Cancelled
+        let emitted = _emit-choice(turn, "chose " + _option-id(outcome)) catch problem
+            _skip()
+    acp.Reply.Ok(acp.prompt-result("end_turn"))
+
+word _emit-json(turn: acp.Turn, update: Json)
+    acp.emit-update(turn, update) try
+
+word _emit-chunk(turn: acp.Turn, text: String)
+    var update: Map<String, Json> = {}
+    update = map.put(update, "sessionUpdate", Json.Text("agent_message_chunk"))
+    update = map.put(update, "content", acp.text-block(text))
+    acp.emit-update(turn, Json.Object(update)) try
+
+# A tool_call_update whose content shows the chosen option.
+word _emit-choice(turn: acp.Turn, text: String)
+    var item: Map<String, Json> = {}
+    item = map.put(item, "type", Json.Text("content"))
+    item = map.put(item, "content", acp.text-block(text))
+    var update: Map<String, Json> = {}
+    update = map.put(update, "sessionUpdate", Json.Text("tool_call_update"))
+    update = map.put(update, "toolCallId", Json.Text("tc-1"))
+    update = map.put(update, "content", Json.List([Json.Object(item)]))
+    acp.emit-update(turn, Json.Object(update)) try
+
+word _tool-call() -> Json
+    var fields: Map<String, Json> = {}
+    fields = map.put(fields, "toolCallId", Json.Text("tc-1"))
+    fields = map.put(fields, "title", Json.Text("Write file"))
+    Json.Object(fields)
+
+word _prompt-text(params: Json) -> String
+    match params
+        case Json.Object(fields)
+            match fields["prompt"]
+                case Option.Some(value)
+                    match value
+                        case Json.List(items)
+                            match items[0]
+                                case Json.Object(block)
+                                    match block["text"]
+                                        case Option.Some(inner)
+                                            match inner
+                                                case Json.Text(body)
+                                                    body
+                                                case _
+                                                    ""
+                                        case Option.None
+                                            ""
+                                case _
+                                    ""
+                        case _
+                            ""
+                case Option.None
+                    ""
+        case _
+            ""
+
+word _option-id(outcome: acp.PermissionOutcome) -> String
+    match outcome
+        case acp.PermissionOutcome.Selected(option-id)
+            option-id
+        case acp.PermissionOutcome.Cancelled
+            "cancelled"
+
+var caps-fields: Map<String, Json> = {}
+caps-fields = map.put(caps-fields, "loadSession", Json.Bool(false))
+let on-new = _on-new-session(_, _)
+let on-load = _on-load(_, _)
+let on-prompt = _on-prompt(_, _)
+let agent = acp.Agent("zhex-test-agent", "0.1.0", Json.Object(caps-fields), on-new, on-prompt, on-load)
+acp.serve(agent) try
+# The clean close-stdin shutdown marker: e2e tests point
+# ZHEX_ACP_SERVEDONE at a temp file and poll it after the client exits.
+match env.get("ZHEX_ACP_SERVEDONE")
+    case Option.Some(path)
+        file.write("done", path) try
+    case Option.None
+        let keep = 0
