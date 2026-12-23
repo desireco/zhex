@@ -297,6 +297,13 @@ The WebAssembly targets need the free wasm-tools assembler — install it with `
 
 When a run prints a coded diagnostic, its meaning is cataloged on the [Errors page](https://desireco.github.io/zhex/errors.html).
 
+## Where next
+
+- [Control flow](https://desireco.github.io/zhex/control-flow.html): `break` and `continue`, `defer` cleanup, and `while` loops.
+- [Bytes](https://desireco.github.io/zhex/bytes.html): the immutable binary value type and its `bytes.*` words.
+- [Processes](https://desireco.github.io/zhex/process.html): running child programs with `proc.run` and streaming them with `proc.spawn`.
+- [Modules](https://desireco.github.io/zhex/modules.html): sibling files and `use std/<name>` standard modules.
+
 ## Explore and validate
 
 Start with the [examples and expected results](syntax-examples.md), then consult the [language contract](initial-language.md) for exact rules. The [test catalog](tests.md) maps behavior to its executable checks.

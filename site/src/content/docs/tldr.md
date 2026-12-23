@@ -40,6 +40,6 @@ The working language includes records, choices, lists, multidimensional arrays, 
 
 ## Where it stands
 
-Zhex is still evolving; syntax and APIs may change. Today it runs through the Go interpreter, and `zhex compile` builds checked programs to WebAssembly or to native Go binaries. There is no package manager, floating-point type, or generic user-defined word support yet. The standard library covers text, collections, files, JSON, XML, environment, and temporal types, and continues to grow through concrete programs.
+Zhex is still evolving; syntax and APIs may change. Today it runs through the Go interpreter, and `zhex compile` builds checked programs to WebAssembly or to native Go binaries. There is no package manager, floating-point type, or generic user-defined word support yet. The standard library covers text, collections, files, JSON, XML, environment, and temporal types, It also reaches the network (the HTTP client and server seam, with `std/http`, `std/sse`, and `std/oauth` built on it), child processes (`proc.run` and the streaming `proc.spawn`), and standard modules imported with `use std/<name>`. It continues to grow through concrete programs.
 
 Start with [Getting started](getting-started.html), explore the [examples](../examples.html), check out [Profiling and benchmarking](performance.html) and experimental [Zhex Laws](laws.html), or read the [roadmap](../roadmap.html) to see what is shipped and what remains proposed.
