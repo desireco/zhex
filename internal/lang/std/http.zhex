@@ -1,0 +1,498 @@
+## The standard HTTP module: the fetch-shaped model over the thin `net.*`
+## host seams — typed `Headers`, `Request`, `Response`, and `Body` values,
+## the `http.fetch` client, and whole-body plus streaming server responses.
+##
+## The host owns only TLS/HTTP transport and streaming sockets; every model
+## value and law here is pure Zhex. Client requests accept `Empty`, `Text`,
+## and `Bytes` bodies; `Body.Stream` is the response side only and is
+## rejected where it cannot be sent. Whole-body reads accumulate through the
+## byte-backed `Buffer` with `max-bytes` enforced before any append, so an
+## oversized body fails `http-body` instead of truncating. Module-created
+## failures carry the application code `http-body`; host `net-*` and
+## `json-*` errors pass through unchanged.
+##
+## Import with `use std/http`.
+
+# Case-insensitive multi-map of header names to values: names are lowercased
+# and values trimmed on every write, multi-value headers (Set-Cookie) keep
+# every value. Words stay total; malformed names and values are rejected at
+# the host seam when a request or response is sent.
+type Headers = record
+    entries: Map<String, List<String>>
+
+# One message body. In-memory bodies (Empty, Text, Bytes) are immutable and
+# re-readable; only Stream — the body handle a fetched response or an
+# accepted server request carries — is consume-once.
+type Body = choice
+    Empty
+    Text(value: String)
+    Bytes(value: Bytes)
+    Stream(value: NetStream)
+
+# One outgoing request: the URL is required, everything else defaults, so
+# `Request("https://example.com")` is a GET with no headers and no body.
+type Request = record
+    url: String
+    method: String = "GET"
+    headers: Headers = headers-new()
+    body: Body = Body.Empty
+
+# One response: fully defaulted, so `Response()` is a bare 200 and any
+# omitted field keeps its default (`Response(404)` sets only the status).
+type Response = record
+    status: Int = 200
+    status-text: String = ""
+    headers: Headers = headers-new()
+    body: Body = Body.Empty
+    url: String = ""
+
+# One accepted server exchange: the modeled `Request` plus the raw host
+# handle the respond words need. Only the module's server wrappers touch
+# `_raw`.
+type ServerExchange = record
+    request: Request
+    _raw: NetRequest
+
+## A fresh empty Headers value.
+## > list.length(header-names(headers-new()))
+## 0
+word headers-new() -> Headers
+    Headers({})
+
+## Replace every value of `name` (case-insensitive) with one trimmed value,
+## returning the new Headers. Names lowercased on write.
+## > text.join(header-names(header-set(headers-new(), "X-Tag", "v")), "|")
+## x-tag
+word header-set(headers: Headers, name: String, value: String) -> Headers
+    let fresh = _entries-copy(headers.entries)
+    Headers(map.put(fresh, text.lower(name), [text.trim(value)]))
+
+## Append one trimmed value under `name` (case-insensitive), keeping any
+## values already stored — the Set-Cookie shape.
+## > text.join(header-values(header-append(headers-new(), "Set-Cookie", "a=1"), "set-cookie"), " ")
+## a=1
+word header-append(headers: Headers, name: String, value: String) -> Headers
+    let key = text.lower(name)
+    let fresh = _entries-copy(headers.entries)
+    match fresh[key]
+        case Option.Some(values)
+            let grown = list.append(list.slice(values, 0), text.trim(value))
+            Headers(map.put(fresh, key, grown))
+        case Option.None
+            Headers(map.put(fresh, key, [text.trim(value)]))
+
+## Every value stored under `name` (case-insensitive), in order, as a fresh
+## list the caller may change freely; no entry is an empty list.
+## > text.join(header-values(header-append(headers-new(), "Accept", "text/html"), "ACCEPT"), " ")
+## text/html
+word header-values(headers: Headers, name: String) -> List<String>
+    match headers.entries[text.lower(name)]
+        case Option.Some(values)
+            list.slice(values, 0)
+        case Option.None
+            []
+
+## All values of `name` joined with ", " — the wire shape of a multi-value
+## header — or Option.None when the name is absent.
+## > _shown(header-get(header-append(header-append(headers-new(), "Set-Cookie", "a=1"), "Set-Cookie", "b=2"), "set-cookie"))
+## Some(a=1, b=2)
+## > _shown(header-get(headers-new(), "X-Missing"))
+## None
+word header-get(headers: Headers, name: String) -> Option<String>
+    let values = header-values(headers, name)
+    if list.length(values) == 0
+        Option.None
+    else
+        Option.Some(text.join(values, ", "))
+
+## Whether any value is stored under `name` (case-insensitive).
+## > header-has(header-set(headers-new(), "X-Tag", "v"), "X-TAG")
+## true
+## > header-has(headers-new(), "X-Tag")
+## false
+word header-has(headers: Headers, name: String) -> Bool
+    list.length(header-values(headers, name)) > 0
+
+## Remove `name` (case-insensitive) and its values, returning the new
+## Headers; an absent name is a no-op.
+## > header-has(header-delete(header-set(headers-new(), "X-Tag", "v"), "x-tag"), "X-Tag")
+## false
+word header-delete(headers: Headers, name: String) -> Headers
+    let fresh = _entries-copy(headers.entries)
+    Headers(map.remove(fresh, text.lower(name)))
+
+## Every stored name, lowercased, sorted.
+## > text.join(header-names(header-set(header-set(headers-new(), "Z-Last", "1"), "A-First", "2")), "|")
+## a-first|z-last
+word header-names(headers: Headers) -> List<String>
+    list.sort(map.keys(headers.entries))
+
+## The Body with no content.
+## > body-used(body-empty())
+## false
+word body-empty() -> Body
+    Body.Empty
+
+## A Body holding UTF-8 text.
+## > body-used(body-from-text("hi"))
+## false
+word body-from-text(text: String) -> Body
+    Body.Text(text)
+
+## A Body holding raw bytes.
+## > body-used(body-from-bytes(bytes.from-utf8("hi")))
+## false
+word body-from-bytes(data: Bytes) -> Body
+    Body.Bytes(data)
+
+## Whether a body's stream has been consumed by any read. In-memory bodies
+## are never used — they are immutable and re-readable; only Stream bodies
+## are consume-once.
+## > body-used(body-from-text("hi"))
+## false
+word body-used(body: Body) -> Bool
+    match body
+        case Body.Stream(stream)
+            net.used(stream)
+        case _
+            false
+
+## The whole body as raw Bytes. Empty is empty Bytes, Text is its UTF-8
+## encoding, Bytes is the data itself, and a Stream accumulates every chunk
+## into a Buffer — max-bytes enforced before each append, so an oversized
+## body fails `http-body` instead of truncating. A stream already consumed
+## by any read fails `http-body`; in-memory bodies re-read freely and are
+## exempt from max-bytes, being in memory already. A negative max-bytes
+## fails `http-body` for every kind before anything is read; zero is valid.
+## Host `net-read` errors (timeout, closed, cancellation) pass through
+## unchanged.
+word body-bytes(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_000) -> Result<Bytes, Error>
+    if max-bytes < 0
+        return err(_negative-cap("http.body-bytes", max-bytes))
+    match body
+        case Body.Empty
+            ok(bytes.empty())
+        case Body.Text(value)
+            ok(bytes.from-utf8(value))
+        case Body.Bytes(data)
+            ok(data)
+        case Body.Stream(stream)
+            ok(_used-stream-bytes(stream, timeout-ms, max-bytes, "http.body-bytes") try)
+
+## The whole body as text, decoded once under the maximal-subpart lossy
+## rule. Empty is empty text, Text is itself, Bytes decode lossily, and a
+## Stream accumulates raw bytes into a Buffer with body-bytes' cap law and
+## decodes once at the end. max-bytes follows body-bytes: negative fails,
+## in-memory bodies are exempt from the cap.
+word body-text(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_000) -> Result<String, Error>
+    if max-bytes < 0
+        return err(_negative-cap("http.body-text", max-bytes))
+    match body
+        case Body.Empty
+            ok("")
+        case Body.Text(value)
+            ok(value)
+        case Body.Bytes(data)
+            ok(bytes.to-utf8-lossy(data))
+        case Body.Stream(stream)
+            ok(_used-stream-text(stream, timeout-ms, max-bytes, "http.body-text") try)
+
+## The whole body as one parsed Json value: body-text, then json.parse.
+## `http-body` failures propagate from the text read; malformed JSON is the
+## host's `json-syntax`, unchanged. max-bytes follows body-bytes: negative
+## fails, in-memory bodies are exempt from the cap.
+word body-json(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_000) -> Result<Json, Error>
+    if max-bytes < 0
+        return err(_negative-cap("http.body-json", max-bytes))
+    let raw = body-text(body, timeout-ms, max-bytes) try
+    ok(json.parse(raw) try)
+
+## The next chomped line from a Stream body — net.read-line's law: one
+## line without its terminator, Option.None at end of file, max-bytes the
+## line cap. Only Stream bodies stream; the in-memory kinds fail
+## `http-body` (read them whole with body-text or body-bytes).
+word body-read-line(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 1_048_576) -> Result<Option<String>, Error>
+    match body
+        case Body.Stream(stream)
+            ok(net.read-line(stream, timeout-ms, max-bytes) try)
+        case _
+            err(error.new("http-body", "http.body-read-line requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
+
+## The next chunk of up to max-bytes Bytes from a Stream body —
+## net.read-chunk's law: what has arrived returns without waiting to fill,
+## Option.None at end of file. Only Stream bodies stream; the in-memory
+## kinds fail `http-body`.
+word body-read-chunk(body: Body, max-bytes: Int = 65_536, timeout-ms: Int = 300_000) -> Result<Option<Bytes>, Error>
+    match body
+        case Body.Stream(stream)
+            ok(net.read-chunk(stream, max-bytes, timeout-ms) try)
+        case _
+            err(error.new("http-body", "http.body-read-chunk requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
+
+## Close a body's stream handle early — the paired cleanup for
+## `defer http.body-close(response.body)` after a fetch whose body the
+## program never reads. In-memory bodies close as a no-op.
+word body-close(body: Body) -> Unit
+    match body
+        case Body.Stream(stream)
+            net.close(stream)
+        case _
+            0
+
+# `ok` is the built-in Result constructor and a host word, so the 2xx
+# predicate cannot be `http.ok`; `is-ok` keeps the settled semantics.
+## Whether a response's status is 2xx (200..299) — status is data, never an
+## error: a 404 or 500 response is an ordinary Ok(Response).
+## > is-ok(Response(204))
+## true
+## > is-ok(Response(404))
+## false
+## > is-ok(Response(299))
+## true
+## > is-ok(Response())
+## true
+word is-ok(response: Response) -> Bool
+    response.status >= 200 and response.status <= 299
+
+## One HTTP request over the net.fetch seam: sends `request` (method, url,
+## headers, and an Empty, Text, or Bytes body) and returns the Response as
+## soon as its headers arrive — the body waits in a Stream handle the
+## caller reads with the body words. A Stream request body fails
+## `http-body`; host `net-request` errors (invalid URL, timeout, TLS,
+## cancellation) pass through unchanged. timeout-ms bounds DNS, connect,
+## TLS, send, and the wait for response headers together.
+word fetch(request: Request, timeout-ms: Int = 300_000) -> Result<Response, Error>
+    let payload = _payload-of(request.body, "http.fetch: a Stream request body is not supported; send Text or Bytes") catch problem
+        return err(problem)
+    let resp = net.fetch(request.method, request.url, request.headers.entries, payload, timeout-ms) try
+    ok(Response(net.status(resp), net.status-text(resp), Headers(net.headers(resp)), Body.Stream(net.response-stream(resp)), net.url(resp)))
+
+## Bind a server listener on host and port — port 0 asks the OS for a
+## free one; read the bound port back with http.port.
+word listen(host: String, port: Int) -> Result<NetListener, Error>
+    ok(net.listen(host, port) try)
+
+## The port a listener actually bound (the truth after port 0).
+word port(listener: NetListener) -> Int
+    net.port(listener)
+
+## Wait for one incoming exchange, up to timeout-ms (0 waits forever), as a
+## ServerExchange carrying the modeled Request — including the request
+## body as a Stream handle. Option.None means the wait timed out with no
+## exchange; host `net-accept` errors pass through unchanged.
+word accept(listener: NetListener, timeout-ms: Int = 0) -> Result<Option<ServerExchange>, Error>
+    let picked = net.accept(listener, timeout-ms) try
+    match picked
+        case Option.None
+            ok(Option.None)
+        case Option.Some(raw)
+            ok(Option.Some(_exchange(raw)))
+
+## Send one whole response for an accepted exchange: status line, headers,
+## Content-Length, and an Empty, Text, or Bytes body, then close the
+## exchange. An empty status-text sends the standard reason phrase for the
+## status. A Stream response body fails `http-body` — streaming responses
+## use http.respond-stream. Host `net-respond` errors pass through
+## unchanged.
+word respond(exchange: ServerExchange, response: Response) -> Result<Unit, Error>
+    let payload = _payload-of(response.body, "http.respond: a Stream response body is not supported; stream with http.respond-stream") catch problem
+        return err(problem)
+    ok(net.respond(exchange._raw, response.status, _phrase(response.status, response.status-text), response.headers.entries, payload) try)
+
+## Open a streamed response for an accepted exchange: the status line,
+## headers, and chunked framing flush immediately, and every
+## http.write-chunk / http.write-text flushes as it goes. An empty
+## status-text sends the standard reason phrase for the status. Pair with a
+## deferred handled finish (deferred calls cannot yield a Result):
+## `defer http.finish-response(w) catch problem console.err(error.message(problem))`
+## — idempotent, so an explicit finish before the defer is fine. Host
+## `net-respond` errors pass through unchanged.
+word respond-stream(exchange: ServerExchange, status: Int = 200, status-text: String = "", headers: Headers = headers-new()) -> Result<NetResponseWriter, Error>
+    ok(net.respond-stream(exchange._raw, status, _phrase(status, status-text), headers.entries) try)
+
+## Write one flushed chunk of raw Bytes to an open streamed response.
+word write-chunk(writer: NetResponseWriter, data: Bytes) -> Result<Unit, Error>
+    ok(net.write-chunk(writer, data) try)
+
+## Write one flushed chunk of UTF-8 text to an open streamed response.
+word write-text(writer: NetResponseWriter, text: String) -> Result<Unit, Error>
+    ok(net.write-chunk(writer, bytes.from-utf8(text)) try)
+
+## End a streamed response: the terminal zero-length chunk, a flush, and
+## the close. Idempotent — finishing a finished writer is Ok.
+word finish-response(writer: NetResponseWriter) -> Result<Unit, Error>
+    ok(net.finish-response(writer) try)
+
+## Close a listener, releasing its socket; pending and later accepts fail
+## inside their Results. Idempotent at the host seam.
+word close(listener: NetListener) -> Unit
+    net.close-listener(listener)
+
+# The whole-body words' rejection of a negative max-bytes.
+word _negative-cap(op: String, max-bytes: Int) -> Error
+    error.new("http-body", op + ": max-bytes must not be negative, got " + int.to-string(max-bytes))
+
+# The payload a fetch or respond sends: Empty, Text, and Bytes map to raw
+# Bytes; Stream cannot be sent and fails with the caller's message.
+word _payload-of(body: Body, unsupported: String) -> Result<Bytes, Error>
+    match body
+        case Body.Empty
+            ok(bytes.empty())
+        case Body.Text(value)
+            ok(bytes.from-utf8(value))
+        case Body.Bytes(data)
+            ok(data)
+        case Body.Stream(_)
+            err(error.new("http-body", unsupported))
+
+# The ServerExchange for one accepted raw request: the modeled Request
+# (url, method, lowercased headers, body as the stream handle) plus the raw
+# handle the respond words send through.
+word _exchange(raw: NetRequest) -> ServerExchange
+    ServerExchange(Request(net.request-url(raw), net.method(raw), Headers(net.request-headers(raw)), Body.Stream(net.request-stream(raw))), raw)
+
+# Whole-bytes read of one unused stream: the used gate, then the drain.
+word _used-stream-bytes(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> Result<Bytes, Error>
+    if net.used(stream)
+        err(error.new("http-body", op + ": stream body was already used"))
+    else
+        let drained = _drain(stream, timeout-ms, max-bytes, op) try
+        ok(buffer.to-bytes(drained))
+
+# Whole-text read of one unused stream: the used gate, then the drain,
+# decoded once at the end.
+word _used-stream-text(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> Result<String, Error>
+    if net.used(stream)
+        err(error.new("http-body", op + ": stream body was already used"))
+    else
+        let drained = _drain(stream, timeout-ms, max-bytes, op) try
+        ok(buffer.to-text-lossy(drained))
+
+# Read a stream to end of file into one Buffer: 64 KiB chunks, max-bytes
+# enforced before each append (the failure never truncates silently), host
+# read errors passed through unchanged.
+word _drain(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> Result<Buffer, Error>
+    let buf = buffer.new()
+    var total: Int = 0
+    while true
+        let chunk = net.read-chunk(stream, 65_536, timeout-ms) catch problem
+            return err(problem)
+        match chunk
+            case Option.None
+                break
+            case Option.Some(data)
+                if total + bytes.length(data) > max-bytes
+                    return err(error.new("http-body", op + ": body exceeds max-bytes " + int.to-string(max-bytes)))
+                buffer.append-bytes(buf, data)
+                total = total + bytes.length(data)
+    ok(buf)
+
+# Doctest renderer: a private helper so Option-valued header reads can show
+# themselves without echoing the choice value directly.
+word _shown(value: Option<String>) -> String
+    match value
+        case Option.Some(text)
+            "Some(" + text + ")"
+        case Option.None
+            "None"
+
+# Copy-on-write: the map mutation words return the collection they mutated
+# in place, and a Headers record aliases the map it was built with — so
+# every header word that derives a new Headers first copies the entries
+# map, leaving the source value untouched.
+word _entries-copy(entries: Map<String, List<String>>) -> Map<String, List<String>>
+    var fresh: Map<String, List<String>> = {}
+    for key in map.keys(entries)
+        match entries[key]
+            case Option.Some(values)
+                fresh = map.put(fresh, key, values)
+            case Option.None
+                0
+    fresh
+
+# The status-text a server response sends: an explicit non-empty phrase
+# passes through; an empty one (the record's default) sends the standard
+# reason phrase for the status — the host seam requires a non-empty phrase.
+word _phrase(status: Int, status-text: String) -> String
+    if status-text == ""
+        _reason-phrase(status)
+    else
+        status-text
+
+word _reason-phrase(status: Int) -> String
+    let phrases = _reason-map()
+    match phrases[status]
+        case Option.Some(phrase)
+            phrase
+        case Option.None
+            "Unknown"
+
+word _reason-map() -> Map<Int, String>
+    var out: Map<Int, String> = {}
+    for row in _reason-rows()
+        out = map.put(out, row.code, row.phrase)
+    out
+
+word _reason-rows() -> List<(code: Int, phrase: String)>
+    [(code: 100, phrase: "Continue"),
+    (code: 101, phrase: "Switching Protocols"),
+    (code: 102, phrase: "Processing"),
+    (code: 103, phrase: "Early Hints"),
+    (code: 200, phrase: "OK"),
+    (code: 201, phrase: "Created"),
+    (code: 202, phrase: "Accepted"),
+    (code: 203, phrase: "Non-Authoritative Information"),
+    (code: 204, phrase: "No Content"),
+    (code: 205, phrase: "Reset Content"),
+    (code: 206, phrase: "Partial Content"),
+    (code: 207, phrase: "Multi-Status"),
+    (code: 208, phrase: "Already Reported"),
+    (code: 226, phrase: "IM Used"),
+    (code: 300, phrase: "Multiple Choices"),
+    (code: 301, phrase: "Moved Permanently"),
+    (code: 302, phrase: "Found"),
+    (code: 303, phrase: "See Other"),
+    (code: 304, phrase: "Not Modified"),
+    (code: 305, phrase: "Use Proxy"),
+    (code: 307, phrase: "Temporary Redirect"),
+    (code: 308, phrase: "Permanent Redirect"),
+    (code: 400, phrase: "Bad Request"),
+    (code: 401, phrase: "Unauthorized"),
+    (code: 402, phrase: "Payment Required"),
+    (code: 403, phrase: "Forbidden"),
+    (code: 404, phrase: "Not Found"),
+    (code: 405, phrase: "Method Not Allowed"),
+    (code: 406, phrase: "Not Acceptable"),
+    (code: 407, phrase: "Proxy Authentication Required"),
+    (code: 408, phrase: "Request Timeout"),
+    (code: 409, phrase: "Conflict"),
+    (code: 410, phrase: "Gone"),
+    (code: 411, phrase: "Length Required"),
+    (code: 412, phrase: "Precondition Failed"),
+    (code: 413, phrase: "Content Too Large"),
+    (code: 414, phrase: "URI Too Long"),
+    (code: 415, phrase: "Unsupported Media Type"),
+    (code: 416, phrase: "Range Not Satisfiable"),
+    (code: 417, phrase: "Expectation Failed"),
+    (code: 418, phrase: "I'm a teapot"),
+    (code: 421, phrase: "Misdirected Request"),
+    (code: 422, phrase: "Unprocessable Content"),
+    (code: 423, phrase: "Locked"),
+    (code: 424, phrase: "Failed Dependency"),
+    (code: 425, phrase: "Too Early"),
+    (code: 426, phrase: "Upgrade Required"),
+    (code: 428, phrase: "Precondition Required"),
+    (code: 429, phrase: "Too Many Requests"),
+    (code: 431, phrase: "Request Header Fields Too Large"),
+    (code: 451, phrase: "Unavailable For Legal Reasons"),
+    (code: 500, phrase: "Internal Server Error"),
+    (code: 501, phrase: "Not Implemented"),
+    (code: 502, phrase: "Bad Gateway"),
+    (code: 503, phrase: "Service Unavailable"),
+    (code: 504, phrase: "Gateway Timeout"),
+    (code: 505, phrase: "HTTP Version Not Supported"),
+    (code: 506, phrase: "Variant Also Negotiates"),
+    (code: 507, phrase: "Insufficient Storage"),
+    (code: 508, phrase: "Loop Detected"),
+    (code: 510, phrase: "Not Extended"),
+    (code: 511, phrase: "Network Authentication Required")]

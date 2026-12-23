@@ -688,10 +688,21 @@ func TestLSPServerStdModule(t *testing.T) {
 	for i := range items {
 		stdDetails[items[i].Label] = items[i].Detail
 	}
-	for _, name := range []string{"std/jsonrpc", "std/math", "std/process"} {
+	for _, name := range []string{"std/http", "std/jsonrpc", "std/math", "std/process"} {
 		if stdDetails[name] != "standard module" {
 			t.Fatalf("std/ completions = %+v, want %s present with Detail standard module", items, name)
 		}
+	}
+	var httpItem *lspCompletionItem
+	for i := range items {
+		if items[i].Label == "std/http" {
+			httpItem = &items[i]
+		}
+	}
+	if httpItem.TextEdit == nil || httpItem.TextEdit.NewText != "std/http" ||
+		httpItem.TextEdit.Range.Start != (lspPosition{Line: 0, Character: 4}) ||
+		httpItem.TextEdit.Range.End != (lspPosition{Line: 0, Character: 8}) {
+		t.Fatalf("std/ completion text edit = %+v, want range 4..8 newText std/http", httpItem.TextEdit)
 	}
 	var mathItem *lspCompletionItem
 	for i := range items {

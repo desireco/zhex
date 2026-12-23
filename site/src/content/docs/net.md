@@ -17,7 +17,7 @@ print(net.status-text(response))
 print(net.url(response))
 ```
 
-The fetch-shaped model — `Headers`, `Request`, `Response`, `Body`, `http.fetch`, and whole-body reads — belongs to the pure-Zhex `std/http` standard module (#343, not shipped yet). The streaming body readers (#332) read the body as the server sends it. `net` is a reserved module name: `use net` and `use std/net` fail `use-reserved`.
+The fetch-shaped model — `Headers`, `Request`, `Response`, `Body`, `http.fetch`, and whole-body reads — belongs to the pure-Zhex `std/http` standard module (#343, see the [HTTP reference](http.html)). The streaming body readers (#332) read the body as the server sends it. `net` is a reserved module name: `use net` and `use std/net` fail `use-reserved`.
 
 ## The surface
 
@@ -206,4 +206,4 @@ Messages are built only from safe fields — the host, port, status, and timeout
 
 ## Later stories
 
-The pure-Zhex `std/http` server wrappers, `std/sse` event formatting, and the OAuth loopback-callback helper build on this seam; none are shipped yet. A client-side `net.fetch` is a separate story.
+The pure-Zhex `std/http` client and server wrappers shipped in #343 (see the [HTTP reference](http.html)) and build on this seam, and the host client `net.fetch` shipped in #331. `std/sse` (#344) and `std/oauth` (#339) are still to come.

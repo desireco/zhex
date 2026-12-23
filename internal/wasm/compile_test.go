@@ -1375,6 +1375,42 @@ print("done")
 	}
 }
 
+// TestHTTPWasmFence pins std/http's compiled-wasm ruling (#343): the module
+// does not compile for WebAssembly. A program whose code reaches the Body
+// values fences at the pre-existing resource-type fence — the module's
+// Body.Stream carries a NetStream — and even a Headers-only program fences
+// later on header-names' map.keys, which the compiled subset does not
+// carry. The program typechecks first: a deliberately mistyped variant
+// fails with a type error, not a fence.
+func TestHTTPWasmFence(t *testing.T) {
+	source := "use std/http\n" + `let m = http.body-read-line(http.body-from-text("x")) catch problem
+    print(error.code(problem))
+    Option.None
+print("done")
+`
+	mistyped := "use std/http\nlet m = http.body-read-line(2) catch problem\n    print(\"x\")\n    Option.None\nprint(\"done\")\n"
+	pure := "use std/http\n" + `let h = http.header-append(http.header-set(http.headers-new(), "Set-Cookie", "a=1"), "set-cookie", "b=2")
+print(text.join(http.header-names(h), ","))
+`
+	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
+		err := Compile("http-fence.zhex", mistyped, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+		if err == nil || !strings.Contains(err.Error(), "requires type std/http.Body, found Int") {
+			t.Fatalf("mistyped program must fail type checking, not the fence; got %v", err)
+		}
+		err = Compile("http-fenced.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+		if err == nil || !strings.Contains(err.Error(), "NetStream is not available in this build") {
+			t.Fatalf("fenced program must name NetStream: %v", err)
+		}
+		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
+			t.Fatalf("fence hint missing: %v", err)
+		}
+		err = Compile("http-pure.zhex", pure, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+		if err == nil || !strings.Contains(err.Error(), "map.keys is not available in this build") {
+			t.Fatalf("headers-only program must fence at map.keys: %v", err)
+		}
+	}
+}
+
 // Runtime diagnostics in the artifact print the pinned §6a strings without
 // positions; stdout produced before the failure still matches the
 // interpreter byte for byte. The milestone-2 rows add the staged-message
