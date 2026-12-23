@@ -49,3 +49,40 @@ func TestNetReadsBufferOnlyWhatTheCallNeeds(t *testing.T) {
 		})
 	}
 }
+
+// A line read remembers how far it has searched, so a long line arriving in
+// many blocks is scanned once rather than once per block.
+func TestNetReadLineSearchesEachByteOnce(t *testing.T) {
+	rest := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("part"))
+		w.(http.Flusher).Flush()
+		<-rest
+		_, _ = w.Write([]byte("ial\ntwo\nthree\n"))
+	}))
+	defer server.Close()
+	fetch := NetFetch(Pos{}, "GET", server.URL, nil, BytesEmpty(), I64(10_000), nil)
+	if fetch.Err != nil {
+		t.Fatal(fetch.Err)
+	}
+	defer NetCloseResponse(fetch.Value)
+	s := NetResponseStream(fetch.Value)
+	// The partial line is in the first block; the read then stalls on the rest.
+	res := NetReadLine(Pos{}, s, I64(500), I64(100), nil)
+	close(rest)
+	if res.Err == nil || res.Err.Details["reason"] != "timeout" {
+		t.Fatalf("got %q / %v, want a timeout", res.Value.Value, res.Err)
+	}
+	if s.scan != len(s.buf) || s.scan != 4 {
+		t.Fatalf("searched %d of %d buffered bytes, want all 4", s.scan, len(s.buf))
+	}
+	for _, want := range []string{"partial", "two", "three"} {
+		res := NetReadLine(Pos{}, s, I64(5000), I64(100), nil)
+		if res.Err != nil || res.Value.Value != want {
+			t.Fatalf("got %q / %v, want %q", res.Value.Value, res.Err, want)
+		}
+		if s.scan != 0 {
+			t.Fatalf("scan offset %d left after consuming a line", s.scan)
+		}
+	}
+}

@@ -69,6 +69,7 @@ type NetStream struct {
 	eof      bool          // the pump reached end of body
 	pumpErr  error         // the pump hit a transport error (sticky)
 	buf      []byte        // pending raw bytes (partial line, chunk remainder)
+	scan     int           // prefix of buf already searched and holding no LF
 	chunks   chan netPumpEvent
 	closedCh chan struct{}
 }
@@ -790,7 +791,18 @@ func overCapBytes(buf []byte) int {
 func (s *NetStream) lineReady(max int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return bytes.IndexByte(s.buf, '\n') >= 0 || int64(overCapBytes(s.buf)) > max
+	return s.newlineLocked() >= 0 || int64(overCapBytes(s.buf)) > max
+}
+
+// newlineLocked is the index of the first LF in buf, or -1, searching only
+// the bytes not already searched. The caller holds mu.
+func (s *NetStream) newlineLocked() int {
+	if i := bytes.IndexByte(s.buf[s.scan:], '\n'); i >= 0 {
+		s.scan += i
+		return s.scan
+	}
+	s.scan = len(s.buf)
+	return -1
 }
 
 // chunkReady reports whether the buffered bytes fill a chunk read.
@@ -851,25 +863,25 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 			}
 		}
 		s.mu.Lock()
-		if i := bytes.IndexByte(s.buf, '\n'); i >= 0 {
+		if i := s.newlineLocked(); i >= 0 {
 			line := chompCRLF(s.buf[:i])
 			if int64(len(line)) > max64 {
 				s.overCap = true
 				if int64(len(s.buf)) > max64 {
-					s.buf = s.buf[:max64]
+					s.buf, s.scan = s.buf[:max64], 0
 				}
 				s.mu.Unlock()
 				return netReadFail[Option[string]](pos, op, "too-large",
 					fmt.Sprintf("%s: line exceeds max-bytes %s", op, Str(maxBytes)))
 			}
-			s.buf = s.buf[i+1:]
+			s.buf, s.scan = s.buf[i+1:], 0
 			s.mu.Unlock()
 			return Ok(Some(UTF8DecodeLossy(line)))
 		}
 		if int64(overCapBytes(s.buf)) > max64 {
 			s.overCap = true
 			if int64(len(s.buf)) > max64 {
-				s.buf = s.buf[:max64]
+				s.buf, s.scan = s.buf[:max64], 0
 			}
 			s.mu.Unlock()
 			return netReadFail[Option[string]](pos, op, "too-large",
@@ -892,7 +904,7 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 		case eof:
 			s.mu.Lock()
 			buf := s.buf
-			s.buf = nil
+			s.buf, s.scan = nil, 0
 			s.used = true
 			s.mu.Unlock()
 			return Ok(Some(UTF8DecodeLossy(chompCRLF(buf))))
@@ -982,7 +994,7 @@ func NetReadChunk(pos Pos, s *NetStream, maxBytes, timeoutMS Int, cancel *Cancel
 				take = take[:max64]
 			}
 			s.mu.Lock()
-			s.buf = buf[len(take):]
+			s.buf, s.scan = buf[len(take):], 0
 			s.mu.Unlock()
 			return Ok(Some(BytesFromBytes(take)))
 		case perr != nil:
