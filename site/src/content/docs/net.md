@@ -145,7 +145,7 @@ print("serving on " + net.port(listener))
 
 `net.accept(listener, timeout-ms = 0) -> Result<Option<NetRequest>, Error>` waits for one connection, reads and parses its request head, and returns it. `timeout-ms = 0` (the default) waits forever; a positive timeout returns `Ok(Option.None)` when nothing arrives in time; a negative timeout fails `net-accept` with reason `invalid-argument`. Accept is interruptible: cancellation (#337) fails a blocked wait with the cataloged `cancelled` code, and `net.close-listener` unblocks one with reason `closed`.
 
-The head is fully read before accept returns — the body never buffers; it streams through `net.request-stream`. Request heads are bounded: a request line of at most 16 KiB and a total head of at most 1 MiB; oversized, malformed, or truncated heads fail `net-accept` with reason `other` (`net.accept: request read failed`), closing the failed connection deterministically.
+The head is fully read before accept returns — the body never buffers; it streams through `net.request-stream`. Request heads are bounded: a request line of at most 16 KiB and a total head of at most 1 MiB; oversized, malformed, or truncated heads fail `net-accept` with reason `other` (`net.accept: request read failed`), closing the failed connection deterministically. Heads are read side by side from the first `net.accept` on, so a client that connects and sends nothing delays neither the others nor the accept timeout; a head that has not arrived within 10 seconds of the connection is dropped without failing the accept.
 
 ## Read a request
 
