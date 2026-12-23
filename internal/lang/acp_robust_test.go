@@ -387,7 +387,7 @@ word _handshake(client: acp.Client)
 
 let client = acp.spawn(acp-argv, ".", "discard") try
 defer acp.close(client)
-duration.sleep(duration.from-milliseconds(500)) try
+let status = proc.wait(client.child, 60000) try
 _handshake(client) catch problem
     _report(problem) try
 `))
