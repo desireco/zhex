@@ -33,12 +33,25 @@ var procTempFile = os.CreateTemp
 var openURLRunner = runOpener
 var openURLCommand = openerCommand
 
+// openURLGrace is how long runOpener watches for an opener that fails.
+const openURLGrace = 2 * time.Second
+
+// runOpener starts the opener and reports a launch or early failure. Some
+// openers run the browser in the foreground, so one still running after the
+// grace period counts as opened and is reaped in the background.
 func runOpener(name string, args []string) error {
 	cmd := exec.Command(name, args...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return cmd.Wait()
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		return err
+	case <-time.After(openURLGrace):
+		return nil
+	}
 }
 
 func processError(pos Pos, code, operation, reason, format string, args ...any) *Error {

@@ -91,7 +91,7 @@ A timeout kills the whole process group — Unix `setsid` plus `Kill(-pid, SIGKI
 
 ## Opening URLs
 
-`proc.open-url` accepts only `http://` and `https://` URLs (ASCII case-insensitive) with a non-empty host. Control characters anywhere, `file://`, `ftp://`, `javascript:`, `data:`, flag-like arguments such as `-flag`, bare paths, `http:foo`, and `http:///path` all fail `process-open-url` with reason `invalid-argument` — the message never echoes control characters. The URL then goes verbatim to the platform handler (`xdg-open` on Linux and the other Unixes, `open` on macOS, `rundll32 url.dll,FileProtocolHandler` on Windows); a missing, unstartable, or failing opener is reason `launch`, so the caller can print the URL for manual opening.
+`proc.open-url` accepts only `http://` and `https://` URLs (ASCII case-insensitive) with a non-empty host. Control characters anywhere, `file://`, `ftp://`, `javascript:`, `data:`, flag-like arguments such as `-flag`, bare paths, `http:foo`, and `http:///path` all fail `process-open-url` with reason `invalid-argument` — the message never echoes control characters. The URL then goes verbatim to the platform handler (`xdg-open` on Linux and the other Unixes, `open` on macOS, `rundll32 url.dll,FileProtocolHandler` on Windows); a missing, unstartable, or failing opener is reason `launch`, so the caller can print the URL for manual opening. Some handlers run the browser in the foreground, so one still running after two seconds counts as opened; the call does not wait for the browser to close.
 
 ## Streaming child processes
 
