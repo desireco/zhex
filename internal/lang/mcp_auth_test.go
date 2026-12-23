@@ -14,6 +14,7 @@ import (
 // metadata, then authorization server metadata, with no token sent anywhere.
 
 func TestMCPParseChallengeAndMetadataURLs(t *testing.T) {
+	mcpDecoders(t)
 	got := runMCP(t, `word _show(header: String)
     let params = mcp.parse-challenge(header)
     var shown: List<String> = []
@@ -171,6 +172,7 @@ func TestMCPDiscoverAuthRefuses(t *testing.T) {
 		{"not JSON", "", "nope", authMetadata, "an authorization metadata document is not JSON"},
 		{"issuer", "", authResource, strings.Replace(authMetadata, `"{as}/t"`, `"{as}/other"`, 1), "the metadata issuer does not match the authorization server"},
 		{"endpoint", "", authResource, strings.Replace(authMetadata, `{as}/token`, `http://auth.example.com/token`, 1), "the authorization server needs https endpoints"},
+		{"registration", "", authResource, strings.Replace(authMetadata, `"code_challenge`, `"registration_endpoint":"http://auth.example.com/register","code_challenge`, 1), "the authorization server needs https endpoints"},
 		{"no PKCE", "", authResource, strings.Replace(authMetadata, `"S256"`, `"plain"`, 1), "the authorization server does not support PKCE with S256"},
 		{"no server metadata", "", authResource, "", "the authorization server publishes no metadata"},
 	} {

@@ -33,6 +33,16 @@ var mcpPortLine = regexp.MustCompile(`port (\d+)\n`)
 // name, value pairs the fixture reads.
 func startMCPHTTP(t *testing.T, env ...string) *mcpHTTPServer {
 	t.Helper()
+	return startMCPServer(t, nil, env...)
+}
+
+func startMCPHTTPTraced(t *testing.T, trace io.Writer) *mcpHTTPServer {
+	t.Helper()
+	return startMCPServer(t, trace)
+}
+
+func startMCPServer(t *testing.T, trace io.Writer, env ...string) *mcpHTTPServer {
+	t.Helper()
 	values := map[string]string{"MCP_TOKEN": "", "MCP_STREAM": "", "MCP_ORIGIN": "", "MCP_AUTH_SERVER": ""}
 	for i := 0; i+1 < len(env); i += 2 {
 		values[env[i]] = env[i+1]
@@ -43,7 +53,7 @@ func startMCPHTTP(t *testing.T, env ...string) *mcpHTTPServer {
 	source := mcpFixture(t, "mcp-server.zhex")
 	s := &mcpHTTPServer{cancel: zhexrt.NewCancel(), out: &safeBuffer{}, done: make(chan error, 1)}
 	go func() {
-		s.done <- RunWithModulesOptions("server.zhex", source, strings.NewReader(""), s.out, RunOptions{Cancel: s.cancel, Args: []string{"http"}}, nil)
+		s.done <- RunWithModulesOptions("server.zhex", source, strings.NewReader(""), s.out, RunOptions{Cancel: s.cancel, Args: []string{"http"}, Trace: trace}, nil)
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for s.url == "" {
@@ -398,6 +408,9 @@ func TestMCPHTTPSubscriptions(t *testing.T) {
 		if !strings.Contains(event, `"resultType":"complete"`) || !strings.Contains(event, `"io.modelcontextprotocol/subscriptionId":1`) {
 			t.Fatalf("closure = %q", event)
 		}
+		if event := readEvent(t, response.Body); !strings.Contains(event, "notifications/cancelled") || !strings.Contains(event, `"requestId":1`) {
+			t.Fatalf("teardown = %q", event)
+		}
 	}
 }
 
@@ -427,4 +440,38 @@ func TestMCPHTTPClientDiscoversBearerFailure(t *testing.T) {
 		}
 		wantOutput(t, run.out.String(), want)
 	}
+}
+
+// A signal that a subscription write consumes still stops the server.
+func TestMCPHTTPSignalDuringNotificationStopsTheServer(t *testing.T) {
+	s := startMCPHTTP(t)
+	response := mcpStreamRequest(t, s.url, mcpLine("1", "subscriptions/listen", `"notifications":{"toolsListChanged":true}`, mcpBareMeta), "")
+	readEvent(t, response.Body)
+	dir := t.TempDir()
+	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "release")
+	call := mcpLine("2", "tools/call", `"name":"touch","arguments":{"started":`+strconv.Quote(started)+`,"until":`+strconv.Quote(release)+`}`, mcpBareMeta)
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		request, _ := http.NewRequest("POST", s.url, strings.NewReader(call))
+		request.Header.Set("MCP-Protocol-Version", "2026-07-28")
+		request.Header.Set("Mcp-Method", "tools/call")
+		request.Header.Set("Mcp-Name", "touch")
+		if reply, err := http.DefaultClient.Do(request); err == nil {
+			_ = reply.Body.Close()
+		}
+	}()
+	acpWaitText(t, started, "started")
+	s.cancel.Signal()
+	mustWrite(t, release)
+	select {
+	case err := <-s.done:
+		s.done = nil
+		if err != nil {
+			t.Fatalf("server: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the signal was consumed and the server runs on")
+	}
+	<-answered
 }

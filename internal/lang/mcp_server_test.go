@@ -252,6 +252,7 @@ func TestMCPServerSubscriptions(t *testing.T) {
 		"",
 		"notifications/subscriptions/acknowledged",
 		"",
+		"notifications/cancelled",
 	}
 	if !reflect.DeepEqual(methods, want) {
 		t.Fatalf("methods = %q\n%v", methods, replies)
@@ -267,6 +268,8 @@ func TestMCPServerSubscriptions(t *testing.T) {
 	wantAt(t, replies[6], "sub", "id")
 	wantAt(t, replies[6], "complete", "result", "resultType")
 	wantAt(t, replies[6], "sub", "result", "_meta", "io.modelcontextprotocol/subscriptionId")
+	// The server says which subscription it tore down.
+	wantAt(t, replies[7], "sub", "params", "requestId")
 }
 
 func TestMCPServerTaskSubscriptionNeedsTheExtension(t *testing.T) {

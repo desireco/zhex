@@ -45,6 +45,7 @@ func mcpScripted(script, recv string) {
 	}
 	log, _ := os.OpenFile(recv, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	in := bufio.NewReader(os.Stdin)
+	listening := ""
 	send := func(line string) { _, _ = os.Stdout.WriteString(line + "\n") }
 	for {
 		line, err := in.ReadString('\n')
@@ -98,6 +99,18 @@ func mcpScripted(script, recv string) {
 			send(`not json`)
 		case "big":
 			result(`{"supportedVersions":["` + strings.Repeat("x", 4000) + `"],"capabilities":{}}`)
+		case "flood":
+			if msg.Method == "subscriptions/listen" {
+				listening = string(id)
+				send(`{"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":` + listening + `},"notifications":{}}}`)
+				continue
+			}
+			tag := `"_meta":{"io.modelcontextprotocol/subscriptionId":` + listening + `}`
+			for i := range 1200 {
+				send(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{"n":` + strconv.Itoa(i) + `,` + tag + `}}`)
+			}
+			result(discovered)
+			send(`{"jsonrpc":"2.0","id":` + listening + `,"result":{"resultType":"complete",` + tag + `}}`)
 		case "pages":
 			result(`{"tools":[],"nextCursor":""}`)
 		}
@@ -266,7 +279,7 @@ func TestMCPStdioEndlessPaginationIsBounded(t *testing.T) {
 
 _list(client)
 `)
-	wantOutput(t, out, "tools/list returned too many pages\n")
+	wantOutput(t, out, "tools/list repeated a cursor\n")
 }
 
 // Each signal ends the call it blocks, the server is told, and a program

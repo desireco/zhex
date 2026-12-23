@@ -19,20 +19,15 @@ func runMCP(t *testing.T, source string) string {
 	return out.String()
 }
 
-func wantOutput(t *testing.T, got, want string) {
-	t.Helper()
-	if got != want {
-		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
 func TestMCPRequestMetaCarriesVersionAndCapabilities(t *testing.T) {
+	mcpDecoders(t)
 	got := runMCP(t, `print(json.encode(mcp.request-meta("c", "2", mcp.capabilities(true, true, true))) try)
 `)
 	wantOutput(t, got, `{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"c","version":"2"},"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}`+"\n")
 }
 
 func TestMCPDecodeToolAndResults(t *testing.T) {
+	mcpDecoders(t)
 	got := runMCP(t, `let tool = mcp.decode-tool(json.parse("{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"},\"title\":\"T\"}") try) try
 print(tool.name + " " + tool.title)
 let bad = mcp.decode-tool(json.parse("{\"name\":\"t\",\"inputSchema\":null}") try) catch problem
@@ -55,6 +50,7 @@ print(info.name + " " + info.version + " " + info.instructions + " " + info.supp
 }
 
 func TestMCPMultiRoundTripAndElicitationEnvelopes(t *testing.T) {
+	mcpDecoders(t)
 	got := runMCP(t, `var requests: Map<String, Json> = {}
 let input = mcp.decode-input-required(json.parse("{\"resultType\":\"input_required\",\"requestState\":\"st\",\"inputRequests\":{\"a\":{\"method\":\"elicitation/create\",\"params\":{\"message\":\"m\",\"requestedSchema\":{}}},\"b\":{\"method\":\"elicitation/create\",\"params\":{\"mode\":\"url\",\"message\":\"go\",\"url\":\"https://x.test/\"}}}}") try) try
 for key, request in input.requests
@@ -80,6 +76,7 @@ let other = mcp.elicitation(json.parse("{\"method\":\"sampling/createMessage\"}"
 }
 
 func TestMCPTaskDecodeAndEncode(t *testing.T) {
+	mcpDecoders(t)
 	got := runMCP(t, `let task = mcp.decode-task(json.parse("{\"taskId\":\"t1\",\"status\":\"completed\",\"createdAt\":\"c\",\"lastUpdatedAt\":\"u\",\"ttlMs\":null,\"pollIntervalMs\":5,\"result\":{\"content\":[]}}") try) try
 print(json.encode(mcp.task-json(task)) try)
 let bad = mcp.decode-task(json.parse("{\"taskId\":\"t1\",\"status\":\"done\"}") try) catch problem

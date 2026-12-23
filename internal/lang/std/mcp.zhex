@@ -31,6 +31,7 @@
 use std/jsonrpc
 use std/http
 use std/sse
+use std/oauth
 
 # The one protocol revision this module speaks.
 ## > protocol-version
@@ -170,6 +171,7 @@ type Client = record
     ids: List<Int>
     inbox: List<Json>
     state: Map<String, Json>
+    streams: Map<Int, http.Body> = {}
 
 # Which change notifications a subscription asks for.
 type Filter = record
@@ -185,6 +187,10 @@ type Subscription = record
     accepted: Json
     streams: List<http.Body> = []
     pending: List<String> = []
+    ready: List<String> = []
+    cursor: List<Int> = []
+    partial: Buffer = buffer.new()
+    tail: List<Bytes> = []
 
 # Streamable HTTP server settings. A request with an `Origin` header is
 # refused unless the origin is in `allowed-origins`; the `Host` header must be
@@ -252,9 +258,10 @@ type Listener = record
     http: Bool
     writers: List<NetResponseWriter>
 
-# The server's open subscriptions.
+# The server's open subscriptions, and whether a write found a signal.
 type Hub = record
     listeners: List<Listener>
+    state: Map<String, Json> = {}
 
 # Where a request's notifications and response go: the process's stdout, or
 # one HTTP exchange, streamed once something is written before the response.
@@ -328,6 +335,26 @@ const _max-pages = 1000
 const _forever-ms = 2_000_000_000
 const _discard-bytes = 16_777_216
 
+# Bounds on what a peer controls.
+const _max-header = 65_536
+const _max-challenge = 16_384
+const _max-items = 100_000
+const _max-lines = 100_000
+const _max-filter = 1_000
+const _max-uri = 8_192
+const _max-nodes = 10_000
+const _max-depth = 32
+
+# One event stream being read: lines ready to take, the unfinished line, the
+# bytes of an unfinished character, and the lines of the event in progress.
+type _Reader = record
+    body: http.Body
+    pending: List<String>
+    ready: List<String>
+    cursor: List<Int>
+    partial: Buffer
+    tail: List<Bytes>
+
 # A URL's parts; `host` is lowercased and `port` empty when it is the
 # scheme's default.
 type _Url = record
@@ -340,6 +367,7 @@ type _Url = record
 type _Param = record
     header: String
     path: List<String>
+    integer: Bool
 
 type _Node = record
     value: Json
@@ -372,9 +400,9 @@ word capabilities(form: Bool = false, url: Bool = false, tasks: Bool = false) ->
 
 ## The `_meta` object every request carries: protocol version, client info,
 ## and client capabilities.
-## > json.encode(request-meta("zhex", "1", Json.Object({}))) try
+## > json.encode(_request-meta("zhex", "1", Json.Object({}))) try
 ## {"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"zhex","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}
-word request-meta(name: String, version: String, client-capabilities: Json) -> Json
+word _request-meta(name: String, version: String, client-capabilities: Json) -> Json
     var info: Map<String, Json> = {}
     info = map.put(info, "name", Json.Text(name))
     info = map.put(info, "version", Json.Text(version))
@@ -521,7 +549,7 @@ word connect-http(url: String, config: ClientConfig = ClientConfig()) -> Result<
 word discover(client: Client) -> Result<ServerInfo, Error>
     var params: Map<String, Json> = {}
     let result = _call(client, "server/discover", params, ["complete"], Option.None) try
-    ok(decode-server-info(result) try)
+    ok(_decode-server-info(result) try)
 
 ## Every tool the server offers, following pagination. Over HTTP a tool whose
 ## `x-mcp-header` annotations are invalid is left out, as the specification
@@ -535,7 +563,7 @@ word list-tools(client: Client) -> Result<List<Tool>, Error>
         case Transport.Stdio(_)
             0
     for item in _pages(client, "tools/list", "tools") try
-        let tool = decode-tool(item) try
+        let tool = _decode-tool(item) try
         if not mirrored
             list.append(tools, tool)
         else
@@ -544,7 +572,7 @@ word list-tools(client: Client) -> Result<List<Tool>, Error>
                     map.put(client.state, "tool:" + tool.name, tool.input-schema)
                     list.append(tools, tool)
                 case Option.None
-                    console.err("mcp: leaving out a tool with invalid x-mcp-header annotations: " + tool.name)
+                    console.err("mcp: leaving out a tool with invalid x-mcp-header annotations: " + _clean(_hidden(tool.name, client.config.bearer-token), 80))
     ok(tools)
 
 ## Call a tool. A tool that ran and failed is `Ok` with `is-error` true. A
@@ -578,17 +606,17 @@ word call-tool(client: Client, name: String, arguments: Json, retry: Option<Retr
         result = _call(client, "tools/call", params, accepted, on-progress) try
     let kind = _result-kind(result)
     if kind == "input_required"
-        ok(CallResult.NeedsInput(decode-input-required(result) try))
+        ok(CallResult.NeedsInput(_decode-input-required(result) try))
     elif kind == "task"
-        ok(CallResult.Started(decode-task(result) try))
+        ok(CallResult.Started(_decode-task(result) try))
     else
-        ok(CallResult.Done(decode-tool-result(result) try))
+        ok(CallResult.Done(_decode-tool-result(result) try))
 
 ## Every resource the server offers, following pagination.
 word list-resources(client: Client) -> Result<List<Resource>, Error>
     var resources: List<Resource> = []
     for item in _pages(client, "resources/list", "resources") try
-        list.append(resources, decode-resource(item) try)
+        list.append(resources, _decode-resource(item) try)
     ok(resources)
 
 ## The server's resource templates as raw objects.
@@ -603,7 +631,7 @@ word read-resource(client: Client, uri: String, retry: Option<Retry> = Option.No
     params = _put-retry(params, retry)
     let result = _call(client, "resources/read", params, ["complete", "input_required"], Option.None) try
     if _result-kind(result) == "input_required"
-        ok(ResourceResult.NeedsInput(decode-input-required(result) try))
+        ok(ResourceResult.NeedsInput(_decode-input-required(result) try))
     else
         ok(ResourceResult.Done(list.slice(_items(_members(result), "contents"), 0)))
 
@@ -611,7 +639,7 @@ word read-resource(client: Client, uri: String, retry: Option<Retry> = Option.No
 word list-prompts(client: Client) -> Result<List<Prompt>, Error>
     var prompts: List<Prompt> = []
     for item in _pages(client, "prompts/list", "prompts") try
-        list.append(prompts, decode-prompt(item) try)
+        list.append(prompts, _decode-prompt(item) try)
     ok(prompts)
 
 ## Get one prompt; arguments is an object of strings.
@@ -622,7 +650,7 @@ word get-prompt(client: Client, name: String, arguments: Json, retry: Option<Ret
     params = _put-retry(params, retry)
     let result = _call(client, "prompts/get", params, ["complete", "input_required"], Option.None) try
     if _result-kind(result) == "input_required"
-        ok(PromptResult.NeedsInput(decode-input-required(result) try))
+        ok(PromptResult.NeedsInput(_decode-input-required(result) try))
     else
         let fields = _members(result)
         ok(PromptResult.Done(_string(fields, "description"), list.slice(_items(fields, "messages"), 0)))
@@ -632,7 +660,7 @@ word task-get(client: Client, id: String) -> Result<Task, Error>
     var params: Map<String, Json> = {}
     params = map.put(params, "taskId", Json.Text(id))
     let result = _call(client, "tasks/get", params, ["complete"], Option.None) try
-    ok(decode-task(result) try)
+    ok(_decode-task(result) try)
 
 ## Answer a task's input requests by key.
 word task-update(client: Client, id: String, responses: Map<String, Json>) -> Result<Unit, Error>
@@ -678,7 +706,7 @@ word next-event(client: Client, subscription: Subscription, timeout-ms: Int = 0)
 word unlisten(client: Client, subscription: Subscription) -> Unit
     let id = subscription.id
     let open = not _ended(client, id)
-    map.put(client.state, "ended:" + int.to-string(id), Json.Bool(true))
+    _forget(client, id)
     var index = list.length(client.inbox) - 1
     while index >= 0
         if _is(_subscription-of(client.inbox[index]), id)
@@ -697,6 +725,8 @@ word unlisten(client: Client, subscription: Subscription) -> Unit
 ## `defer mcp.close(client)` composes.
 word close(client: Client, timeout-ms: Int = 5000) -> Unit
     map.put(client.state, "closed", Json.Bool(true))
+    for id in map.keys(client.streams)
+        _forget(client, id)
     match client.transport
         case Transport.Stdio(child)
             _stop(child, timeout-ms)
@@ -710,10 +740,12 @@ word _stop(child: Proc, timeout-ms: Int) -> Unit
             -1
     proc.kill(child)
 
+# One counter, kept in the list's only element.
 word _next-id(ids: List<Int>) -> Int
-    let id = list.length(ids) + 1
-    list.append(ids, id)
-    id
+    if list.length(ids) == 0
+        list.append(ids, 0)
+    ids[0] = ids[0] + 1
+    ids[0]
 
 word _declares-tasks(client-capabilities: Json) -> Bool
     match _member(_member(client-capabilities, "extensions"), _tasks-extension)
@@ -766,7 +798,7 @@ word _texts(values: List<String>) -> Json
 # The request line: the params with `_meta`, and a progress token when asked.
 word _request-line(client: Client, id: Int, method: String, params: Map<String, Json>, progress: Bool) -> Result<String, Error>
     let all = _copy(params)
-    let meta = _members(request-meta(client.config.name, client.config.version, client.config.capabilities))
+    let meta = _members(_request-meta(client.config.name, client.config.version, client.config.capabilities))
     if progress
         map.put(meta, "progressToken", Json.Number(int.to-string(id)))
     map.put(all, "_meta", Json.Object(meta))
@@ -792,10 +824,13 @@ word _call(client: Client, method: String, params: Map<String, Json>, accepted: 
             let response = _http-exchange(client, url, id, method, params, line, on-progress) try
             ok(_result(response, accepted) try)
 
+# Every page of a listing, under one deadline.
 word _pages(client: Client, method: String, key: String) -> Result<List<Json>, Error>
     var items: List<Json> = []
     var cursor: Option<String> = Option.None
+    var seen: Map<String, Bool> = {}
     var pages = 0
+    let started = instant.now()
     while pages < _max-pages
         var params: Map<String, Json> = {}
         match cursor
@@ -803,14 +838,33 @@ word _pages(client: Client, method: String, key: String) -> Result<List<Json>, E
                 params = map.put(params, "cursor", Json.Text(value))
             case Option.None
                 0
-        let result = _call(client, method, params, ["complete"], Option.None) try
+        let left = _left(started, client.config.timeout-ms)
+        if left < 0
+            return err(_protocol(method + " timed out"))
+        let result = _call(_bounded(client, left), method, params, ["complete"], Option.None) try
         let fields = _members(result)
-        list.append-all(items, _items(fields, key))
+        let page = _items(fields, key)
+        if list.length(items) + list.length(page) > _max-items
+            return err(_protocol(method + " returned too many items"))
+        list.append-all(items, page)
         pages = pages + 1
         if not _has-string(fields, "nextCursor")
             return ok(items)
-        cursor = Option.Some(_string(fields, "nextCursor"))
+        let next = _string(fields, "nextCursor")
+        if map.contains(seen, next)
+            return err(_protocol(method + " repeated a cursor"))
+        map.put(seen, next, true)
+        cursor = Option.Some(next)
     err(_protocol(method + " returned too many pages"))
+
+# The same client with what is left of a deadline; 0 is no deadline.
+word _bounded(client: Client, left: Int) -> Client
+    var bounded = client
+    if left > 0
+        let config = client.config
+        let shorter = ClientConfig(config.name, config.version, config.capabilities, config.bearer-token, left, config.max-bytes)
+        bounded = Client(client.transport, shorter, client.ids, client.inbox, client.state, client.streams)
+    bounded
 
 # ------------------------------------------------------------- client stdio ---
 
@@ -916,14 +970,28 @@ word _note-response(client: Client, response: jsonrpc.Response) -> Unit
         case Option.Some(found)
             match found
                 case jsonrpc.Id.Int(value)
-                    map.put(client.state, "ended:" + int.to-string(value), Json.Bool(true))
+                    _forget(client, value)
                 case jsonrpc.Id.Text(_)
                     0
         case Option.None
             0
 
+# Only subscriptions this client opened are remembered, and only until they
+# end.
+word _opened(client: Client, id: Int) -> Unit
+    map.put(client.state, "sub:" + int.to-string(id), Json.Bool(true))
+
+word _forget(client: Client, id: Int) -> Unit
+    map.remove(client.state, "sub:" + int.to-string(id))
+    match client.streams[id]
+        case Option.Some(body)
+            http.body-close(body)
+            map.remove(client.streams, id)
+        case Option.None
+            0
+
 word _ended(client: Client, id: Int) -> Bool
-    _flag(client.state, "ended:" + int.to-string(id))
+    not map.contains(client.state, "sub:" + int.to-string(id))
 
 word _subscription-of(params: Json) -> Option<Int>
     _int(_members(_member(params, "_meta")), _subscription-key)
@@ -936,13 +1004,13 @@ word _queue(client: Client, note: jsonrpc.Notification) -> Unit
     if note.method == "notifications/cancelled"
         match _int(_members(params), "requestId")
             case Option.Some(id)
-                map.put(client.state, "ended:" + int.to-string(id), Json.Bool(true))
+                _forget(client, id)
             case Option.None
                 0
     else
         match _subscription-of(params)
             case Option.Some(id)
-                if not _ended(client, id)
+                if not _ended(client, id) and list.length(map.keys(_members(params))) < _max-nodes
                     if list.length(client.inbox) >= _max-inbox
                         list.remove-at(client.inbox, 0)
                     let entry = _copy(_members(params))
@@ -969,15 +1037,18 @@ word _dequeue(client: Client, id: Int) -> Option<Event>
 
 word _stdio-listen(client: Client, child: Proc, id: Int, line: String) -> Result<Subscription, Error>
     _send(child, line) try
+    _opened(client, id)
     let started = instant.now()
     while true
         let message = _stdio-read(client, child, started, client.config.timeout-ms, "subscriptions/listen") catch problem
             if _abandoned(problem)
                 _send-cancel(child, id)
+            _forget(client, id)
             return err(problem)
         match message
             case jsonrpc.Message.Response(response)
                 if _answers(response, id)
+                    _forget(client, id)
                     let result = _result(response, ["complete"]) try
                     return err(_protocol("the subscription ended before it was acknowledged"))
                 _note-response(client, response)
@@ -1004,7 +1075,7 @@ word _stdio-next(client: Client, child: Proc, id: Int, timeout-ms: Int) -> Resul
         match message
             case jsonrpc.Message.Response(response)
                 if _answers(response, id)
-                    map.put(client.state, "ended:" + int.to-string(id), Json.Bool(true))
+                    _forget(client, id)
                     let result = _result(response, ["complete"]) try
                 else
                     _note-response(client, response)
@@ -1097,35 +1168,112 @@ word _drop-lines(lines: List<String>) -> Unit
         list.remove-at(lines, index)
         index = index - 1
 
-# The next JSON-RPC message of an event stream, or Option.None at its end.
-# `lines` holds the event in progress, so a timed-out read loses nothing.
-# Comments are skipped, and the deadline holds against heartbeats.
-word _sse-message(body: http.Body, lines: List<String>, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<jsonrpc.Message>, Error>
-    var size = 0
-    for line in lines
-        size = size + text.length(line) + 1
-    var ended = false
-    while not ended
+word _reader(body: http.Body) -> _Reader
+    _Reader(body, [], [], [0], buffer.new(), [])
+
+# How much of data ends on a whole character.
+word _whole-length(data: Bytes) -> Int
+    let length = bytes.length(data)
+    var whole = length
+    var back = 1
+    while back <= 3 and back <= length
+        let byte = bytes.at(data, length - back)
+        if byte >= 192
+            var need = 4
+            if byte < 224
+                need = 2
+            elif byte < 240
+                need = 3
+            if need > back
+                whole = length - back
+            break
+        if byte < 128
+            break
+        back = back + 1
+    whole
+
+# Add a chunk's lines to the reader.
+word _take-chunk(reader: _Reader, chunk: Bytes) -> Unit
+    list.append(reader.tail, chunk)
+    let data = bytes.concat(reader.tail)
+    while list.length(reader.tail) > 0
+        list.remove-at(reader.tail, 0)
+    let whole = _whole-length(data)
+    if whole < bytes.length(data)
+        list.append(reader.tail, bytes.slice(data, whole, bytes.length(data)))
+    let parts = text.split(bytes.to-utf8-lossy(bytes.slice(data, 0, whole)), "\n")
+    var index = 0
+    while index < list.length(parts)
+        buffer.append(reader.partial, parts[index])
+        if index < list.length(parts) - 1
+            list.append(reader.ready, buffer.to-text-lossy(reader.partial))
+            buffer.clear(reader.partial)
+        index = index + 1
+
+# The next line of the stream, or Option.None at its end. Lines are framed
+# here, over chunks, so that one deadline holds however slowly bytes arrive.
+word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<String>, Error>
+    while true
+        if list.length(reader.cursor) == 0
+            list.append(reader.cursor, 0)
+        let at = reader.cursor[0]
+        if at < list.length(reader.ready)
+            reader.cursor[0] = at + 1
+            return ok(Option.Some(reader.ready[at]))
+        _drop-lines(reader.ready)
+        reader.cursor[0] = 0
         let left = _read-ms(started, timeout-ms)
         if left < 0
             return err(_protocol(waiting + " timed out"))
-        let got = http.body-read-line(body, left, max-bytes) try
+        let got = http.body-read-chunk(reader.body, 65_536, left) try
+        match got
+            case Option.None
+                if buffer.byte-length(reader.partial) == 0 and list.length(reader.tail) == 0
+                    break
+                for rest in reader.tail
+                    buffer.append(reader.partial, bytes.to-utf8-lossy(rest))
+                while list.length(reader.tail) > 0
+                    list.remove-at(reader.tail, 0)
+                let last = buffer.to-text-lossy(reader.partial)
+                buffer.clear(reader.partial)
+                return ok(Option.Some(last))
+            case Option.Some(chunk)
+                _take-chunk(reader, chunk)
+                if buffer.byte-length(reader.partial) > max-bytes
+                    return err(_protocol("a message exceeds max-bytes"))
+    ok(Option.None)
+
+# The next JSON-RPC message of an event stream, or Option.None at its end.
+# The reader keeps the event in progress, so a timed-out read loses nothing.
+# Comments are skipped.
+word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<jsonrpc.Message>, Error>
+    var size = 0
+    for line in reader.pending
+        size = size + text.length(line) + 1
+    var ended = false
+    while not ended
+        let got = _next-line(reader, started, timeout-ms, max-bytes, waiting) try
         var complete = false
         match got
             case Option.None
                 ended = true
                 complete = true
-            case Option.Some(line)
+            case Option.Some(raw)
+                var line = raw
+                if text.ends-with(line, "\r")
+                    line = text.slice(line, 0, text.length(line) - 1)
                 if line == ""
                     complete = true
                 elif not text.starts-with(line, ":")
                     size = size + text.length(line) + 1
                     if size > max-bytes
                         return err(_protocol("a message exceeds max-bytes"))
-                    list.append(lines, line)
+                    if list.length(reader.pending) >= _max-lines
+                        return err(_protocol("a message has too many lines"))
+                    list.append(reader.pending, line)
         if complete
-            let events = sse.parse(lines)
-            _drop-lines(lines)
+            let events = sse.parse(reader.pending)
+            _drop-lines(reader.pending)
             size = 0
             if list.length(events) > 0
                 return ok(Option.Some(_wire-message(events[0].data) try))
@@ -1137,17 +1285,53 @@ word _wire-message(raw: String) -> Result<jsonrpc.Message, Error>
         return err(_protocol("the server sent an invalid message"))
     ok(message)
 
-# A server that echoes the token must not get it into an error message.
+# A server that echoes the token must not get it into an error.
 word _redact(response: jsonrpc.Response, token: String) -> jsonrpc.Response
     match response.error
         case Option.Some(problem)
             if token == ""
                 response
             else
-                let clean = text.replace(problem.message, token, "[redacted]")
-                jsonrpc.Response(response.id, Option.None, Option.Some(jsonrpc.RpcError(problem.code, clean, Option.None)))
+                var data: Option<Json> = Option.None
+                match problem.data
+                    case Option.Some(value)
+                        data = Option.Some(_redact-json(value, token, 0))
+                    case Option.None
+                        0
+                jsonrpc.Response(response.id, Option.None, Option.Some(jsonrpc.RpcError(problem.code, _hidden(problem.message, token), data)))
         case Option.None
             response
+
+word _hidden(value: String, token: String) -> String
+    if token == ""
+        value
+    else
+        text.replace(value, token, "[redacted]")
+
+# Data nested deeper than 16 is dropped.
+word _redact-json(value: Json, token: String, depth: Int) -> Json
+    match value
+        case Json.Text(body)
+            Json.Text(_hidden(body, token))
+        case Json.Number(literal)
+            if text.contains(literal, token)
+                Json.Null
+            else
+                value
+        case Json.List(items)
+            var clean: List<Json> = []
+            if depth < 16
+                for item in items
+                    list.append(clean, _redact-json(item, token, depth + 1))
+            Json.List(clean)
+        case Json.Object(fields)
+            var out: Map<String, Json> = {}
+            if depth < 16
+                for key in map.keys(fields)
+                    out = map.put(out, _hidden(key, token), _redact-json(_json(fields, key), token, depth + 1))
+            Json.Object(out)
+        case _
+            value
 
 word _http-post(client: Client, url: String, method: String, params: Map<String, Json>, line: String) -> Result<http.Response, Error>
     let headers = _request-headers(client, method, params)
@@ -1158,9 +1342,9 @@ word _http-exchange(client: Client, url: String, id: Int, method: String, params
     let response = _http-post(client, url, method, params, line) try
     defer http.body-close(response.body)
     if response.status == 200 and text.starts-with(_content-type(response), "text/event-stream")
-        var lines: List<String> = []
+        let reader = _reader(response.body)
         while true
-            let got = _sse-message(response.body, lines, started, client.config.timeout-ms, client.config.max-bytes, method) try
+            let got = _sse-message(reader, started, client.config.timeout-ms, client.config.max-bytes, method) try
             match got
                 case Option.Some(message)
                     match message
@@ -1211,6 +1395,9 @@ word _close-streams(subscription: Subscription) -> Unit
     for body in subscription.streams
         http.body-close(body)
 
+word _reader-of(subscription: Subscription) -> _Reader
+    _Reader(subscription.streams[0], subscription.pending, subscription.ready, subscription.cursor, subscription.partial, subscription.tail)
+
 word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json>, line: String) -> Result<Subscription, Error>
     let started = instant.now()
     let response = _http-post(client, url, "subscriptions/listen", params, line) try
@@ -1219,8 +1406,8 @@ word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json
         let answer = _http-answer(client, response, id, started) try
         let result = _result(answer, ["complete"]) try
         return err(_protocol("the subscription ended before it was acknowledged"))
-    var subscription = Subscription(id, Json.Null, [response.body], [])
-    let got = _sse-message(response.body, subscription.pending, started, client.config.timeout-ms, client.config.max-bytes, "subscriptions/listen") catch problem
+    let subscription = Subscription(id, Json.Null, [response.body])
+    let got = _sse-message(_reader-of(subscription), started, client.config.timeout-ms, client.config.max-bytes, "subscriptions/listen") catch problem
         http.body-close(response.body)
         return err(problem)
     match got
@@ -1229,7 +1416,9 @@ word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json
                 case jsonrpc.Message.Notification(note)
                     let ack = _params(note.params)
                     if note.method == "notifications/subscriptions/acknowledged" and _is(_subscription-of(ack), id)
-                        return ok(Subscription(id, _member(ack, "notifications"), [response.body], subscription.pending))
+                        _opened(client, id)
+                        map.put(client.streams, id, response.body)
+                        return ok(Subscription(id, _member(ack, "notifications"), subscription.streams, subscription.pending, subscription.ready, subscription.cursor, subscription.partial, subscription.tail))
                 case jsonrpc.Message.Response(answer)
                     http.body-close(response.body)
                     let result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
@@ -1243,14 +1432,17 @@ word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json
 word _http-next(client: Client, subscription: Subscription, timeout-ms: Int) -> Result<Option<Event>, Error>
     let id = subscription.id
     let started = instant.now()
+    let reader = _reader-of(subscription)
     while not _ended(client, id)
-        let got = _sse-message(subscription.streams[0], subscription.pending, started, timeout-ms, client.config.max-bytes, "next-event") try
+        let got = _sse-message(reader, started, timeout-ms, client.config.max-bytes, "next-event") try
         match got
             case Option.Some(message)
                 match message
                     case jsonrpc.Message.Notification(note)
                         let params = _params(note.params)
-                        if _is(_subscription-of(params), id)
+                        if note.method == "notifications/cancelled"
+                            _end(client, subscription)
+                        elif _is(_subscription-of(params), id)
                             return ok(Option.Some(Event(note.method, params)))
                     case jsonrpc.Message.Response(answer)
                         _end(client, subscription)
@@ -1263,60 +1455,74 @@ word _http-next(client: Client, subscription: Subscription, timeout-ms: Int) -> 
     ok(Option.None)
 
 word _end(client: Client, subscription: Subscription) -> Unit
-    map.put(client.state, "ended:" + int.to-string(subscription.id), Json.Bool(true))
+    _forget(client, subscription.id)
     _close-streams(subscription)
 
 # ----------------------------------------------------------- authorization ---
 
-## The parameters of the Bearer challenge in one `WWW-Authenticate` value,
-## names lowercased.
-## > text.join(map.keys(parse-challenge("Bearer realm=a, scope=\"x y\"")), " ")
-## realm scope
-word parse-challenge(header: String) -> Map<String, String>
+# The parameters of the Bearer challenge in one `WWW-Authenticate` value,
+# names lowercased; a value too long to be a challenge has none.
+word _parse-challenge(header: String) -> Map<String, String>
     var params: Map<String, String> = {}
+    if text.length(header) <= _max-challenge
+        _scan-challenge(bytes.from-utf8(header), params)
+    params
+
+# Space, tab, or comma.
+word _separator(byte: Int) -> Bool
+    byte == 32 or byte == 9 or byte == 44
+
+word _past-blanks(data: Bytes, from: Int) -> Int
+    var index = from
+    while index < bytes.length(data) and (bytes.at(data, index) == 32 or bytes.at(data, index) == 9)
+        index = index + 1
+    index
+
+word _byte-is(data: Bytes, index: Int, byte: Int) -> Bool
+    index < bytes.length(data) and bytes.at(data, index) == byte
+
+word _scan-challenge(data: Bytes, params: Map<String, String>) -> Unit
     var bearer = false
     var index = 0
-    let length = text.length(header)
+    let length = bytes.length(data)
     while index < length
-        while index < length and text.contains(" ,\t", text.slice(header, index, index + 1))
+        while index < length and _separator(bytes.at(data, index))
             index = index + 1
         let start = index
-        while index < length and not text.contains(" ,=\t", text.slice(header, index, index + 1))
+        while index < length and not (_separator(bytes.at(data, index)) or bytes.at(data, index) == 61)
             index = index + 1
-        let name = text.lower(text.slice(header, start, index))
-        var next = index
-        while next < length and text.contains(" \t", text.slice(header, next, next + 1))
-            next = next + 1
-        if text.slice(header, next, next + 1) != "="
+        let name = text.lower(bytes.to-utf8-lossy(bytes.slice(data, start, index)))
+        let next = _past-blanks(data, index)
+        if not _byte-is(data, next, 61)
             if name != ""
                 bearer = name == "bearer"
         else
-            index = next + 1
-            while index < length and text.contains(" \t", text.slice(header, index, index + 1))
+            index = _past-blanks(data, next + 1)
+            var pieces: List<Bytes> = []
+            if _byte-is(data, index, 34)
                 index = index + 1
-            var value = ""
-            if text.slice(header, index, index + 1) == "\""
-                index = index + 1
-                while index < length and text.slice(header, index, index + 1) != "\""
-                    if text.slice(header, index, index + 1) == "\\"
+                var from = index
+                while index < length and bytes.at(data, index) != 34
+                    if bytes.at(data, index) == 92
+                        list.append(pieces, bytes.slice(data, from, index))
                         index = index + 1
-                    value = value + text.slice(header, index, index + 1)
+                        from = index
                     index = index + 1
+                list.append(pieces, bytes.slice(data, from, index))
                 index = index + 1
             else
                 let from = index
-                while index < length and not text.contains(" ,\t", text.slice(header, index, index + 1))
+                while index < length and not _separator(bytes.at(data, index))
                     index = index + 1
-                value = text.slice(header, from, index)
+                list.append(pieces, bytes.slice(data, from, index))
             if bearer
-                map.put(params, name, value)
-    params
+                map.put(params, name, bytes.to-utf8-lossy(bytes.concat(pieces)))
 
 ## Where a server's protected resource metadata may be: under the endpoint's
 ## path first, then at the root. Empty for an unusable URL.
-## > text.join(resource-metadata-urls("https://a.example/team/mcp"), " ")
+## > text.join(_resource-metadata-urls("https://a.example/team/mcp"), " ")
 ## https://a.example/.well-known/oauth-protected-resource/team/mcp https://a.example/.well-known/oauth-protected-resource
-word resource-metadata-urls(server-url: String) -> List<String>
+word _resource-metadata-urls(server-url: String) -> List<String>
     var urls: List<String> = []
     match _url(server-url)
         case Option.Some(parts)
@@ -1330,9 +1536,9 @@ word resource-metadata-urls(server-url: String) -> List<String>
 
 ## Where an authorization server's metadata may be, in the order the
 ## specification gives. Empty for an unusable issuer.
-## > list.length(authorization-metadata-urls("https://a.example"))
+## > list.length(_authorization-metadata-urls("https://a.example"))
 ## 2
-word authorization-metadata-urls(issuer: String) -> List<String>
+word _authorization-metadata-urls(issuer: String) -> List<String>
     var urls: List<String> = []
     match _url(issuer)
         case Option.Some(parts)
@@ -1359,12 +1565,202 @@ word _canonical(url: String) -> String
         case Option.None
             url
 
-word _secure-url(url: String) -> Bool
+# Whether discovery may follow a URL. A loopback server (local) may name
+# https anywhere and http on loopback; any other only https, never to an
+# address literal or name inside a network. Names are not resolved.
+word _reachable(url: String, local: Bool) -> Bool
     match _url(url)
         case Option.Some(parts)
-            _secure(parts)
+            if not _host-text(parts.host)
+                false
+            elif local
+                _secure(parts)
+            else
+                parts.scheme == "https" and not _internal(parts.host)
         case Option.None
             false
+
+word _local(url: String) -> Bool
+    match _url(url)
+        case Option.Some(parts)
+            _loopback(parts.host)
+        case Option.None
+            false
+
+# Only characters every URL reader takes the same way: no escapes, no
+# backslash, no non-ASCII look-alikes.
+word _host-text(host: String) -> Bool
+    let data = bytes.from-utf8(text.slice(host, 0, 260))
+    let length = bytes.length(data)
+    let bracketed = text.starts-with(host, "[") and text.ends-with(host, "]")
+    var good = length <= 253
+    var index = 0
+    while good and index < length
+        let byte = bytes.at(data, index)
+        let common = byte >= 48 and byte <= 57 or byte >= 97 and byte <= 122 or byte == 46
+        if bracketed
+            good = common or byte == 58 or byte == 91 or byte == 93
+        else
+            good = common or byte == 45 or byte == 95
+        index = index + 1
+    good
+
+# Loopback, private, link-local, and other addresses with no public host.
+word _internal(host: String) -> Bool
+    if text.starts-with(host, "[")
+        _internal-v6(_ipv6(text.slice(host, 1, text.length(host) - 1)))
+    else
+        var name = host
+        while text.ends-with(name, ".")
+            name = text.slice(name, 0, text.length(name) - 1)
+        let labels = text.split(name, ".")
+        if name == "" or name == "localhost" or text.ends-with(name, ".localhost")
+            true
+        elif not _numeric(labels[list.length(labels) - 1])
+            false
+        else
+            _internal-v4(_ipv4(labels))
+
+# The value of a run of digits in a base, -1 when it is not one.
+word _digits(value: String, base: Int) -> Int
+    let data = bytes.from-utf8(value)
+    var total = 0
+    var index = 0
+    if bytes.length(data) > 12
+        total = -1
+    while total >= 0 and index < bytes.length(data)
+        let byte = bytes.at(data, index)
+        var digit = 99
+        if byte >= 48 and byte <= 57
+            digit = byte - 48
+        elif byte >= 97 and byte <= 102
+            digit = byte - 87
+        if digit < base
+            total = total * base + digit
+        else
+            total = -1
+        index = index + 1
+    total
+
+# A host whose last label is a number is read as an IPv4 address.
+word _numeric(label: String) -> Bool
+    if text.starts-with(label, "0x")
+        _digits(text.slice(label, 2, text.length(label)), 16) >= 0
+    else
+        label != "" and _digits(label, 10) >= 0
+
+# One part of an IPv4 address in the spellings resolvers take: decimal,
+# 0x hexadecimal, or 0 octal.
+word _part(value: String) -> Int
+    if text.starts-with(value, "0x")
+        _digits(text.slice(value, 2, text.length(value)), 16)
+    elif text.length(value) > 1 and text.starts-with(value, "0")
+        _digits(text.slice(value, 1, text.length(value)), 8)
+    elif value == ""
+        -1
+    else
+        _digits(value, 10)
+
+# One to four parts, the last filling what is left; -1 when unreadable.
+word _ipv4(labels: List<String>) -> Int
+    let count = list.length(labels)
+    var total = 0
+    var room = 4_294_967_296
+    var index = 0
+    if count > 4
+        total = -1
+    while total >= 0 and index < count
+        let part = _part(labels[index])
+        if index < count - 1
+            room = room / 256
+            if part < 0 or part > 255
+                total = -1
+            else
+                total = total + part * room
+        elif part < 0 or part >= room
+            total = -1
+        else
+            total = total + part
+        index = index + 1
+    total
+
+# Whether an address is in the block of size addresses at base.
+word _in(address: Int, base: Int, size: Int) -> Bool
+    address >= base and address < base + size
+
+word _internal-v4(address: Int) -> Bool
+    address < 0 or _in(address, 0, 16_777_216) or _in(address, 0x0A00_0000, 16_777_216) or _in(address, 0x6440_0000, 4_194_304) or _in(address, 0x7F00_0000, 16_777_216) or _in(address, 0xA9FE_0000, 65_536) or _in(address, 0xAC10_0000, 1_048_576) or _in(address, 0xC000_0000, 256) or _in(address, 0xC0A8_0000, 65_536) or _in(address, 0xC612_0000, 131_072) or address >= 0xE000_0000
+
+# The groups between colons; a -1 marks one that is not hexadecimal.
+word _groups(value: String) -> List<Int>
+    var groups: List<Int> = []
+    if value != ""
+        for part in text.split(value, ":")
+            if part == "" or text.length(part) > 4
+                list.append(groups, -1)
+            else
+                list.append(groups, _digits(part, 16))
+    groups
+
+# The eight groups of an IPv6 address, empty when unreadable.
+word _ipv6(value: String) -> List<Int>
+    var address = value
+    var groups: List<Int> = []
+    if text.length(value) > 45
+        address = ""
+    if text.contains(address, ".")
+        var colon = text.length(address) - 1
+        while colon >= 0 and text.slice(address, colon, colon + 1) != ":"
+            colon = colon - 1
+        let quad = text.split(text.slice(address, colon + 1, text.length(address)), ".")
+        let four = _ipv4(quad)
+        if colon < 0 or list.length(quad) != 4 or four < 0
+            address = ""
+        else
+            address = text.slice(address, 0, colon + 1) + _hex(four / 65_536) + ":" + _hex(four % 65_536)
+    let halves = text.split(address, "::")
+    if address != "" and list.length(halves) <= 2
+        groups = _groups(halves[0])
+        if list.length(halves) == 2
+            let right = _groups(halves[1])
+            if list.length(groups) + list.length(right) > 7
+                list.append(groups, -1)
+            while list.length(groups) + list.length(right) < 8
+                list.append(groups, 0)
+            list.append-all(groups, right)
+    if list.length(groups) != 8 or list.contains(groups, -1)
+        groups = []
+    groups
+
+word _hex(value: Int) -> String
+    let digits = "0123456789abcdef"
+    var out = ""
+    for shift in [4_096, 256, 16, 1]
+        let digit = value / shift % 16
+        out = out + text.slice(digits, digit, digit + 1)
+    out
+
+word _internal-v6(groups: List<Int>) -> Bool
+    if list.length(groups) != 8
+        true
+    else
+        let first = groups[0]
+        let low = groups[6] * 65_536 + groups[7]
+        let zeros = first == 0 and groups[1] == 0 and groups[2] == 0 and groups[3] == 0
+        if zeros and groups[4] == 0 and groups[5] == 65_535
+            _internal-v4(low)
+        elif zeros and groups[4] == 65_535 and groups[5] == 0
+            _internal-v4(low)
+        elif zeros and groups[4] == 0 and groups[5] == 0
+            _internal-v4(low)
+        elif first == 0x64 and groups[1] == 0xFF9B
+            groups[2] != 0 or groups[3] != 0 or groups[4] != 0 or groups[5] != 0 or _internal-v4(low)
+        elif first == 0x2002
+            _internal-v4(groups[1] * 65_536 + groups[2])
+        elif first == 0x2001 and groups[1] == 0
+            true
+        else
+            _in(first, 0xFC00, 512) or _in(first, 0xFE80, 384)
 
 word _origin-of(url: String) -> String
     match _url(url)
@@ -1385,7 +1781,7 @@ word _strings(fields: Map<String, Json>, key: String) -> List<String>
 
 ## Check an RFC 9728 document: its `resource` must be one of `resources`, and
 ## it must name an authorization server. Answers the first one's issuer.
-word decode-resource-metadata(document: Json, resources: List<String>) -> Result<String, Error>
+word _decode-resource-metadata(document: Json, resources: List<String>) -> Result<String, Error>
     let fields = _members(document)
     let resource = _canonical(_string(fields, "resource"))
     var matches = false
@@ -1394,25 +1790,35 @@ word decode-resource-metadata(document: Json, resources: List<String>) -> Result
             matches = true
     if not matches
         return err(_auth("the resource metadata is for another resource"))
+    var local = false
+    for candidate in resources
+        local = local or _local(candidate)
     let servers = _strings(fields, "authorization_servers")
     if list.length(servers) == 0
         return err(_auth("the resource metadata names no authorization server"))
-    if not _secure-url(servers[0])
-        return err(_auth("the authorization server must use https"))
+    if text.contains(servers[0], "?") or text.contains(servers[0], "#")
+        return err(_auth("the authorization server issuer must not have a query or fragment"))
+    if not _reachable(servers[0], local)
+        if local
+            return err(_auth("the authorization server must use https"))
+        return err(_auth("the authorization server is not a public https address"))
     ok(servers[0])
 
 ## Check authorization server metadata (RFC 8414 or OpenID Connect): the
 ## issuer must be exactly the one asked for, the endpoints must use https (or
 ## a loopback host), and PKCE with S256 must be listed.
-word decode-server-metadata(document: Json, issuer: String, resource: String) -> Result<AuthInfo, Error>
+word _decode-server-metadata(document: Json, issuer: String, resource: String) -> Result<AuthInfo, Error>
     let fields = _members(document)
     if _string(fields, "issuer") != issuer
         return err(_auth("the metadata issuer does not match the authorization server"))
     let authorize = _string(fields, "authorization_endpoint")
     let token = _string(fields, "token_endpoint")
     let register = _string(fields, "registration_endpoint")
-    if not _secure-url(authorize) or not _secure-url(token) or (register != "" and not _secure-url(register))
-        return err(_auth("the authorization server needs https endpoints"))
+    let local = _local(resource)
+    if not _reachable(authorize, local) or not _reachable(token, local) or (register != "" and not _reachable(register, local))
+        if local
+            return err(_auth("the authorization server needs https endpoints"))
+        return err(_auth("an authorization server endpoint is not a public https address"))
     if not list.contains(_strings(fields, "code_challenge_methods_supported"), "S256")
         return err(_auth("the authorization server does not support PKCE with S256"))
     ok(AuthInfo(resource, issuer, authorize, token, register, [], _flag(fields, "client_id_metadata_document_supported"), _flag(fields, "authorization_response_iss_parameter_supported"), Json.Null, document))
@@ -1440,7 +1846,7 @@ word _fetch-document(url: String, started: Instant, timeout-ms: Int, max-bytes: 
 ## named by the server must have the server's own origin. Fails `mcp-auth`;
 ## host errors pass through. Getting the token is the caller's.
 word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int = 1_048_576) -> Result<AuthInfo, Error>
-    if not _secure-url(server-url)
+    if not _reachable(server-url, true)
         return err(_auth("authorization needs an https or loopback server URL"))
     let started = instant.now()
     var headers = http.header-set(http.headers-new(), "Content-Type", "application/json")
@@ -1448,14 +1854,14 @@ word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int 
     headers = http.header-set(headers, "MCP-Protocol-Version", protocol-version)
     headers = http.header-set(headers, "Mcp-Method", "server/discover")
     var params: Map<String, Json> = {}
-    params = map.put(params, "_meta", request-meta("zhex", "0", _empty()))
+    params = map.put(params, "_meta", _request-meta("zhex", "0", _empty()))
     let line = jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(1), "server/discover", Option.Some(Json.Object(params)))) try
     let probe = http.fetch(http.Request(server-url, "POST", headers, http.Body.Text(line)), _wait-ms(timeout-ms)) try
     http.body-close(probe.body)
     var challenge: Map<String, String> = {}
     if probe.status == 401
         for value in http.header-values(probe.headers, "www-authenticate")
-            let found = parse-challenge(value)
+            let found = _parse-challenge(value)
             for key in map.keys(found)
                 match found[key]
                     case Option.Some(param)
@@ -1467,7 +1873,7 @@ word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int 
 # The resource metadata, from the URL the server named or the well-known
 # ones.
 word _discover-from(server-url: String, challenge: Map<String, String>, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<AuthInfo, Error>
-    var urls = resource-metadata-urls(server-url)
+    var urls = _resource-metadata-urls(server-url)
     let origin = _origin-of(server-url)
     match challenge["resource_metadata"]
         case Option.Some(named)
@@ -1484,18 +1890,18 @@ word _discover-from(server-url: String, challenge: Map<String, String>, started:
                 # The root document may describe the whole origin.
                 if url == origin + "/.well-known/oauth-protected-resource"
                     list.append(resources, origin)
-                let issuer = decode-resource-metadata(document, resources) try
+                let issuer = _decode-resource-metadata(document, resources) try
                 return ok(_discover-issuer(server-url, issuer, document, challenge, started, timeout-ms, max-bytes) try)
             case Option.None
                 0
     err(_auth("the server publishes no protected resource metadata"))
 
 word _discover-issuer(server-url: String, issuer: String, resource-metadata: Json, challenge: Map<String, String>, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<AuthInfo, Error>
-    for url in authorization-metadata-urls(issuer)
+    for url in _authorization-metadata-urls(issuer)
         let got = _fetch-document(url, started, timeout-ms, max-bytes) try
         match got
             case Option.Some(document)
-                let info = decode-server-metadata(document, issuer, server-url) try
+                let info = _decode-server-metadata(document, issuer, server-url) try
                 var scopes = _strings(_members(resource-metadata), "scopes_supported")
                 match challenge["scope"]
                     case Option.Some(asked)
@@ -1509,6 +1915,30 @@ word _discover-issuer(server-url: String, issuer: String, resource-metadata: Jso
             case Option.None
                 0
     err(_auth("the authorization server publishes no metadata"))
+
+## The `std/oauth` provider for what `discover-auth` found, for a client id
+## the authorization server knows. `resource` is the server's URL (RFC 8707);
+## an empty scope asks for the ones discovery found; redirect-port 0 takes a
+## free port. Check the callback with `check-issuer` before exchanging its
+## code.
+word oauth-provider(info: AuthInfo, client-id: String, redirect-port: Int = 0, scope: String = "") -> oauth.Provider
+    var asked = scope
+    if asked == ""
+        asked = text.join(info.scopes, " ")
+    oauth.Provider(authorize-url: info.authorization-endpoint, token-url: info.token-endpoint, client-id: client-id, scope: asked, resource: info.resource, redirect-port: redirect-port)
+
+## Check the `iss` of a sign-in's callback parameters (RFC 9207): it must be
+## the discovered issuer exactly, and must be there when the server says it
+## sends it. Fails `mcp-auth`; do not exchange the code then.
+word check-issuer(info: AuthInfo, params: Map<String, String>) -> Result<Unit, Error>
+    match params["iss"]
+        case Option.Some(issuer)
+            if issuer != info.issuer
+                return err(_auth("the sign-in came from another issuer"))
+        case Option.None
+            if info.iss-parameter
+                return err(_auth("the sign-in did not name its issuer"))
+    ok(_unit())
 
 # ----------------------------------------------------------- server builders ---
 
@@ -1794,7 +2224,7 @@ word _task-started(server: Server, context: Context, task: Task) -> _Answer
     else
         match server.task-hooks
             case Option.Some(_)
-                let fields = _copy(_members(task-json(task)))
+                let fields = _copy(_members(_task-json(task)))
                 map.put(fields, "resultType", Json.Text("task"))
                 _complete(server, fields)
             case Option.None
@@ -1958,7 +2388,7 @@ word _task-answer(server: Server, context: Context, hooks: TaskHooks, method: St
         let get = hooks.get
         match get(context, id)
             case Option.Some(task)
-                _complete(server, _copy(_members(task-json(task))))
+                _complete(server, _copy(_members(_task-json(task))))
             case Option.None
                 _invalid("Task not found")
     elif method == "tasks/update"
@@ -1991,8 +2421,32 @@ word _subscribe(server: Server, context: Context, params: Map<String, Json>) -> 
         case _
             _invalid("subscriptions/listen needs a notifications object")
 
+# The lists of a filter are short lists of short strings.
+word _bounded-list(asked: Map<String, Json>, key: String) -> Bool
+    var good = true
+    match asked[key]
+        case Option.Some(value)
+            match value
+                case Json.List(items)
+                    if list.length(items) > _max-filter
+                        good = false
+                    else
+                        for item in items
+                            match item
+                                case Json.Text(body)
+                                    good = good and text.length(body) <= _max-uri
+                                case _
+                                    good = false
+                case _
+                    good = false
+        case Option.None
+            good = true
+    good
+
 word _register(server: Server, context: Context, asked: Map<String, Json>) -> _Answer
-    if list.length(_items(asked, "taskIds")) > 0 and not _declares-tasks(context.capabilities)
+    if not _bounded-list(asked, "resourceSubscriptions") or not _bounded-list(asked, "taskIds")
+        _invalid("Invalid subscription filter")
+    elif list.length(_items(asked, "taskIds")) > 0 and not _declares-tasks(context.capabilities)
         _missing(capabilities(false, false, true))
     else
         let streamed = list.length(context.channel.exchanges) > 0
@@ -2064,7 +2518,7 @@ word _notification-line(method: String, params: Json) -> String
         ""
 
 # Send one line on a subscription; false once its stream is gone.
-word _deliver(listener: Listener, line: String) -> Bool
+word _deliver(hub: Hub, listener: Listener, line: String) -> Bool
     var sent = true
     if line != ""
         if not listener.http
@@ -2072,13 +2526,19 @@ word _deliver(listener: Listener, line: String) -> Bool
         else
             for writer in listener.writers
                 let wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
+                    _note-signal(hub, problem)
                     sent = false
     sent
 
-word _acknowledge(listener: Listener) -> Bool
+# A write that consumed a cancellation must still end the server.
+word _note-signal(hub: Hub, problem: Error) -> Unit
+    if error.code(problem) == "cancelled"
+        map.put(hub.state, "stop", Json.Bool(true))
+
+word _acknowledge(hub: Hub, listener: Listener) -> Bool
     var params: Map<String, Json> = {}
     params = map.put(params, "notifications", listener.filter)
-    _deliver(listener, _tagged(listener, "notifications/subscriptions/acknowledged", params))
+    _deliver(hub, listener, _tagged(listener, "notifications/subscriptions/acknowledged", params))
 
 word _drop-at(hub: Hub, dead: List<Int>) -> Unit
     var index = list.length(dead) - 1
@@ -2093,6 +2553,7 @@ word _heartbeat(hub: Hub) -> Unit
     for listener in hub.listeners
         for writer in listener.writers
             let wrote = sse.write-comment(writer, "keep-alive") catch problem
+                _note-signal(hub, problem)
                 list.append(dead, index)
                 _unit()
         index = index + 1
@@ -2110,15 +2571,16 @@ word _close-listeners(server: Server, hub: Hub) -> Unit
         let meta = _server-meta(server)
         map.put(meta, _subscription-key, _id-json(listener.id))
         fields = map.put(fields, "_meta", Json.Object(meta))
-        let sent = _deliver(listener, _result-line(listener.id, Json.Object(fields)))
+        let sent = _deliver(hub, listener, _result-line(listener.id, Json.Object(fields)))
+        var cancelled-params: Map<String, Json> = {}
+        cancelled-params = map.put(cancelled-params, "requestId", _id-json(listener.id))
+        let told = _deliver(hub, listener, _tagged(listener, "notifications/cancelled", cancelled-params))
         for writer in listener.writers
             _finish(writer)
     while list.length(hub.listeners) > 0
         list.remove-at(hub.listeners, 0)
 
 word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String, value: String) -> Unit
-    var dead: List<Int> = []
-    var index = 0
     for listener in hub.listeners
         let filter = _members(listener.filter)
         var wanted = _flag(filter, key)
@@ -2131,10 +2593,8 @@ word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String
                     case _
                         0
         if wanted
-            if not _deliver(listener, _tagged(listener, method, params))
-                list.append(dead, index)
-        index = index + 1
-    _drop-at(hub, dead)
+            # A stream whose client left is pruned at the next subscription.
+            let sent = _deliver(hub, listener, _tagged(listener, method, params))
 
 ## Tell subscribers the tool list changed.
 word notify-tools-changed(context: Context) -> Unit
@@ -2159,7 +2619,7 @@ word notify-resource-updated(context: Context, uri: String) -> Unit
 
 ## Send a task's state to subscribers of its id.
 word notify-task(context: Context, task: Task) -> Unit
-    _broadcast(context.hub, "notifications/tasks", _copy(_members(task-json(task))), "taskIds", task.id)
+    _broadcast(context.hub, "notifications/tasks", _copy(_members(_task-json(task))), "taskIds", task.id)
 
 ## Report progress on the request being served, when the client asked for it.
 ## The value must rise with each call.
@@ -2270,7 +2730,10 @@ word serve-stdio(server: Server) -> Result<Unit, Error>
         let line = read-line("") catch trouble
             if error.code(trouble) == "cancelled" or error.detail(trouble, "reason") == "end-of-file"
                 break
-            return err(trouble)
+            if error.code(trouble) != "console-utf8"
+                return err(trouble)
+            console.write(_error-line(Option.None, jsonrpc.parse-error, "Parse error", Option.None) + "\n")
+            ""
         if text.trim(line) != ""
             _serve-line(server, hub, line)
     _close-listeners(server, hub)
@@ -2316,7 +2779,7 @@ word _serve-request(server: Server, hub: Hub, request: jsonrpc.Request) -> Unit
             answer = _dispatch(server, _context(hub, _channel([]), request.id, params), request.method, params)
     match answer
         case _Answer.Open
-            let sent = _acknowledge(hub.listeners[_find-listener(hub, request.id)])
+            let sent = _acknowledge(hub, hub.listeners[_find-listener(hub, request.id)])
         case _
             console.write(_answer-line(request.id, answer) + "\n")
 
@@ -2335,6 +2798,12 @@ word listen-http(port: Int = 0, host: String = "127.0.0.1") -> Result<NetListene
 ## stays open while other requests are served; its notifications are sent only
 ## from handlers.
 word serve-http(server: Server, listener: NetListener, options: HttpOptions = HttpOptions()) -> Result<Unit, Error>
+    match options.authorize
+        case Option.Some(_)
+            if list.length(options.authorization-servers) == 0
+                return err(_auth("authorize needs authorization-servers"))
+        case Option.None
+            0
     let hub = Hub([])
     var stop = false
     while not stop
@@ -2351,7 +2820,7 @@ word serve-http(server: Server, listener: NetListener, options: HttpOptions = Ht
         if accepted
             match picked
                 case Option.Some(exchange)
-                    stop = _serve-exchange(server, hub, options, exchange)
+                    stop = _serve-exchange(server, hub, options, exchange) or _flag(hub.state, "stop")
                 case Option.None
                     0
     _close-listeners(server, hub)
@@ -2393,7 +2862,7 @@ word _loopback(host: String) -> Bool
     host == "localhost" or host == "127.0.0.1" or host == "[::1]"
 
 word _host-allowed(options: HttpOptions, header: String) -> Bool
-    let name = text.lower(header)
+    let name = text.lower(text.slice(header, 0, 1_024))
     var allowed = false
     if list.length(options.allowed-hosts) > 0
         for entry in options.allowed-hosts
@@ -2558,19 +3027,19 @@ word _header-fault(server: Server, exchange: http.ServerExchange, method: String
     else
         let key = _name-key(method)
         if key != "" and _has-string(params, key)
-            if not _header-matches(exchange, "mcp-name", _string(params, key))
+            if not _header-matches(exchange, "mcp-name", _string(params, key), false)
                 fault = "Mcp-Name is missing or does not match the body"
         if fault == "" and method == "tools/call"
             fault = _param-fault(server, exchange, params)
     fault
 
-word _header-matches(exchange: http.ServerExchange, name: String, expected: String) -> Bool
+word _header-matches(exchange: http.ServerExchange, name: String, expected: String, integer: Bool) -> Bool
     if not http.header-has(exchange.request.headers, name)
         false
     else
         match _decode-header(_header(exchange, name))
             case Option.Some(value)
-                value == expected or _whole(value) == _whole(expected)
+                value == expected or integer and _whole(value) == _whole(expected)
             case Option.None
                 false
 
@@ -2598,7 +3067,7 @@ word _param-fault(server: Server, exchange: http.ServerExchange, params: Map<Str
                         let name = "mcp-param-" + text.lower(param.header)
                         match _argument(_json(params, "arguments"), param.path)
                             case Option.Some(value)
-                                if not _header-matches(exchange, name, value)
+                                if not _header-matches(exchange, name, value, param.integer)
                                     fault = "Mcp-Param-" + param.header + " is missing or does not match the body"
                             case Option.None
                                 if http.header-has(exchange.request.headers, name)
@@ -2673,12 +3142,12 @@ word _open-subscription(hub: Hub, exchange: http.ServerExchange) -> Bool
         cancelled-open = error.code(problem) == "cancelled"
     if list.length(writers) == 0
         list.remove-at(hub.listeners, index)
-    elif not _acknowledge(listener)
+    elif not _acknowledge(hub, listener)
         list.remove-at(hub.listeners, index)
     cancelled-open
 
 word _start-stream(exchange: http.ServerExchange, writers: List<NetResponseWriter>) -> Result<Unit, Error>
-    let writer = sse.start(exchange) try
+    let writer = sse.start(exchange, http.header-set(http.headers-new(), "X-Accel-Buffering", "no")) try
     list.append(writers, writer)
     ok(_unit())
 
@@ -2726,13 +3195,16 @@ word _origin(parts: _Url) -> String
 word _secure(parts: _Url) -> Bool
     parts.scheme == "https" or (parts.scheme == "http" and _loopback(parts.host))
 
-# Whether a header can carry the value as it is.
+# Whether a header can carry the value as it is. This and the other scans
+# walk the bytes: indexing a String costs its length.
 word _plain(value: String) -> Bool
-    let printable = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\t"
+    let data = bytes.from-utf8(value)
+    let length = bytes.length(data)
     var plain = value == text.trim(value)
     var index = 0
-    while plain and index < text.length(value)
-        plain = text.contains(printable, text.slice(value, index, index + 1))
+    while plain and index < length
+        let byte = bytes.at(data, index)
+        plain = byte == 9 or byte >= 32 and byte <= 126
         index = index + 1
     plain
 
@@ -2747,7 +3219,9 @@ word _header-value(value: String) -> String
 
 # Option.None for characters no header may carry or a bad encoding.
 word _decode-header(value: String) -> Option<String>
-    if not _sentinel(value)
+    if text.length(value) > _max-header
+        Option.None
+    elif not _sentinel(value)
         if _plain(value)
             Option.Some(value)
         else
@@ -2766,11 +3240,14 @@ word _decode-header(value: String) -> Option<String>
             Option.None
 
 word _token(value: String) -> Bool
-    let allowed = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    var good = value != ""
+    let data = bytes.from-utf8(text.slice(value, 0, 129))
+    let length = bytes.length(data)
+    let symbols = [33, 35, 36, 37, 38, 39, 42, 43, 45, 46, 94, 95, 96, 124, 126]
+    var good = length > 0 and length <= 128
     var index = 0
-    while good and index < text.length(value)
-        good = text.contains(allowed, text.slice(value, index, index + 1))
+    while good and index < length
+        let byte = bytes.at(data, index)
+        good = byte >= 48 and byte <= 57 or byte >= 65 and byte <= 90 or byte >= 97 and byte <= 122 or list.contains(symbols, byte)
         index = index + 1
     good
 
@@ -2782,7 +3259,7 @@ word _params-of(schema: Json) -> Option<List<_Param>>
     var seen: List<String> = []
     var valid = true
     var pending: List<_Node> = [_Node(schema, [], true)]
-    while list.length(pending) > 0
+    while list.length(pending) > 0 and valid
         let node = pending[list.length(pending) - 1]
         list.remove-at(pending, list.length(pending) - 1)
         match node.value
@@ -2791,22 +3268,31 @@ word _params-of(schema: Json) -> Option<List<_Param>>
                     let header = _string(fields, "x-mcp-header")
                     let kind = _string(fields, "type")
                     let primitive = kind == "string" or kind == "integer" or kind == "boolean"
-                    if node.reachable and list.length(node.path) > 0 and primitive and _token(header) and not list.contains(seen, text.lower(header))
+                    if node.reachable and list.length(node.path) > 0 and primitive and _token(header) and list.length(found) < 64 and not list.contains(seen, text.lower(header))
                         list.append(seen, text.lower(header))
-                        list.append(found, _Param(header, node.path))
+                        list.append(found, _Param(header, node.path, kind == "integer"))
                     else
                         valid = false
+                if list.length(pending) + list.length(map.keys(fields)) > _max-nodes
+                    valid = false
+                    continue
                 for key in map.keys(fields)
                     if key == "properties"
                         let properties = _members(_json(fields, key))
+                        if list.length(pending) + list.length(map.keys(properties)) > _max-nodes or list.length(node.path) >= _max-depth
+                            valid = false
+                            break
                         for property in map.keys(properties)
                             let path = list.append(list.slice(node.path, 0), property)
                             list.append(pending, _Node(_json(properties, property), path, node.reachable))
                     elif key != "default" and key != "examples" and key != "const" and key != "enum"
                         list.append(pending, _Node(_json(fields, key), node.path, false))
             case Json.List(items)
-                for item in items
-                    list.append(pending, _Node(item, node.path, false))
+                if list.length(pending) + list.length(items) > _max-nodes
+                    valid = false
+                else
+                    for item in items
+                        list.append(pending, _Node(item, node.path, false))
             case _
                 0
     if valid
@@ -2862,9 +3348,11 @@ word elicitation(request: Json) -> Result<Elicitation, Error>
         err(_protocol("unknown elicitation mode"))
 
 ## Decode a `server/discover` result.
-word decode-server-info(result: Json) -> Result<ServerInfo, Error>
+word _decode-server-info(result: Json) -> Result<ServerInfo, Error>
     let fields = _members(result)
     var versions: List<String> = []
+    if list.length(_items(fields, "supportedVersions")) > 100
+        return err(_protocol("server/discover result lists too many versions"))
     for item in _items(fields, "supportedVersions")
         match item
             case Json.Text(value)
@@ -2877,7 +3365,7 @@ word decode-server-info(result: Json) -> Result<ServerInfo, Error>
     ok(ServerInfo(versions, _json(fields, "capabilities"), result, _string(info, "name"), _string(info, "version"), _string(fields, "instructions")))
 
 ## Decode one tool definition of a `tools/list` result.
-word decode-tool(value: Json) -> Result<Tool, Error>
+word _decode-tool(value: Json) -> Result<Tool, Error>
     let fields = _members(value)
     let name = _string(fields, "name")
     if name == ""
@@ -2889,7 +3377,7 @@ word decode-tool(value: Json) -> Result<Tool, Error>
             err(_protocol("a tool needs an object inputSchema"))
 
 ## Decode a complete `tools/call` result.
-word decode-tool-result(result: Json) -> Result<ToolResult, Error>
+word _decode-tool-result(result: Json) -> Result<ToolResult, Error>
     let fields = _members(result)
     match fields["content"]
         case Option.Some(value)
@@ -2902,7 +3390,7 @@ word decode-tool-result(result: Json) -> Result<ToolResult, Error>
             err(_protocol("a tool result needs content"))
 
 ## Decode one resource definition.
-word decode-resource(value: Json) -> Result<Resource, Error>
+word _decode-resource(value: Json) -> Result<Resource, Error>
     let fields = _members(value)
     let uri = _string(fields, "uri")
     if uri == ""
@@ -2910,7 +3398,7 @@ word decode-resource(value: Json) -> Result<Resource, Error>
     ok(Resource(uri, _string(fields, "name"), _string(fields, "description"), _string(fields, "mimeType"), _string(fields, "title")))
 
 ## Decode one prompt definition.
-word decode-prompt(value: Json) -> Result<Prompt, Error>
+word _decode-prompt(value: Json) -> Result<Prompt, Error>
     let fields = _members(value)
     let name = _string(fields, "name")
     if name == ""
@@ -2919,7 +3407,7 @@ word decode-prompt(value: Json) -> Result<Prompt, Error>
 
 ## Decode an `input_required` result. It must hold `inputRequests`,
 ## `requestState`, or both.
-word decode-input-required(result: Json) -> Result<InputRequired, Error>
+word _decode-input-required(result: Json) -> Result<InputRequired, Error>
     let fields = _members(result)
     var state: Option<String> = Option.None
     match fields["requestState"]
@@ -2942,7 +3430,7 @@ word decode-input-required(result: Json) -> Result<InputRequired, Error>
 
 ## Decode a task, from a `tasks/get` result, a task-creating result, or a
 ## `notifications/tasks` notification.
-word decode-task(value: Json) -> Result<Task, Error>
+word _decode-task(value: Json) -> Result<Task, Error>
     let fields = _members(value)
     let id = _string(fields, "taskId")
     let status = _string(fields, "status")
@@ -2953,7 +3441,7 @@ word decode-task(value: Json) -> Result<Task, Error>
     ok(Task(id, status, _string(fields, "createdAt"), _string(fields, "lastUpdatedAt"), _string(fields, "statusMessage"), _int(fields, "ttlMs"), _int(fields, "pollIntervalMs"), fields["result"], fields["error"], _copy(_members(_json(fields, "inputRequests")))))
 
 ## The wire object of a task.
-word task-json(task: Task) -> Json
+word _task-json(task: Task) -> Json
     var fields: Map<String, Json> = {}
     fields = map.put(fields, "taskId", Json.Text(task.id))
     fields = map.put(fields, "status", Json.Text(task.status))
@@ -3010,7 +3498,7 @@ word _result(response: jsonrpc.Response, accepted: List<String>) -> Result<Json,
             err(_protocol("the result must be a JSON object"))
 
 word _rpc(problem: jsonrpc.RpcError) -> Error
-    var message = "server error " + int.to-string(problem.code) + ": " + problem.message
+    var message = "server error " + int.to-string(problem.code) + ": " + _clean(problem.message, 1_000)
     if problem.code == unsupported-version
         match problem.data
             case Option.Some(data)
@@ -3018,13 +3506,25 @@ word _rpc(problem: jsonrpc.RpcError) -> Error
                 for item in _items(_members(data), "supported")
                     match item
                         case Json.Text(value)
-                            list.append(supported, value)
+                            if list.length(supported) < 8
+                                list.append(supported, _clean(value, 40))
                         case _
                             0
                 message = message + " (server supports " + text.join(supported, ", ") + ")"
             case Option.None
                 0
     error.new("mcp-rpc", message)
+
+# Peer text on one line: at most width characters, with controls, line
+# separators, and direction overrides replaced by spaces.
+word _clean(value: String, width: Int) -> String
+    let points = collect
+        for point in text.to-code-points(text.slice(value, 0, width))
+            if point < 32 or point >= 127 and point <= 159 or point >= 8_203 and point <= 8_207 or point >= 8_232 and point <= 8_238 or point >= 8_294 and point <= 8_297
+                32
+            else
+                point
+    text.from-code-points(points)
 
 word _protocol(message: String) -> Error
     error.new("mcp-protocol", message)

@@ -75,7 +75,15 @@ word _content-name(response: Json) -> String
 word _start(context: mcp.Context, arguments: Json) -> mcp.ToolReply
     mcp.ToolReply.Started(mcp.Task("task-1", "working", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
 
+# With an `until` argument it first marks `started` and spins, without a
+# sleep that would take a pending signal, until that file exists.
 word _touch(context: mcp.Context, arguments: Json) -> mcp.ToolReply
+    let release = _text(arguments, "until")
+    if release != ""
+        file.write("started", _text(arguments, "started")) catch problem
+            _unit()
+        while not file.exists(release)
+            _unit()
     mcp.notify-tools-changed(context)
     mcp.notify-resource-updated(context, "memo://a")
     mcp.notify-resource-updated(context, "memo://other")
