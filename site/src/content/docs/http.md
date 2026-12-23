@@ -73,6 +73,8 @@ Names lowercased (`text.lower`), values trimmed (`text.trim`). The words are tot
 | `http.body-read-chunk(body, max-bytes = 65_536, timeout-ms = 300_000) -> Result<Option<Bytes>, Error>` | The next arrived chunk from a Stream — `net.read-chunk`'s law. |
 | `http.body-close(body: Body) -> Unit` | Closes a Stream's handle early (`defer http.body-close(...)` after a fetch whose body the program never reads); in-memory bodies close as a no-op. |
 
+`max-bytes` on `body-bytes`, `body-text`, and `body-json` caps only a Stream: in-memory bodies are already in memory and are exempt. A negative `max-bytes` fails `http-body` for every body kind before anything is read; zero is valid.
+
 In-memory bodies (`Empty`, `Text`, `Bytes`) are immutable and re-readable — `body-used` is `false` for them and whole reads return the same content every time. Only `Stream` is consume-once: after any whole read, another whole-body word fails `http-body` with the used message; the streaming readers follow the host's sticky-EOF and reader-kind laws (`net-read` errors pass through unchanged, including the mixed-reader kind lock). `body-read-line`/`body-read-chunk` on in-memory bodies fail `http-body` — read them whole.
 
 ### Client and server
@@ -80,7 +82,7 @@ In-memory bodies (`Empty`, `Text`, `Bytes`) are immutable and re-readable — `b
 | Signature | Behavior |
 | --- | --- |
 | `http.fetch(request: Request, timeout-ms = 300_000) -> Result<Response, Error>` | Sends the request (method, url, headers, `Empty`/`Text`/`Bytes` body) and returns the `Response` as soon as its headers arrive — the body waits in a Stream handle. A `Stream` request body fails `http-body`. |
-| `http.status-ok(response: Response) -> Bool` | Status 200..299. Status is data, never an error: a 404 or 500 response is an ordinary `Ok(Response)`. |
+| `http.is-ok(response: Response) -> Bool` | Status 200..299. Status is data, never an error: a 404 or 500 response is an ordinary `Ok(Response)`. |
 | `http.listen(host: String, port: Int) -> Result<NetListener, Error>` | Binds a server listener; port 0 asks the OS for a free one. |
 | `http.port(listener: NetListener) -> Int` | The bound port — the truth after port 0. |
 | `http.accept(listener, timeout-ms = 0) -> Result<Option<ServerExchange>, Error>` | Waits for one exchange (0 waits forever); `Option.None` on timeout. The exchange carries the modeled `Request`, its body as a Stream. |
@@ -91,11 +93,11 @@ In-memory bodies (`Empty`, `Text`, `Bytes`) are immutable and re-readable — `b
 | `http.finish-response(writer) -> Result<Unit, Error>` | The terminal zero-length chunk, a flush, and the close — idempotent. |
 | `http.close(listener: NetListener) -> Unit` | Closes a listener; pending and later accepts fail inside their Results. |
 
-The name `http.ok` from the settled surface is impossible in the language — `ok` is the built-in `Result` constructor and a host word, so a module cannot declare it — and the 2xx predicate ships as `http.status-ok` with the identical contract.
+The name `http.ok` from the settled surface is impossible in the language — `ok` is the built-in `Result` constructor and a host word, so a module cannot declare it — and the 2xx predicate ships as `http.is-ok` with the identical contract.
 
 ## Failures
 
-Module-created failures carry the application code `http-body` (no catalog entry) and name the situation in the message: a stream already consumed (`... stream body was already used`), an oversized body (`... body exceeds max-bytes N`), a streaming read on an in-memory body (`... requires a Stream body ...`), and a Stream body where it cannot be sent (`... not supported ...`). Host errors pass through unchanged: `net-fetch` (invalid URL, timeout, TLS, DNS, cancellation), `net-read` (timeout, closed, used kind lock, too-large line), `net-respond`, `net-accept`, and `json-syntax`/`json-field` from `body-json`.
+Module-created failures carry the application code `http-body` (no catalog entry) and name the situation in the message: a stream already consumed (`... stream body was already used`), an oversized stream body (`... body exceeds max-bytes N`), a negative cap (`... max-bytes must not be negative, got N`), a streaming read on an in-memory body (`... requires a Stream body ...`), and a Stream body where it cannot be sent (`... not supported ...`). Host errors pass through unchanged: `net-request` (invalid URL, timeout, TLS, DNS, cancellation), `net-read` (timeout, closed, used kind lock, too-large line), `net-respond`, `net-accept`, and `json-syntax`/`json-field` from `body-json`.
 
 ## Client and server in one page
 
@@ -104,7 +106,7 @@ use std/http
 
 # Client: status is data; the body waits in a Stream handle.
 let resp = http.fetch(http.Request("https://example.com/hello")) try
-if http.status-ok(resp)
+if http.is-ok(resp)
     print(http.body-text(resp.body) try)
 http.body-close(resp.body)
 
@@ -136,4 +138,4 @@ Streaming writes flush per chunk (chunked transfer encoding, `Connection: close`
 
 ## Tests
 
-Headers vectors, defaults, `status-ok` boundaries, in-memory re-readability, and the in-memory rejection messages live in `internal/lang/std_http_test.go`; the same file pins fetch (2xx/3xx/4xx/5xx, text + >1 MB binary, multi-value headers, lossy text, timeout passthrough, streaming reads, consume-once/over-cap/mixed-reader) and the server wrappers over Go `httptest` and loopback servers, including the incremental chunk gate. The native target runs the same programs byte-for-byte in `internal/native/std_http_test.go` (pure rows plus its own server parity and streaming rows); `TestEngineHTTP` pins the browser engine (pure rows + catchable `net.*` fences); `TestHTTPWasmFence` in `internal/wasm/compile_test.go` pins the compiled-wasm ruling. The module's `##` docs and doctests run with the embedded standard-module suite.
+Headers vectors, defaults, `is-ok` boundaries, in-memory re-readability, and the in-memory rejection messages live in `internal/lang/std_http_test.go`; the same file pins fetch (2xx/3xx/4xx/5xx, text + >1 MB binary, multi-value headers, lossy text, timeout passthrough, streaming reads, consume-once/over-cap/mixed-reader) and the server wrappers over Go `httptest` and loopback servers, including the incremental chunk gate. The native target runs the same programs byte-for-byte in `internal/native/std_http_test.go` (pure rows plus its own server parity and streaming rows); `TestEngineHTTP` pins the browser engine (pure rows + catchable `net.*` fences); `TestHTTPWasmFence` in `internal/wasm/compile_test.go` pins the compiled-wasm ruling. The module's `##` docs and doctests run with the embedded standard-module suite.

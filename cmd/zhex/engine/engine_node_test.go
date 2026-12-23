@@ -1238,7 +1238,7 @@ func TestEngineHTTP(t *testing.T) {
 	engineModule(t)
 	source := "use std/http\n" + `let h = http.header-append(http.header-set(http.headers-new(), "Set-Cookie", "a=1"), "set-cookie", "b=2")
 print(text.join(http.header-values(h, "SET-COOKIE"), "|"))
-print(http.status-ok(http.Response(204)))
+print(http.is-ok(http.Response(204)))
 print(http.body-text(http.body-from-text("hi")) try)
 let refused = http.fetch(http.Request("http://127.0.0.1:1/x")) catch problem
     print("fenced:" + error.code(problem))

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The std/http differential gate (#343): the embedded pure-Zhex HTTP model
@@ -42,10 +43,10 @@ let attached = http.header-set(req.headers, "X-Solo", "1")
 print(text.join(http.header-names(attached), ","))
 print(list.length(http.header-names(req.headers)))
 print(http.Response().status)
-print(http.status-ok(http.Response(204)))
-print(http.status-ok(http.Response(299)))
-print(http.status-ok(http.Response(300)))
-print(http.status-ok(http.Response()))
+print(http.is-ok(http.Response(204)))
+print(http.is-ok(http.Response(299)))
+print(http.is-ok(http.Response(300)))
+print(http.is-ok(http.Response()))
 `, "")
 }
 
@@ -107,7 +108,7 @@ func TestNativeHTTPFetchVectors(t *testing.T) {
 let resp = http.fetch(http.Request("%s/x", "POST", http.header-set(http.headers-new(), "X-Token", "t9"), http.body-from-text("req-body"))) try
 print(resp.status)
 print(resp.status-text)
-print(http.status-ok(resp))
+print(http.is-ok(resp))
 print(http.body-text(resp.body) try)
 match http.header-get(resp.headers, "x-multi")
     case Option.Some(value)
@@ -279,4 +280,98 @@ match picked
 	}
 	_ = p.cmd.Process.Kill()
 	<-p.waitDone
+}
+
+// One program, one build: the server and stream paths the parity rows above
+// leave out. The writer lives in a record, and its deferred finish runs when
+// the serving word returns, while the program is still alive at read-line.
+func TestNativeHTTPStreamsAndDeferredFinish(t *testing.T) {
+	requireGo(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/json" {
+			fmt.Fprint(w, `{"n":7}`)
+			return
+		}
+		fmt.Fprint(w, "chunk")
+	}))
+	defer srv.Close()
+	p, port := startNativeServer(t, "std-http-streams", fmt.Sprintf(`use std/http
+type Held = record
+    writer: NetResponseWriter
+
+word stream-reply(exchange: http.ServerExchange) -> Result<Unit, Error>
+    let held = Held(http.respond-stream(exchange) try)
+    defer http.finish-response(held.writer) catch problem
+        console.err(error.message(problem))
+    ok(http.write-text(held.writer, "deferred") try)
+
+word main()
+    let doc = http.fetch(http.Request("%[1]s/json")) try
+    match http.body-json(doc.body) try
+        case Json.Object(fields)
+            print(map.keys(fields)[0])
+        case _
+            print("wrong")
+    let chunked = http.fetch(http.Request("%[1]s/chunk")) try
+    match http.body-read-chunk(chunked.body) try
+        case Option.Some(data)
+            print(bytes.to-utf8-lossy(data))
+        case Option.None
+            print("eof")
+    let closed = http.fetch(http.Request("%[1]s/close")) try
+    http.body-close(closed.body)
+    let late = http.body-read-chunk(closed.body) catch problem
+        print(error.code(problem) + " " + error.detail(problem, "reason"))
+        Option.None
+    let l = http.listen("127.0.0.1", 0) try
+    defer http.close(l)
+    match http.accept(l, 50) try
+        case Option.None
+            print("accept-none")
+        case Option.Some(_)
+            print("accept-some")
+    print("PORT " + int.to-string(http.port(l)))
+    match http.accept(l, 20000) try
+        case Option.None
+            console.fail("no binary exchange")
+        case Option.Some(exchange)
+            http.respond(exchange, http.Response(200, "OK", http.headers-new(), http.body-from-bytes(bytes.from-list([0, 255, 128]) try))) try
+    match http.accept(l, 20000) try
+        case Option.None
+            console.fail("no stream exchange")
+        case Option.Some(exchange)
+            stream-reply(exchange) try
+    print("served")
+    let gate = read-line("") catch ""
+`, srv.URL))
+	get := func(path string) []byte {
+		client := &http.Client{Timeout: 10 * time.Second}
+		resp, err := client.Get("http://127.0.0.1:" + port + path)
+		if err != nil {
+			t.Fatalf("get %s: %v\n%s\n%s", path, err, p.out.String(), p.diag.String())
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read %s: %v (%q)", path, err, body)
+		}
+		return body
+	}
+	if got := get("/bin"); string(got) != "\x00\xff\x80" {
+		t.Fatalf("binary body = %v", got)
+	}
+	// A complete read needs the terminal chunk, and the program is still
+	// blocked at read-line: only the deferred finish can have sent it.
+	if got := get("/stream"); string(got) != "deferred" {
+		t.Fatalf("stream body = %q", got)
+	}
+	waitForNativeOutput(t, p.out, "served")
+	_, _ = p.stdin.Write([]byte("go\n"))
+	if err := p.waitExit(5 * time.Second); err != nil {
+		t.Fatalf("exit: %v\n%s", err, p.diag.String())
+	}
+	want := "n\nchunk\nnet-read closed\naccept-none\nPORT " + port + "\nserved\n"
+	if got := p.out.String(); got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
 }

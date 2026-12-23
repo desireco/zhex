@@ -81,14 +81,14 @@ word header-append(headers: Headers, name: String, value: String) -> Headers
         case Option.None
             Headers(map.put(fresh, key, [text.trim(value)]))
 
-## Every value stored under `name` (case-insensitive), in order; no entry is
-## an empty list.
+## Every value stored under `name` (case-insensitive), in order, as a fresh
+## list the caller may change freely; no entry is an empty list.
 ## > text.join(header-values(header-append(headers-new(), "Accept", "text/html"), "ACCEPT"), " ")
 ## text/html
 word header-values(headers: Headers, name: String) -> List<String>
     match headers.entries[text.lower(name)]
         case Option.Some(values)
-            values
+            list.slice(values, 0)
         case Option.None
             []
 
@@ -161,9 +161,14 @@ word body-used(body: Body) -> Bool
 ## encoding, Bytes is the data itself, and a Stream accumulates every chunk
 ## into a Buffer — max-bytes enforced before each append, so an oversized
 ## body fails `http-body` instead of truncating. A stream already consumed
-## by any read fails `http-body`; in-memory bodies re-read freely. Host
-## `net-read` errors (timeout, closed, cancellation) pass through unchanged.
+## by any read fails `http-body`; in-memory bodies re-read freely and are
+## exempt from max-bytes, being in memory already. A negative max-bytes
+## fails `http-body` for every kind before anything is read; zero is valid.
+## Host `net-read` errors (timeout, closed, cancellation) pass through
+## unchanged.
 word body-bytes(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_000) -> Result<Bytes, Error>
+    if max-bytes < 0
+        return err(_negative-cap("http.body-bytes", max-bytes))
     match body
         case Body.Empty
             ok(bytes.empty())
@@ -177,8 +182,11 @@ word body-bytes(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_0
 ## The whole body as text, decoded once under the maximal-subpart lossy
 ## rule. Empty is empty text, Text is itself, Bytes decode lossily, and a
 ## Stream accumulates raw bytes into a Buffer with body-bytes' cap law and
-## decodes once at the end.
+## decodes once at the end. max-bytes follows body-bytes: negative fails,
+## in-memory bodies are exempt from the cap.
 word body-text(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_000) -> Result<String, Error>
+    if max-bytes < 0
+        return err(_negative-cap("http.body-text", max-bytes))
     match body
         case Body.Empty
             ok("")
@@ -191,8 +199,11 @@ word body-text(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_00
 
 ## The whole body as one parsed Json value: body-text, then json.parse.
 ## `http-body` failures propagate from the text read; malformed JSON is the
-## host's `json-syntax`, unchanged.
+## host's `json-syntax`, unchanged. max-bytes follows body-bytes: negative
+## fails, in-memory bodies are exempt from the cap.
 word body-json(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 10_000_000) -> Result<Json, Error>
+    if max-bytes < 0
+        return err(_negative-cap("http.body-json", max-bytes))
     let raw = body-text(body, timeout-ms, max-bytes) try
     ok(json.parse(raw) try)
 
@@ -229,25 +240,25 @@ word body-close(body: Body) -> Unit
             0
 
 # `ok` is the built-in Result constructor and a host word, so the 2xx
-# predicate cannot take that name; `status-ok` keeps the settled semantics.
+# predicate cannot be `http.ok`; `is-ok` keeps the settled semantics.
 ## Whether a response's status is 2xx (200..299) — status is data, never an
 ## error: a 404 or 500 response is an ordinary Ok(Response).
-## > status-ok(Response(204))
+## > is-ok(Response(204))
 ## true
-## > status-ok(Response(404))
+## > is-ok(Response(404))
 ## false
-## > status-ok(Response(299))
+## > is-ok(Response(299))
 ## true
-## > status-ok(Response())
+## > is-ok(Response())
 ## true
-word status-ok(response: Response) -> Bool
+word is-ok(response: Response) -> Bool
     response.status >= 200 and response.status <= 299
 
 ## One HTTP request over the net.fetch seam: sends `request` (method, url,
 ## headers, and an Empty, Text, or Bytes body) and returns the Response as
 ## soon as its headers arrive — the body waits in a Stream handle the
 ## caller reads with the body words. A Stream request body fails
-## `http-body`; host `net-fetch` errors (invalid URL, timeout, TLS,
+## `http-body`; host `net-request` errors (invalid URL, timeout, TLS,
 ## cancellation) pass through unchanged. timeout-ms bounds DNS, connect,
 ## TLS, send, and the wait for response headers together.
 word fetch(request: Request, timeout-ms: Int = 300_000) -> Result<Response, Error>
@@ -316,6 +327,10 @@ word finish-response(writer: NetResponseWriter) -> Result<Unit, Error>
 ## inside their Results. Idempotent at the host seam.
 word close(listener: NetListener) -> Unit
     net.close-listener(listener)
+
+# The whole-body words' rejection of a negative max-bytes.
+word _negative-cap(op: String, max-bytes: Int) -> Error
+    error.new("http-body", op + ": max-bytes must not be negative, got " + int.to-string(max-bytes))
 
 # The payload a fetch or respond sends: Empty, Text, and Bytes map to raw
 # Bytes; Stream cannot be sent and fails with the caller's message.

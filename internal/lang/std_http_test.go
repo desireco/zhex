@@ -94,6 +94,42 @@ print(text.join(http.header-names(http.headers-new()), "|"))
 	}
 }
 
+// header-values hands out its own list: the list words mutate their
+// receiver, so a caller editing the result must not reach the Headers.
+func TestHTTPHeaderValuesDoesNotAlias(t *testing.T) {
+	source := `let h = http.header-set(http.headers-new(), "X-Tag", "a")
+var values = http.header-values(h, "x-tag")
+values = list.append(values, "b")
+values[0] = "z"
+print(text.join(values, "|"))
+print(text.join(http.header-values(h, "x-tag"), "|"))
+`
+	want := "z|b\na\n"
+	if got := runHTTP(t, source); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Headers derived through set and delete keep the untouched names' values;
+// editing values read from a derived Headers must not reach the source.
+func TestHTTPDerivedHeadersDoNotShareValues(t *testing.T) {
+	source := `let base = http.header-set(http.header-set(http.headers-new(), "X-Keep", "a"), "X-Drop", "d")
+let added = http.header-set(base, "X-New", "n")
+let removed = http.header-delete(base, "x-drop")
+var from-added = http.header-values(added, "x-keep")
+from-added = list.append(from-added, "b")
+var from-removed = http.header-values(removed, "x-keep")
+from-removed = list.append(from-removed, "c")
+print(text.join(http.header-values(base, "x-keep"), "|"))
+print(text.join(http.header-values(added, "x-keep"), "|"))
+print(text.join(http.header-values(removed, "x-keep"), "|"))
+`
+	want := "a\na\na\n"
+	if got := runHTTP(t, source); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestHTTPRequestResponseDefaults(t *testing.T) {
 	source := `let a = http.Request("https://a.example/")
 print(a.method)
@@ -117,23 +153,28 @@ print(list.length(http.header-names(http.Response().headers)))
 let notFound = http.Response(404)
 print(notFound.status)
 print(notFound.url)
+match notFound.body
+    case http.Body.Empty
+        print("empty")
+    case _
+        print("other")
 `
 	// Defaults evaluate afresh per instance: a and b carry distinct empty
 	// Headers, and attaching through a's headers leaves a untouched.
-	want := "GET\nhttps://a.example/\n0\nempty\nPOST\n0\n0\nx-solo\n200\n\n0\n404\n\n"
+	want := "GET\nhttps://a.example/\n0\nempty\nPOST\n0\n0\nx-solo\n200\n\n0\n404\n\nempty\n"
 	if got := runHTTP(t, source); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 
-func TestHTTPStatusOKBoundary(t *testing.T) {
-	source := `print(http.status-ok(http.Response(199)))
-print(http.status-ok(http.Response(200)))
-print(http.status-ok(http.Response(204)))
-print(http.status-ok(http.Response(299)))
-print(http.status-ok(http.Response(300)))
-print(http.status-ok(http.Response(404)))
-print(http.status-ok(http.Response(503)))
+func TestHTTPIsOKBoundary(t *testing.T) {
+	source := `print(http.is-ok(http.Response(199)))
+print(http.is-ok(http.Response(200)))
+print(http.is-ok(http.Response(204)))
+print(http.is-ok(http.Response(299)))
+print(http.is-ok(http.Response(300)))
+print(http.is-ok(http.Response(404)))
+print(http.is-ok(http.Response(503)))
 `
 	want := "false\ntrue\ntrue\ntrue\nfalse\nfalse\nfalse\n"
 	if got := runHTTP(t, source); got != want {
@@ -199,6 +240,43 @@ let bad = http.body-json(http.body-from-text("{")) catch problem
 	}
 }
 
+func TestHTTPBodyNegativeMaxBytes(t *testing.T) {
+	// Every body kind rejects a negative max-bytes before reading, so the
+	// stream stays unused; zero is valid and never caps in-memory bodies.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "data")
+	}))
+	defer srv.Close()
+	out := fetchURL(t, srv.URL, `word probe(body: http.Body) -> Unit
+    let a = http.body-bytes(body, 300, -1) catch problem
+        print(error.code(problem) + " " + error.message(problem))
+        bytes.empty()
+    let b = http.body-text(body, 300, -2) catch problem
+        print(error.code(problem) + " " + error.message(problem))
+        ""
+    let c = http.body-json(body, 300, -3) catch problem
+        print(error.code(problem) + " " + error.message(problem))
+        Json.Null
+
+probe(http.body-empty())
+probe(http.body-from-text("x"))
+probe(http.body-from-bytes(bytes.from-utf8("x")))
+let resp = http.fetch(http.Request("%s/neg")) try
+probe(resp.body)
+print(http.body-used(resp.body))
+print(bytes.length(http.body-bytes(http.body-from-text("hi"), 300, 0) try))
+print(http.body-text(http.body-from-bytes(bytes.from-utf8("hi")), 300, 0) try)
+print(bytes.length(http.body-bytes(http.body-empty(), 300, 0) try))
+`)
+	rejected := "http-body http.body-bytes: max-bytes must not be negative, got -1\n" +
+		"http-body http.body-text: max-bytes must not be negative, got -2\n" +
+		"http-body http.body-json: max-bytes must not be negative, got -3\n"
+	want := strings.Repeat(rejected, 4) + "false\n2\nhi\n0\n"
+	if out != want {
+		t.Fatalf("out = %q, want %q", out, want)
+	}
+}
+
 func TestHTTPBodyStreamingWordsRejectInMemoryBodies(t *testing.T) {
 	source := `let line = http.body-read-line(http.body-from-text("x")) catch problem
     print(error.code(problem))
@@ -244,7 +322,7 @@ func TestHTTPFetchStatusIsData(t *testing.T) {
 			defer srv.Close()
 			out := fetchURL(t, srv.URL, `let resp = http.fetch(http.Request("%s")) try
 print(resp.status)
-print(http.status-ok(resp))
+print(http.is-ok(resp))
 `)
 			if out != tc.want {
 				t.Fatalf("out = %q, want %q", out, tc.want)
@@ -569,6 +647,26 @@ let line = http.body-read-line(resp.body, 300000, 64) catch problem
 	}
 }
 
+func TestHTTPBodyCloseStopsStreamReads(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "unread\n")
+	}))
+	defer srv.Close()
+	// Closing is idempotent, and a later read is the host's net-read failure.
+	out := fetchURL(t, srv.URL, `let resp = http.fetch(http.Request("%s/close")) try
+http.body-close(resp.body)
+http.body-close(resp.body)
+let line = http.body-read-line(resp.body) catch problem
+    print(error.code(problem))
+    print(error.detail(problem, "reason"))
+    Option.None
+`)
+	want := "net-read\nclosed\n"
+	if out != want {
+		t.Fatalf("out = %q, want %q", out, want)
+	}
+}
+
 func TestHTTPFetchRejectsStreamUpload(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "first")
@@ -728,9 +826,13 @@ match picked
 }
 
 func TestHTTPServerStreamingDeferFinishIdempotent(t *testing.T) {
+	// The writer is held in a record, like any other resource.
 	// The deferred finish runs after the explicit one: finishing twice is
 	// Ok, and the Go client sees the complete chunked body.
 	runServerProgram(t, `use std/http
+type Held = record
+    writer: NetResponseWriter
+
 let l = http.listen("127.0.0.1", 0) try
 print("PORT " + int.to-string(http.port(l)))
 defer http.close(l)
@@ -739,11 +841,11 @@ match picked
     case Option.None
         console.fail("timeout")
     case Option.Some(exchange)
-        let w = http.respond-stream(exchange, 200, "OK") try
-        defer http.finish-response(w) catch problem
+        let held = Held(http.respond-stream(exchange, 200, "OK") try)
+        defer http.finish-response(held.writer) catch problem
             console.err(error.message(problem))
-        http.write-text(w, "deferred") try
-        http.finish-response(w) try
+        http.write-text(held.writer, "deferred") try
+        http.finish-response(held.writer) try
 `, func(t *testing.T, port string, lines <-chan string) {
 		resp, err := http.Get("http://127.0.0.1:" + port + "/d")
 		if err != nil {
@@ -817,6 +919,19 @@ print("done")
 	})
 }
 
+func TestHTTPServerAcceptAfterClose(t *testing.T) {
+	out := runHTTP(t, `let l = http.listen("127.0.0.1", 0) try
+http.close(l)
+http.close(l)
+let picked = http.accept(l, 300) catch problem
+    print(error.code(problem))
+    Option.None
+`)
+	if want := "net-accept\n"; out != want {
+		t.Fatalf("out = %q, want %q", out, want)
+	}
+}
+
 func TestHTTPFetchAgainstOwnServer(t *testing.T) {
 	// The module's client against the module's server: the Zhex server
 	// program serves one exchange; a second Zhex program fetches it.
@@ -838,7 +953,7 @@ match picked
 let req = http.Request("http://127.0.0.1:%s/self", "POST", http.header-set(http.headers-new(), "X-Probe", "p1"), http.body-from-text("client body"))
 let resp = http.fetch(req) try
 print(resp.status)
-print(http.status-ok(resp))
+print(http.is-ok(resp))
 print(http.body-text(resp.body) try)
 match http.header-get(resp.headers, "x-self")
     case Option.Some(value)
