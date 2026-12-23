@@ -159,7 +159,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 Grow the language's reach: funding. This is the proposed order; each step needs working examples and tests.
 
-- Standard library: the researched inventory ships — 172 registered words; what remains is small and triaged.
+- Standard library: the researched inventory ships — 246 registered host words (the `hostWords` list in `internal/lang/check.go`); what remains is small and triaged.
   - The proposals and dependency order live in `docs/standard-library-plan.md` (#30).
   - Open gap ticket in Todo: #232 (map keys decision), awaiting the owner design call; #231's bitwise words and #236's stack words shipped (the stack words retired in #316).
 - WebAssembly: the A3 WASI runner runs a compiled module under a standalone wasm runtime.

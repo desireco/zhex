@@ -20,7 +20,7 @@ flow " 12 "
 
 This prints `12`. The body infers the success type `Int`; `text.to-int try` can fail with `Error`, so callers see `parse-count(raw: String) -> Result<Int, Error>` and must use `try` or `catch`. If a body does not determine one concrete success type—for example, an unconstrained recursive cycle or an empty list result—add a return annotation.
 
-The supported built-in error families are `Error`, `Error`, `Error`, `Error`, and the common `Error` family. User-defined error types are not part of the language. Input and parsing built-ins keep their explicit `Result<T, E>` signatures; selected collection operations offer checked forms.
+The one built-in error type is `Error`. Every failed built-in carries a diagnostic code and the operation that failed (`error.code`, `error.operation`), with the specifics in `error.detail`. User-defined error types are not part of the language. Input and parsing built-ins keep their explicit `Result<T, E>` signatures; selected collection operations offer checked forms.
 
 The built-ins that return results include `read-line`, `text.to-int`, `console.arg`, file operations, the buffer operations `buffer.line`, `buffer.set-line`, and the strict `buffer.to-text`, `net.fetch`, `error.cause`, and checked list/array operations. See [console](console.html), [files](files.html), [buffers](buffers.html), [network](net.html), and [lists and arrays](collections.html) for their success types and failure cases.
 

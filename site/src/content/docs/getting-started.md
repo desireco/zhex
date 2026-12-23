@@ -178,5 +178,8 @@ When a run prints a coded diagnostic, its meaning is cataloged on the [Errors pa
 - [Syntax](syntax.html): names, expressions, and indentation.
 - [Values](values.html): bindings, types, and operators.
 - [Words and flows](words-and-flows.html): composition, parameters, and results.
-- [Control flow](control-flow.html): conditions and loops.
+- [Control flow](control-flow.html): conditions, loops, `break` and `continue`, and `defer` cleanup.
+- [Bytes](bytes.html): the immutable binary value type and its `bytes.*` words.
+- [Processes](process.html): running child programs with `proc.run` and streaming them with `proc.spawn`.
+- [Modules](modules.html): sibling files and `use std/<name>` standard modules.
 - [Examples](../examples.html): complete programs with source, input, and output.

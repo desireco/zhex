@@ -204,6 +204,6 @@ Messages are built only from safe fields — the host, port, status, and timeout
 
 `error.operation` names the failing word: `net.write-chunk` and `net.finish-response` report their own operations under the shared `net-respond` code.
 
-## Later stories
+## Modules built on this seam
 
 The pure-Zhex `std/http` client and server wrappers shipped in #343 (see the [HTTP reference](http.html)) and build on this seam, and the host client `net.fetch` shipped in #331. `std/sse` (#344) shipped as the [Server-Sent Events module](sse.html); the pure-Zhex `std/oauth` module (#339, see the [OAuth reference](oauth.html)) uses both halves.
