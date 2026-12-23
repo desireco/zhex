@@ -313,7 +313,7 @@ func TestOAuthLogin(t *testing.T) {
 	server.mu.Lock()
 	header := server.headers[0]
 	server.mu.Unlock()
-	if header.Get("Content-Type") != "application/x-www-form-urlencoded" || header.Get("Accept") != "application/json" {
+	if header.Get("Content-Type") != "application/x-www-form-urlencoded" || header.Get("Accept") != "application/json" || header.Get("Accept-Encoding") != "identity" {
 		t.Errorf("token headers: %v", header)
 	}
 	for _, secret := range []string{"SECRET", verifier, query.Get("state")} {

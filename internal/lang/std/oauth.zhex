@@ -481,6 +481,8 @@ word _token-request(provider: Provider, params: Map<String, String>, timeout-ms:
         map.put(params, name, value)
     var headers = http.header-set(http.headers-new(), "Content-Type", "application/x-www-form-urlencoded")
     headers = http.header-set(headers, "Accept", "application/json")
+    # net.fetch decompresses nothing, so ask for the body as it is.
+    headers = http.header-set(headers, "Accept-Encoding", "identity")
     let response = http.fetch(http.Request(provider.token-url, "POST", headers, http.body-from-text(_encode(params))), timeout-ms) try
     defer http.body-close(response.body)
     let status = response.status
