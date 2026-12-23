@@ -154,6 +154,19 @@ func printHint(typ valueType) string {
 	return tryHint(typ)
 }
 
+// isSuccessOf reports that typ is the success type of the Result type
+// declared, so a plain value of typ was written where the Result belongs.
+func isSuccessOf(typ, declared valueType) bool {
+	inner, ok := resultInner(declared)
+	return ok && inner == typ
+}
+
+// successValueHint names both fixes for a word that declares a Result and
+// ends with its plain success value.
+func successValueHint(success valueType) string {
+	return fmt.Sprintf("declare the success type with `-> %s`, or wrap the value with ok(...)", success)
+}
+
 // branchMismatchHint names both actions for a branch whose value a
 // reader consumes (#229): the arms must agree, or the block can stand as
 // an ordinary line — #226 made that line drop what the arms produce, so

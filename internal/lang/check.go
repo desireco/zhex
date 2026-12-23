@@ -761,7 +761,11 @@ func (c *checker) checkWords(words []*word) error {
 			return errorAt(w.pos, CodeWordResult, "convert the concrete error explicitly with error.wrap before returning Error")
 		}
 		if expectedResult != unitType && result != expectedResult && result != neverType {
-			return errorAt(w.pos, CodeWordResult, "word %q return type is %s; declared %s", w.name, result, expectedResult)
+			err := errorAt(w.pos, CodeWordResult, "word %q return type is %s; declared %s", w.name, result, expectedResult)
+			if isSuccessOf(result, expectedResult) {
+				return withHint(err, successValueHint(result))
+			}
+			return err
 		}
 	}
 	c.wordResult = ""

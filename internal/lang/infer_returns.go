@@ -387,6 +387,10 @@ func (s *returnInference) infer(words []*word) error {
 			}
 			// A Unit word's body value drops, so it never constrains the
 			// declared Unit (#226).
+			if typ, ok := constraintType(value); ok && s.err == nil && isSuccessOf(typ, w.result) {
+				s.err = withHint(errorAt(w.pos, CodeWordResult, "incompatible inferred types"),
+					fmt.Sprintf("word %q declares %s but ends with %s; %s", w.name, w.result, typ, successValueHint(typ)))
+			}
 			s.equal(s.results[w], value, w.pos)
 		}
 	}
