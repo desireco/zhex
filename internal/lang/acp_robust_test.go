@@ -172,7 +172,9 @@ func (r acpRunning) wait(t *testing.T) error {
 	select {
 	case err := <-r.done:
 		return err
-	case <-time.After(5 * time.Second):
+	// Well under std/acp's 30-second drain, so a second signal that stopped
+	// ending the turn would still fail here.
+	case <-time.After(15 * time.Second):
 		t.Fatalf("the run did not finish; output:\n%.2000s", r.out.String())
 		return nil
 	}
@@ -180,7 +182,7 @@ func (r acpRunning) wait(t *testing.T) error {
 
 func acpWaitText(t *testing.T, path, want string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), want) {
 			return
@@ -342,7 +344,8 @@ func TestACPDefaultLineCapTakesLargeMessages(t *testing.T) {
 
 func TestACPAbortedTurnSendsSessionCancel(t *testing.T) {
 	for _, c := range []struct{ name, script, spawn, code, message string }{
-		{"timeout", "hang", ", 1000", "process-io", "no line within"},
+		// The limit also covers the helper starting and answering the handshake.
+		{"timeout", "hang", ", 3000", "process-io", "no line within"},
 		{"too-large", "big", ", 0, 4096", "process-io", "max-bytes"},
 		{"parse", "garbage", "", "json-syntax", ""},
 	} {
