@@ -420,7 +420,7 @@ Shipped notes: strings expose their code points (the unit `text.length`/`text.sl
 int.mod-floor(value: Int, modulus: Int) -> Int
 ```
 
-Shipped notes: named `mod-floor` so it never reads as a synonym of `%` — `%` keeps its documented truncation; a nonzero result has the modulus's sign (Python/Ruby floored semantics), so wrap-around positions need no hand-rolled fix-up (the 2025 day 1 trap), and a zero modulus fails the existing `division-zero` code with the message `int.mod-floor modulus is zero`. No new diagnostic codes. The adjustment (`wrapped + modulus` when the signs differ) cannot overflow: `|wrapped| < |modulus|`. No example registered, the #160 reason.
+Shipped notes: named `mod-floor` so it never reads as a synonym of `%` — `%` keeps its documented truncation; a nonzero result has the modulus's sign (Python/Ruby floored semantics), so wrap-around positions need no hand-rolled fix-up (the 2025 day 1 trap), and a zero modulus fails the existing `division-zero` code with the message `int.mod-floor modulus is zero`. No new diagnostic codes. The adjustment (`wrapped + modulus` when the signs differ) cannot overflow: `|wrapped| < |modulus|`. Compiled on the native, browser, and WASI targets with the interpreter's results, including flow and partial calls, and the same zero-modulus diagnostic. No example registered, the #160 reason.
 
 **Map extraction.** Shipped as [#162](https://github.com/desireco/zhex/issues/162), both words as proposed; host signatures:
 
@@ -593,7 +593,7 @@ The owner approved story creation and one-by-one review. The stories were first 
 | — | [#72 — Language: while loop and read-line EOF reason](https://github.com/desireco/zhex/issues/72) — shipped | #65 prerequisite, ordered last in the queue; `while` is syntax (keyword), not a host word, so the inventory count is unchanged |
 | — | [#79 — XML: typed decode](https://github.com/desireco/zhex/issues/79) — shipped | #66 document research; common Error family with `xml-*` codes; `xml-config` example registered |
 | — | [#160 — Text: code-point conversion pair](https://github.com/desireco/zhex/issues/160) — shipped | #157 review; plain-collection `text-code-point` code; no example (S9 precedent, wasm subset) |
-| — | [#161 — Int: floored modulo word](https://github.com/desireco/zhex/issues/161) — shipped | #157 review; reuses `division-zero` for modulus zero; no example (wasm subset) |
+| — | [#161 — Int: floored modulo word](https://github.com/desireco/zhex/issues/161) — shipped | #157 review; reuses `division-zero` for modulus zero; compiled on native, browser, and WASI (#435); no example (wasm subset) |
 | — | [#162 — Map: keys/values extraction to List](https://github.com/desireco/zhex/issues/162) — shipped | #157 review; reuses `collection-limit`; no example (wasm subset) |
 | — | [#163 — List: contains with constrained overloads](https://github.com/desireco/zhex/issues/163) — shipped | #157 review; rides the `list.sort` overload machinery; no example (wasm subset) |
 | — | [#164 — List: positional insert](https://github.com/desireco/zhex/issues/164) — shipped | #136 archive friction; comparator sort declined for lacking a second workload; no example (wasm subset) |

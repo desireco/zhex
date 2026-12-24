@@ -35,6 +35,7 @@ const (
 	watRem         = "$zhex_rem"
 	watIntShl      = "$zhex_shl"
 	watIntShr      = "$zhex_shr"
+	watIntModFloor = "$zhex_mod_floor"
 	watIntToString = "$zhex_int_to_string"
 	watStrEq       = "$zhex_str_eq"
 	watStrConcat   = "$zhex_str_concat"
@@ -61,6 +62,7 @@ const (
 	watFailShiftCount   = 20 // int-shift-count (negative shift count)
 	watFailShiftWidth   = 21 // int-shift-width (count of 64 or more in the 64-bit build)
 	watFailDivisionZero = 19 // division-zero
+	watFailModFloorZero = 29 // int.mod-floor zero modulus (division-zero with the word's message)
 )
 
 // watSpec is the element specialization of a collection or Option payload:

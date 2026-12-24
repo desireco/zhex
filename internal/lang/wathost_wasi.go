@@ -889,6 +889,7 @@ var watWasiFailTextsMap = map[int]string{
 	24: "bytes exceeds 64 MiB limit",
 	25: "duration is outside the supported range",
 	26: "buffer content is not valid UTF-8",
+	29: "int.mod-floor modulus is zero",
 }
 
 // watWasiFailTexts renders the runner's fixed fail strings (M1 §6a + M2 §2c)

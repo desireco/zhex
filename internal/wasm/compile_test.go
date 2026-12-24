@@ -637,6 +637,7 @@ func TestDifferential(t *testing.T) {
 		"branch-statement", "unit-tail", "return-result",
 		"list-ends",
 		"int-shifts",
+		"int-mod-floor",
 		"result-wrap-generics", "result-fn-success",
 		"try-traversal",
 		"list-phase-a",
@@ -1541,6 +1542,59 @@ func TestCompiledIntShiftBoundaries(t *testing.T) {
 	}
 }
 
+// TestDifferentialIntModFloorSkins runs the int.mod-floor success and
+// zero-modulus failure fixtures under both WebAssembly skins, agreeing with
+// the interpreter byte for byte on stdout and exit status and pinning the
+// compiled runtime error line.
+func TestDifferentialIntModFloorSkins(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	for _, tc := range []struct {
+		name   string
+		stderr string
+	}{
+		{name: "int-mod-floor"},
+		{name: "int-mod-floor-fail", stderr: "runtime error: int.mod-floor modulus is zero\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join("testdata", tc.name+".zhex")
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var interpreted bytes.Buffer
+			runErr := lang.Run(path, string(source), strings.NewReader(""), &interpreted)
+			wantOut, wantCode := interpreted.String(), exitCode(runErr)
+			if wantCode != 0 && tc.stderr == "" {
+				t.Fatalf("interpreter failed unexpectedly: %v", runErr)
+			}
+
+			dir := t.TempDir()
+			stdinPath := filepath.Join(dir, "stdin.txt")
+			if err := os.WriteFile(stdinPath, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			browser := filepath.Join(dir, "browser.wasm")
+			if err := Compile(path, string(source), browser, nil, lang.WatSkinBrowser); err != nil {
+				t.Fatalf("compile browser skin: %v", err)
+			}
+			out, stderr, code := runNode(t, browser, "--stdin", stdinPath)
+			if out != wantOut || code != wantCode || stderr != tc.stderr {
+				t.Fatalf("browser skin: code=%d (want %d) stderr=%q (want %q)\ninterpreted: %q\ncompiled:    %q", code, wantCode, stderr, tc.stderr, wantOut, out)
+			}
+
+			wasi := filepath.Join(dir, "wasi.wasm")
+			if err := Compile(path, string(source), wasi, nil, lang.WatSkinWASI); err != nil {
+				t.Fatalf("compile wasi skin: %v", err)
+			}
+			out, stderr, code = runWasmtime(t, wasi, t.TempDir(), stdinPath, nil)
+			if out != wantOut || code != wantCode || stderr != tc.stderr {
+				t.Fatalf("wasi skin: code=%d (want %d) stderr=%q (want %q)\ninterpreted: %q\ncompiled:    %q", code, wantCode, stderr, tc.stderr, wantOut, out)
+			}
+		})
+	}
+}
+
 // TestWasmDurationMilliseconds pins #334 on the compiled targets: the
 // millisecond words are in the subset under both skins (the extended
 // duration fixture runs differentially in TestDifferentialM3), the sleep
@@ -1597,6 +1651,7 @@ func TestCompiledDiagnostics(t *testing.T) {
 		{"array-select-rank", "runtime error: array.select requires a rank-2 array, found rank 3\n"},
 		{"list-ends-fail", "runtime error: list index is out of range\n"},
 		{"int-shifts-fail", "runtime error: shift count is negative\n"},
+		{"int-mod-floor-fail", "runtime error: int.mod-floor modulus is zero\n"},
 		{"duration-ms-fail", "runtime error: duration is outside the supported range\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

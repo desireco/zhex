@@ -3009,7 +3009,7 @@ func watThunkableBuiltin(text string) bool {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
 		"text.upper", "text.lower", "text.trim", "text.split", "text.join", "text.replace",
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
-		"text.to-int", "int.to-string", "print", "console.write", "list.slice",
+		"text.to-int", "int.to-string", "int.mod-floor", "print", "console.write", "list.slice",
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
 		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
 		"file.write-bytes",
@@ -3071,6 +3071,8 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watTextToInt)
 	case "int.to-string":
 		e.line("call " + watIntToString)
+	case "int.mod-floor":
+		e.line("call " + watIntModFloor)
 	case "list.slice":
 		_, inner, _ := collectionInner(x.args[0].typ)
 		if len(x.args) == 2 {
@@ -3258,6 +3260,12 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "int.to-string":
 		e.expr(x.args[0])
 		e.line("call " + watIntToString)
+	case "int.mod-floor":
+		// The prelude helper floors the remainder and fails code 29 on a
+		// zero modulus.
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watIntModFloor)
 	case "int.and", "int.or", "int.xor":
 		// Unchecked limbwise bit ops (#231): inline i64 instructions, the
 		// text.length pattern — no prelude helper needed without checks.
