@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -42,9 +43,10 @@ const watM4Types = `
   (type $zxml_attr (struct (field $name (ref $zhex_string)) (field $value (ref $zhex_string)))))
 (type $zxml_cpvec (struct (field $items (mut (ref $zhex_string))) (field $len (mut i32))))
 (global $zxml_i (mut i32) (i32.const 0))
+(global $zxml_name (mut (ref null $zhex_string)) (ref.null $zhex_string))
+(global $zxml_err (mut (ref null $zhex_result)) (ref.null $zhex_result))
 (global $zxml_line (mut i32) (i32.const 1))
 (global $zxml_ent (mut (ref null $zhex_string)) (ref.null $zhex_string))
-(global $zxml_cp (mut i32) (i32.const 0))
 (global $zxml_int_val (mut i64) (i64.const 0))
 (global $zxml_names (mut (ref null $zhex_arr_ref)) (ref.null $zhex_arr_ref))
 `
@@ -116,6 +118,28 @@ func watM4XmlLiterals() string {
 		"$mx_inv_pre":      "invalid XML: XML syntax error on line ",
 		"$mx_colon":        ": ",
 		"$mx_unexp_eof":    "unexpected EOF",
+		"$mx_cdata_eof":    "unexpected EOF in CDATA section",
+		"$mx_cdata_end":    "unescaped ]]> not in CDATA section",
+		"$mx_lt_quoted":    "unescaped < inside quoted string",
+		"$mx_bad_comment":  "invalid sequence <!- not part of <!--",
+		"$mx_dashes":       "invalid sequence \"--\" not allowed in comments",
+		"$mx_exp_target":   "expected target name after <?",
+		"$mx_exp_attr":     "expected attribute name in element",
+		"$mx_between":      "invalid characters between </",
+		"$mx_and_gt":       " and >",
+		"$mx_in_space":     "> in space ",
+		"$mx_end_in_space": "> in space ",
+		"$mx_closed_by_sp": " closed by </",
+		"$mx_version_pre":  "invalid XML: xml: unsupported version ",
+		"$mx_version_suf":  "; only version 1.0 is supported",
+		"$mx_enc_pre":      "invalid XML: xml: encoding ",
+		"$mx_enc_suf":      " declared but Decoder.CharsetReader is nil",
+		"$mx_version_eq":   "version=",
+		"$mx_encoding_eq":  "encoding=",
+		"$mx_version_1":    "1.0",
+		"$mx_utf8":         "utf-8",
+		"$mx_target_xml":   "xml",
+		"$mx_cdata_open":   "CDATA[",
 		"$mx_exp_name":     "expected element name after <",
 		"$mx_exp_name_sl":  "expected element name after </",
 		"$mx_inv_name":     "invalid XML name: ",
@@ -127,8 +151,7 @@ func watM4XmlLiterals() string {
 		"$mx_exp_sl_gt":    "expected /> in element",
 		"$mx_attr_no_eq":   "attribute name without = in element",
 		"$mx_attr_unq":     "unquoted or missing attribute value in element",
-		"$mx_ent_pre":      "invalid character entity &",
-		"$mx_semi":         ";",
+		"$mx_ent_pre_bare": "invalid character entity ",
 		"$mx_nosemi":       " (no semicolon)",
 		"$mx_bad_cp":       "illegal character code U+",
 		"$mx_ns_mid":       "namespace-qualified name ",
@@ -162,6 +185,16 @@ func watM4XmlLiterals() string {
 	}
 	sort.Strings(keys)
 	var b strings.Builder
+	writeRanges := func(name string, ranges []uint16) {
+		fmt.Fprintf(&b, "(global %s (ref $zhex_arr_i32)\n  (array.new_fixed $zhex_arr_i32 %d", name, len(ranges))
+		for _, c := range ranges {
+			fmt.Fprintf(&b, " (i32.const %d)", c)
+		}
+		b.WriteString("))\n")
+	}
+	b.WriteString("\n;; XML name characters as sorted [first, last] pairs\n")
+	writeRanges("$zxml_name_start_ranges", xmlNameStartRanges[:])
+	writeRanges("$zxml_name_ranges", xmlNameRanges[:])
 	b.WriteString("\n;; xml message fragments (DESIGN-M4 2)\n")
 	for _, k := range keys {
 		b.WriteString(watStrFn(k, literals[k]))
@@ -171,11 +204,10 @@ func watM4XmlLiterals() string {
 
 // watM4XmlHelpers: cursor primitives over the code-point string (line
 // counting is raw-\n and counts every consumed newline, entity-decoded
-// ones never), the XML name grammar (ASCII shortcut per §2a: upgrade the
-// ranges on divergence), colon handling for the always-fatal namespace
-// rule, character legality, hex rendering, entity decoding with Go's
-// exact failure texts (surrogate numeric refs decode as U+FFFD, matching
-// the probed stdlib), and the type-name lookup over the names table.
+// ones never), encoding/xml's name grammar over the tables in
+// watxmlnames.go, the prefix cut for the always-fatal namespace rule,
+// character legality, hex rendering, and the type-name lookup over the
+// names table.
 const watM4XmlHelpers = `
 (func $zxml_peek (param $s (ref $zhex_string)) (result i32)
   (if (i32.ge_u (global.get $zxml_i) (array.len (local.get $s)))
@@ -208,63 +240,103 @@ const watM4XmlHelpers = `
       (drop (call $zxml_next (local.get $s)))
       (br $ws))))
 
-(func $zxml_name_start (param $c i32) (result i32)
-  (i32.or (i32.or (i32.and (i32.ge_u (local.get $c) (i32.const 65)) (i32.le_u (local.get $c) (i32.const 90)))
-                  (i32.and (i32.ge_u (local.get $c) (i32.const 97)) (i32.le_u (local.get $c) (i32.const 122))))
-          (i32.or (i32.eq (local.get $c) (i32.const 95)) (i32.eq (local.get $c) (i32.const 58)))))
-
-(func $zxml_name_char (param $c i32) (result i32)
-  (i32.or (call $zxml_name_start (local.get $c))
-          (i32.or (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57)))
-                  (i32.or (i32.eq (local.get $c) (i32.const 46)) (i32.eq (local.get $c) (i32.const 45))))))
-
-;; scan a run of name chars at the cursor into a fresh string (may be empty);
-;; the caller validates the first code point (digit/dot/dash runs spell
-;; "invalid XML name: <run>", anything else "expected element name after <")
-(func $zxml_scan_name (param $s (ref $zhex_string)) (result (ref $zhex_string))
-  (local $b i32)
-  (local $n i32)
-  (local $i i32)
-  (local $r (ref null $zhex_string))
-  (local.set $b (global.get $zxml_i))
-  (block $done
-    (loop $sc
-      (br_if $done (i32.eqz (call $zxml_name_char (call $zxml_peek (local.get $s)))))
-      (drop (call $zxml_next (local.get $s)))
-      (br $sc)))
-  (local.set $n (i32.sub (global.get $zxml_i) (local.get $b)))
-  (local.set $r (array.new_default $zhex_string (local.get $n)))
-  (block $cp
-    (loop $cl
-      (br_if $cp (i32.ge_u (local.get $i) (local.get $n)))
-      (array.set $zhex_string (ref.as_non_null (local.get $r)) (local.get $i)
-        (array.get $zhex_string (local.get $s) (i32.add (local.get $b) (local.get $i))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $cl)))
-  (ref.as_non_null (local.get $r)))
-
-(func $zxml_has_colon (param $s (ref $zhex_string)) (result i32)
-  (local $i i32)
+;; whether c falls in a sorted table of [first, last] pairs
+(func $zxml_in_ranges (param $t (ref $zhex_arr_i32)) (param $c i32) (result i32)
+  (local $lo i32) (local $hi i32) (local $mid i32) (local $at i32)
+  (local.set $hi (i32.div_u (array.len (local.get $t)) (i32.const 2)))
   (block $done
     (loop $l
-      (br_if $done (i32.ge_u (local.get $i) (array.len (local.get $s))))
-      (if (i32.eq (array.get $zhex_string (local.get $s) (local.get $i)) (i32.const 58))
-        (then (return (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br_if $done (i32.ge_u (local.get $lo) (local.get $hi)))
+      (local.set $mid (i32.div_u (i32.add (local.get $lo) (local.get $hi)) (i32.const 2)))
+      (local.set $at (i32.mul (local.get $mid) (i32.const 2)))
+      (if (i32.lt_u (local.get $c) (array.get $zhex_arr_i32 (local.get $t) (local.get $at)))
+        (then (local.set $hi (local.get $mid)))
+        (else
+          (if (i32.gt_u (local.get $c) (array.get $zhex_arr_i32 (local.get $t) (i32.add (local.get $at) (i32.const 1))))
+            (then (local.set $lo (i32.add (local.get $mid) (i32.const 1))))
+            (else (return (i32.const 1))))))
       (br $l)))
   (i32.const 0))
 
-;; the local part after the first ':' (whole string when there is none)
-(func $zxml_after_colon (param $s (ref $zhex_string)) (result (ref $zhex_string))
+;; the bytes a name is read from, as encoding/xml reads it: ASCII letters,
+;; digits, _ : . - and anything outside ASCII, validated afterwards
+(func $zxml_name_byte (param $c i32) (result i32)
+  (if (i32.eq (local.get $c) (i32.const -1)) (then (return (i32.const 0))))
+  (if (i32.ge_u (local.get $c) (i32.const 128)) (then (return (i32.const 1))))
+  (i32.or
+    (i32.or (i32.and (i32.ge_u (local.get $c) (i32.const 65)) (i32.le_u (local.get $c) (i32.const 90)))
+            (i32.and (i32.ge_u (local.get $c) (i32.const 97)) (i32.le_u (local.get $c) (i32.const 122))))
+    (i32.or (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 58)))
+            (i32.or (i32.eq (local.get $c) (i32.const 95))
+                    (i32.or (i32.eq (local.get $c) (i32.const 46)) (i32.eq (local.get $c) (i32.const 45)))))))
+
+(func $zxml_is_name (param $s (ref $zhex_string)) (result i32)
   (local $i i32)
+  (if (i32.eqz (array.len (local.get $s))) (then (return (i32.const 0))))
+  (if (i32.eqz (call $zxml_in_ranges (global.get $zxml_name_start_ranges) (array.get $zhex_string (local.get $s) (i32.const 0))))
+    (then (return (i32.const 0))))
+  (local.set $i (i32.const 1))
   (block $done
     (loop $l
       (br_if $done (i32.ge_u (local.get $i) (array.len (local.get $s))))
-      (if (i32.eq (array.get $zhex_string (local.get $s) (local.get $i)) (i32.const 58))
-        (then (return (call $zhex_str_sub (local.get $s) (i32.add (local.get $i) (i32.const 1)) (array.len (local.get $s))))))
+      (if (i32.eqz (call $zxml_in_ranges (global.get $zxml_name_ranges) (array.get $zhex_string (local.get $s) (local.get $i))))
+        (then (return (i32.const 0))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $l)))
-  (local.get $s))
+  (i32.const 1))
+
+;; read a name at the cursor into $zxml_name. 0: a name; 1: none here; 2:
+;; the input ended; 3: not a valid XML name.
+(func $zxml_read_name (param $s (ref $zhex_string)) (result i32)
+  (local $b i32)
+  (global.set $zxml_name (array.new_fixed $zhex_string 0))
+  (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
+    (then (return (i32.const 2))))
+  (if (i32.eqz (call $zxml_name_byte (call $zxml_peek (local.get $s))))
+    (then (return (i32.const 1))))
+  (local.set $b (global.get $zxml_i))
+  (block $done
+    (loop $sc
+      (br_if $done (i32.eqz (call $zxml_name_byte (call $zxml_peek (local.get $s)))))
+      (drop (call $zxml_next (local.get $s)))
+      (br $sc)))
+  (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
+    (then (return (i32.const 2))))
+  (global.set $zxml_name (call $zhex_str_sub (local.get $s) (local.get $b) (global.get $zxml_i)))
+  (if (i32.eqz (call $zxml_is_name (ref.as_non_null (global.get $zxml_name))))
+    (then (return (i32.const 3))))
+  (i32.const 0))
+
+;; the index of the colon splitting a prefix from a local name, or -1: a
+;; leading or trailing colon is part of the name
+(func $zxml_cut (param $s (ref $zhex_string)) (result i32)
+  (local $i i32) (local $n i32)
+  (local.set $n (array.len (local.get $s)))
+  (block $done
+    (loop $l
+      (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+      (if (i32.eq (array.get $zhex_string (local.get $s) (local.get $i)) (i32.const 58))
+        (then
+          (if (i32.or (i32.eqz (local.get $i)) (i32.eq (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
+            (then (return (i32.const -1))))
+          (return (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $l)))
+  (i32.const -1))
+
+;; an element or attribute name, which holds one colon at most
+(func $zxml_read_nsname (param $s (ref $zhex_string)) (result i32)
+  (local $st i32) (local $i i32) (local $colons i32)
+  (local.set $st (call $zxml_read_name (local.get $s)))
+  (if (local.get $st) (then (return (local.get $st))))
+  (block $done
+    (loop $l
+      (br_if $done (i32.ge_u (local.get $i) (array.len (ref.as_non_null (global.get $zxml_name)))))
+      (if (i32.eq (array.get $zhex_string (ref.as_non_null (global.get $zxml_name)) (local.get $i)) (i32.const 58))
+        (then (local.set $colons (i32.add (local.get $colons) (i32.const 1)))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $l)))
+  (i32.gt_u (local.get $colons) (i32.const 1)))
 
 ;; Go's isInCharacterRange: 9, 10, 13, 0x20-0xD7FF, 0xE000-0xFFFD, astral
 (func $zxml_char_ok (param $c i32) (result i32)
@@ -371,13 +443,14 @@ const watM4XmlHelpers = `
   (array.new_fixed $zhex_string 0))
 `
 
-// watM4XmlParse: one code-point-domain scanner mirroring Go's decoder for
-// every fixture-reachable behavior (§2a) with the interpreter's own checks
-// in its exact order: element-name prefix (or a default xmlns=, which Go
-// resolves onto the element) -> multiple roots -> element count -> depth ->
-// prefixed attributes. ProcInst outside the prolog and every Directive are
-// interpreter-level failures; CDATA is raw CharData; text accumulates with
-// \r\n/\r -> \n translation like the stdlib.
+// watM4XmlParse follows encoding/xml's decoder read by read, so a failure
+// has its message and line (#413; internal/wasm's
+// TestCompiledXMLMatchesTheInterpreter compares them), with the
+// interpreter's own checks in its exact order: element-name prefix (or a
+// default xmlns=, which Go resolves onto the element) -> multiple roots ->
+// element count -> depth -> prefixed attributes. Entity decoding has Go's
+// failure texts (a surrogate numeric reference decodes as U+FFFD). Every
+// read advances the cursor, so parsing stays linear.
 const watM4XmlParse = `
 (func $zxml_syntax_err (param $detail (ref $zhex_string)) (result (ref $zhex_result))
   (call $zjson_fail
@@ -386,116 +459,370 @@ const watM4XmlParse = `
       (call $mx_colon) (local.get $detail))
     (array.new_fixed $zhex_string 0)))
 
-;; the entity failure kinds $zxml_entity reports
-(func $zxml_entity_err (param $r i32) (result (ref $zhex_result))
-  (if (i32.eq (local.get $r) (i32.const -1))
+;; a failed name read, as a syntax error: missing is the message when no
+;; name starts there
+(func $zxml_name_err (param $st i32) (param $missing (ref $zhex_string)) (result (ref $zhex_result))
+  (if (i32.eq (local.get $st) (i32.const 2))
+    (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+  (if (i32.eq (local.get $st) (i32.const 3))
     (then (return (call $zxml_syntax_err
-      (call $zhex_cat3 (call $mx_ent_pre) (ref.as_non_null (global.get $zxml_ent)) (call $mx_semi))))))
-  (if (i32.eq (local.get $r) (i32.const -2))
-    (then (return (call $zxml_syntax_err
-      (call $zhex_cat3 (call $mx_ent_pre) (ref.as_non_null (global.get $zxml_ent)) (call $mx_nosemi))))))
-  (call $zxml_syntax_err
-    (call $zhex_str_concat (call $mx_bad_cp) (call $zxml_hex_min4 (global.get $zxml_cp)))))
+      (call $zhex_str_concat (call $mx_inv_name) (ref.as_non_null (global.get $zxml_name)))))))
+  (call $zxml_syntax_err (local.get $missing)))
 
-;; decode one entity; the cursor sits just past '&'. Result >= 0 is the
-;; code point; -1 invalid-entity-with-semicolon, -2 no-semicolon, -3
-;; illegal character code (the literal lands in $zxml_ent / $zxml_cp).
-;; shortcut: numeric surrogate refs decode as U+FFFD, matching the probed
-;; stdlib rather than the letter of the legality table (upgrade on divergence).
-(func $zxml_entity (param $s (ref $zhex_string)) (result i32)
+(func $zxml_run_fail (param $detail (ref $zhex_string)) (result (ref null $zhex_string))
+  (global.set $zxml_err (call $zxml_syntax_err (local.get $detail)))
+  (ref.null $zhex_string))
+
+;; One run of character data, as encoding/xml's text reads it: up to the
+;; next '<' (quote -1), up to the closing quote of an attribute value, or a
+;; CDATA section up to ']]>'. Line ends become \n, entities decode outside
+;; CDATA, and the characters are checked once the run is read. null means
+;; the failure is in $zxml_err.
+(func $zxml_run (param $s (ref $zhex_string)) (param $quote i32) (param $cdata i32) (result (ref null $zhex_string))
+  (local $cps (ref null $zxml_cpvec))
+  (local $text (ref null $zhex_string))
+  (local $c i32)
+  (local $r i32)
+  (local $b0 i32)
+  (local $b1 i32)
+  (local $trim i32)
+  (local $closed i32)
+  (local $i i32)
+  (local $n i32)
+  (block $end
+    (loop $l
+      (local.set $c (call $zxml_next (local.get $s)))
+      (if (i32.eq (local.get $c) (i32.const -1))
+        (then
+          (if (local.get $cdata)
+            (then (return (call $zxml_run_fail (call $mx_cdata_eof)))))
+          (br $end)))
+      (if (i32.and (i32.lt_s (local.get $quote) (i32.const 0))
+                   (i32.and (i32.and (i32.eq (local.get $b0) (i32.const 93)) (i32.eq (local.get $b1) (i32.const 93)))
+                            (i32.eq (local.get $c) (i32.const 62))))
+        (then
+          (if (i32.eqz (local.get $cdata))
+            (then (return (call $zxml_run_fail (call $mx_cdata_end)))))
+          (local.set $trim (i32.const 2))
+          (br $end)))
+      (if (i32.and (i32.eq (local.get $c) (i32.const 60)) (i32.eqz (local.get $cdata)))
+        (then
+          (if (i32.ge_s (local.get $quote) (i32.const 0))
+            (then (return (call $zxml_run_fail (call $mx_lt_quoted)))))
+          (global.set $zxml_i (i32.sub (global.get $zxml_i) (i32.const 1)))
+          (br $end)))
+      (br_if $end (i32.eq (local.get $c) (local.get $quote)))
+      (if (i32.and (i32.eq (local.get $c) (i32.const 38)) (i32.eqz (local.get $cdata)))
+        (then
+          (local.set $r (call $zxml_entity (local.get $s)))
+          (if (i32.eq (local.get $r) (i32.const -2))
+            (then (return (call $zxml_run_fail (call $mx_unexp_eof)))))
+          (if (i32.eq (local.get $r) (i32.const -1))
+            (then (return (call $zxml_run_fail
+              (call $zhex_str_concat (call $mx_ent_pre_bare) (ref.as_non_null (global.get $zxml_ent)))))))
+          (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $r)))
+          (local.set $b0 (i32.const 0))
+          (local.set $b1 (i32.const 0))
+          (br $l)))
+      (if (i32.eq (local.get $c) (i32.const 13))
+        (then (local.set $cps (call $zxml_cp_push (local.get $cps) (i32.const 10))))
+        (else
+          (if (i32.eqz (i32.and (i32.eq (local.get $b1) (i32.const 13)) (i32.eq (local.get $c) (i32.const 10))))
+            (then (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $c)))))))
+      (local.set $b0 (local.get $b1))
+      (local.set $b1 (local.get $c))
+      (br $l)))
+  (local.set $text (call $zxml_cps_str (local.get $cps)))
+  (if (local.get $trim)
+    (then (local.set $text (call $zhex_str_sub (ref.as_non_null (local.get $text)) (i32.const 0)
+      (i32.sub (array.len (ref.as_non_null (local.get $text))) (local.get $trim))))))
+  (local.set $n (array.len (ref.as_non_null (local.get $text))))
+  (block $checked
+    (loop $ck
+      (br_if $checked (i32.ge_u (local.get $i) (local.get $n)))
+      (local.set $c (array.get $zhex_string (ref.as_non_null (local.get $text)) (local.get $i)))
+      (if (i32.eqz (call $zxml_char_ok (local.get $c)))
+        (then (return (call $zxml_run_fail
+          (call $zhex_str_concat (call $mx_bad_cp) (call $zxml_hex_min4 (local.get $c)))))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $ck)))
+  (local.get $text))
+
+;; whether s holds needle at i
+(func $zxml_has_at (param $s (ref $zhex_string)) (param $i i32) (param $needle (ref $zhex_string)) (result i32)
+  (local $k i32)
+  (if (i32.gt_u (i32.add (local.get $i) (array.len (local.get $needle))) (array.len (local.get $s)))
+    (then (return (i32.const 0))))
+  (block $done
+    (loop $l
+      (br_if $done (i32.ge_u (local.get $k) (array.len (local.get $needle))))
+      (if (i32.ne (array.get $zhex_string (local.get $s) (i32.add (local.get $i) (local.get $k)))
+                  (array.get $zhex_string (local.get $needle) (local.get $k)))
+        (then (return (i32.const 0))))
+      (local.set $k (i32.add (local.get $k) (i32.const 1)))
+      (br $l)))
+  (i32.const 1))
+
+;; encoding/xml's procInst: the quoted value after "param=" in an XML
+;; declaration, or "" when there is none
+(func $zxml_proc_param (param $s (ref $zhex_string)) (param $param (ref $zhex_string)) (result (ref $zhex_string))
+  (local $i i32)
+  (local $at i32)
+  (local $j i32)
+  (local $c i32)
+  (local $sep i32)
+  (local $n i32)
+  (local.set $n (array.len (local.get $s)))
+  (block $found
+    (loop $find
+      (br_if $found (i32.ge_u (local.get $i) (local.get $n)))
+      (local.set $at (local.get $i))
+      (block $hit
+        (loop $scan
+          (br_if $hit (call $zxml_has_at (local.get $s) (local.get $at) (local.get $param)))
+          (br_if $found (i32.ge_u (local.get $at) (local.get $n)))
+          (local.set $at (i32.add (local.get $at) (i32.const 1)))
+          (br $scan)))
+      ;; the parameter must be followed by something
+      (br_if $found (i32.ge_u (i32.add (local.get $at) (array.len (local.get $param))) (local.get $n)))
+      (local.set $i (i32.add (i32.add (local.get $at) (array.len (local.get $param))) (i32.const 1)))
+      (local.set $c (array.get $zhex_string (local.get $s) (i32.sub (local.get $i) (i32.const 1))))
+      (if (i32.or (i32.eq (local.get $c) (i32.const 34)) (i32.eq (local.get $c) (i32.const 39)))
+        (then
+          (local.set $sep (local.get $c))
+          (br $found)))
+      (br $find)))
+  (if (i32.eqz (local.get $sep))
+    (then (return (array.new_fixed $zhex_string 0))))
+  (local.set $j (local.get $i))
+  (block $closed
+    (loop $close
+      (if (i32.ge_u (local.get $j) (local.get $n))
+        (then (return (array.new_fixed $zhex_string 0))))
+      (br_if $closed (i32.eq (array.get $zhex_string (local.get $s) (local.get $j)) (local.get $sep)))
+      (local.set $j (i32.add (local.get $j) (i32.const 1)))
+      (br $close)))
+  (call $zhex_str_sub (local.get $s) (local.get $i) (local.get $j)))
+
+;; "utf-8" in any ASCII case
+(func $zxml_is_utf8 (param $s (ref $zhex_string)) (result i32)
+  (local $i i32)
+  (local $c i32)
+  (if (i32.ne (array.len (local.get $s)) (i32.const 5)) (then (return (i32.const 0))))
+  (block $done
+    (loop $l
+      (br_if $done (i32.ge_u (local.get $i) (i32.const 5)))
+      (local.set $c (array.get $zhex_string (local.get $s) (local.get $i)))
+      (if (i32.and (i32.ge_u (local.get $c) (i32.const 65)) (i32.le_u (local.get $c) (i32.const 90)))
+        (then (local.set $c (i32.add (local.get $c) (i32.const 32)))))
+      (if (i32.ne (local.get $c) (array.get $zhex_string (call $mx_utf8) (local.get $i)))
+        (then (return (i32.const 0))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $l)))
+  (i32.const 1))
+
+;; a processing instruction, the cursor just past "<?"; null when it reads
+(func $zxml_proc_inst (param $s (ref $zhex_string)) (result (ref null $zhex_result))
+  (local $st i32)
   (local $b i32)
   (local $c i32)
-  (local $hex i32)
-  (local $digs i32)
-  (local $v i64)
-  (local $ovf i32)
-  (local $d i32)
-  (local $cp i32)
+  (local $b0 i32)
+  (local $target (ref $zhex_string))
+  (local $content (ref $zhex_string))
+  (local $value (ref $zhex_string))
+  (local.set $st (call $zxml_read_name (local.get $s)))
+  (if (local.get $st)
+    (then (return (call $zxml_name_err (local.get $st) (call $mx_exp_target)))))
+  (local.set $target (ref.as_non_null (global.get $zxml_name)))
+  (call $zxml_skip_ws (local.get $s))
   (local.set $b (global.get $zxml_i))
-  (local.set $c (call $zxml_peek (local.get $s)))
+  (block $done
+    (loop $l
+      (local.set $c (call $zxml_next (local.get $s)))
+      (if (i32.eq (local.get $c) (i32.const -1))
+        (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+      (br_if $done (i32.and (i32.eq (local.get $b0) (i32.const 63)) (i32.eq (local.get $c) (i32.const 62))))
+      (local.set $b0 (local.get $c))
+      (br $l)))
+  (if (i32.eqz (call $zhex_str_eq (local.get $target) (call $mx_target_xml)))
+    (then (return (ref.null $zhex_result))))
+  (local.set $content (call $zhex_str_sub (local.get $s) (local.get $b) (i32.sub (global.get $zxml_i) (i32.const 2))))
+  (local.set $value (call $zxml_proc_param (local.get $content) (call $mx_version_eq)))
+  (if (i32.and (i32.ne (array.len (local.get $value)) (i32.const 0))
+               (i32.eqz (call $zhex_str_eq (local.get $value) (call $mx_version_1))))
+    (then (return (call $zjson_fail
+      (call $zhex_cat3 (call $mx_version_pre) (call $zhex_quote (local.get $value)) (call $mx_version_suf))
+      (array.new_fixed $zhex_string 0)))))
+  (local.set $value (call $zxml_proc_param (local.get $content) (call $mx_encoding_eq)))
+  (if (i32.and (i32.ne (array.len (local.get $value)) (i32.const 0))
+               (i32.eqz (call $zxml_is_utf8 (local.get $value))))
+    (then (return (call $zjson_fail
+      (call $zhex_cat3 (call $mx_enc_pre) (call $zhex_quote (local.get $value)) (call $mx_enc_suf))
+      (array.new_fixed $zhex_string 0)))))
+  (ref.null $zhex_result))
+
+;; "<!--", the cursor just past "<!-"; null when it reads
+(func $zxml_comment (param $s (ref $zhex_string)) (result (ref null $zhex_result))
+  (local $c i32)
+  (local $b0 i32)
+  (local $b1 i32)
+  (local.set $c (call $zxml_next (local.get $s)))
   (if (i32.eq (local.get $c) (i32.const -1))
-    (then
-      (global.set $zxml_ent (array.new_fixed $zhex_string 0))
-      (return (i32.const -2))))
-  (if (i32.eq (local.get $c) (i32.const 35))
-    (then
-      (drop (call $zxml_next (local.get $s)))
-      (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 120))
-        (then
-          (drop (call $zxml_next (local.get $s)))
-          (local.set $hex (i32.const 1))))
-      (block $digits
-        (loop $dl
-          (local.set $c (call $zxml_peek (local.get $s)))
-          (if (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57)))
+    (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+  (if (i32.ne (local.get $c) (i32.const 45))
+    (then (return (call $zxml_syntax_err (call $mx_bad_comment)))))
+  (loop $l
+    (local.set $c (call $zxml_next (local.get $s)))
+    (if (i32.eq (local.get $c) (i32.const -1))
+      (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+    (if (i32.and (i32.eq (local.get $b0) (i32.const 45)) (i32.eq (local.get $b1) (i32.const 45)))
+      (then
+        (if (i32.ne (local.get $c) (i32.const 62))
+          (then (return (call $zxml_syntax_err (call $mx_dashes)))))
+        (return (ref.null $zhex_result))))
+    (local.set $b0 (local.get $b1))
+    (local.set $b1 (local.get $c))
+    (br $l))
+  (unreachable))
+
+;; "<!DOCTYPE ...>" and the like, the cursor just past its first character:
+;; read to the matching '>', counting nested brackets outside quotes and
+;; skipping comments, only to report an unterminated one as Go does
+(func $zxml_directive (param $s (ref $zhex_string)) (result (ref $zhex_result))
+  (local $c i32)
+  (local $q i32)
+  (local $depth i32)
+  (local $k i32)
+  (local $b0 i32)
+  (local $b1 i32)
+  (block $done
+    (loop $l
+      (local.set $c (call $zxml_next (local.get $s)))
+      (if (i32.eq (local.get $c) (i32.const -1))
+        (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+      (br_if $done (i32.and (i32.eqz (local.get $q))
+        (i32.and (i32.eq (local.get $c) (i32.const 62)) (i32.eqz (local.get $depth)))))
+      (block $handled
+        (loop $handle
+          (if (local.get $q)
             (then
-              (local.set $d (i32.sub (local.get $c) (i32.const 48)))
-              (drop (call $zxml_next (local.get $s)))
-              (local.set $digs (i32.add (local.get $digs) (i32.const 1)))
-              (if (i32.eqz (local.get $ovf))
-                (then
-                  (local.set $v (i64.add (i64.mul (local.get $v) (select (i64.const 16) (i64.const 10) (local.get $hex))) (i64.extend_i32_u (local.get $d))))
-                  (if (i64.gt_u (local.get $v) (i64.const 2147483647))
-                    (then (local.set $ovf (i32.const 1))))))
-              (br $dl)))
-          (if (i32.and (i32.eq (local.get $hex) (i32.const 1))
-                       (i32.or (i32.and (i32.ge_u (local.get $c) (i32.const 97)) (i32.le_u (local.get $c) (i32.const 102)))
-                               (i32.and (i32.ge_u (local.get $c) (i32.const 65)) (i32.le_u (local.get $c) (i32.const 70)))))
+              (if (i32.eq (local.get $c) (local.get $q)) (then (local.set $q (i32.const 0))))
+              (br $handled)))
+          (if (i32.or (i32.eq (local.get $c) (i32.const 34)) (i32.eq (local.get $c) (i32.const 39)))
             (then
-              (local.set $d (i32.sub (i32.or (local.get $c) (i32.const 32)) (i32.const 87)))
-              (drop (call $zxml_next (local.get $s)))
-              (local.set $digs (i32.add (local.get $digs) (i32.const 1)))
-              (if (i32.eqz (local.get $ovf))
-                (then
-                  (local.set $v (i64.add (i64.mul (local.get $v) (i64.const 16)) (i64.extend_i32_u (local.get $d))))
-                  (if (i64.gt_u (local.get $v) (i64.const 2147483647))
-                    (then (local.set $ovf (i32.const 1))))))
-              (br $dl)))
-          (br $digits)))
-      (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 59))
-        (then
-          (drop (call $zxml_next (local.get $s)))
-          (global.set $zxml_ent
-            (call $zhex_str_sub (local.get $s) (local.get $b) (i32.sub (global.get $zxml_i) (i32.const 1))))
-          (if (i32.eqz (local.get $digs))
-            (then (return (i32.const -1))))
-          (if (i32.or (i32.eq (local.get $ovf) (i32.const 1)) (i64.gt_u (local.get $v) (i64.const 1114111)))
-            (then (return (i32.const -1))))
-          (local.set $cp (i32.wrap_i64 (local.get $v)))
-          (if (i32.and (i32.ge_u (local.get $cp) (i32.const 55296)) (i32.le_u (local.get $cp) (i32.const 57343)))
-            (then (return (i32.const 65533))))
-          (if (i32.eqz (call $zxml_char_ok (local.get $cp)))
+              (local.set $q (local.get $c))
+              (br $handled)))
+          (if (i32.eq (local.get $c) (i32.const 62))
             (then
-              (global.set $zxml_cp (local.get $cp))
-              (return (i32.const -3))))
-          (return (local.get $cp))))
-      (global.set $zxml_ent (call $zhex_str_sub (local.get $s) (local.get $b) (global.get $zxml_i)))
-      (return (i32.const -2))))
-  (if (i32.eqz (call $zxml_name_start (local.get $c)))
-    (then
-      (if (i32.eq (local.get $c) (i32.const 59))
-        (then
-          (drop (call $zxml_next (local.get $s)))
-          (global.set $zxml_ent (array.new_fixed $zhex_string 0))
-          (return (i32.const -1))))
-      (global.set $zxml_ent (array.new_fixed $zhex_string 0))
-      (return (i32.const -2))))
-  (global.set $zxml_ent (call $zxml_scan_name (local.get $s)))
-  (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 59))
-    (then
-      (drop (call $zxml_next (local.get $s)))
-      (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_lt))
-        (then (return (i32.const 60))))
-      (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_gt))
-        (then (return (i32.const 62))))
-      (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_amp))
-        (then (return (i32.const 38))))
-      (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_apos))
-        (then (return (i32.const 39))))
-      (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_quot))
-        (then (return (i32.const 34))))
-      (return (i32.const -1))))
-  (return (i32.const -2)))
+              (local.set $depth (i32.sub (local.get $depth) (i32.const 1)))
+              (br $handled)))
+          (br_if $handled (i32.ne (local.get $c) (i32.const 60)))
+          ;; '<': a comment, or one level deeper
+          (local.set $k (i32.const 0))
+          (loop $open
+            (local.set $c (call $zxml_next (local.get $s)))
+            (if (i32.eq (local.get $c) (i32.const -1))
+              (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+            (if (i32.ne (local.get $c) (select (i32.const 33) (i32.const 45) (i32.eqz (local.get $k))))
+              (then
+                (local.set $depth (i32.add (local.get $depth) (i32.const 1)))
+                (br $handle)))
+            (local.set $k (i32.add (local.get $k) (i32.const 1)))
+            (br_if $open (i32.lt_u (local.get $k) (i32.const 3))))
+          (local.set $b0 (i32.const 0))
+          (local.set $b1 (i32.const 0))
+          (loop $comment
+            (local.set $c (call $zxml_next (local.get $s)))
+            (if (i32.eq (local.get $c) (i32.const -1))
+              (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+            (br_if $handled (i32.and (i32.eq (local.get $c) (i32.const 62))
+              (i32.and (i32.eq (local.get $b0) (i32.const 45)) (i32.eq (local.get $b1) (i32.const 45)))))
+            (local.set $b0 (local.get $b1))
+            (local.set $b1 (local.get $c))
+            (br $comment))))
+      (br $l)))
+  (call $zjson_fail (call $mx_dtd) (array.new_fixed $zhex_string 0)))
+
+;; decode one entity; the cursor sits just past '&', at start. Result >= 0
+;; is the code point; -1 an invalid entity, its text left in $zxml_ent; -2
+;; the input ended inside it. The character it names is checked with the
+;; rest of its text run.
+(func $zxml_entity (param $s (ref $zhex_string)) (result i32)
+  (local $amp i32)
+  (local $b i32)
+  (local $c i32)
+  (local $base i64)
+  (local $v i64)
+  (local $digs i32)
+  (local $d i32)
+  (local $r i32)
+  (local.set $r (i32.const -1))
+  (local.set $amp (i32.sub (global.get $zxml_i) (i32.const 1)))
+  (local.set $c (call $zxml_peek (local.get $s)))
+  (if (i32.eq (local.get $c) (i32.const -1)) (then (return (i32.const -2))))
+  (block $decided
+    (if (i32.eq (local.get $c) (i32.const 35))
+      (then
+        (drop (call $zxml_next (local.get $s)))
+        (local.set $base (i64.const 10))
+        (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 120))
+          (then
+            (drop (call $zxml_next (local.get $s)))
+            (local.set $base (i64.const 16))))
+        (block $digits
+          (loop $dl
+            (local.set $c (call $zxml_peek (local.get $s)))
+            (if (i32.eq (local.get $c) (i32.const -1)) (then (return (i32.const -2))))
+            (local.set $d (i32.const -1))
+            (if (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57)))
+              (then (local.set $d (i32.sub (local.get $c) (i32.const 48)))))
+            (if (i64.eq (local.get $base) (i64.const 16))
+              (then
+                (if (i32.and (i32.ge_u (i32.or (local.get $c) (i32.const 32)) (i32.const 97))
+                             (i32.le_u (i32.or (local.get $c) (i32.const 32)) (i32.const 102)))
+                  (then (local.set $d (i32.sub (i32.or (local.get $c) (i32.const 32)) (i32.const 87)))))))
+            (br_if $digits (i32.lt_s (local.get $d) (i32.const 0)))
+            (drop (call $zxml_next (local.get $s)))
+            (local.set $digs (i32.const 1))
+            ;; past the last code point the value stays out of range
+            (if (i64.le_u (local.get $v) (i64.const 1114111))
+              (then (local.set $v (i64.add (i64.mul (local.get $v) (local.get $base)) (i64.extend_i32_u (local.get $d))))))
+            (br $dl)))
+        (br_if $decided (i32.ne (local.get $c) (i32.const 59)))
+        (drop (call $zxml_next (local.get $s)))
+        (br_if $decided (i32.eqz (local.get $digs)))
+        (br_if $decided (i64.gt_u (local.get $v) (i64.const 1114111)))
+        (local.set $r (i32.wrap_i64 (local.get $v)))
+        (if (i32.and (i32.ge_u (local.get $r) (i32.const 55296)) (i32.le_u (local.get $r) (i32.const 57343)))
+          (then (local.set $r (i32.const 65533))))
+        (return (local.get $r))))
+    (local.set $b (global.get $zxml_i))
+    (if (call $zxml_name_byte (local.get $c))
+      (then
+        (block $named
+          (loop $nl
+            (br_if $named (i32.eqz (call $zxml_name_byte (call $zxml_peek (local.get $s)))))
+            (drop (call $zxml_next (local.get $s)))
+            (br $nl)))))
+    (local.set $c (call $zxml_peek (local.get $s)))
+    (if (i32.eq (local.get $c) (i32.const -1)) (then (return (i32.const -2))))
+    (br_if $decided (i32.ne (local.get $c) (i32.const 59)))
+    (global.set $zxml_ent (call $zhex_str_sub (local.get $s) (local.get $b) (global.get $zxml_i)))
+    (drop (call $zxml_next (local.get $s)))
+    (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_lt))
+      (then (return (i32.const 60))))
+    (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_gt))
+      (then (return (i32.const 62))))
+    (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_amp))
+      (then (return (i32.const 38))))
+    (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_apos))
+      (then (return (i32.const 39))))
+    (if (call $zhex_str_eq (ref.as_non_null (global.get $zxml_ent)) (call $zxml_lit_quot))
+      (then (return (i32.const 34)))))
+  (global.set $zxml_ent (call $zhex_str_sub (local.get $s) (local.get $amp) (global.get $zxml_i)))
+  (if (i32.ne (array.get $zhex_string (local.get $s) (i32.sub (global.get $zxml_i) (i32.const 1))) (i32.const 59))
+    (then (global.set $zxml_ent (call $zhex_str_concat (ref.as_non_null (global.get $zxml_ent)) (call $mx_nosemi)))))
+  (i32.const -1))
 
 (func $zxml_lit_lt (result (ref $zhex_string)) (array.new_fixed $zhex_string 2 (i32.const 108) (i32.const 116)))
 (func $zxml_lit_gt (result (ref $zhex_string)) (array.new_fixed $zhex_string 2 (i32.const 103) (i32.const 116)))
@@ -572,17 +899,20 @@ const watM4XmlParse = `
   (local $depth i32)
   (local $name (ref null $zhex_string))
   (local $clo (ref null $zhex_string))
+  (local $loc (ref null $zhex_string))
   (local $attrs (ref null $zhex_arr_ref))
   (local $attr_items (ref null $zhex_refvec))
   (local $an (ref null $zhex_string))
   (local $sc i32)
   (local $top (ref $zxml_elem))
   (local $elm (ref $zxml_elem))
-  (local $cps (ref null $zxml_cpvec))
-  (local $r i32)
+  (local $run (ref null $zhex_string))
+  (local $fail (ref null $zhex_result))
+  (local $st i32)
   (local $j i32)
   (local $k i32)
   (local $q i32)
+  (local $cut i32)
   (local $ac i32)
   ;; The nesting limit bounds the stack, so push/pop only change its slots.
   (local.set $stack (array.new_default $zhex_arr_ref (i32.const 256)))
@@ -591,37 +921,18 @@ const watM4XmlParse = `
   (local.set $n (array.len (local.get $s)))
   (block $eof
     (loop $main
-      ;; ---- one text run until '<' ----
-      (local.set $cps (ref.null $zxml_cpvec))
-      (block $trun
-        (loop $tl
-          (br_if $trun (i32.ge_u (global.get $zxml_i) (local.get $n)))
-          (local.set $c (call $zxml_peek (local.get $s)))
-          (br_if $trun (i32.eq (local.get $c) (i32.const 60)))
-          (drop (call $zxml_next (local.get $s)))
-          (if (i32.eqz (call $zxml_char_ok (local.get $c)))
-            (then
-              (global.set $zxml_cp (local.get $c))
-              (return (call $zxml_entity_err (i32.const -3)))))
-          (if (i32.eq (local.get $c) (i32.const 38))
-            (then
-              (local.set $r (call $zxml_entity (local.get $s)))
-              (if (i32.lt_s (local.get $r) (i32.const 0))
-                (then (return (call $zxml_entity_err (local.get $r)))))
-              (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $r)))
-              (br $tl)))
-          (if (i32.eq (local.get $c) (i32.const 13))
-            (then
-              (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 10))
-                (then (drop (call $zxml_next (local.get $s)))))
-              (local.set $c (i32.const 10))))
-          (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $c)))
-          (br $tl)))
-      (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.eqz (ref.is_null (local.get $cps))))
-        (then
-          (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-          (call $zxml_add_text (local.get $top) (call $zxml_cps_str (local.get $cps)))))
       (br_if $eof (i32.ge_u (global.get $zxml_i) (local.get $n)))
+      ;; ---- one text run until '<' ----
+      (if (i32.ne (call $zxml_peek (local.get $s)) (i32.const 60))
+        (then
+          (local.set $run (call $zxml_run (local.get $s) (i32.const -1) (i32.const 0)))
+          (if (ref.is_null (local.get $run))
+            (then (return (ref.as_non_null (global.get $zxml_err)))))
+          (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.ne (array.len (ref.as_non_null (local.get $run))) (i32.const 0)))
+            (then
+              (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
+              (call $zxml_add_text (local.get $top) (ref.as_non_null (local.get $run)))))
+          (br $main)))
       (drop (call $zxml_next (local.get $s)))
       (local.set $c (call $zxml_peek (local.get $s)))
       (if (i32.eq (local.get $c) (i32.const -1))
@@ -630,24 +941,35 @@ const watM4XmlParse = `
       (if (i32.eq (local.get $c) (i32.const 47))
         (then
           (drop (call $zxml_next (local.get $s)))
-          (local.set $clo (call $zxml_scan_name (local.get $s)))
-          (if (i32.eq (array.len (ref.as_non_null (local.get $clo))) (i32.const 0))
-            (then (return (call $zxml_syntax_err (call $mx_exp_name_sl)))))
-          (if (i32.eqz (call $zxml_name_start (array.get $zhex_string (ref.as_non_null (local.get $clo)) (i32.const 0))))
-            (then (return (call $zxml_syntax_err (call $zhex_str_concat (call $mx_inv_name) (ref.as_non_null (local.get $clo)))))))
+          (local.set $st (call $zxml_read_nsname (local.get $s)))
+          (if (local.get $st)
+            (then (return (call $zxml_name_err (local.get $st) (call $mx_exp_name_sl)))))
+          (local.set $clo (global.get $zxml_name))
+          (local.set $loc (local.get $clo))
+          (local.set $cut (call $zxml_cut (ref.as_non_null (local.get $clo))))
+          (if (i32.ge_s (local.get $cut) (i32.const 0))
+            (then (local.set $loc (call $zhex_str_sub (ref.as_non_null (local.get $clo))
+              (i32.add (local.get $cut) (i32.const 1)) (array.len (ref.as_non_null (local.get $clo)))))))
           (call $zxml_skip_ws (local.get $s))
-          (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
+          (local.set $c (call $zxml_next (local.get $s)))
+          (if (i32.eq (local.get $c) (i32.const -1))
             (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-          (if (i32.ne (call $zxml_peek (local.get $s)) (i32.const 62))
-            (then (return (call $zxml_syntax_err (call $mx_exp_sl_gt)))))
-          (drop (call $zxml_next (local.get $s)))
+          (if (i32.ne (local.get $c) (i32.const 62))
+            (then (return (call $zxml_syntax_err
+              (call $zhex_cat3 (call $mx_between) (ref.as_non_null (local.get $loc)) (call $mx_and_gt))))))
           (if (i32.eqz (local.get $depth))
             (then (return (call $zxml_syntax_err
-              (call $zhex_cat3 (call $mx_unexp_end) (ref.as_non_null (local.get $clo)) (call $mx_gt))))))
+              (call $zhex_cat3 (call $mx_unexp_end) (ref.as_non_null (local.get $loc)) (call $mx_gt))))))
           (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-          (if (i32.eqz (call $zhex_str_eq (struct.get $zxml_elem $name (local.get $top)) (ref.as_non_null (local.get $clo))))
+          (if (i32.eqz (call $zhex_str_eq (struct.get $zxml_elem $name (local.get $top)) (ref.as_non_null (local.get $loc))))
             (then (return (call $zxml_syntax_err
-              (call $zhex_cat5 (call $mx_elem_pre) (struct.get $zxml_elem $name (local.get $top)) (call $mx_closed_by) (ref.as_non_null (local.get $clo)) (call $mx_gt))))))
+              (call $zhex_cat5 (call $mx_elem_pre) (struct.get $zxml_elem $name (local.get $top)) (call $mx_closed_by) (ref.as_non_null (local.get $loc)) (call $mx_gt))))))
+          (if (i32.ge_s (local.get $cut) (i32.const 0))
+            (then (return (call $zxml_syntax_err
+              (call $zhex_str_concat
+                (call $zhex_cat5 (call $mx_elem_pre) (struct.get $zxml_elem $name (local.get $top)) (call $mx_in_space) (call $mx_closed_by_sp) (ref.as_non_null (local.get $loc)))
+                (call $zhex_str_concat (call $mx_end_in_space)
+                  (call $zhex_str_sub (ref.as_non_null (local.get $clo)) (i32.const 0) (local.get $cut))))))))
           (local.set $depth (i32.sub (local.get $depth) (i32.const 1)))
           (call $zxml_finish (local.get $top))
           (array.set $zhex_arr_ref (ref.as_non_null (local.get $stack)) (local.get $depth) (ref.null eq))
@@ -656,17 +978,9 @@ const watM4XmlParse = `
       (if (i32.eq (local.get $c) (i32.const 63))
         (then
           (drop (call $zxml_next (local.get $s)))
-          (block $pid
-            (loop $pil
-              (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
-                (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-              (if (i32.and (i32.eq (call $zxml_peek (local.get $s)) (i32.const 63))
-                           (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 1)) (i32.const 62)))
-                (then (br $pid)))
-              (drop (call $zxml_next (local.get $s)))
-              (br $pil)))
-          (drop (call $zxml_next (local.get $s)))
-          (drop (call $zxml_next (local.get $s)))
+          (local.set $fail (call $zxml_proc_inst (local.get $s)))
+          (if (i32.eqz (ref.is_null (local.get $fail)))
+            (then (return (ref.as_non_null (local.get $fail)))))
           (if (i32.or (i32.gt_u (local.get $depth) (i32.const 0)) (local.get $seen))
             (then (return (call $zjson_fail (call $mx_pi) (array.new_fixed $zhex_string 0)))))
           (br $main)))
@@ -674,81 +988,40 @@ const watM4XmlParse = `
       (if (i32.eq (local.get $c) (i32.const 33))
         (then
           (drop (call $zxml_next (local.get $s)))
-          (if (i32.and (i32.eq (call $zxml_peek (local.get $s)) (i32.const 45))
-                       (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 1)) (i32.const 45)))
+          (local.set $c (call $zxml_next (local.get $s)))
+          (if (i32.eq (local.get $c) (i32.const -1))
+            (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+          (if (i32.eq (local.get $c) (i32.const 45))
             (then
-              (drop (call $zxml_next (local.get $s)))
-              (drop (call $zxml_next (local.get $s)))
-              (block $cd
-                (loop $cl
-                  (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
-                    (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-                  (if (i32.and (i32.and (i32.eq (call $zxml_peek (local.get $s)) (i32.const 45))
-                                        (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 1)) (i32.const 45)))
-                               (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 2)) (i32.const 62)))
-                    (then (br $cd)))
-                  (drop (call $zxml_next (local.get $s)))
-                  (br $cl)))
-              (drop (call $zxml_next (local.get $s)))
-              (drop (call $zxml_next (local.get $s)))
-              (drop (call $zxml_next (local.get $s)))
+              (local.set $fail (call $zxml_comment (local.get $s)))
+              (if (i32.eqz (ref.is_null (local.get $fail)))
+                (then (return (ref.as_non_null (local.get $fail)))))
               (br $main)))
-          (if (i32.and (i32.and (i32.and (i32.eq (call $zxml_peek (local.get $s)) (i32.const 91))
-                                          (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 1)) (i32.const 67)))
-                                 (i32.and (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 2)) (i32.const 68))
-                                          (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 3)) (i32.const 65))))
-                       (i32.and (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 4)) (i32.const 84))
-                                (i32.and (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 5)) (i32.const 65))
-                                         (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 6)) (i32.const 91)))))
+          (if (i32.eq (local.get $c) (i32.const 91))
             (then
               (local.set $k (i32.const 0))
-              (block $sk (loop $skl (br_if $sk (i32.ge_u (local.get $k) (i32.const 7))) (drop (call $zxml_next (local.get $s))) (local.set $k (i32.add (local.get $k) (i32.const 1))) (br $skl)))
-              (local.set $cps (ref.null $zxml_cpvec))
-              (block $cd
-                (loop $cl
-                  (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
-                    (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-                  (if (i32.and (i32.and (i32.eq (call $zxml_peek (local.get $s)) (i32.const 93))
-                                        (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 1)) (i32.const 93)))
-                               (i32.eq (call $zxml_peek_at (local.get $s) (i32.const 2)) (i32.const 62)))
-                    (then (br $cd)))
-                  (local.set $c (call $zxml_next (local.get $s)))
-                  (if (i32.eqz (call $zxml_char_ok (local.get $c)))
-                    (then
-                      (global.set $zxml_cp (local.get $c))
-                      (return (call $zxml_entity_err (i32.const -3)))))
-                  (if (i32.eq (local.get $c) (i32.const 13))
-                    (then
-                      (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 10))
-                        (then (drop (call $zxml_next (local.get $s)))))
-                      (local.set $c (i32.const 10))))
-                  (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $c)))
-                  (br $cl)))
-              (drop (call $zxml_next (local.get $s)))
-              (drop (call $zxml_next (local.get $s)))
-              (drop (call $zxml_next (local.get $s)))
-              (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.eqz (ref.is_null (local.get $cps))))
+              (loop $open
+                (local.set $c (call $zxml_next (local.get $s)))
+                (if (i32.eq (local.get $c) (i32.const -1))
+                  (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+                (if (i32.ne (local.get $c) (array.get $zhex_string (call $mx_cdata_open) (local.get $k)))
+                  (then (return (call $zxml_syntax_err (call $mx_inv_cdata)))))
+                (local.set $k (i32.add (local.get $k) (i32.const 1)))
+                (br_if $open (i32.lt_u (local.get $k) (i32.const 6))))
+              (local.set $run (call $zxml_run (local.get $s) (i32.const -1) (i32.const 1)))
+              (if (ref.is_null (local.get $run))
+                (then (return (ref.as_non_null (global.get $zxml_err)))))
+              (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.ne (array.len (ref.as_non_null (local.get $run))) (i32.const 0)))
                 (then
                   (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-                  (call $zxml_add_text (local.get $top) (call $zxml_cps_str (local.get $cps)))))
+                  (call $zxml_add_text (local.get $top) (ref.as_non_null (local.get $run)))))
               (br $main)))
-          (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 91))
-            (then (return (call $zxml_syntax_err (call $mx_inv_cdata)))))
-          (block $dd
-            (loop $dl
-              (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
-                (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-              (br_if $dd (i32.eq (call $zxml_peek (local.get $s)) (i32.const 62)))
-              (drop (call $zxml_next (local.get $s)))
-              (br $dl)))
-          (drop (call $zxml_next (local.get $s)))
-          (return (call $zjson_fail (call $mx_dtd) (array.new_fixed $zhex_string 0)))))
+          (return (call $zxml_directive (local.get $s)))))
       ;; ---- start tag ----
-      (local.set $name (call $zxml_scan_name (local.get $s)))
-      (if (i32.eq (array.len (ref.as_non_null (local.get $name))) (i32.const 0))
-        (then (return (call $zxml_syntax_err (call $mx_exp_name)))))
-      (if (i32.eqz (call $zxml_name_start (array.get $zhex_string (ref.as_non_null (local.get $name)) (i32.const 0))))
-        (then (return (call $zxml_syntax_err (call $zhex_str_concat (call $mx_inv_name) (ref.as_non_null (local.get $name)))))))
+      (local.set $st (call $zxml_read_nsname (local.get $s)))
+      (if (local.get $st)
+        (then (return (call $zxml_name_err (local.get $st) (call $mx_exp_name)))))
+      (local.set $name (global.get $zxml_name))
       (local.set $attr_items (ref.null $zhex_refvec))
       (local.set $sc (i32.const 0))
       (block $attdone
@@ -764,54 +1037,34 @@ const watM4XmlParse = `
           (if (i32.eq (local.get $c) (i32.const 47))
             (then
               (drop (call $zxml_next (local.get $s)))
-              (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
+              (local.set $c (call $zxml_next (local.get $s)))
+              (if (i32.eq (local.get $c) (i32.const -1))
                 (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-              (if (i32.ne (call $zxml_next (local.get $s)) (i32.const 62))
+              (if (i32.ne (local.get $c) (i32.const 62))
                 (then (return (call $zxml_syntax_err (call $mx_exp_sl_gt)))))
               (local.set $sc (i32.const 1))
               (br $attdone)))
-          (local.set $an (call $zxml_scan_name (local.get $s)))
-          (if (i32.eq (array.len (ref.as_non_null (local.get $an))) (i32.const 0))
-            (then (return (call $zxml_syntax_err (call $mx_attr_no_eq)))))
-          (if (i32.eqz (call $zxml_name_start (array.get $zhex_string (ref.as_non_null (local.get $an)) (i32.const 0))))
-            (then (return (call $zxml_syntax_err (call $zhex_str_concat (call $mx_inv_name) (ref.as_non_null (local.get $an)))))))
+          (local.set $st (call $zxml_read_nsname (local.get $s)))
+          (if (local.get $st)
+            (then (return (call $zxml_name_err (local.get $st) (call $mx_exp_attr)))))
+          (local.set $an (global.get $zxml_name))
           (call $zxml_skip_ws (local.get $s))
-          (if (i32.ne (call $zxml_peek (local.get $s)) (i32.const 61))
+          (local.set $c (call $zxml_next (local.get $s)))
+          (if (i32.eq (local.get $c) (i32.const -1))
+            (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
+          (if (i32.ne (local.get $c) (i32.const 61))
             (then (return (call $zxml_syntax_err (call $mx_attr_no_eq)))))
-          (drop (call $zxml_next (local.get $s)))
           (call $zxml_skip_ws (local.get $s))
           (local.set $q (call $zxml_next (local.get $s)))
+          (if (i32.eq (local.get $q) (i32.const -1))
+            (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
           (if (i32.and (i32.ne (local.get $q) (i32.const 34)) (i32.ne (local.get $q) (i32.const 39)))
             (then (return (call $zxml_syntax_err (call $mx_attr_unq)))))
-          (local.set $cps (ref.null $zxml_cpvec))
-          (block $vd
-            (loop $vl
-              (local.set $c (call $zxml_peek (local.get $s)))
-              (if (i32.eq (local.get $c) (i32.const -1))
-                (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
-              (br_if $vd (i32.eq (local.get $c) (local.get $q)))
-              (drop (call $zxml_next (local.get $s)))
-              (if (i32.eqz (call $zxml_char_ok (local.get $c)))
-                (then
-                  (global.set $zxml_cp (local.get $c))
-                  (return (call $zxml_entity_err (i32.const -3)))))
-              (if (i32.eq (local.get $c) (i32.const 38))
-                (then
-                  (local.set $r (call $zxml_entity (local.get $s)))
-                  (if (i32.lt_s (local.get $r) (i32.const 0))
-                    (then (return (call $zxml_entity_err (local.get $r)))))
-                  (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $r)))
-                  (br $vl)))
-              (if (i32.eq (local.get $c) (i32.const 13))
-                (then
-                  (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 10))
-                    (then (drop (call $zxml_next (local.get $s)))))
-                  (local.set $c (i32.const 10))))
-              (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $c)))
-              (br $vl)))
-          (drop (call $zxml_next (local.get $s)))
+          (local.set $run (call $zxml_run (local.get $s) (local.get $q) (i32.const 0)))
+          (if (ref.is_null (local.get $run))
+            (then (return (ref.as_non_null (global.get $zxml_err)))))
           (local.set $attr_items (call $zjson_vec_push (local.get $attr_items)
-            (struct.new $zxml_attr (ref.as_non_null (local.get $an)) (call $zxml_cps_str (local.get $cps)))))
+            (struct.new $zxml_attr (ref.as_non_null (local.get $an)) (ref.as_non_null (local.get $run)))))
           (br $al)))
       (local.set $attrs (ref.null $zhex_arr_ref))
       (if (i32.eqz (ref.is_null (local.get $attr_items)))
@@ -819,20 +1072,26 @@ const watM4XmlParse = `
       (local.set $ac (i32.const 0))
       (if (i32.eqz (ref.is_null (local.get $attrs)))
         (then (local.set $ac (array.len (ref.as_non_null (local.get $attrs))))))
-      ;; 1. element namespace: a prefixed name, or a default xmlns= (which
-      ;;    Go resolves onto the element) — path excludes the element
-      (if (call $zxml_has_colon (ref.as_non_null (local.get $name)))
-        (then (return (call $zxml_ns_fail (call $zxml_after_colon (ref.as_non_null (local.get $name)))
+      ;; 1. element namespace: a prefixed name, or a last xmlns= that is not
+      ;;    empty (which Go resolves onto the element) — path excludes it
+      (local.set $cut (call $zxml_cut (ref.as_non_null (local.get $name))))
+      (if (i32.ge_s (local.get $cut) (i32.const 0))
+        (then (return (call $zxml_ns_fail
+          (call $zhex_str_sub (ref.as_non_null (local.get $name)) (i32.add (local.get $cut) (i32.const 1)) (array.len (ref.as_non_null (local.get $name))))
           (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
+      (local.set $k (i32.const 0))
       (local.set $j (i32.const 0))
       (block $xd
         (loop $xl
           (br_if $xd (i32.ge_u (local.get $j) (local.get $ac)))
           (if (call $zhex_str_eq (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j))) (call $zxml_lit_xmlns))
-            (then (return (call $zxml_ns_fail (ref.as_non_null (local.get $name))
-              (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
+            (then (local.set $k (array.len (call $zxml_attr_value (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j)))))))
           (local.set $j (i32.add (local.get $j) (i32.const 1)))
           (br $xl)))
+      (if (i32.and (i32.ne (local.get $k) (i32.const 0))
+                   (i32.eqz (call $zhex_str_eq (ref.as_non_null (local.get $name)) (call $zxml_lit_xmlns))))
+        (then (return (call $zxml_ns_fail (ref.as_non_null (local.get $name))
+          (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
       ;; 2. multiple roots  3. element count  4. nesting depth
       (if (i32.and (local.get $seen) (i32.eqz (local.get $depth)))
         (then (return (call $zjson_fail (call $mx_multiple) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
@@ -846,11 +1105,13 @@ const watM4XmlParse = `
       (block $yd
         (loop $yl
           (br_if $yd (i32.ge_u (local.get $j) (local.get $ac)))
-          (if (call $zxml_has_colon (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j))))
-            (then (return (call $zxml_ns_fail
-              (call $zxml_after_colon (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j))))
-              (call $zxml_field_path (call $zxml_stack_path (local.get $stack) (local.get $depth))
-                (call $zxml_after_colon (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j)))))))))
+          (local.set $an (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j))))
+          (local.set $cut (call $zxml_cut (ref.as_non_null (local.get $an))))
+          (if (i32.ge_s (local.get $cut) (i32.const 0))
+            (then
+              (local.set $loc (call $zhex_str_sub (ref.as_non_null (local.get $an)) (i32.add (local.get $cut) (i32.const 1)) (array.len (ref.as_non_null (local.get $an)))))
+              (return (call $zxml_ns_fail (ref.as_non_null (local.get $loc))
+                (call $zxml_field_path (call $zxml_stack_path (local.get $stack) (local.get $depth)) (ref.as_non_null (local.get $loc)))))))
           (local.set $j (i32.add (local.get $j) (i32.const 1)))
           (br $yl)))
       (local.set $elm (struct.new $zxml_elem (ref.as_non_null (local.get $name))
