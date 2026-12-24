@@ -38,7 +38,7 @@ An active iteration prevents mutation of the traversed collection. Mutate a diff
 `console.exit` requires a status from 0 through 255. Choose a portable exit status in that range.
 
 ## unhandled-result
-Handle or propagate each Result with `catch` or `try`. An immutable stored Result must be handled by the immediately following statement in the same block. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
+Handle or propagate each Result with `catch` or `try`. A binding cannot hold a Result: add `try` or `catch` to the right side of `let` or `var`. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
 
 ## error-no-cause
 `error.cause` was called for an Error without a cause. Check `error.has-cause` first or handle the Result.

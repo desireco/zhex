@@ -57,8 +57,7 @@ print(xs[2])
     ok(text.to-int(s) try)
 let xs = list.try-map(["1", "2"], parse(_)) try
 print(list.length(xs))
-let failed = list.try-map(["1", "x"], parse(_))
-let fallback = failed catch problem
+let fallback = list.try-map(["1", "x"], parse(_)) catch problem
     print(error.code(problem))
     let empty: List<Int> = list.new()
     empty

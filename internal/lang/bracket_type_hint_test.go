@@ -102,8 +102,7 @@ func TestBracketTypeHintOnResultReturn(t *testing.T) {
 func TestAngleResultSignaturesStillParse(t *testing.T) {
 	source := `word parse(text: String) -> Result<Int, Error>
     ok(1)
-let r: Result<Int, Error> = parse("x")
-let v = r try
+let v: Int = parse("x") try
 print(v)
 print(parse("y") try)
 `

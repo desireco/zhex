@@ -1028,7 +1028,7 @@ Learn: https://desireco.github.io/zhex/errors.html#unexpected-character
 
 Handle or propagate each Result with `catch` or `try`.
 
-Fix: An immutable stored Result must be handled by the immediately following statement in the same block. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
+Fix: A binding cannot hold a Result: add `try` or `catch` to the right side of `let` or `var`. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
 
 Learn: https://desireco.github.io/zhex/errors.html#unhandled-result
 

@@ -117,7 +117,7 @@ func TestREPLRejectsChangedInferredContractTransactionally(t *testing.T) {
 }
 
 func TestInferredConversionAndStoredResult(t *testing.T) {
-	source := "word parse(raw: String) -> Int\n    let pending = text.to-int(raw)\n    let n = pending catch problem\n        return err(error.wrap(\"bad-number\", \"invalid number\", problem))\n    n\nlet n = parse(\"bad\") catch problem\n    print(error.code(problem))\n    3\nprint(n)\n"
+	source := "word parse(raw: String) -> Int\n    let n = text.to-int(raw) catch problem\n        return err(error.wrap(\"bad-number\", \"invalid number\", problem))\n    n\nlet n = parse(\"bad\") catch problem\n    print(error.code(problem))\n    3\nprint(n)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)

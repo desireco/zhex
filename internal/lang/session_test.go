@@ -286,7 +286,7 @@ func TestSessionRuntimeErrorKeepsSession(t *testing.T) {
 	}
 }
 
-func TestSessionRequiresHandlingResultInSameEntry(t *testing.T) {
+func TestSessionRejectsStoredResult(t *testing.T) {
 	session := NewSession(strings.NewReader("Ada\n"), io.Discard, nil, nil)
 	if _, err := session.Enter("read-line(\"\")"); err == nil {
 		t.Fatal("bare Result accepted")
@@ -294,7 +294,7 @@ func TestSessionRequiresHandlingResultInSameEntry(t *testing.T) {
 	if _, err := session.Enter("let pending = read-line(\"\")"); err == nil {
 		t.Fatal("unhandled Result persisted")
 	}
-	if echo, err := session.Enter("let pending = read-line(\"\")\nlet name = pending try\nname\n"); err != nil || echo != "Ada" {
+	if echo, err := session.Enter("let name = read-line(\"\") try\nname\n"); err != nil || echo != "Ada" {
 		t.Fatalf("echo %q, error %v", echo, err)
 	}
 }

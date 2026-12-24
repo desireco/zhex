@@ -57,7 +57,6 @@ type checker struct {
 	module         string // the module being checked; "" for the entry file and the REPL
 	wordResult     valueType
 	word           *word // the word whose body is being checked; nil at the top level
-	consuming      *binding
 	blockDepth     int
 	loopDepth      int // enclosing while/for count; break and continue need one
 	inDefer        int // enclosing defer count; return/break/continue/try cannot escape one
@@ -1036,7 +1035,6 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 	c.blockDepth++
 	defer func() { c.blockDepth-- }()
 	typ := unitType
-	var pending *binding
 	for i, s := range body {
 		previous := c.expected
 		if i == len(body)-1 && s.kind == "expression" {
@@ -1046,13 +1044,6 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 		}
 		previousReads := c.valueReads
 		c.valueReads = readsValue(body, i, reads)
-		if pending != nil {
-			x := s.expr
-			if (s.kind != "let" && s.kind != "expression") || x == nil || (x.kind != "try" && x.kind != "catch") || x.left == nil || x.left.kind != "name" || x.left.text != pending.name {
-				return "", withHint(errorAt(s.pos, CodeUnhandledResult, "stored Result %q must be handled by the next statement", pending.name), "use the Result directly with try or catch")
-			}
-			c.consuming = pending
-		}
 		previousFlow := c.flowExpected
 		c.flowExpected = ""
 		if i == len(body)-1 && s.kind == "flow" {
@@ -1063,20 +1054,8 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 		c.flowExpected = previousFlow
 		c.expected = previous
 		c.valueReads = previousReads
-		c.consuming = nil
 		if err != nil {
 			return "", err
-		}
-		if pending != nil {
-			pending = nil
-		}
-		if s.kind == "let" || s.kind == "var" {
-			if isResult(s.binding.typ) {
-				if s.kind != "let" || (s.expr.kind != "call" && s.expr.kind != "index" && s.expr.kind != "index-write") || s.expr.text == "ok" || s.expr.text == "err" {
-					return "", errorAt(s.pos, CodeUnhandledResult, "a stored Result must be an immutable fallible call")
-				}
-				pending = s.binding
-			}
 		}
 		if s.kind == "return" && s.expr != nil && isResult(s.expr.typ) {
 			directConstructor := s.expr.kind == "call" && (s.expr.text == "ok" || s.expr.text == "err")
@@ -1093,9 +1072,6 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 				return "", withHint(errorAt(s.pos, CodeUnhandledResult, "Result must be handled or propagated"), "use try or catch")
 			}
 		}
-	}
-	if pending != nil {
-		return "", errorAt(body[len(body)-1].pos, CodeUnhandledResult, "stored Result %q must be handled by the next statement", pending.name)
 	}
 	return typ, nil
 }
@@ -1378,6 +1354,10 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		}
 		return unitType, nil
 	case "let", "var":
+		if isResult(typ) {
+			return "", withHint(withSpan(errorAt(s.pos, CodeUnhandledResult, "binding %s cannot hold a Result", s.name), s.expr),
+				"handle it where it is bound: add try or catch to the right side")
+		}
 		if s.annotation != "" && typ != neverType && s.annotation != typ {
 			err := withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
 			if typ == unitType && exprEndsInPass(s.expr) {
@@ -1940,12 +1920,6 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownName, "unknown name %q", x.text), hint), x)
 		}
 		typ = x.binding.typ
-		if isResult(typ) {
-			if x.binding != c.consuming || x.binding.consumed {
-				return "", errorAt(x.pos, CodeUnhandledResult, "stored Result %q can only be handled once by the next statement", x.text)
-			}
-			x.binding.consumed = true
-		}
 	case "call":
 		if typ, handled, err := c.checkFunctionCall(x, env); handled {
 			return typ, err

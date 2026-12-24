@@ -146,15 +146,14 @@ The map is copied when the Error is created, so changing it afterwards does not 
 
 ## Results must be handled immediately
 
-A Result cannot be silently discarded. A bare fallible call is a checker error, even if its value is not used. If you store one with `let`, the next statement in that same block must handle that binding directly with `try` or `catch`:
+A Result cannot be silently discarded. A bare fallible call is a checker error, even if its value is not used. A binding cannot hold one either, so handle it where you bind it:
 
 ```zhex
-let pending = text.to-int("12")
-let count = pending try
+let count = text.to-int("12") try
 print(count)
 ```
 
-The Result binding is immutable and cannot be aliased, assigned to a mutable variable, passed to another word, or handled conditionally or in a later block. The next statement must be exactly `pending try` or `pending catch ...`, either as a standalone expression or as the entire right-hand side of a new `let`. For example, `print(pending try)` is rejected. For shorter code, put `try` or `catch` directly on the call. A REPL entry follows the same rule.
+`let count = text.to-int("12")` is rejected with `binding count cannot hold a Result`, and so is the `var` form. Put `try` or `catch` on the right side. A REPL entry follows the same rule.
 
 A caught error is an ordinary `Error` value: pass it to user-defined words, return it as the payload of `Result<T, Error>`, store it in `Error` fields and collections, and use it as a choice payload. `error.wrap(code, message, cause)` still converts one error into a fresh one while preserving the cause — context, never a requirement. Built-in `error.*` accessors and `error.wrap` accept the caught error directly. Error bindings are immutable.
 

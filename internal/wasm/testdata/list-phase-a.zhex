@@ -96,8 +96,7 @@ print(list.length(parsed))
 print(parsed[1])
 let empty-strings: List<String> = list.new()
 print(list.length(list.try-map(empty-strings, parse(_)) try))
-let failed = list.try-map(["1", "x", "3"], noisy-parse(_))
-let fallback = failed catch problem
+let fallback = list.try-map(["1", "x", "3"], noisy-parse(_)) catch problem
     print("caught")
     let empty: List<Int> = list.new()
     empty

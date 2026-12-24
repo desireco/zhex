@@ -106,7 +106,7 @@ word through(n: Int) -> Int
 	callerAgreement(t, uses, map[string]string{"helper": "use std/boom\n\nword go() -> Int\n    boom.div(0)\n"}, []string{
 		"print(boom.div(0))",
 		"print(boom.make() try)",
-		"let r = boom.make()\nlet n = r try\nprint(n)",
+		"let n = boom.make() try\nprint(n)",
 		"print(boom.explicit(0) try)",
 		"print(helper.go())",
 		"print(outer.go())",
@@ -134,7 +134,7 @@ use std/process
 	callerAgreement(t, uses, nil, []string{
 		"let r = process.run([\"zhex-no-such-command\"]) try\nprint(r.exit-code)",
 		"let r = http.fetch(http.Request(\"nowhere\")) try\nprint(r.status)",
-		"let claims = oauth.jwt-payload(\"x\")\nlet c = claims try\nprint(json.encode(c) try)",
+		"let c = oauth.jwt-payload(\"x\") try\nprint(json.encode(c) try)",
 		"let t = oauth.refresh(oauth.Provider(\"id\", \"nowhere\", \"nowhere\"), \"token\") try\nprint(t.access-token)",
 		"let xs = list.try-map([\"file:///x\"], process.open-url(_)) try\nprint(list.length(xs))",
 		"process.open-url(\"file:///x\") try",

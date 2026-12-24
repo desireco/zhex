@@ -37,8 +37,7 @@ let out = collect
 let xs = ["1", "2"]
 let nums = parse-all(xs) try
 print(list.length(nums))
-let failed = parse-all(["1", "x"])
-let fallback = failed catch problem
+let fallback = parse-all(["1", "x"]) catch problem
     print(error.code(problem))
     let empty: List<Int> = list.new()
     empty

@@ -104,17 +104,6 @@ func TestCatchOneLineFallbackEvaluates(t *testing.T) {
 	}
 }
 
-func TestCatchOneLineHandlesStoredResult(t *testing.T) {
-	source := "let p = text.to-int(\"x\")\np catch 0\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("unexpected output = %q", out.String())
-	}
-}
-
 func TestCatchOneLineRejectsMismatchedFallback(t *testing.T) {
 	if _, err := Compile("test.zhex", "let n = text.to-int(\"x\") catch \"wrong\"\n"); err == nil {
 		t.Fatal("accepted mismatched one-line catch fallback")
@@ -424,17 +413,9 @@ func TestFallibleFlowInsideFallibleWord(t *testing.T) {
 	}
 }
 
-func TestResultsMustBeHandledImmediately(t *testing.T) {
+func TestResultsCannotBeDiscarded(t *testing.T) {
 	invalid := []string{
 		"text.to-int(\"1\")\n",
-		"let p = text.to-int(\"1\")\n",
-		"var p = text.to-int(\"1\")\nlet n = p try\n",
-		"let p = text.to-int(\"1\")\nprint(1)\nlet n = p try\n",
-		"let p = text.to-int(\"1\")\nprint(p try)\n",
-		"let p = text.to-int(\"1\")\nlet q = p\n",
-		"let p = text.to-int(\"1\")\nif true\n    p try\n",
-		"let p = text.to-int(\"1\")\nlet n = p try\nlet m = p try\n",
-		"let p = text.to-int(\"bad\")\np catch\n    p try\n",
 		"word bad() -> Result<Int, Error>\n    text.to-int(\"1\")\n",
 		"word bad() -> Result<Int, Error>\n    return text.to-int(\"1\")\n",
 	}
@@ -443,10 +424,31 @@ func TestResultsMustBeHandledImmediately(t *testing.T) {
 			t.Errorf("accepted unchecked Result: %q", source)
 		}
 	}
-	valid := "let p = text.to-int(\"1\")\nlet n = p try\nprint(n)\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", valid, strings.NewReader(""), &out); err != nil || out.String() != "1\n" {
-		t.Fatalf("valid stored Result: %v, %q", err, out.String())
+}
+
+// A binding cannot hold a Result (#320): the Result is handled where it is
+// bound, and the diagnostic says so.
+func TestBindingCannotHoldAResult(t *testing.T) {
+	const hint = "hint: handle it where it is bound: add try or catch to the right side"
+	for _, source := range []string{
+		"let p = text.to-int(\"1\")\n",
+		"var p = text.to-int(\"1\")\n",
+		"let p = text.to-int(\"1\")\nlet n = p try\n",
+		"let p: Int = text.to-int(\"1\")\n",
+		"let p: Result<Int, Error> = text.to-int(\"1\")\n",
+		"word w() -> Unit\n    let p = text.to-int(\"1\")\n    print(1)\n",
+	} {
+		_, err := Compile("test.zhex", source)
+		if err == nil {
+			t.Errorf("accepted a stored Result: %q", source)
+			continue
+		}
+		if got := err.Error(); !strings.Contains(got, "binding p cannot hold a Result") || !strings.Contains(got, hint) {
+			t.Errorf("source %q: diagnostic %q", source, got)
+		}
+		if code, _ := codeOf(t, err); code != "unhandled-result" {
+			t.Errorf("source %q: code %s", source, code)
+		}
 	}
 }
 

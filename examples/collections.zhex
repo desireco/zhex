@@ -52,8 +52,7 @@ let zipped = list.zip-with(["x", "y"], [1, 2], join-pair(_, _))
 print(zipped[0])
 let parsed = list.try-map(["1", "2"], parse-field(_)) try
 print(list.length(parsed))
-let refused = list.try-map(["1", "x"], parse-field(_))
-let fallback = refused catch problem
+let fallback = list.try-map(["1", "x"], parse-field(_)) catch problem
     print(error.code(problem))
     let empty: List<Int> = list.new()
     empty

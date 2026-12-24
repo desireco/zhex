@@ -627,7 +627,7 @@ print(buffer.byte-length(b))
 
 	for _, tc := range []struct{ name, source, code, contains string }{
 		{"bare to-text Result", "let b = buffer.new()\nprint(buffer.to-text(b))\n", "print-type", "Result<String, Error>"},
-		{"to-text as String", "let b = buffer.new()\nlet s: String = buffer.to-text(b)\n", "assignment-type", "Result<String, Error>"},
+		{"to-text as String", "let b = buffer.new()\nlet s: String = buffer.to-text(b)\n", "unhandled-result", "cannot hold a Result"},
 		{"append wrong text", "let b = buffer.new()\nbuffer.append(b, 1)\n", "argument-type", "argument 2 of buffer.append requires type String, found Int"},
 		{"append-bytes wrong data", "let b = buffer.new()\nbuffer.append-bytes(b, \"a\")\n", "argument-type", "argument 2 of buffer.append-bytes requires type Bytes, found String"},
 		{"append-bytes list rejected", "let b = buffer.new()\nbuffer.append-bytes(b, [1])\n", "argument-type", "Bytes"},
@@ -636,7 +636,7 @@ print(buffer.byte-length(b))
 		{"clear arity", "let b = buffer.new()\nbuffer.clear(b, b)\n", "argument-count", "buffer.clear"},
 		{"append arity", "let b = buffer.new()\nbuffer.append(b)\n", "argument-count", "buffer.append"},
 		{"to-text wrong receiver", "print(buffer.to-text(1) try)\n", "argument-type", "argument 1 of buffer.to-text requires type Buffer, found Int"},
-		{"unhandled to-text in let", "let b = buffer.new()\nlet t = buffer.to-text(b)\nprint(1)\n", "unhandled-result", "must be handled"},
+		{"unhandled to-text in let", "let b = buffer.new()\nlet t = buffer.to-text(b)\nprint(1)\n", "unhandled-result", "cannot hold a Result"},
 		{"partial hole count", "let b = buffer.new()\nlet p = buffer.append-bytes(b)\n", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

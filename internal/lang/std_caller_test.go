@@ -78,8 +78,6 @@ func TestStandardModuleErrorsNameTheCaller(t *testing.T) {
 			top: "std/boom.zhex:2:7: ", called: calledFrom("main.zhex", 2, 7, "print(boom.div(0))")},
 		{name: "result", source: "use std/boom\nlet n = boom.make() try\nprint(n)\n",
 			top: "std/boom.zhex:5:9: made in the module", called: calledFrom("main.zhex", 2, 9, "let n = boom.make() try")},
-		{name: "handled later", source: "use std/boom\nlet first = boom.make()\nlet n = first try\nprint(n)\n",
-			top: "std/boom.zhex:5:9: ", called: calledFrom("main.zhex", 2, 13, "let first = boom.make()")},
 		{name: "stored and rethrown", source: "use std/boom\n\nword again(p: Error) -> Result<Int, Error>\n    err(p)\n\nvar kept: List<Error> = []\nlet a = boom.make() catch p\n    list.append(kept, p)\n    0\nlet b = again(kept[0]) try\nprint(a + b)\n",
 			top: "std/boom.zhex:5:9: ", called: calledFrom("main.zhex", 7, 9, "let a = boom.make() catch p")},
 		{name: "first caller wins", source: "use std/boom\n\nword inner() -> Int\n    boom.div(0)\n\nword outer() -> Int\n    inner()\n\nprint(outer())\n",
@@ -184,8 +182,7 @@ word go() -> Int
     n
 
 print(go())
-let r = boom.make()
-let m = r catch _
+let m = boom.make() catch _
     1
 print(m)
 `

@@ -44,8 +44,7 @@ let text = http.body-text(http.body-empty(), 300, -1) catch problem
 let n = text.to-int("x") catch problem
     print(error.detail(error.wrap("app-n", "no number", problem, {"reason": "nan"}), "reason"))
     0
-let last: Result<Int, Error> = _fail(wrapped)
-let bad = last try
+let bad = _fail(wrapped) try
 `
 	diffCase(t, "error-details", source, "")
 }
