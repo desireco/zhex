@@ -74,7 +74,7 @@ const watM1EnvPrintImport = `(import "env" "print" (func $env.print (param i32 i
 //	fs_list        (pptr i32, plen i32) -> errno      scratch [u32 count]{[u32 len][bytes]}
 //	fs_make_folder (pptr, plen, parents i32) -> errno
 //	fs_delete      (pptr i32, plen i32) -> errno
-//	fs_delete_folder (pptr, plen, recursive i32) -> errno
+//	fs_delete_tree (pptr, plen i32) -> errno
 //	fs_move        (sptr, slen, dptr, dlen, overwrite i32) -> errno
 //	env_get        (kptr i32, klen i32) -> i32        1 set, 0 unset, < 0 = -errno
 //	env_environ    () -> errno                        scratch [u32 count]{[u32 klen][key][u32 vlen][value]}
@@ -85,21 +85,21 @@ const watM1EnvPrintImport = `(import "env" "print" (func $env.print (param i32 i
 // length, lenient and strict byte-to-string reads, and errno rendering —
 // are defined and documented in watprelude_m3.go, never emitted from Go.
 const (
-	watHostPrint          = "$zhex_host_print"
-	watHostStdinRead      = "$zhex_host_stdin_read"
-	watHostFsReadFile     = "$zhex_host_fs_read_file"
-	watHostFsWriteFile    = "$zhex_host_fs_write_file"
-	watHostFsOpenRead     = "$zhex_host_fs_open_read"
-	watHostFsReadLine     = "$zhex_host_fs_read_line"
-	watHostFsClose        = "$zhex_host_fs_close"
-	watHostFsStat         = "$zhex_host_fs_stat"
-	watHostFsList         = "$zhex_host_fs_list"
-	watHostFsMakeFolder   = "$zhex_host_fs_make_folder"
-	watHostFsDelete       = "$zhex_host_fs_delete"
-	watHostFsDeleteFolder = "$zhex_host_fs_delete_folder"
-	watHostFsMove         = "$zhex_host_fs_move"
-	watHostEnvGet         = "$zhex_host_env_get"
-	watHostEnvEnviron     = "$zhex_host_env_environ"
+	watHostPrint        = "$zhex_host_print"
+	watHostStdinRead    = "$zhex_host_stdin_read"
+	watHostFsReadFile   = "$zhex_host_fs_read_file"
+	watHostFsWriteFile  = "$zhex_host_fs_write_file"
+	watHostFsOpenRead   = "$zhex_host_fs_open_read"
+	watHostFsReadLine   = "$zhex_host_fs_read_line"
+	watHostFsClose      = "$zhex_host_fs_close"
+	watHostFsStat       = "$zhex_host_fs_stat"
+	watHostFsList       = "$zhex_host_fs_list"
+	watHostFsMakeFolder = "$zhex_host_fs_make_folder"
+	watHostFsDelete     = "$zhex_host_fs_delete"
+	watHostFsDeleteTree = "$zhex_host_fs_delete_tree"
+	watHostFsMove       = "$zhex_host_fs_move"
+	watHostEnvGet       = "$zhex_host_env_get"
+	watHostEnvEnviron   = "$zhex_host_env_environ"
 )
 
 // Fail codes 16-18 (DESIGN-M3 §8). Each stages its message via
@@ -199,21 +199,21 @@ const (
 // handles are the struct above. The stream helpers back
 // `for line in file.stream` with hard fail code 17.
 const (
-	watFileRead         = "$zhex_file_read"          // (path) -> Result<String, Error>
-	watFileOpen         = "$zhex_file_open"          // (path) -> Result<File, Error>
-	watFileReadLine     = "$zhex_file_read_line"     // (file) -> Result<Option<String>, Error>
-	watFileClose        = "$zhex_file_close"         // (file) -> Unit
-	watFileWrite        = "$zhex_file_write"         // (contents, path, append) -> Result<Unit, Error>
-	watFileList         = "$zhex_file_list"          // (path) -> Result<List<String>, Error>
-	watFileExists       = "$zhex_file_exists"        // (path) -> Bool (hard fail 18 on stat errors)
-	watFileSize         = "$zhex_file_size"          // (path) -> Result<Int, Error>
-	watFileMakeFolder   = "$zhex_file_make_folder"   // (path, parents) -> Result<Unit, Error>
-	watFileDelete       = "$zhex_file_delete"        // (path) -> Result<Unit, Error>
-	watFileDeleteFolder = "$zhex_file_delete_folder" // (path, recursive) -> Result<Unit, Error>
-	watFileMove         = "$zhex_file_move"          // (src, dst, overwrite) -> Result<Unit, Error>
-	watStreamOpen       = "$zhex_stream_open"        // (path) -> i32 handle, fail_msg 17 on open
-	watStreamLine       = "$zhex_stream_line"        // (handle) -> Result: ok-null = clean EOF, ok-string = chomped line; fail_msg 17 on read/UTF-8
-	watStreamClose      = "$zhex_stream_close"       // (handle) -> Unit, always closes
+	watFileRead       = "$zhex_file_read"        // (path) -> Result<String, Error>
+	watFileOpen       = "$zhex_file_open"        // (path) -> Result<File, Error>
+	watFileReadLine   = "$zhex_file_read_line"   // (file) -> Result<Option<String>, Error>
+	watFileClose      = "$zhex_file_close"       // (file) -> Unit
+	watFileWrite      = "$zhex_file_write"       // (contents, path, append) -> Result<Unit, Error>
+	watFileList       = "$zhex_file_list"        // (path) -> Result<List<String>, Error>
+	watFileExists     = "$zhex_file_exists"      // (path) -> Bool (hard fail 18 on stat errors)
+	watFileSize       = "$zhex_file_size"        // (path) -> Result<Int, Error>
+	watFileMakeFolder = "$zhex_file_make_folder" // (path, parents) -> Result<Unit, Error>
+	watFileDelete     = "$zhex_file_delete"      // (path) -> Result<Unit, Error>
+	watFileDeleteTree = "$zhex_file_delete_tree" // (path) -> Result<Unit, Error>
+	watFileMove       = "$zhex_file_move"        // (src, dst, overwrite) -> Result<Unit, Error>
+	watStreamOpen     = "$zhex_stream_open"      // (path) -> i32 handle, fail_msg 17 on open
+	watStreamLine     = "$zhex_stream_line"      // (handle) -> Result: ok-null = clean EOF, ok-string = chomped line; fail_msg 17 on read/UTF-8
+	watStreamClose    = "$zhex_stream_close"     // (handle) -> Unit, always closes
 )
 
 // duration.* (§5): Duration is unboxed i64 nanoseconds. duration.parse

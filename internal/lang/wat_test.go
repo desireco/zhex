@@ -1117,7 +1117,7 @@ let updated = map.put(scores, "Cy", 3)
 print(map.length(updated))
 print(map.contains(scores, "Cy"))
 let base: Map<String, Int> = {}
-let merged = map.into(updated, base)
+let merged = map.merge(base, updated)
 print(map.length(merged))
 `)
 	for _, want := range []string{
@@ -1126,7 +1126,7 @@ print(map.length(merged))
 		"call " + watMapRemove(watMapKeyStr, watSpecI64),
 		"call " + watMapLength(watMapKeyStr, watSpecI64),
 		"call " + watMapContains(watMapKeyStr, watSpecI64),
-		"call " + watMapInto(watMapKeyStr, watSpecI64),
+		"call " + watMapMerge(watMapKeyStr, watSpecI64),
 	} {
 		if !strings.Contains(wat, want) {
 			t.Errorf("missing %q", want)
@@ -1586,7 +1586,7 @@ const fs = require("fs");
       fs_list: () => -44,
       fs_make_folder: () => 28,
       fs_delete: () => -44,
-      fs_delete_folder: () => -44,
+      fs_delete_tree: () => -44,
       fs_move: () => -44,
       env_get: () => 0,
       env_environ: () => 0,
@@ -1933,8 +1933,7 @@ print(text.join(names, ","))
 file.make-folder("d") try
 file.make-folder("d", true) try
 file.delete("old.txt") try
-file.delete-folder("d") try
-file.delete-folder("d", true) try
+file.delete-tree("d") try
 file.move("a", "b") try
 file.move("a", "b", true) try
 let h = file.open("in.txt") try
@@ -1957,11 +1956,11 @@ file.close(h)
 	if !regexp.MustCompile(`\(local \$l\d+_h \(ref null ` + regexp.QuoteMeta(watTypeFile) + `\)\)`).MatchString(wat) {
 		t.Errorf("a File binding stores the %s struct reference", watTypeFile)
 	}
-	// write/make-folder/delete-folder/move each appear twice: one
+	// write/make-folder/move each appear twice: one
 	// omitted-default call plus one explicit-argument call (the prelude's
 	// own calls to the same helpers stay out of the count).
 	program := wat[strings.Index(wat, ";; program types"):]
-	for _, name := range []string{watFileWrite, watFileMakeFolder, watFileDeleteFolder, watFileMove} {
+	for _, name := range []string{watFileWrite, watFileMakeFolder, watFileMove} {
 		if got := strings.Count(program, "call "+name); got != 2 {
 			t.Errorf("%s calls = %d, want 2", name, got)
 		}
@@ -1974,13 +1973,13 @@ func TestWatFileBuiltinDefaultsPushedWhenOmitted(t *testing.T) {
 	wat := watOf(t, `
 file.write("hi", "out.txt") try
 file.make-folder("d") try
-file.delete-folder("d") try
+file.delete-tree("d") try
 file.move("a", "b") try
 env.load() try
 `)
 	// each omitted Bool default lands on the line right before its call
 	program := wat[strings.Index(wat, ";; program types"):]
-	for _, call := range []string{watFileWrite, watFileMakeFolder, watFileDeleteFolder, watFileMove} {
+	for _, call := range []string{watFileWrite, watFileMakeFolder, watFileMove} {
 		at := strings.Index(program, "call "+call)
 		if at < 0 {
 			t.Fatalf("missing call %s", call)
@@ -2147,9 +2146,9 @@ print(lossy(b))
 let strict = buffer.to-text _
 print(strict(b) try)
 let view = buffer.line(b, _)
-print(view(1) try)
+print(view(1))
 let replace = buffer.set-line(b, _, _)
-print(buffer.byte-length(replace(1, "C") try))
+print(buffer.byte-length(replace(1, "C")))
 let wipe = buffer.clear(_)
 print(buffer.byte-length(wipe(b)))
 let grow = buffer.append _, "x"
@@ -2165,7 +2164,7 @@ print(count(b))
 	for _, want := range []string{
 		"call " + watBufferAppend, "call " + watBufferAppendBytes, "call " + watBufferAddLine,
 		"call " + watBufferByteLength, "call " + watBufferToBytes, "call " + watBufferToTextLossy,
-		"call " + watBufferToText, "call " + watBufferLine, "call " + watBufferSetLine,
+		"call " + watBufferToText, "call " + watBufferLinePlain, "call " + watBufferSetLinePlain,
 		"call " + watBufferClear, "call " + watBufferLineCount,
 	} {
 		if strings.Count(wat, want) < 1 {

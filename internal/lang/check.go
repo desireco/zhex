@@ -57,7 +57,6 @@ type checker struct {
 	module         string // the module being checked; "" for the entry file and the REPL
 	wordResult     valueType
 	word           *word // the word whose body is being checked; nil at the top level
-	consuming      *binding
 	blockDepth     int
 	loopDepth      int // enclosing while/for count; break and continue need one
 	inDefer        int // enclosing defer count; return/break/continue/try cannot escape one
@@ -75,9 +74,9 @@ var hostWords = []string{
 	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
 	"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
-	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
+	"map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
-	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
@@ -88,7 +87,7 @@ var hostWords = []string{
 	"random.secure-bytes", "random.secure-int", "random.uuid",
 	"file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
-	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
+	"file.make-folder", "file.delete", "file.delete-tree", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
 	"console.arg", "console.args-count", "console.lines", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
@@ -113,7 +112,6 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"file.write":               {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.write-bytes":         {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.make-folder":         {arity: 2, values: []value{{boolean: false}}, kind: boolType},
-	"file.delete-folder":       {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.move":                {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.make-folder-private": {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}, kind: boolType},
@@ -1036,7 +1034,6 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 	c.blockDepth++
 	defer func() { c.blockDepth-- }()
 	typ := unitType
-	var pending *binding
 	for i, s := range body {
 		previous := c.expected
 		if i == len(body)-1 && s.kind == "expression" {
@@ -1046,13 +1043,6 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 		}
 		previousReads := c.valueReads
 		c.valueReads = readsValue(body, i, reads)
-		if pending != nil {
-			x := s.expr
-			if (s.kind != "let" && s.kind != "expression") || x == nil || (x.kind != "try" && x.kind != "catch") || x.left == nil || x.left.kind != "name" || x.left.text != pending.name {
-				return "", withHint(errorAt(s.pos, CodeUnhandledResult, "stored Result %q must be handled by the next statement", pending.name), "use the Result directly with try or catch")
-			}
-			c.consuming = pending
-		}
 		previousFlow := c.flowExpected
 		c.flowExpected = ""
 		if i == len(body)-1 && s.kind == "flow" {
@@ -1063,20 +1053,8 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 		c.flowExpected = previousFlow
 		c.expected = previous
 		c.valueReads = previousReads
-		c.consuming = nil
 		if err != nil {
 			return "", err
-		}
-		if pending != nil {
-			pending = nil
-		}
-		if s.kind == "let" || s.kind == "var" {
-			if isResult(s.binding.typ) {
-				if s.kind != "let" || (s.expr.kind != "call" && s.expr.kind != "index" && s.expr.kind != "index-write") || s.expr.text == "ok" || s.expr.text == "err" {
-					return "", errorAt(s.pos, CodeUnhandledResult, "a stored Result must be an immutable fallible call")
-				}
-				pending = s.binding
-			}
 		}
 		if s.kind == "return" && s.expr != nil && isResult(s.expr.typ) {
 			directConstructor := s.expr.kind == "call" && (s.expr.text == "ok" || s.expr.text == "err")
@@ -1093,9 +1071,6 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 				return "", withHint(errorAt(s.pos, CodeUnhandledResult, "Result must be handled or propagated"), "use try or catch")
 			}
 		}
-	}
-	if pending != nil {
-		return "", errorAt(body[len(body)-1].pos, CodeUnhandledResult, "stored Result %q must be handled by the next statement", pending.name)
 	}
 	return typ, nil
 }
@@ -1378,6 +1353,10 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		}
 		return unitType, nil
 	case "let", "var":
+		if isResult(typ) {
+			return "", withHint(withSpan(errorAt(s.pos, CodeUnhandledResult, "binding %s cannot hold a Result", s.name), s.expr),
+				"handle it where it is bound: add try or catch to the right side")
+		}
 		if s.annotation != "" && typ != neverType && s.annotation != typ {
 			err := withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
 			if typ == unitType && exprEndsInPass(s.expr) {
@@ -1940,12 +1919,6 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownName, "unknown name %q", x.text), hint), x)
 		}
 		typ = x.binding.typ
-		if isResult(typ) {
-			if x.binding != c.consuming || x.binding.consumed {
-				return "", errorAt(x.pos, CodeUnhandledResult, "stored Result %q can only be handled once by the next statement", x.text)
-			}
-			x.binding.consumed = true
-		}
 	case "call":
 		if typ, handled, err := c.checkFunctionCall(x, env); handled {
 			return typ, err
@@ -2024,12 +1997,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					}
 				}
 			}
-			if x.text == "map.into" && i == 1 && len(args) > 0 {
+			if x.text == "map.merge" && i == 1 && len(args) > 0 {
 				if _, _, ok := mapTypes(args[0]); ok {
 					expected = args[0]
 				}
 			}
-			if x.text == "map.into" && i == 0 && len(x.args) > 1 && x.args[1].kind == "name" {
+			if x.text == "map.merge" && i == 0 && len(x.args) > 1 && x.args[1].kind == "name" {
 				if b := env.find(x.args[1].text); b != nil {
 					if _, _, ok := mapTypes(b.typ); ok {
 						expected = b.typ
@@ -2624,9 +2597,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			} else {
 				result = valueType("Result<String, Error>")
 			}
-		case "map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values":
+		case "map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
 			count := 1
-			if x.text == "map.contains" || x.text == "map.remove" || x.text == "map.into" {
+			if x.text == "map.contains" || x.text == "map.remove" || x.text == "map.merge" {
 				count = 2
 			}
 			if x.text == "map.put" {
@@ -2660,11 +2633,11 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 					return "", errorAt(x.pos, CodeArgumentType, "convert concrete errors with error.wrap before storing them")
 				}
 				result = args[0]
-			case "map.into":
+			case "map.merge":
 				if args[1] != args[0] {
-					return "", errorAt(x.pos, CodeArgumentType, "map.into requires matching maps")
+					return "", errorAt(x.pos, CodeArgumentType, "map.merge requires matching maps")
 				}
-				result = args[1]
+				result = args[0]
 			case "map.keys":
 				result = valueType("List<" + string(key) + ">")
 			case "map.values":
@@ -3128,12 +3101,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "error.wrap":
 			params = []valueType{stringType, stringType, errorType, errorDetailsType}
 			result = errorType
-		case "error.has-cause":
-			params = []valueType{errorType}
-			result = boolType
 		case "error.cause":
 			params = []valueType{errorType}
-			result = valueType("Result<Error, Error>")
+			result = valueType("Option<Error>")
 		case "error.code", "error.message", "error.operation", "error.file":
 			params = []valueType{errorType}
 			result = stringType
@@ -3194,7 +3164,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params = []valueType{stringType, intType}
 			result = intType
 		case "text.slice":
-			params = []valueType{stringType, intType, intType}
+			if len(args) != 2 && len(args) != 3 {
+				return "", errorAt(x.pos, CodeArgumentCount, "text.slice requires 2 or 3 arguments, found %d", len(args))
+			}
+			params = []valueType{stringType, intType, intType}[:len(args)]
 			result = stringType
 		case "text.replace":
 			params = []valueType{stringType, stringType, stringType}
@@ -3367,10 +3340,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "file.base", "file.extension", "file.directory-of":
 			params = []valueType{stringType}
 			result = stringType
-		case "file.delete":
+		case "file.delete", "file.delete-tree":
 			params = []valueType{stringType}
 			result = unitFileResultType
-		case "file.make-folder", "file.delete-folder":
+		case "file.make-folder":
 			params = []valueType{stringType, boolType}
 			result = unitFileResultType
 		case "file.move":

@@ -1645,7 +1645,7 @@ word _digits(value: String, base: Int) -> Int
 # long it is: one _ipv4 cannot read is then refused.
 word _numeric(label: String) -> Bool
     if text.starts-with(label, "0x")
-        _all-digits(text.slice(label, 2, text.length(label)), 16)
+        _all-digits(text.slice(label, 2), 16)
     else
         label != "" and _all-digits(label, 10)
 
@@ -1662,9 +1662,9 @@ word _all-digits(value: String, base: Int) -> Bool
 # 0x hexadecimal, or 0 octal.
 word _part(value: String) -> Int
     if text.starts-with(value, "0x")
-        _digits(text.slice(value, 2, text.length(value)), 16)
+        _digits(text.slice(value, 2), 16)
     elif text.length(value) > 1 and text.starts-with(value, "0")
-        _digits(text.slice(value, 1, text.length(value)), 8)
+        _digits(text.slice(value, 1), 8)
     elif value == ""
         -1
     else
@@ -1721,7 +1721,7 @@ word _ipv6(value: String) -> List<Int>
         var colon = text.length(address) - 1
         while colon >= 0 and text.slice(address, colon, colon + 1) != ":"
             colon = colon - 1
-        let quad = text.split(text.slice(address, colon + 1, text.length(address)), ".")
+        let quad = text.split(text.slice(address, colon + 1), ".")
         let four = _ipv4(quad)
         if colon < 0 or list.length(quad) != 4 or four < 0
             address = ""
@@ -2851,7 +2851,7 @@ word _path-of(exchange: http.ServerExchange) -> String
     let prefix = "http://" + _header(exchange, "host")
     var path = ""
     if text.starts-with(url, prefix)
-        path = text.slice(url, text.length(prefix), text.length(url))
+        path = text.slice(url, text.length(prefix))
     let query = text.index-of(path, "?")
     if query >= 0
         path = text.slice(path, 0, query)
@@ -2949,7 +2949,7 @@ word _authorized(options: HttpOptions, exchange: http.ServerExchange) -> Bool
         case Option.Some(gate)
             let header = _header(exchange, "authorization")
             if text.lower(text.slice(header, 0, 7)) == "bearer "
-                gate(text.trim(text.slice(header, 7, text.length(header))))
+                gate(text.trim(text.slice(header, 7)))
             else
                 false
         case Option.None
@@ -3164,7 +3164,7 @@ word _start-stream(exchange: http.ServerExchange, writers: List<NetResponseWrite
 word _url(url: String) -> Option<_Url>
     let mark = text.index-of(url, "://")
     let scheme = text.lower(text.slice(url, 0, mark))
-    let rest = text.slice(url, mark + 3, text.length(url))
+    let rest = text.slice(url, mark + 3)
     var end = text.length(rest)
     for stop in ["/", "?", "#"]
         let found = text.index-of(rest, stop)
@@ -3176,23 +3176,23 @@ word _url(url: String) -> Option<_Url>
     if text.starts-with(authority, "[")
         let close = text.index-of(authority, "]")
         host = text.slice(authority, 0, close + 1)
-        tail = text.slice(authority, close + 1, text.length(authority))
+        tail = text.slice(authority, close + 1)
     else
         let colon = text.index-of(authority, ":")
         if colon >= 0
             host = text.slice(authority, 0, colon)
-            tail = text.slice(authority, colon, text.length(authority))
+            tail = text.slice(authority, colon)
     var port = ""
     var well-formed = tail == ""
     if text.starts-with(tail, ":")
-        port = text.slice(tail, 1, text.length(tail))
+        port = text.slice(tail, 1)
         well-formed = _is-int(port)
     if (scheme == "http" and port == "80") or (scheme == "https" and port == "443")
         port = ""
     if mark < 1 or host == "" or host == "[" or text.contains(authority, "@") or not well-formed
         Option.None
     else
-        Option.Some(_Url(scheme, host, port, text.slice(rest, end, text.length(rest))))
+        Option.Some(_Url(scheme, host, port, text.slice(rest, end)))
 
 word _origin(parts: _Url) -> String
     if parts.port == ""

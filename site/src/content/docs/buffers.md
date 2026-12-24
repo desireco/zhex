@@ -11,7 +11,7 @@ A `Buffer` is one mutable accumulator for both text and binary data: a growable 
 let lines = buffer.new()
 buffer.add-line(lines, "first")
 buffer.add-line(lines, "second")
-buffer.set-line(lines, 1, "updated") try
+buffer.set-line(lines, 1, "updated")
 print(buffer.to-text(lines) try)
 ```
 
@@ -36,8 +36,8 @@ updated
 | `buffer.to-text(Buffer) -> Result<String, Error>` | Decode strict UTF-8; the failure lives inside the `Result`. |
 | `buffer.to-text-lossy(Buffer) -> String` | Decode with the pinned maximal-subpart replacement rule; never fails. |
 | `buffer.line-count(Buffer) -> Int` | Return the number of `\n`-delimited lines. |
-| `buffer.line(Buffer, Int) -> Result<String, Error>` | On success, return the line at a zero-based index. |
-| `buffer.set-line(Buffer, Int, String) -> Result<Buffer, Error>` | On success, replace the line at a zero-based index and return the buffer. |
+| `buffer.line(Buffer, Int) -> String` | Return the line at a zero-based index; `try` or `catch` selects `Result<String, Error>`. |
+| `buffer.set-line(Buffer, Int, String) -> Buffer` | Replace the line at a zero-based index and return the same buffer; `try` or `catch` selects `Result<Buffer, Error>`. |
 
 Mutation words return their receiver, so chained calls and `flow` steps thread one buffer through successive mutations:
 
@@ -67,7 +67,19 @@ This prints `15` and `status: ok\ndone`: the empty `add-line` added the newline 
 
 The line words read the bytes as UTF-8 lines: `buffer.line-count` counts `\n`-delimited segments, keeping a trailing empty line — `append(b, "a\n")` has two lines, `"a"` and `""`, unlike `text.line-count`, which drops it. `buffer.line` returns one segment and `buffer.set-line` replaces one segment's bytes, preserving the surrounding newlines; a replacement that itself contains `\n` becomes several lines in later views, and setting the only line to `""` keeps one empty line.
 
-`buffer.line` and `buffer.set-line` fail when the index is negative or is at least the line count. Add `try` to either call to propagate that failure, or use `catch` to supply a fallback. A user word that lets the failure escape through `try` receives an inferred Result signature; explicit `Result<T, Error>` signatures remain supported. See [results and error handling](results.html).
+Both words follow the indexed list read. Used plainly, `buffer.line` gives the line and `buffer.set-line` returns the buffer, so it threads in a `flow`; an index that is negative or at least the line count stops the program with the runtime `buffer-range` diagnostic. Put `try` or `catch` directly on the call to select the checked `Result` instead: `try` propagates the failure and `catch` supplies a fallback. A partial such as `buffer.line(lines, _)` is the plain form. A user word that lets the failure escape through `try` receives an inferred Result signature; explicit `Result<T, Error>` signatures remain supported. See [results and error handling](results.html).
+
+```zhex
+let notes = buffer.new()
+buffer.add-line(notes, "draft")
+flow notes
+    buffer.set-line(0, "final")
+    buffer.line(0)
+    print
+print(buffer.line(notes, 9) catch "no such line")
+```
+
+This prints `final` and `no such line`.
 
 ## Binary accumulation and extraction
 
@@ -86,7 +98,7 @@ print(buffer.to-text-lossy(body))        # "\u0000\uFFFDA\uFFFD\n"
 print(buffer.to-text(body) catch "binary data")
 ```
 
-The line views read text only: on a buffer that is not valid UTF-8, `buffer.line` and `buffer.set-line` fail with `buffer-utf8` inside their Results and `buffer.line-count` raises the runtime `buffer-utf8` diagnostic.
+The line views read text only: on a buffer that is not valid UTF-8, `buffer.line`, `buffer.set-line`, and `buffer.line-count` raise the runtime `buffer-utf8` diagnostic; `try` or `catch` on `buffer.line` or `buffer.set-line` catches it.
 
 ## Resource rules
 

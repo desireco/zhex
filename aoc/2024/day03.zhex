@@ -44,7 +44,7 @@ word _product(inner: String) -> Int
         -1
     else
         let x-part = text.slice(inner, 0, comma)
-        let y-part = text.slice(inner, comma + 1, text.length(inner))
+        let y-part = text.slice(inner, comma + 1)
         if _digits(x-part) and _digits(y-part) and text.length(x-part) <= 3 and text.length(y-part) <= 3 and not text.contains(y-part, ",")
             let x = text.to-int(x-part) catch 0
             let y = text.to-int(y-part) catch 0
@@ -62,10 +62,10 @@ word _step-mul(after: String, enabled: Bool) -> Step
     else
         let product = _product(text.slice(after, 0, close))
         if product >= 0 and enabled
-            Step(product, text.slice(after, close + 1, text.length(after)), enabled)
+            Step(product, text.slice(after, close + 1), enabled)
         else
             if product >= 0
-                Step(0, text.slice(after, close + 1, text.length(after)), enabled)
+                Step(0, text.slice(after, close + 1), enabled)
             else
                 Step(0, after, enabled)
 
@@ -78,7 +78,7 @@ word part-one(text: String) -> Int
         if at < 0
             rest = ""
         else
-            let step = _step-mul(text.slice(rest, at + 4, text.length(rest)), true)
+            let step = _step-mul(text.slice(rest, at + 4), true)
             total = total + step.gained
             rest = step.rest
     total
@@ -98,12 +98,12 @@ word part-two(text: String) -> Int
         else
             if best.kind == "do"
                 enabled = true
-                rest = text.slice(rest, best.at + 4, text.length(rest))
+                rest = text.slice(rest, best.at + 4)
             elif best.kind == "dont"
                 enabled = false
-                rest = text.slice(rest, best.at + 7, text.length(rest))
+                rest = text.slice(rest, best.at + 7)
             else
-                let step = _step-mul(text.slice(rest, best.at + 4, text.length(rest)), enabled)
+                let step = _step-mul(text.slice(rest, best.at + 4), enabled)
                 total = total + step.gained
                 rest = step.rest
     total

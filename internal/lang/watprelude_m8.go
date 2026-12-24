@@ -312,4 +312,25 @@ const watM8LineViews = `
     (then (struct.set $zhex_buffer $empty-line (local.get $b) (i32.const 1)))
     (else (call $zhex_buffer_settle (local.get $b))))
   (struct.new $zhex_result (i32.const 0) (local.get $b)))
+
+;; the plain forms take the checked result apart: a failure traps with 28
+;; and the Error's own message staged
+(func $zhex_buffer_line_plain (param $b (ref $zhex_buffer)) (param $index i64) (result (ref $zhex_string))
+  (local $r (ref $zhex_result))
+  (local.set $r (call $zhex_buffer_line (local.get $b) (local.get $index)))
+  (if (struct.get $zhex_result $tag (local.get $r))
+    (then (call $zhex_buffer_fail (local.get $r))))
+  (ref.cast (ref $zhex_string) (struct.get $zhex_result $payload (local.get $r))))
+
+(func $zhex_buffer_set_line_plain (param $b (ref $zhex_buffer)) (param $index i64) (param $s (ref $zhex_string)) (result (ref $zhex_buffer))
+  (local $r (ref $zhex_result))
+  (local.set $r (call $zhex_buffer_set_line (local.get $b) (local.get $index) (local.get $s)))
+  (if (struct.get $zhex_result $tag (local.get $r))
+    (then (call $zhex_buffer_fail (local.get $r))))
+  (local.get $b))
+
+(func $zhex_buffer_fail (param $r (ref $zhex_result))
+  (call $zhex_fail_msg (i32.const 28)
+    (ref.as_non_null (struct.get $zhex_err $message
+      (ref.cast (ref $zhex_err) (struct.get $zhex_result $payload (local.get $r)))))))
 `

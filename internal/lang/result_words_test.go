@@ -104,17 +104,6 @@ func TestCatchOneLineFallbackEvaluates(t *testing.T) {
 	}
 }
 
-func TestCatchOneLineHandlesStoredResult(t *testing.T) {
-	source := "let p = text.to-int(\"x\")\np catch 0\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("unexpected output = %q", out.String())
-	}
-}
-
 func TestCatchOneLineRejectsMismatchedFallback(t *testing.T) {
 	if _, err := Compile("test.zhex", "let n = text.to-int(\"x\") catch \"wrong\"\n"); err == nil {
 		t.Fatal("accepted mismatched one-line catch fallback")
@@ -368,14 +357,46 @@ func TestWordCanCreateDomainError(t *testing.T) {
 	}
 }
 
-func TestErrorCauseIsPreservedAndAbsentCauseFails(t *testing.T) {
-	source := "word load() -> Result<String, Error>\n    let text = file.read(\"/nonexistent-zhex-file\") catch problem\n        return err(error.wrap(\"settings-read\", \"failed\", problem))\n    ok(text)\nlet text = load() catch problem\n    print(error.has-cause(problem))\n    let original = error.cause(problem) try\n    print(error.code(original))\n    print(error.has-cause(original))\n    let fallback = error.cause(original) catch missing\n        print(error.code(missing))\n        problem\n    \"default\"\n"
+// error.cause answers Option<Error> (#321): Option.None exactly when the
+// error wraps nothing.
+func TestErrorCauseReturnsAnOption(t *testing.T) {
+	source := `word describe(problem: Error) -> Unit
+    match error.cause(problem)
+        case Option.Some(cause)
+            print("caused by " + error.code(cause))
+            describe(cause)
+        case Option.None
+            print("no cause")
+
+word load() -> Result<String, Error>
+    let text = file.read("/nonexistent-zhex-file") catch problem
+        return err(error.wrap("settings-read", "failed", problem))
+    ok(text)
+
+let text = load() catch problem
+    describe(problem)
+    "default"
+print(text)
+`
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "true\nfile-open\nfalse\nerror-no-cause\n" {
-		t.Fatalf("output = %q", out.String())
+	if want := "caused by file-open\nno cause\ndefault\n"; out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+}
+
+func TestErrorHasCauseIsRetired(t *testing.T) {
+	source := "word probe(problem: Error) -> Bool\n    error.has-cause(problem)\nprint(probe(error.new(\"a\", \"b\")))\n"
+	_, err := Compile("test.zhex", source)
+	if err == nil {
+		t.Fatal("error.has-cause compiled")
+	}
+	for _, want := range []string{`unknown word "error.has-cause"`, "hint: error.cause returns Option<Error>: match on it, and Option.None means there is no cause"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("diagnostic missing %q: %v", want, err)
+		}
 	}
 }
 
@@ -424,17 +445,9 @@ func TestFallibleFlowInsideFallibleWord(t *testing.T) {
 	}
 }
 
-func TestResultsMustBeHandledImmediately(t *testing.T) {
+func TestResultsCannotBeDiscarded(t *testing.T) {
 	invalid := []string{
 		"text.to-int(\"1\")\n",
-		"let p = text.to-int(\"1\")\n",
-		"var p = text.to-int(\"1\")\nlet n = p try\n",
-		"let p = text.to-int(\"1\")\nprint(1)\nlet n = p try\n",
-		"let p = text.to-int(\"1\")\nprint(p try)\n",
-		"let p = text.to-int(\"1\")\nlet q = p\n",
-		"let p = text.to-int(\"1\")\nif true\n    p try\n",
-		"let p = text.to-int(\"1\")\nlet n = p try\nlet m = p try\n",
-		"let p = text.to-int(\"bad\")\np catch\n    p try\n",
 		"word bad() -> Result<Int, Error>\n    text.to-int(\"1\")\n",
 		"word bad() -> Result<Int, Error>\n    return text.to-int(\"1\")\n",
 	}
@@ -443,10 +456,31 @@ func TestResultsMustBeHandledImmediately(t *testing.T) {
 			t.Errorf("accepted unchecked Result: %q", source)
 		}
 	}
-	valid := "let p = text.to-int(\"1\")\nlet n = p try\nprint(n)\n"
-	var out bytes.Buffer
-	if err := Run("test.zhex", valid, strings.NewReader(""), &out); err != nil || out.String() != "1\n" {
-		t.Fatalf("valid stored Result: %v, %q", err, out.String())
+}
+
+// A binding cannot hold a Result (#320): the Result is handled where it is
+// bound, and the diagnostic says so.
+func TestBindingCannotHoldAResult(t *testing.T) {
+	const hint = "hint: handle it where it is bound: add try or catch to the right side"
+	for _, source := range []string{
+		"let p = text.to-int(\"1\")\n",
+		"var p = text.to-int(\"1\")\n",
+		"let p = text.to-int(\"1\")\nlet n = p try\n",
+		"let p: Int = text.to-int(\"1\")\n",
+		"let p: Result<Int, Error> = text.to-int(\"1\")\n",
+		"word w() -> Unit\n    let p = text.to-int(\"1\")\n    print(1)\n",
+	} {
+		_, err := Compile("test.zhex", source)
+		if err == nil {
+			t.Errorf("accepted a stored Result: %q", source)
+			continue
+		}
+		if got := err.Error(); !strings.Contains(got, "binding p cannot hold a Result") || !strings.Contains(got, hint) {
+			t.Errorf("source %q: diagnostic %q", source, got)
+		}
+		if code, _ := codeOf(t, err); code != "unhandled-result" {
+			t.Errorf("source %q: code %s", source, code)
+		}
 	}
 }
 

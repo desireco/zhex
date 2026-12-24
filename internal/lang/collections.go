@@ -7,7 +7,7 @@ import (
 )
 
 func isCheckedCollectionOperation(name string) bool {
-	return name == "array.new" || name == "array.resize" || name == "list.append" || name == "list.insert" || name == "list.concat" || name == "list.append-all" || name == "list.remove-at" || name == "list.first" || name == "list.last" || name == "bytes.at" || name == "bytes.concat" || name == "file.exists"
+	return name == "array.new" || name == "array.resize" || name == "list.append" || name == "list.insert" || name == "list.concat" || name == "list.append-all" || name == "list.remove-at" || name == "list.first" || name == "list.last" || name == "bytes.at" || name == "bytes.concat" || name == "file.exists" || name == "buffer.line" || name == "buffer.set-line"
 }
 
 // sortListStable returns a fresh list of items in ascending key order; equal

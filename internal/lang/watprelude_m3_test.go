@@ -19,7 +19,7 @@ func TestWatNamesM3PinnedNames(t *testing.T) {
 	for _, name := range []string{
 		watHostPrint, watHostStdinRead, watHostFsReadFile, watHostFsWriteFile,
 		watHostFsOpenRead, watHostFsReadLine, watHostFsClose, watHostFsStat,
-		watHostFsList, watHostFsMakeFolder, watHostFsDelete, watHostFsDeleteFolder,
+		watHostFsList, watHostFsMakeFolder, watHostFsDelete, watHostFsDeleteTree,
 		watHostFsMove, watHostEnvGet, watHostEnvEnviron,
 	} {
 		if !strings.Contains(watBrowserImports, "(func "+name+" ") {
@@ -331,17 +331,9 @@ const watPreludeM3TestExports = `
         (ref.cast (ref $zhex_err)
           (struct.get $zhex_result $payload (call $zhex_file_delete (call $t_in (i32.const 0) (local.get $len)))))))
     (i32.const 0)))
-(func (export "t_delfolder_tag") (param $len i32) (param $rec i32) (result i32)
+(func (export "t_deltree_tag") (param $len i32) (result i32)
   (struct.get $zhex_result $tag
-    (call $zhex_file_delete_folder (call $t_in (i32.const 0) (local.get $len)) (local.get $rec))))
-(func (export "t_delfolder_msg") (param $len i32) (param $rec i32) (result i32)
-  (call $zhex_stage_utf8_at
-    (ref.as_non_null
-      (struct.get $zhex_err $message
-        (ref.cast (ref $zhex_err)
-          (struct.get $zhex_result $payload
-            (call $zhex_file_delete_folder (call $t_in (i32.const 0) (local.get $len)) (local.get $rec))))))
-    (i32.const 0)))
+    (call $zhex_file_delete_tree (call $t_in (i32.const 0) (local.get $len)))))
 (func (export "t_move_msg") (param $slen i32) (param $dlen i32) (param $ow i32) (result i32)
   (call $zhex_stage_utf8_at
     (ref.as_non_null
@@ -802,11 +794,9 @@ function fresh() {
         spot.dir.entries.delete(spot.name);
         return ERRNO.SUCCESS;
       },
-      fs_delete_folder(pptr, plen, recursive) {
+      fs_delete_tree(pptr, plen) {
         const path = readText(pptr, plen);
-        const node = lookup(path);
-        if (node === null) return ERRNO.NOENT;
-        if (!recursive && node.kind === 'dir' && node.entries.size > 0) return ERRNO.NOTEMPTY;
+        if (lookup(path) === null) return ERRNO.SUCCESS;
         const spot = parentOf(path);
         spot.dir.entries.delete(spot.name);
         return ERRNO.SUCCESS;
@@ -1107,14 +1097,13 @@ t('file delete non-empty message', () => {
   seedDir('full');
   seedFile('full/inner', 'x');
   eq(callMsg('t_del_msg', 'full'), 'cannot delete "full": remove full: directory not empty', 'msg');
-  eq(callMsg('t_delfolder_msg', 'full', 0), 'cannot remove folder "full": remove full: directory not empty', 'folder msg');
 });
-t('file delete-folder recursive succeeds', () => {
+t('file delete-tree succeeds', () => {
   fresh();
   seedDir('tree');
   seedFile('tree/a', '1');
   seedFile('tree/b', '2');
-  eq(call('t_delfolder_tag', 'tree', 1), 0, 'recursive ok');
+  eq(call('t_deltree_tag', 'tree'), 0, 'tree removed');
   eq(call('t_file_exists', 'tree'), 0, 'gone afterwards');
 });
 t('file move refusal messages', () => {

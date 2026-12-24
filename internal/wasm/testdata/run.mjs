@@ -41,8 +41,9 @@ const failMessages = {
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;
 // $zhex_fail_msg records the byte length for zhex_msg_len() (DESIGN-M2 §2c;
 // codes 16-18 join in M3 — top-level unhandled Result, file.stream loop
-// failures, plain file.exists stat failure; 27 is M8's Buffer cap).
-const stagedFailCodes = new Set([12, 15, 16, 17, 18, 27]);
+// failures, plain file.exists stat failure; 27 is M8's Buffer cap,
+// 28 a plain buffer.line or buffer.set-line failure).
+const stagedFailCodes = new Set([12, 15, 16, 17, 18, 27, 28]);
 
 // WASI preview 1 errno numbering (DESIGN-M3 §1a); the prelude owns the
 // errno-to-text table, the host only returns numbers.
@@ -280,17 +281,14 @@ const host = {
     spot.dir.entries.delete(spot.name);
     return ERRNO.SUCCESS;
   },
-  fs_delete_folder(pptr, plen, recursive) {
+  fs_delete_tree(pptr, plen) {
     const path = readText(pptr, plen);
     if (segments(path).length === 0) {
       // RemoveAll of an empty path is a no-op; the root itself is never removed.
-      return path === "" && recursive ? ERRNO.SUCCESS : rootErrno(path);
+      return path === "" ? ERRNO.SUCCESS : rootErrno(path);
     }
-    const node = lookup(path);
-    // The interpreter's recursive removal is os.RemoveAll, which counts a
-    // missing path as nothing to remove; the plain form reports it.
-    if (node === null) return recursive ? ERRNO.SUCCESS : ERRNO.ENOENT;
-    if (!recursive && node.kind === "dir" && node.entries.size > 0) return ERRNO.ENOTEMPTY;
+    // The interpreter's os.RemoveAll counts a missing path as nothing to remove.
+    if (lookup(path) === null) return ERRNO.SUCCESS;
     const spot = parentOf(path);
     spot.dir.entries.delete(spot.name);
     return ERRNO.SUCCESS;

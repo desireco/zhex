@@ -442,8 +442,27 @@ func filesystemRoot(path string) bool {
 	if clean == string(filepath.Separator) {
 		return true
 	}
-	volume := filepath.VolumeName(clean)
-	return volume != "" && strings.TrimSuffix(clean, string(filepath.Separator)) == volume
+	if volume := filepath.VolumeName(clean); volume != "" && strings.TrimSuffix(clean, string(filepath.Separator)) == volume {
+		return true
+	}
+	return resolvesToRoot(path)
+}
+
+// resolvesToRoot catches the spellings only the operating system can
+// resolve, such as enough ".." steps from the working directory, or ".."
+// after a symbolic link. A link to the top is not the top: removing it
+// removes the link alone.
+func resolvesToRoot(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	top, err := os.Stat(filepath.VolumeName(abs) + string(filepath.Separator))
+	return err == nil && os.SameFile(info, top)
 }
 
 func FileDelete(pos Pos, path string) Result[Unit] {
@@ -460,18 +479,19 @@ func FileDelete(pos Pos, path string) Result[Unit] {
 	return Ok(Unit{})
 }
 
-func FileDeleteFolder(pos Pos, path string, recursive bool) Result[Unit] {
+// FileDeleteTree is file.delete-tree: a file, or a folder with everything
+// in it, a symbolic link removed itself and a missing path nothing to
+// remove (deleteTree in internal/lang/files.go).
+func FileDeleteTree(pos Pos, path string) Result[Unit] {
 	var err error
 	switch {
 	case filesystemRoot(path):
 		err = syscall.EPERM
-	case recursive:
-		err = osRemoveAll(path)
 	default:
-		err = osRemove(path)
+		err = osRemoveAll(path)
 	}
 	if err != nil {
-		return Result[Unit]{Err: inspectErr(pos, "file-delete-folder", "cannot remove folder %q: %v", path, err)}
+		return Result[Unit]{Err: inspectErr(pos, "file-delete", "cannot delete %q: %v", path, err)}
 	}
 	return Ok(Unit{})
 }

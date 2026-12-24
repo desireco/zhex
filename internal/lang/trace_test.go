@@ -217,33 +217,6 @@ func TestTraceAssignmentBinding(t *testing.T) {
 	}
 }
 
-func TestTraceResultBinding(t *testing.T) {
-	for _, tc := range []struct{ name, binding, source, input, value, output string }{
-		{"read-line ok", "line", "let line = read-line(\"x: \")\nline catch\n    \"\"\nprint(\"done\")\n", "abc\n", "ok(\"abc\")", "x: done\n"},
-		{"read-line err", "line", "let line = read-line(\"x: \")\nline catch\n    \"\"\nprint(\"done\")\n", "", "err(\"end of input\")", "x: done\n"},
-		{"to-int ok", "n", "let n = text.to-int(\"48\")\nn catch\n    0\nprint(\"done\")\n", "", "ok(\"48\")", "done\n"},
-		{"to-int err", "n", "let n = text.to-int(\"abc\")\nn catch\n    0\nprint(\"done\")\n", "", "err(\"\\\"abc\\\" is not a signed 128-bit decimal integer\")", "done\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var out, trace bytes.Buffer
-			if err := RunWithTrace("result.zhex", tc.source, strings.NewReader(tc.input), &out, &trace); err != nil {
-				t.Fatal(err)
-			}
-			if out.String() != tc.output {
-				t.Fatalf("output %q", out.String())
-			}
-			encoded, err := json.Marshal(tc.value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := `{"event":"binding","name":"` + tc.binding + `","value":` + string(encoded) + `,"file":"result.zhex","line":1}`
-			if got := stripTraceTimestamps(t, trace.String()); !strings.Contains(got, want) {
-				t.Fatalf("trace missing %s:\n%s", want, got)
-			}
-		})
-	}
-}
-
 // TestTraceResourceRenderings pins the agent-facing Buffer and File event
 // renderings promised in site/llms.txt: buffer(<n> bytes) — the byte-backed
 // Buffer's length, which never needs a UTF-8 decode — and file("<path>").

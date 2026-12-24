@@ -202,10 +202,10 @@ func setBraces[T any](entries []T, show func(T) string) string {
 	return "{" + strings.Join(parts, ", ") + "}"
 }
 
-// MapInto merges source into m, replacing existing values on collisions,
+// MapMerge merges source into m, replacing existing values on collisions,
 // and returns m.
-func MapInto[K comparable, V any](pos Pos, source *Map[K, V], m *Map[K, V]) *Map[K, V] {
-	if err := m.guard(pos, "map.into"); err != nil {
+func MapMerge[K comparable, V any](pos Pos, m *Map[K, V], source *Map[K, V]) *Map[K, V] {
+	if err := m.guard(pos, "map.merge"); err != nil {
 		panic(err)
 	}
 	if m == source {

@@ -95,8 +95,7 @@ An error bound by `catch` is an `Error` value for inspection. The built-in acces
 | `error.file(Error)` | Origin source filename. |
 | `error.line(Error)` / `error.column(Error)` | Origin line and column as `Int`s. |
 | `error.detail(Error, key)` | Documented detail value as a `String`, or `""` if absent. |
-| `error.has-cause(Error)` | Whether a wrapped cause exists. |
-| `error.cause(Error)` | A result containing the cause, or `error-no-cause`. |
+| `error.cause(Error)` | An `Option<Error>`: `Option.Some` with the wrapped cause, or `Option.None`. |
 
 For example, a handler can branch on the stable code rather than message wording:
 
@@ -108,12 +107,12 @@ let value = text.to-int("bad") catch problem
 print(value)
 ```
 
-Use `error.detail` for structured fields such as a failed file path and normalized reason (`path`, `reason`), a bad buffer line index (`index`, `line-count`), a bad byte index (`index`, `length`), an array coordinate (`axis`, `index`, `extent`), a wrong array rank (`rank`, `expected_rank`), a bad shape (`axis`, `extent`), an element limit (`limit`), or an out-of-range argument (`index`, `argument-count`). File open reasons are `not-found`, `permission-denied`, or `other`; read reasons are `invalid-utf8`, `closed`, `read-failed`, or `end-of-file`. Missing detail keys return the empty string. `error.new(code, message, details = {})` creates a cause-less application error at that call site, with [your own details](results.html#details). `error.wrap(code, message, cause, details = {})` converts an existing error to the common `Error` family while preserving its origin and cause. Use `error.cause(problem) try` when a cause is required, or catch `error-no-cause` when it is optional.
+Use `error.detail` for structured fields such as a failed file path and normalized reason (`path`, `reason`), a bad buffer line index (`index`, `line-count`), a bad byte index (`index`, `length`), an array coordinate (`axis`, `index`, `extent`), a wrong array rank (`rank`, `expected_rank`), a bad shape (`axis`, `extent`), an element limit (`limit`), or an out-of-range argument (`index`, `argument-count`). File open reasons are `not-found`, `permission-denied`, or `other`; read reasons are `invalid-utf8`, `closed`, `read-failed`, or `end-of-file`. Missing detail keys return the empty string. `error.new(code, message, details = {})` creates a cause-less application error at that call site, with [your own details](results.html#details). `error.wrap(code, message, cause, details = {})` converts an existing error to the common `Error` family while preserving its origin and cause. `error.cause(problem)` answers an `Option<Error>`: match `Option.Some(cause)` and `Option.None`.
 
 `Error` is the common built-in error type — the one error family — not a user-defined record. `cancelled` is a cataloged runtime error in that family: a SIGINT or SIGTERM interrupted a blocking host word (`error.operation` names the word, `read-line` or `duration.sleep`, and the message names it too as `read-line was cancelled` or `duration.sleep was cancelled`). Handle it with `catch`; an unhandled cancellation prints its diagnostic and exits `1`. See [console input](console.html#interrupt-a-blocked-read) for the multi-turn and force-exit rules.
 
 ## Handled and unhandled failures
 
-A buffer that accumulated bytes which are not valid UTF-8 fails the text words with `buffer-utf8` — inside the `Result` for `buffer.line`, `buffer.set-line`, and `buffer.to-text`, and as a runtime diagnostic for the plain `buffer.line-count` — while `buffer.to-bytes` and `buffer.to-text-lossy` still succeed (see [buffers](buffers.html)); growing a buffer past 64 MiB fails `bytes-limit` without changing it.
+A buffer that accumulated bytes which are not valid UTF-8 fails the text words with `buffer-utf8` — inside the `Result` for `buffer.to-text` and for a `try` or `catch` on `buffer.line` or `buffer.set-line`, and as a runtime diagnostic for the plain `buffer.line`, `buffer.set-line`, and `buffer.line-count` — while `buffer.to-bytes` and `buffer.to-text-lossy` still succeed (see [buffers](buffers.html)); growing a buffer past 64 MiB fails `bytes-limit` without changing it.
 
 A failure that escapes the program prints its diagnostic and exits nonzero. A failure the program handled in a `catch` body is the application's to log — `console.err` writes one line to standard error without ending the run, and `error.wrap(code, message, problem)` builds a fresh error that preserves the cause when a handled failure needs re-raising with context.

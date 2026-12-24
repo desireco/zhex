@@ -2,6 +2,6 @@
 # anything is removed; run on the compiled skins only — the interpreter's
 # own refusal is pinned in internal/lang with the operating system swapped
 # out, so no test ever reaches a real filesystem root.
-file.delete-folder("/", true) catch
+file.delete-tree("/") catch
     print("refused")
 print(file.exists("marker.txt"))

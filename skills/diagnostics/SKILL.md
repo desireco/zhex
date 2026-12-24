@@ -110,7 +110,7 @@ Learn: https://desireco.github.io/zhex/errors.html#buffer-range
 
 A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text.
 
-Fix: This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
+Fix: This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime, so do a plain `buffer.line` or `buffer.set-line`, and `buffer.to-text` and a `try` or `catch` on the line words fail inside a `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
 
 Learn: https://desireco.github.io/zhex/errors.html#buffer-utf8
 
@@ -118,7 +118,7 @@ Learn: https://desireco.github.io/zhex/errors.html#buffer-utf8
 
 A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit.
 
-Fix: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and `buffer.set-line` fails inside its `Result`). Work in chunks or use a smaller input.
+Fix: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and a `try` or `catch` on `buffer.set-line` selects the checked `Result`). Work in chunks or use a smaller input.
 
 Learn: https://desireco.github.io/zhex/errors.html#bytes-limit
 
@@ -392,14 +392,6 @@ Fix: The message names the path and the operating system's reason; the failure l
 
 Learn: https://desireco.github.io/zhex/errors.html#env-read
 
-## error-no-cause
-
-`error.cause` was called for an Error without a cause.
-
-Fix: Check `error.has-cause` first or handle the Result.
-
-Learn: https://desireco.github.io/zhex/errors.html#error-no-cause
-
 ## expected-expression
 
 A token cannot start an expression where one is required.
@@ -432,19 +424,11 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-token
 
 ## file-delete
 
-`file.delete` could not delete the path: it is missing, it is a nonempty folder (the safety default removes a file or an empty folder only; `file.delete-folder(recursive: true)` removes a tree), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove it.
+`file.delete` or `file.delete-tree` could not delete the path.
 
-Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+Fix: `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `error.detail(problem, "reason")` is `not-found`, `permission-denied`, or `other`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-delete
-
-## file-delete-folder
-
-`file.delete-folder` could not remove the folder: it holds entries while `recursive` is false (the default removes an empty folder only; pass `recursive: true` for the whole tree), it is missing while `recursive` is false (a missing path is nothing to remove otherwise), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove something inside it.
-
-Fix: Recursive removal is best-effort: part of the tree may already be gone when the first failure is reported, and earlier effects stand. The message names the folder and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
-
-Learn: https://desireco.github.io/zhex/errors.html#file-delete-folder
 
 ## file-exists
 
@@ -962,6 +946,14 @@ Fix: The width is the target length, so a negative value has no meaning; this is
 
 Learn: https://desireco.github.io/zhex/errors.html#text-pad-width
 
+## text-range
+
+`text.insert` received an insert index outside `0 ..
+
+Fix: length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`. Check `text.length` first. `text.slice` and `text.remove` clamp their bounds and never raise it.
+
+Learn: https://desireco.github.io/zhex/errors.html#text-range
+
 ## text-repeat-count
 
 `text.repeat` received a negative count.
@@ -1028,7 +1020,7 @@ Learn: https://desireco.github.io/zhex/errors.html#unexpected-character
 
 Handle or propagate each Result with `catch` or `try`.
 
-Fix: An immutable stored Result must be handled by the immediately following statement in the same block. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
+Fix: A binding cannot hold a Result: add `try` or `catch` to the right side of `let` or `var`. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
 
 Learn: https://desireco.github.io/zhex/errors.html#unhandled-result
 

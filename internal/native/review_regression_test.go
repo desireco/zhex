@@ -139,8 +139,8 @@ func TestNativeReviewColonSourcePath(t *testing.T) {
 	}
 }
 
-func TestNativeReviewMapIntoOrder(t *testing.T) {
-	diffCase(t, "map-into-order", "word source() -> Map<String, Int>\n    print(\"source\")\n    {\"a\": 1}\nword target() -> Map<String, Int>\n    print(\"target\")\n    let m: Map<String, Int> = {}\n    m\nlet merged = map.into(source(), target())\nprint(map.length(merged))\n", "")
+func TestNativeReviewMapMergeOrder(t *testing.T) {
+	diffCase(t, "map-merge-order", "word source() -> Map<String, Int>\n    print(\"source\")\n    {\"a\": 1}\nword target() -> Map<String, Int>\n    print(\"target\")\n    let m: Map<String, Int> = {}\n    m\nlet merged = map.merge(target(), source())\nprint(map.length(merged))\n", "")
 }
 
 func TestNativeReviewImportedSignatureTypes(t *testing.T) {

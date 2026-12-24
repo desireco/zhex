@@ -15,8 +15,7 @@ print(ok-list[0])
 print(ok-list[1])
 let empty: List<String> = list.new()
 print(list.length(list.try-map(empty, parse(_)) try))
-let failed = list.try-map(["1", "x", "3"], parse(_))
-let outcome = failed catch problem
+let outcome = list.try-map(["1", "x", "3"], parse(_)) catch problem
     print(error.code(problem))
     let fallback: List<Int> = list.new()
     fallback
@@ -38,8 +37,7 @@ func TestListTryMapNeverCallsLaterCallbacksAndHoldsGuard(t *testing.T) {
         err(error.new("app-bad", "bad value"))
     else
         ok(1)
-let failed = list.try-map(["a", "bad", "c"], noisy(_))
-let kept = failed catch problem
+let kept = list.try-map(["a", "bad", "c"], noisy(_)) catch problem
     print(error.code(problem))
     let fallback: List<Int> = list.new()
     fallback

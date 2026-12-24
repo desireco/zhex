@@ -37,7 +37,7 @@ word _ways(design: String, towels: List<String>) -> Int
         var total = 0
         for towel in towels
             let end = i + text.length(towel)
-            if end <= n and text.starts-with(text.slice(design, i, n), towel)
+            if end <= n and text.starts-with(text.slice(design, i), towel)
                 total = total + counts[end]
         counts[i] = total
         i = i - 1

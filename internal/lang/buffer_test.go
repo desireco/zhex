@@ -627,7 +627,7 @@ print(buffer.byte-length(b))
 
 	for _, tc := range []struct{ name, source, code, contains string }{
 		{"bare to-text Result", "let b = buffer.new()\nprint(buffer.to-text(b))\n", "print-type", "Result<String, Error>"},
-		{"to-text as String", "let b = buffer.new()\nlet s: String = buffer.to-text(b)\n", "assignment-type", "Result<String, Error>"},
+		{"to-text as String", "let b = buffer.new()\nlet s: String = buffer.to-text(b)\n", "unhandled-result", "cannot hold a Result"},
 		{"append wrong text", "let b = buffer.new()\nbuffer.append(b, 1)\n", "argument-type", "argument 2 of buffer.append requires type String, found Int"},
 		{"append-bytes wrong data", "let b = buffer.new()\nbuffer.append-bytes(b, \"a\")\n", "argument-type", "argument 2 of buffer.append-bytes requires type Bytes, found String"},
 		{"append-bytes list rejected", "let b = buffer.new()\nbuffer.append-bytes(b, [1])\n", "argument-type", "Bytes"},
@@ -636,7 +636,7 @@ print(buffer.byte-length(b))
 		{"clear arity", "let b = buffer.new()\nbuffer.clear(b, b)\n", "argument-count", "buffer.clear"},
 		{"append arity", "let b = buffer.new()\nbuffer.append(b)\n", "argument-count", "buffer.append"},
 		{"to-text wrong receiver", "print(buffer.to-text(1) try)\n", "argument-type", "argument 1 of buffer.to-text requires type Buffer, found Int"},
-		{"unhandled to-text in let", "let b = buffer.new()\nlet t = buffer.to-text(b)\nprint(1)\n", "unhandled-result", "must be handled"},
+		{"unhandled to-text in let", "let b = buffer.new()\nlet t = buffer.to-text(b)\nprint(1)\n", "unhandled-result", "cannot hold a Result"},
 		{"partial hole count", "let b = buffer.new()\nlet p = buffer.append-bytes(b)\n", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -756,6 +756,42 @@ func TestBufferToTextCallersHandleTheResult(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// buffer.line and buffer.set-line follow the list convention (#323): the
+// plain form gives the value or stops the program, and a direct try or catch
+// selects the checked Result.
+func TestBufferLineAndSetLinePlainAndChecked(t *testing.T) {
+	source, err := os.ReadFile("../wasm/testdata/buffer-plain.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Run("test.zhex", string(source), strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "one\ntwo\nthree\nTHIRD\nfirst\nput\nmissing\nfirst\nfirst\ndeferred\nput\nTHIRD\ndeferred\n"
+	if out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+}
+
+func TestBufferLinePlainFailures(t *testing.T) {
+	const head = "let b = buffer.new()\nbuffer.add-line(b, \"one\")\n"
+	for _, tc := range []struct{ source, code, message string }{
+		{head + "print(buffer.line(b, 5))\n", "buffer-range", "buffer index 5 is outside 0..0"},
+		{head + "buffer.set-line(b, -1, \"x\")\n", "buffer-range", "buffer index -1 is outside 0..0"},
+		{head + "let view = buffer.line(b, _)\nprint(view(2))\n", "buffer-range", "buffer index 2 is outside 0..0"},
+		{"let b = buffer.new()\nbuffer.append-bytes(b, bytes.from-list([255]) try)\nprint(buffer.line(b, 0))\n", "buffer-utf8", "buffer content is not valid UTF-8"},
+	} {
+		_, err := runFile(t, tc.source)
+		if err == nil {
+			t.Fatalf("no failure for %q", tc.source)
+		}
+		if code, message := codeOf(t, err); code != tc.code || message != tc.message {
+			t.Errorf("source %q: %s %q, want %s %q", tc.source, code, message, tc.code, tc.message)
 		}
 	}
 }

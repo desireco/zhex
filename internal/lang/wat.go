@@ -2675,9 +2675,19 @@ func (e *watEmitter) unaryExpr(x *expression) {
 	}
 }
 
+// watCarriesChecked lists the checked collection operations compiled
+// WebAssembly emits in both forms; the others fence their try/catch form.
+func watCarriesChecked(name string) bool {
+	switch name {
+	case "bytes.at", "bytes.concat", "buffer.line", "buffer.set-line":
+		return true
+	}
+	return false
+}
+
 func (e *watEmitter) call(x *expression) {
 	e.pos = x.pos
-	if x.checkedCollection && x.text != "bytes.at" && x.text != "bytes.concat" {
+	if x.checkedCollection && !watCarriesChecked(x.text) {
 		watFence(x.pos, "checked "+x.text)
 	}
 	if x.partial {
@@ -2965,6 +2975,9 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("array.len")
 		e.line("i64.extend_i32_u")
 	case "text.slice":
+		if len(x.args) == 2 {
+			e.line("i64.const 9223372036854775807") // omitted end: the end of the text
+		}
 		e.line("call " + watTextSlice)
 	case "text.index-of":
 		e.line("call " + watTextIndexOf)
@@ -3055,9 +3068,17 @@ func (e *watEmitter) builtinCore(x *expression) {
 	case "buffer.line-count":
 		e.line("call " + watBufferLineCount)
 	case "buffer.line":
-		e.line("call " + watBufferLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferLine)
+		} else {
+			e.line("call " + watBufferLinePlain)
+		}
 	case "buffer.set-line":
-		e.line("call " + watBufferSetLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferSetLine)
+		} else {
+			e.line("call " + watBufferSetLinePlain)
+		}
 	case "buffer.to-text":
 		e.line("call " + watBufferToText)
 	case "buffer.to-bytes":
@@ -3288,13 +3309,9 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "file.delete":
 		e.expr(x.args[0])
 		e.line("call " + watFileDelete)
-	case "file.delete-folder":
+	case "file.delete-tree":
 		e.expr(x.args[0])
-		if len(x.args) > 1 {
-			e.expr(x.args[1]) // an explicit recursive flag; defaults fill omissions
-		}
-		e.pushBuiltinDefaults(x)
-		e.line("call " + watFileDeleteFolder)
+		e.line("call " + watFileDeleteTree)
 	case "file.move":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
@@ -3365,12 +3382,20 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "buffer.line":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
-		e.line("call " + watBufferLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferLine)
+		} else {
+			e.line("call " + watBufferLinePlain)
+		}
 	case "buffer.set-line":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.expr(x.args[2])
-		e.line("call " + watBufferSetLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferSetLine)
+		} else {
+			e.line("call " + watBufferSetLinePlain)
+		}
 	case "buffer.append":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
@@ -3518,7 +3543,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "text.slice":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
-		e.expr(x.args[2])
+		if len(x.args) == 3 {
+			e.expr(x.args[2])
+		} else {
+			e.line("i64.const 9223372036854775807")
+		}
 		e.line("call " + watTextSlice)
 	case "text.index-of":
 		e.expr(x.args[0])
@@ -3575,11 +3604,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.line("call " + watMapRemove(k, v)) // returns the same map (flows)
-	case "map.into":
+	case "map.merge":
 		k, v := e.mapSpecs(x)
-		e.expr(x.args[0]) // source (guard targets only)
+		e.expr(x.args[0]) // target (only the target is guarded)
 		e.expr(x.args[1])
-		e.line("call " + watMapInto(k, v)) // returns the target
+		e.line("call " + watMapMerge(k, v)) // returns the target
 	case "set.new":
 		// A zero-arg word has no inputType; the result type names the domain.
 		elemType, _ := setTypes(x.typ)
@@ -4357,7 +4386,7 @@ func (e *watEmitter) flowStatement(s *statement) {
 		e.line("local.set " + cur)
 	}
 	for idx, step := range s.steps {
-		if step.checkedCollection && step.text != "bytes.at" && step.text != "bytes.concat" {
+		if step.checkedCollection && !watCarriesChecked(step.text) {
 			watFence(step.pos, "checked "+step.text)
 		}
 		e.flowCursor, e.flowCursorType = cur, curType

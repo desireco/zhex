@@ -10,7 +10,7 @@ import (
 
 // A recursive removal of the top of the sandbox is refused before anything
 // is removed on both compiled skins: the sandbox's own file survives, and
-// the failure carries file-delete-folder, the interpreter's refusal. The
+// the failure carries file-delete, the interpreter's refusal. The
 // interpreter side of this call is pinned in internal/lang with the
 // operating system swapped out, so no test ever reaches a real root.
 func TestCompiledRecursiveRootRemovalIsRefused(t *testing.T) {

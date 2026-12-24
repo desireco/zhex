@@ -29,9 +29,9 @@ func TestFileDeleteRefusesTheFilesystemRoot(t *testing.T) {
 		code string
 	}{
 		{"delete", func() Result[Unit] { return FileDelete(pos, root) }, "file-delete"},
-		{"folder", func() Result[Unit] { return FileDeleteFolder(pos, root, false) }, "file-delete-folder"},
-		{"folder spelled with a dot", func() Result[Unit] { return FileDeleteFolder(pos, root+root+".", true) }, "file-delete-folder"},
-		{"folder tree", func() Result[Unit] { return FileDeleteFolder(pos, root, true) }, "file-delete-folder"},
+		{"tree", func() Result[Unit] { return FileDeleteTree(pos, root) }, "file-delete"},
+		{"tree spelled with a dot", func() Result[Unit] { return FileDeleteTree(pos, root+root+".") }, "file-delete"},
+		{"tree above the working folder", func() Result[Unit] { return FileDeleteTree(pos, strings.Repeat(".."+root, 64)) }, "file-delete"},
 	} {
 		res := tc.call()
 		if res.Err == nil || res.Err.Code != tc.code || !strings.HasSuffix(res.Err.Message, "operation not permitted") || res.Err.Details["reason"] != "permission-denied" {

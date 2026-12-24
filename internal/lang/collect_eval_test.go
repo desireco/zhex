@@ -103,8 +103,7 @@ let out = collect
         for s in raw
             text.to-int(s) try
 let xs = ["1", "x"]
-let failed = parse-all(xs)
-let kept = failed catch problem
+let kept = parse-all(xs) catch problem
     print(error.code(problem))
     let fallback: List<Int> = list.new()
     fallback

@@ -498,7 +498,11 @@ func TestFileWriteWrappedFailuresKeepOriginCodes(t *testing.T) {
 		"    ok(done)\n" +
 		"let u = save-arg(0) catch problem\n" +
 		"    print(error.code(problem))\n" +
-		"    print(error.code(error.cause(problem) try))\n"
+		"    match error.cause(problem)\n" +
+		"        case Option.Some(cause)\n" +
+		"            print(error.code(cause))\n" +
+		"        case Option.None\n" +
+		"            print(\"no cause\")\n"
 	var out strings.Builder
 	if err := RunWithArgs("test.zhex", source, strings.NewReader(""), &out, nil, []string{"payload"}); err != nil {
 		t.Fatal(err)

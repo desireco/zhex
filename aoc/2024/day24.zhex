@@ -482,13 +482,13 @@ word _and-system(circuit: Circuit) -> Bool
         let x = _x-input(circuit, g)
         if x != ""
             seen[x] = true
-        ok = ok and x != "" and circuit.ops[g] == "AND" and _other(circuit, g, x) == "y" + text.slice(x, 1, text.length(x)) and text.starts-with(circuit.outs[g], "z")
+        ok = ok and x != "" and circuit.ops[g] == "AND" and _other(circuit, g, x) == "y" + text.slice(x, 1) and text.starts-with(circuit.outs[g], "z")
     ok and map.length(seen) == _bits(circuit)
 
 ## The z wire a plain AND system's gate should write: the z of its own bit.
 word _and-target(circuit: Circuit, g: Int) -> String
     let x = _x-input(circuit, g)
-    "z" + text.slice(x, 1, text.length(x))
+    "z" + text.slice(x, 1)
 
 ## A plain AND system's answer: every misplaced gate pairs with the gate holding its z wire, with at least one pair.
 word _and-answer(circuit: Circuit) -> Outcome

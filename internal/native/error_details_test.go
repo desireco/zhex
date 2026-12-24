@@ -29,8 +29,11 @@ print("[" + error.detail(error.new("app-bad", "bad", {}), "reason") + "]")
 let wrapped = error.wrap("app-outer", "outer", made, {"reason": "outer-reason"})
 print(error.detail(wrapped, "reason"))
 print("[" + error.detail(wrapped, "path") + "]")
-let cause = error.cause(wrapped) try
-print(error.detail(cause, "reason"))
+match error.cause(wrapped)
+    case Option.Some(cause)
+        print(error.detail(cause, "reason"))
+    case Option.None
+        print("no cause")
 print("[" + error.detail(error.wrap("app-outer", "outer", made), "reason") + "]")
 show(error.new("app-bad", _))
 show(error.new("app-bad", _, {"reason": "captured"}))
@@ -44,8 +47,7 @@ let text = http.body-text(http.body-empty(), 300, -1) catch problem
 let n = text.to-int("x") catch problem
     print(error.detail(error.wrap("app-n", "no number", problem, {"reason": "nan"}), "reason"))
     0
-let last: Result<Int, Error> = _fail(wrapped)
-let bad = last try
+let bad = _fail(wrapped) try
 `
 	diffCase(t, "error-details", source, "")
 }

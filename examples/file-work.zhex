@@ -8,7 +8,7 @@ let work = base + "/zhex-work"
 # An interrupted earlier run may have left the folder behind; remove it so
 # every run below is deterministic.
 if file.exists(work)
-    file.delete-folder(work, true) try
+    file.delete-tree(work) try
 
 file.make-folder(work, true) try
 file.write("invoices: 2\n", work + "/invoices.txt") try
@@ -25,7 +25,7 @@ if file.free-space(work) try > 0
     print("volume still has space")
 
 file.delete(work + "/invoices.txt") try
-file.delete-folder(work, true) try
+file.delete-tree(work) try
 
 if file.exists(work)
     print("work folder is still there")

@@ -206,9 +206,9 @@ word _split(line: String) -> (name: String, value: String)
     var value = ""
     if colon >= 0
         name = text.slice(line, 0, colon)
-        value = text.slice(line, colon + 1, text.length(line))
+        value = text.slice(line, colon + 1)
         if text.starts-with(value, " ")
-            value = text.slice(value, 1, text.length(value))
+            value = text.slice(value, 1)
     (name: name, value: value)
 
 # Apply one field to the pending event.
@@ -259,7 +259,7 @@ word _started(pending: _Pending) -> Bool
 # Drop the byte order mark a stream may open with.
 word _without-bom(line: String) -> String
     if text.starts-with(line, _char([239, 187, 191]))
-        text.slice(line, 1, text.length(line))
+        text.slice(line, 1)
     else
         line
 

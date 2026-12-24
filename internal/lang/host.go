@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -139,12 +140,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		args[0].mapping.remove(args[1])
 		return args[0], nil
-	case "map.into":
-		if err := args[1].mapping.guard(x.pos, "map.into"); err != nil {
+	case "map.merge":
+		if err := args[0].mapping.guard(x.pos, "map.merge"); err != nil {
 			return value{}, err
 		}
-		args[1].mapping.merge(args[0].mapping)
-		return args[1], nil
+		args[0].mapping.merge(args[1].mapping)
+		return args[0], nil
 	case "map.keys", "map.values":
 		// A read, so the traversal guard does not apply: extraction completes
 		// before the fresh list escapes, the file.list shape.
@@ -544,14 +545,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		d.operation, d.cause, d.caller = cause.operation, cause, cause.caller
 		d.details = copyDetails(args[3].mapping)
 		return value{fault: d}, nil
-	case "error.has-cause":
-		return value{boolean: args[0].fault.(*diagnostic).cause != nil}, nil
 	case "error.cause":
 		cause := args[0].fault.(*diagnostic).cause
 		if cause == nil {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeErrorNoCause, "error has no cause")}}, nil
+			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
 		}
-		return value{result: &inputResult{value: value{fault: cause}}}, nil
+		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{fault: cause}}}}, nil
 	case "error.code":
 		return value{text: string(args[0].fault.(*diagnostic).code)}, nil
 	case "error.message":
@@ -673,7 +672,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "text.code-at":
 		return value{number: zhexrt.TextCodeAt(args[0].text, args[1].number)}, nil
 	case "text.slice":
-		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, args[2].number)}, nil
+		// An omitted end means the end of the text; the slice clamps.
+		end := zhexrt.I64(math.MaxInt64)
+		if len(args) == 3 {
+			end = args[2].number
+		}
+		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, end)}, nil
 	case "text.replace":
 		replaced, err := rtFail(func() string { return zhexrt.TextReplace(rtPos(x.pos), args[0].text, args[1].text, args[2].text) })
 		if err != nil {
@@ -754,7 +758,11 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		return value{list: &listValue{items: items}}, nil
 	case "text.insert":
-		return value{text: zhexrt.TextInsert(args[0].text, args[1].number, args[2].text)}, nil
+		inserted, err := rtFail(func() string { return zhexrt.TextInsert(rtPos(x.pos), args[0].text, args[1].number, args[2].text) })
+		if err != nil {
+			return value{}, err
+		}
+		return value{text: inserted}, nil
 	case "text.remove":
 		return value{text: zhexrt.TextRemove(args[0].text, args[1].number, args[2].number)}, nil
 	case "text.sentences":
@@ -1006,8 +1014,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return createFolder(x.pos, args[0].text, args[1].boolean), nil
 	case "file.delete":
 		return deletePath(x.pos, args[0].text), nil
-	case "file.delete-folder":
-		return deleteFolder(x.pos, args[0].text, args[1].boolean), nil
+	case "file.delete-tree":
+		return deleteTree(x.pos, args[0].text), nil
 	case "file.move":
 		return movePath(x.pos, args[0].text, args[1].text, args[2].boolean), nil
 	case "file.sync":

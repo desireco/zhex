@@ -16,7 +16,7 @@ type Sheet = record
 # The number tokens a line after its colon holds.
 word _tokens(line: String) -> List<String>
     let tokens: List<String> = []
-    for token in text.split(text.slice(line, text.index-of(line, ":") + 1, text.length(line)), " ")
+    for token in text.split(text.slice(line, text.index-of(line, ":") + 1), " ")
         if text.length(token) > 0
             list.append(tokens, token)
     tokens

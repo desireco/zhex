@@ -276,7 +276,7 @@ function fresh() {
     print() {}, stdin_read: () => 0, fs_read_file: () => 44, fs_write_file: () => 0,
     fs_open_read: () => -44, fs_read_line: () => 0, fs_close: () => 0, fs_stat: () => 44,
     fs_list: () => -44, fs_make_folder: () => 28, fs_delete: () => -44,
-    fs_delete_folder: () => -44, fs_move: () => -44, env_get: () => 0, env_environ: () => 0,
+    fs_delete_tree: () => -44, fs_move: () => -44, env_get: () => 0, env_environ: () => 0,
   } }).exports;
 }
 const cases = [];

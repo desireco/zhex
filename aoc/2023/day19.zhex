@@ -32,7 +32,7 @@ word parse(text: String) -> Sorter
             if in-parts
                 let ratings: List<Int> = []
                 for field in text.split(text.slice(line, 1, text.length(line) - 1), ",")
-                    list.append(ratings, text.to-int(text.slice(field, 2, text.length(field))) try)
+                    list.append(ratings, text.to-int(text.slice(field, 2)) try)
                 list.append(parts, ratings)
             else
                 let name = text.slice(line, 0, text.index-of(line, "{"))
@@ -41,7 +41,7 @@ word parse(text: String) -> Sorter
                     if text.contains(piece, ":")
                         let sides = text.split(piece, ":")
                         let cond = sides[0]
-                        list.append(rules, Rule(text.index-of("xmas", text.slice(cond, 0, 1)), _op-of(cond), text.to-int(text.slice(cond, 2, text.length(cond))) try, sides[1]))
+                        list.append(rules, Rule(text.index-of("xmas", text.slice(cond, 0, 1)), _op-of(cond), text.to-int(text.slice(cond, 2)) try, sides[1]))
                     else
                         list.append(rules, Rule(0, 2, 0, piece))
                 workflows[name] = rules

@@ -30,12 +30,12 @@ match scores["Eve"]
 for score in scores
     print(int.to-string(score))
 let incoming = {"Ada": 8, "Dee": 9}
-flow incoming
-    map.into(scores)
+flow scores
+    map.merge(incoming)
     map.length
     print
 let base: Map<String, Int> = {}
 for name, score in incoming
-    let merged = map.into(incoming, base)
+    let merged = map.merge(base, incoming)
     print(name + ":" + int.to-string(score))
 print(map.length(base))

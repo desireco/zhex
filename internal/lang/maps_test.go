@@ -55,7 +55,7 @@ func TestMapLiteralRejectsBadKeysAndDuplicateConstants(t *testing.T) {
 }
 
 func TestMapIterationOrderRemoveAndMerge(t *testing.T) {
-	source := "let scores = {\"Ada\": 1, \"Bob\": 2}\nscores[\"Ada\"] = 4\nmap.remove(scores, \"Bob\")\nscores[\"Bob\"] = 5\nlet incoming = {\"Ada\": 8, \"Cy\": 9}\nflow incoming\n    map.into(scores)\n    map.length\n    print\nfor name, score in scores\n    print(name + \": \" + int.to-string(score))\n"
+	source := "let scores = {\"Ada\": 1, \"Bob\": 2}\nscores[\"Ada\"] = 4\nmap.remove(scores, \"Bob\")\nscores[\"Bob\"] = 5\nlet incoming = {\"Ada\": 8, \"Cy\": 9}\nflow scores\n    map.merge(incoming)\n    map.length\n    print\nfor name, score in scores\n    print(name + \": \" + int.to-string(score))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestMapKeyTypesAndContextualEmptyMaps(t *testing.T) {
 }
 
 func TestMapFlowAndContextualOption(t *testing.T) {
-	source := "let target: Map<String, Int> = {}\nflow {\"Nancy\": 23}\n    map.into(target)\n    map.put(\"Ada\", 11)\n    map.length\n    print\nlet settings: Map<String, Option<Int>> = {}\nlet updated = map.put(settings, \"x\", Option.None)\nprint(map.length(updated))\n"
+	source := "let target: Map<String, Int> = {}\nflow target\n    map.merge({\"Nancy\": 23})\n    map.put(\"Ada\", 11)\n    map.length\n    print\nlet settings: Map<String, Option<Int>> = {}\nlet updated = map.put(settings, \"x\", Option.None)\nprint(map.length(updated))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -143,8 +143,8 @@ func TestMapOperationsArePureUnlessExplicitlyFallible(t *testing.T) {
 	}
 }
 
-func TestMapIntoInfersEitherEmptyOperandFromContext(t *testing.T) {
-	source := "let scores = {\"Ada\": 1}\nlet first = map.into({}, scores)\nlet second = map.into({\"Grace\": 2}, {})\nprint(map.length(first))\nprint(map.length(second))\n"
+func TestMapMergeInfersEitherEmptyOperandFromContext(t *testing.T) {
+	source := "let scores = {\"Ada\": 1}\nlet first = map.merge(scores, {})\nlet second = map.merge({\"Grace\": 2}, {})\nprint(map.length(first))\nprint(map.length(second))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestMapCannotStoreResults(t *testing.T) {
 }
 
 func TestMapMutationGuardCoversNoOpsAndAliases(t *testing.T) {
-	for _, stmt := range []string{"map.remove(alias, \"missing\")", "alias[\"Ada\"] = 9", "map.put(alias, \"Ada\", 9)", "map.into(alias, alias)"} {
+	for _, stmt := range []string{"map.remove(alias, \"missing\")", "alias[\"Ada\"] = 9", "map.put(alias, \"Ada\", 9)", "map.merge(alias, alias)"} {
 		t.Run(stmt, func(t *testing.T) {
 			var out bytes.Buffer
 			s := NewSession(strings.NewReader(""), &out, nil, nil)
@@ -194,7 +194,7 @@ func TestMapMutationGuardCoversNoOpsAndAliases(t *testing.T) {
 }
 
 func TestMapMergeAllowsIteratedSourceButGuardsTarget(t *testing.T) {
-	source := "let source = {\"a\": 1, \"b\": 2}\nlet target: Map<String, Int> = {}\nfor value in source\n    map.into(source, target)\nprint(map.length(target))\n"
+	source := "let source = {\"a\": 1, \"b\": 2}\nlet target: Map<String, Int> = {}\nfor value in source\n    map.merge(target, source)\nprint(map.length(target))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -345,5 +345,51 @@ func TestMapKeysValuesTyping(t *testing.T) {
 				t.Fatalf("wanted %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+// map.merge takes the target first (#322): the target changes and is
+// returned, a key it already had keeps its place and takes the source's
+// value, new keys append in the source's order, and the source is unchanged.
+func TestMapMergeOrderAndDuplicateKeys(t *testing.T) {
+	source := `let target = {"a": 1, "b": 2}
+let source = {"c": 3, "a": 10, "d": 4}
+let merged = map.merge(target, source)
+map.put(merged, "e", 5)
+for key, value in target
+    print(key + "=" + value)
+for key in map.keys(source)
+    print(key)
+flow target
+    map.merge({"b": 20})
+    map.length
+    print
+for key, value in target
+    print(key + "=" + value)
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "a=10\nb=2\nc=3\nd=4\ne=5\nc\na\nd\n5\na=10\nb=20\nc=3\nd=4\ne=5\n"
+	if out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+}
+
+func TestMapIntoIsRetired(t *testing.T) {
+	for _, source := range []string{
+		"let a = {\"x\": 1}\nlet b = map.into(a, a)\n",
+		"let a = {\"x\": 1}\nflow a\n    map.into(a)\n",
+	} {
+		_, err := Compile("test.zhex", source)
+		if err == nil {
+			t.Fatalf("map.into compiled: %q", source)
+		}
+		for _, want := range []string{`map.into`, "hint: use map.merge(target, source): the target now comes first"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("diagnostic missing %q: %v", want, err)
+			}
+		}
 	}
 }

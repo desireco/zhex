@@ -100,13 +100,12 @@ func copyDetails(m *Map[string, string]) map[string]string {
 	return details
 }
 
-func ErrorHasCause(e *Error) bool { return e.Cause != nil }
-
-func ErrorCause(pos Pos, e *Error) Result[*Error] {
+// ErrorCause is error.cause: the wrapped error, or Option.None.
+func ErrorCause(e *Error) Option[*Error] {
 	if e.Cause == nil {
-		return ErrAt[*Error](pos, "error-no-cause", "error has no cause", nil)
+		return None[*Error]()
 	}
-	return Ok(e.Cause)
+	return Some(e.Cause)
 }
 
 func ErrorCode(e *Error) string      { return e.Code }

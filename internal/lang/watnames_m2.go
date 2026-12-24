@@ -88,8 +88,8 @@ func watMapContains(k watMapKey, v watSpec) string {
 func watMapLength(k watMapKey, v watSpec) string {
 	return "$zhex_map_length_" + string(k) + "_" + string(v)
 }
-func watMapInto(k watMapKey, v watSpec) string {
-	return "$zhex_map_into_" + string(k) + "_" + string(v)
+func watMapMerge(k watMapKey, v watSpec) string {
+	return "$zhex_map_merge_" + string(k) + "_" + string(v)
 }
 
 // setValues collects a set's members into a fresh List in insertion order

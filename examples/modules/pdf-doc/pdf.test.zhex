@@ -57,7 +57,7 @@ word test-document-and-xref()
     check.equal(pdf.obj(3, "body"), "3 0 obj\nbody\nendobj\n", "objects pin their number and wrapper")
 
     let at = text.index-of(doc, "startxref\n")
-    let tail = text.slice(doc, at + 10, text.length(doc))
+    let tail = text.slice(doc, at + 10)
     let digits = text.slice(tail, 0, text.index-of(tail, "\n"))
     let xref-offset = text.to-int(digits) catch -1
     check.equal(text.slice(doc, xref-offset, xref-offset + 4), "xref", "startxref points at the xref table")
@@ -101,7 +101,7 @@ word test-book-pages-and-assembly()
     check.true(text.contains(book, "/Count 5"), "the page tree counts five pages")
     check.true(text.starts-with(book, "%PDF-1.4\n"), "the book header comes first")
     let book-at = text.index-of(book, "startxref\n")
-    let book-tail = text.slice(book, book-at + 10, text.length(book))
+    let book-tail = text.slice(book, book-at + 10)
     let book-digits = text.slice(book-tail, 0, text.index-of(book-tail, "\n"))
     let book-xref = text.to-int(book-digits) catch -1
     check.equal(text.slice(book, book-xref, book-xref + 4), "xref", "startxref points at the book's xref table")

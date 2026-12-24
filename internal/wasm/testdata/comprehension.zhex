@@ -24,8 +24,7 @@ word parse-all(raw: List<String>)
     [text.to-int(s) try for s in raw]
 let nums = parse-all(["1", "2"]) try
 print(nums[1])
-let failed = parse-all(["1", "x"])
-let fallback = failed catch problem
+let fallback = parse-all(["1", "x"]) catch problem
     let empty: List<Int> = list.new()
     empty
 print(list.length(fallback))

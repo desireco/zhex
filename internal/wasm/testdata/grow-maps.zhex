@@ -44,7 +44,7 @@ word main()
         map.put(extra, int.to-string((s * 7919) % 199981), s + 900000)
         map.put(extra, "fresh-" + int.to-string(s), s)
         s = s + 1
-    map.into(extra, seen)
+    map.merge(seen, extra)
     print(int.to-string(map.length(seen)))
     match seen["fresh-4999"]
         case Option.Some(v)

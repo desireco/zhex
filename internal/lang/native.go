@@ -3320,12 +3320,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			details = args[3]
 		}
 		return fmt.Sprintf("zhexrt.ErrorWrap(%s, %s, %s, %s, %s)", pos, args[0], args[1], args[2], details)
-	case "error.has-cause":
-		need(1)
-		return fmt.Sprintf("zhexrt.ErrorHasCause(%s)", args[0])
 	case "error.cause":
 		need(1)
-		return fmt.Sprintf("zhexrt.ErrorCause(%s, %s)", pos, args[0])
+		return fmt.Sprintf("zhexrt.ErrorCause(%s)", args[0])
 	case "error.code":
 		need(1)
 		return fmt.Sprintf("zhexrt.ErrorCode(%s)", args[0])
@@ -3475,8 +3472,11 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		need(2)
 		return fmt.Sprintf("zhexrt.TextCodeAt(%s, %s)", args[0], args[1])
 	case "text.slice":
-		need(3)
-		return fmt.Sprintf("zhexrt.TextSlice(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+		if len(args) == 3 {
+			return fmt.Sprintf("zhexrt.TextSlice(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+		}
+		need(2)
+		return fmt.Sprintf("zhexrt.TextSliceFrom(%s, %s, %s)", pos, args[0], args[1])
 	case "text.replace":
 		need(3)
 		return fmt.Sprintf("zhexrt.TextReplace(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
@@ -3518,7 +3518,7 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		return fmt.Sprintf("zhexrt.TextWrap(%s, %s, %s)", pos, args[0], args[1])
 	case "text.insert":
 		need(3)
-		return fmt.Sprintf("zhexrt.TextInsert(%s, %s, %s)", args[0], args[1], args[2])
+		return fmt.Sprintf("zhexrt.TextInsert(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
 	case "text.remove":
 		need(3)
 		return fmt.Sprintf("zhexrt.TextRemove(%s, %s, %s)", args[0], args[1], args[2])
@@ -3647,9 +3647,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "map.remove":
 		need(2)
 		return fmt.Sprintf("zhexrt.MapRemove(%s, %q, %s, %s)", pos, x.text, args[0], args[1])
-	case "map.into":
+	case "map.merge":
 		need(2)
-		return fmt.Sprintf("zhexrt.MapInto(%s, %s, %s)", pos, args[0], args[1])
+		return fmt.Sprintf("zhexrt.MapMerge(%s, %s, %s)", pos, args[0], args[1])
 	case "map.keys":
 		need(1)
 		return fmt.Sprintf("zhexrt.MapKeys(%s, %q, %s)", pos, x.text, args[0])
@@ -3936,12 +3936,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "file.delete":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileDelete(%s, %s)", pos, args[0])
-	case "file.delete-folder":
+	case "file.delete-tree":
 		need(1)
-		if len(args) == 1 {
-			return fmt.Sprintf("zhexrt.FileDeleteFolder(%s, %s, false)", pos, args[0])
-		}
-		return fmt.Sprintf("zhexrt.FileDeleteFolder(%s, %s, %s)", pos, args[0], args[1])
+		return fmt.Sprintf("zhexrt.FileDeleteTree(%s, %s)", pos, args[0])
 	case "file.move":
 		need(2)
 		if len(args) == 2 {

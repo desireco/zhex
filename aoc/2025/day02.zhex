@@ -20,7 +20,7 @@ word parse(text: String) -> List<Int>
         if text.length(part) > 0
             let dash = text.index-of(part, "-")
             let first = text.to-int(text.slice(part, 0, dash)) try
-            let last = text.to-int(text.slice(part, dash + 1, text.length(part))) try
+            let last = text.to-int(text.slice(part, dash + 1)) try
             for id in range(first, last + 1)
                 list.append(ids, id)
     ids

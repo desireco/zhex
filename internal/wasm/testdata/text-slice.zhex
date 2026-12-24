@@ -1,0 +1,18 @@
+# text.slice with the end omitted runs to the end of the text (#325).
+word tail(text: String, at: Int)
+    text.slice(text, at)
+
+let greeting = "héllo"
+print(tail(greeting, 2))
+print(text.slice(greeting, -4))
+print(text.slice(greeting, 5))
+print(text.slice(greeting, 99))
+flow greeting
+    text.slice(1)
+    print
+let from = text.slice(greeting, _)
+print(from(3))
+let rest = text.slice(_, 2)
+print(rest(greeting))
+print(tail(greeting, 2))
+print(text.slice(greeting, 1, 3))

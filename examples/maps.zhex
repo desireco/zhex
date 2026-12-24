@@ -27,8 +27,8 @@ match scores["Morgan"]
 for name, score in scores
     print(name + ": " + int.to-string(score))
 
-flow {"Lin": 12}
-    map.into scores
+flow scores
+    map.merge({"Lin": 12})
     map.length
     print
 

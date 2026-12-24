@@ -21,7 +21,7 @@ word _parts(line: String) -> List<String>
 
 # One fragment's number past its two-character X+, Y+, X=, or Y= prefix.
 word _value(fragment: String) -> Int
-    text.to-int(text.slice(fragment, 2, text.length(fragment))) try
+    text.to-int(text.slice(fragment, 2)) try
 
 ## Parse the Button A, Button B, Prize blocks into machines.
 word parse(text: String) -> List<Machine>

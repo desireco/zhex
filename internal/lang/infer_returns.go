@@ -1371,8 +1371,8 @@ func (s *returnInference) partialArity(x *expression, args []*typeConstraint, en
 	if minimum < 0 || (minimum <= len(args) && len(args) <= maximum) {
 		return true
 	}
-	if x.text == "list.slice" {
-		s.err = withSpan(errorAt(x.pos, CodeArgumentCount, "list.slice requires 2 or 3 arguments, found %d", len(args)), x)
+	if x.text == "list.slice" || x.text == "text.slice" {
+		s.err = withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 or 3 arguments, found %d", x.text, len(args)), x)
 	} else {
 		s.err = argumentCountError(x, minimum, maximum, len(args), hasFlowLeadingHole(x, offset))
 	}
@@ -1387,19 +1387,19 @@ var inferenceArities = map[string][2]int{
 	"print":       {1, 1},
 	"list.append": {2, 2}, "list.length": {1, 1},
 	"list.concat": {1, 1}, "list.append-all": {2, 2}, "list.reverse": {1, 1},
-	"list.remove-at": {2, 2}, "list.unique": {1, 1},
+	"list.remove-at": {2, 2}, "buffer.line": {2, 2}, "buffer.set-line": {3, 3}, "list.unique": {1, 1},
 	"list.map": {2, 2}, "list.filter": {2, 2}, "list.find": {2, 2},
 	"list.any": {2, 2}, "list.all": {2, 2}, "list.fold": {3, 3},
 	"list.map-indexed": {2, 2}, "list.zip-with": {3, 3}, "list.sort-with": {2, 2},
 	"list.try-map": {2, 2},
 	"array.select": {2, 2}, "list.contains": {2, 2}, "list.insert": {3, 3},
-	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3},
+	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3}, "text.slice": {2, 3},
 	"list.sort": {1, 1}, "list.sort-by": {2, 2}, "file.exists": {1, 1},
 	"bytes.at": {2, 2}, "bytes.concat": {1, 1},
 	"array.new": {2, 2}, "array.resize": {3, 3},
 	"array.shape": {1, 1}, "array.rank": {1, 1}, "array.length": {1, 1},
 	"map.length": {1, 1}, "map.keys": {1, 1}, "map.values": {1, 1},
-	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.into": {2, 2}, "map.put": {3, 3},
+	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.merge": {2, 2}, "map.put": {3, 3},
 	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
 	"set.length": {1, 1}, "set.values": {1, 1},
 	"json.parse": {1, 1}, "json.encode": {1, 1},
@@ -1428,7 +1428,6 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("text.contains", boolType, stringType, stringType)
 	add("text.index-of", intType, stringType, stringType)
 	add("text.code-at", intType, stringType, intType)
-	add("text.slice", stringType, stringType, intType, intType)
 	add("text.replace", stringType, stringType, stringType, stringType)
 	add("text.split", "List<String>", stringType, stringType)
 	add("text.join", stringType, "List<String>", stringType)
@@ -1461,8 +1460,6 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("buffer.new", bufferType)
 	add("buffer.add-line", bufferType, bufferType, stringType)
 	add("buffer.line-count", intType, bufferType)
-	add("buffer.line", stringBufferResultType, bufferType, intType)
-	add("buffer.set-line", bufferBufferResultType, bufferType, intType, stringType)
 	add("buffer.to-text", stringBufferResultType, bufferType)
 	add("buffer.append", bufferType, bufferType, stringType)
 	add("buffer.append-bytes", bufferType, bufferType, bytesType)
@@ -1484,8 +1481,8 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("file.size file.free-space", intFileResultType, stringType)
 	add("file.join", stringType, stringType, stringType)
 	add("file.base file.extension file.directory-of", stringType, stringType)
-	add("file.delete", unitFileResultType, stringType)
-	add("file.make-folder file.delete-folder", unitFileResultType, stringType, boolType)
+	add("file.delete file.delete-tree", unitFileResultType, stringType)
+	add("file.make-folder", unitFileResultType, stringType, boolType)
 	add("file.move", unitFileResultType, stringType, stringType, boolType)
 	add("file.sync", unitFileResultType, stringType)
 	add("file.set-mode", unitFileResultType, stringType, intType)
@@ -1530,8 +1527,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	}
 	add("error.new", errorType, stringType, stringType, errorDetailsType)
 	add("error.wrap", errorType, stringType, stringType, errorType, errorDetailsType)
-	add("error.has-cause", boolType, errorType)
-	add("error.cause", "Result<Error, Error>", errorType)
+	add("error.cause", "Option<Error>", errorType)
 	add("error.code error.message error.operation error.file", stringType, errorType)
 	add("error.line error.column", intType, errorType)
 	add("error.detail", stringType, errorType, stringType)
@@ -1779,6 +1775,24 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Result", list, namedType("Error"))
 		}
 		return list
+	case "buffer.line", "buffer.set-line":
+		if len(args) > 0 {
+			s.equal(args[0], namedType(string(bufferType)), x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], namedType("Int"), x.pos)
+		}
+		result := namedType("String")
+		if x.text == "buffer.set-line" {
+			if len(args) > 2 {
+				s.equal(args[2], namedType("String"), x.pos)
+			}
+			result = namedType(string(bufferType))
+		}
+		if checked {
+			return namedType("Result", result, namedType("Error"))
+		}
+		return result
 	case "list.unique":
 		element := freshType()
 		if len(args) > 0 {
@@ -1952,6 +1966,15 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Result", element, namedType("Error"))
 		}
 		return element
+	case "text.slice":
+		for i, arg := range args {
+			want := "Int"
+			if i == 0 {
+				want = "String"
+			}
+			s.equal(arg, namedType(want), x.pos)
+		}
+		return namedType("String")
 	case "list.slice":
 		element := freshType()
 		if len(args) > 0 {
@@ -1999,13 +2022,13 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		default:
 			return namedType("Int")
 		}
-	case "map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values":
+	case "map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
 		key, value := freshType(), freshType()
 		collection := namedType("Map", key, value)
 		if len(args) > 0 {
 			s.equal(args[0], collection, x.pos)
 		}
-		if x.text == "map.into" {
+		if x.text == "map.merge" {
 			if len(args) > 1 {
 				s.equal(args[1], collection, x.pos)
 			}

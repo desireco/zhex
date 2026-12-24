@@ -64,6 +64,7 @@ func TestWasiFailTextsMatchRunner(t *testing.T) {
 		watFailStreamFile:      true,
 		watFailFileExists:      true,
 		watFailBufferLimit:     true,
+		watFailBufferLine:      true,
 	}
 	staged := map[int]bool{}
 	for _, m := range regexp.MustCompile(`(\d+)`).FindAllStringSubmatch(js[stagedAt:stagedAt+stagedEnd], -1) {

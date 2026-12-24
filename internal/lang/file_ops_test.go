@@ -173,59 +173,63 @@ func TestFileDelete(t *testing.T) {
 	}
 }
 
-func TestFileDeleteFolder(t *testing.T) {
-	// The default removes an empty folder and refuses a nonempty one.
-	empty := t.TempDir()
-	inner := filepath.Join(empty, "inner")
-	if err := os.Mkdir(inner, 0o755); err != nil {
-		t.Fatal(err)
+// file.delete removes a file or an empty folder; file.delete-tree removes a
+// folder with everything in it (#319). Every path here is inside a test
+// temporary folder.
+func TestFileDeleteAndDeleteTree(t *testing.T) {
+	work := makeFolder(t, "empty/", "full/", "full/one.txt", "plain.txt",
+		"tree/", "tree/a.txt", "tree/nested/", "tree/nested/b.txt", "tree/z.txt")
+	at := func(name string) string { return filepath.Join(work, name) }
+	gone := func(name string) bool {
+		_, err := os.Lstat(at(name))
+		return os.IsNotExist(err)
 	}
-	out, err := runFile(t, "file.delete-folder(\""+inner+"\") try\n"+
-		"print(file.exists(\""+inner+"\"))\n")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := runFile(t, "file.delete(\""+at("empty")+"\") try\n"); err != nil || !gone("empty") {
+		t.Fatalf("empty folder: %v", err)
 	}
-	if out != "false\n" {
-		t.Fatalf("empty folder: got %q", out)
+	_, err := runFile(t, "file.delete(\""+at("full")+"\") try\n")
+	if code, message := codeOf(t, err); code != "file-delete" || !strings.Contains(message, "not empty") || gone("full/one.txt") {
+		t.Fatalf("nonempty folder: %s %q", code, message)
 	}
-
-	nonempty := makeFolder(t, "sub/", "sub/one.txt", "sub/two.txt")
-	_, err = runFile(t, "file.delete-folder(\""+filepath.Join(nonempty, "sub")+"\") try\n")
-	code, message := codeOf(t, err)
-	if code != "file-delete-folder" {
-		t.Fatalf("nonempty default: wanted file-delete-folder, got %s", code)
-	}
-	if !strings.Contains(message, "not empty") {
-		t.Fatalf("message must carry the not-empty reason: %q", message)
-	}
-
-	// recursive: true removes the whole tree in one deliberate call.
-	tree := makeFolder(t, "work/", "work/a.txt", "work/nested/", "work/nested/b.txt")
-	out, err = runFile(t, "file.delete-folder(\""+filepath.Join(tree, "work")+"\", true) try\n"+
-		"print(file.exists(\""+filepath.Join(tree, "work")+"\"))\n"+
-		"print(file.exists(\""+filepath.Join(tree, "work", "nested", "b.txt")+"\"))\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != "false\nfalse\n" {
-		t.Fatalf("recursive tree: got %q", out)
-	}
-
-	// recursive: true on a missing path is a no-op success, like os.RemoveAll.
-	out, err = runFile(t, "file.delete-folder(\""+filepath.Join(t.TempDir(), "gone")+"\", true) try\n"+
-		"print(\"clean\")\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != "clean\n" {
-		t.Fatalf("recursive missing: got %q", out)
+	// A tree, a plain file, and a missing path.
+	for _, name := range []string{"tree", "plain.txt", "never-there"} {
+		if _, err := runFile(t, "file.delete-tree(\""+at(name)+"\") try\n"); err != nil || !gone(name) {
+			t.Fatalf("delete-tree %s: %v", name, err)
+		}
 	}
 }
 
-// TestFileDeleteFolderRecursiveBestEffort pins the documented best-effort
-// contract: RemoveAll may delete part of the tree before the first failure,
-// and the failure reports file-delete-folder with the reason taxonomy.
-func TestFileDeleteFolderRecursiveBestEffort(t *testing.T) {
+// delete-tree removes a symbolic link itself and never touches what it points
+// to, however the link is spelled, and a link inside the tree the same way.
+func TestFileDeleteTreeNeverFollowsLinks(t *testing.T) {
+	for _, suffix := range []string{"", string(filepath.Separator)} {
+		work := makeFolder(t, "target/", "target/keep.txt", "tree/", "tree/a.txt")
+		link := filepath.Join(work, "link")
+		if err := os.Symlink(filepath.Join(work, "target"), link); err != nil {
+			t.Skipf("symbolic links are not available: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(work, "target"), filepath.Join(work, "tree", "inside")); err != nil {
+			t.Fatal(err)
+		}
+		source := "file.delete-tree(\"" + link + suffix + "\") try\nfile.delete-tree(\"" + filepath.Join(work, "tree") + "\") try\n"
+		if _, err := runFile(t, source); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"link", "tree"} {
+			if _, err := os.Lstat(filepath.Join(work, name)); !os.IsNotExist(err) {
+				t.Errorf("suffix %q: %s is still there: %v", suffix, name, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(work, "target", "keep.txt")); err != nil {
+			t.Fatalf("suffix %q: the link's target lost its contents: %v", suffix, err)
+		}
+	}
+}
+
+// TestFileDeleteTreeBestEffort pins the documented best-effort contract:
+// RemoveAll may delete part of the tree before the first failure, and the
+// failure reports file-delete with the reason taxonomy.
+func TestFileDeleteTreeBestEffort(t *testing.T) {
 	work := makeFolder(t, "work/", "work/a.txt", "work/b.txt", "work/sub/", "work/sub/c.txt")
 	target := filepath.Join(work, "work")
 
@@ -237,13 +241,14 @@ func TestFileDeleteFolderRecursiveBestEffort(t *testing.T) {
 	}
 	defer func() { osRemoveAll = origRemoveAll }()
 
-	out, err := runFile(t, "let gone = file.delete-folder(\""+target+"\", true) catch problem\n"+
+	out, err := runFile(t, "let gone = file.delete-tree(\""+target+"\") catch problem\n"+
 		"    print(error.code(problem))\n"+
+		"    print(error.operation(problem))\n"+
 		"    print(error.detail(problem, \"reason\"))\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != "file-delete-folder\npermission-denied\n" {
+	if out != "file-delete\nfile.delete-tree\npermission-denied\n" {
 		t.Fatalf("first failure: got %q", out)
 	}
 	if _, statErr := os.Stat(filepath.Join(target, "a.txt")); !os.IsNotExist(statErr) {
@@ -251,6 +256,20 @@ func TestFileDeleteFolderRecursiveBestEffort(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(target, "b.txt")); statErr != nil {
 		t.Fatalf("earlier effects stand, b.txt must remain: %v", statErr)
+	}
+}
+
+func TestFileDeleteFolderIsRetired(t *testing.T) {
+	for _, source := range []string{
+		"file.delete-folder(\"x\", true) try\n",
+		"let gone = file.delete-folder(\"x\") catch problem\n    1\n",
+	} {
+		got := runError(t, source)
+		for _, want := range []string{`unknown word "file.delete-folder"`, "hint: use file.delete(path) for a file or an empty folder, or file.delete-tree(path) to remove a folder with everything in it"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("source %q: diagnostic missing %q: %s", source, want, got)
+			}
+		}
 	}
 }
 
@@ -538,13 +557,13 @@ func TestFileOpsDefaultsAndPartials(t *testing.T) {
 	occupied := filepath.Join(leaf, "x.txt")
 	out, err := runFile(t, "file.make-folder(\""+leaf+"\", true) try\n"+
 		"file.write(\"x\", \""+occupied+"\") try\n"+
-		"let gone = file.delete-folder(\""+leaf+"\") catch problem\n"+
+		"let gone = file.delete(\""+leaf+"\") catch problem\n"+
 		"    print(\"kept by default\")\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out != "kept by default\n" {
-		t.Fatalf("omitted recursive default: got %q", out)
+		t.Fatalf("nonempty delete: got %q", out)
 	}
 
 	// A partial keeps the omitted default deferred across invocations.
@@ -585,7 +604,7 @@ func TestFileOpsDefaultsAndPartials(t *testing.T) {
 // checked minimum and maximum, and both must match the eval-time table. A
 // drift would otherwise append defaults from a negative index and panic.
 func TestBuiltinTrailingDefaultArity(t *testing.T) {
-	for _, word := range []string{"file.write", "file.make-folder", "file.delete-folder", "file.move", "file.read-bytes", "file.read-chunk"} {
+	for _, word := range []string{"file.write", "file.make-folder", "file.move", "file.read-bytes", "file.read-chunk"} {
 		d := builtinTrailingDefaults[word]
 		if len(d.values) == 0 {
 			t.Fatalf("%s: trailing-default entry carries no values", word)
@@ -606,8 +625,8 @@ func TestFileOpsCallDiagnostics(t *testing.T) {
 		{"file.make-folder(\"a\", 1) try\n", "argument 2 of file.make-folder requires type Bool, found Int"},
 		{"file.delete(\"a\", \"b\") try\n", "file.delete requires 1 argument, found 2"},
 		{"file.delete(1) try\n", "argument 1 of file.delete requires type String, found Int"},
-		{"file.delete-folder() try\n", "file.delete-folder requires 1 to 2 arguments, found 0"},
-		{"file.delete-folder(\"a\", 1) try\n", "argument 2 of file.delete-folder requires type Bool, found Int"},
+		{"file.delete-tree() try\n", "file.delete-tree requires 1 argument, found 0"},
+		{"file.delete-tree(\"a\", true) try\n", "file.delete-tree requires 1 argument, found 2"},
 		{"file.move(\"a\") try\n", "file.move requires 2 to 3 arguments, found 1"},
 		{"file.move(\"a\", \"b\", true, 4) try\n", "file.move requires 2 to 3 arguments, found 4"},
 		{"file.move(1, \"b\") try\n", "argument 1 of file.move requires type String, found Int"},
@@ -615,7 +634,7 @@ func TestFileOpsCallDiagnostics(t *testing.T) {
 		{"file.move(\"a\", \"b\", 3) try\n", "argument 3 of file.move requires type Bool, found Int"},
 		{"file.make-folder(\"" + dir + "\")\n", "Result must be handled or propagated"},
 		{"file.delete(\"" + filepath.Join(dir, "x") + "\")\n", "Result must be handled or propagated"},
-		{"file.delete-folder(\"" + dir + "\")\n", "Result must be handled or propagated"},
+		{"file.delete-tree(\"" + filepath.Join(dir, "x") + "\")\n", "Result must be handled or propagated"},
 		{"file.move(\"a\", \"b\")\n", "Result must be handled or propagated"},
 	} {
 		if got := runError(t, tc.source); !strings.Contains(got, tc.want) {
@@ -639,9 +658,10 @@ func TestFileDeleteRefusesTheFilesystemRoot(t *testing.T) {
 	defer func() { osRemove, osRemoveAll = origRemove, origRemoveAll }()
 	for _, tc := range []struct{ call, code string }{
 		{"file.delete(\"" + root + "\")", "file-delete"},
-		{"file.delete-folder(\"" + root + "\")", "file-delete-folder"},
-		{"file.delete-folder(\"" + root + root + ".\", true)", "file-delete-folder"},
-		{"file.delete-folder(\"" + root + "\", true)", "file-delete-folder"},
+		{"file.delete-tree(\"" + root + "\")", "file-delete"},
+		{"file.delete-tree(\"" + root + root + ".\")", "file-delete"},
+		// ".." steps that only the operating system resolves to the top.
+		{"file.delete-tree(\"" + strings.Repeat(".."+root, 64) + "\")", "file-delete"},
 	} {
 		out, err := runFile(t, "let gone = "+tc.call+" catch problem\n    print(error.code(problem) + \" \" + error.detail(problem, \"reason\"))\n")
 		if err != nil {

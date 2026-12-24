@@ -198,10 +198,14 @@ const watWasiCore = `
 ;; $wasi_rmrf removes a tree best-effort, first failure reported (§2): list
 ;; the folder, recurse into directories, unlink files, then remove the
 ;; folder itself. Child paths are built in the second work slot; shortcut:
-;; 2KB path cap per level (upgrade: dynamic buffers).
+;; 2KB path cap per level (upgrade: dynamic buffers). Every level shares
+;; one listing buffer, so after removing a subfolder the folder is listed
+;; again from the start.
 (func $wasi_rmrf (param $ptr i32) (param $len i32) (result i32)
   (local $e i32) (local $fd i32) (local $off i32) (local $nl i32)
   (local $child i32) (local $type i32)
+  (loop $restart
+  (local.set $off (i32.const 0))
   (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (local.get $ptr) (local.get $len)
     (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
@@ -213,7 +217,7 @@ const watWasiCore = `
     (loop $entry
       (br_if $listed (i32.ge_u (local.get $off) (i32.load (i32.const 8456))))
       (local.set $nl (i32.load (i32.add (i32.const 65552) (local.get $off))))
-      (local.set $type (i32.load (i32.add (i32.const 65556) (local.get $off))))
+      (local.set $type (i32.load8_u (i32.add (i32.const 65556) (local.get $off))))
       ;; skip "." and ".."
       (if (i32.and (i32.eq (local.get $nl) (i32.const 1))
                    (i32.eq (i32.load8_u (i32.add (i32.const 65560) (local.get $off))) (i32.const 46)))
@@ -228,12 +232,16 @@ const watWasiCore = `
       (memory.copy (i32.add (i32.const 6145) (local.get $len))
         (i32.add (i32.const 65560) (local.get $off)) (local.get $nl))
       (local.set $child (i32.add (local.get $len) (i32.add (i32.const 1) (local.get $nl))))
-      (if (i32.eq (local.get $type) (i32.const 2))
-        (then (local.set $e (call $wasi_rmrf (i32.const 6144) (local.get $child))))
+      ;; preview 1 filetype 3 is a directory
+      (if (i32.eq (local.get $type) (i32.const 3))
+        (then
+          (local.set $e (call $wasi_rmrf (i32.const 6144) (local.get $child)))
+          (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+          (br $restart))
         (else (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 6144) (local.get $child)))))
       (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
       (local.set $off (i32.add (local.get $off) (i32.add (i32.const 24) (local.get $nl))))
-      (br $entry)))
+      (br $entry))))
   (call $wasi.path_remove_directory (i32.const 3) (local.get $ptr) (local.get $len)))
 
 ;; ---- batched stdout (#187) ----
@@ -701,16 +709,27 @@ const watWasiCore = `
     (then (return (call $wasi.path_remove_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
   (local.get $e))
 
-;; The recursive form is os.RemoveAll, which counts an empty path and a
-;; missing one as nothing to remove; the plain form reports both.
-(func $zhex_host_fs_delete_folder (param $pptr i32) (param $plen i32) (param $recursive i32) (result i32)
+;; delete-tree is os.RemoveAll: an empty path and a missing one are nothing
+;; to remove, and a file or a symbolic link is unlinked itself. Trailing
+;; slashes are trimmed first so a link spelled "link/" is never followed;
+;; only a directory, which unlink refuses (EISDIR, or EPERM), is walked.
+(func $zhex_host_fs_delete_tree (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (if (i32.and (local.get $recursive) (i32.eqz (local.get $plen))) (then (return (i32.const 0))))
+  (if (i32.eqz (local.get $plen)) (then (return (i32.const 0))))
   (local.set $e (call $wasi_delete_root (i32.const 4096) (local.get $plen)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
-  (if (i32.eqz (local.get $recursive))
-    (then (return (call $wasi.path_remove_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
+  (block $trimmed
+    (loop $trim
+      (br_if $trimmed (i32.le_u (local.get $plen) (i32.const 1)))
+      (br_if $trimmed (i32.ne (i32.load8_u (i32.add (i32.const 4095) (local.get $plen))) (i32.const 47)))
+      (local.set $plen (i32.sub (local.get $plen) (i32.const 1)))
+      (br $trim)))
+  (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 4096) (local.get $plen)))
+  (if (i32.or (i32.eqz (local.get $e)) (i32.eq (local.get $e) (i32.const 44)))
+    (then (return (i32.const 0))))
+  (if (i32.eqz (i32.or (i32.eq (local.get $e) (i32.const 31)) (i32.eq (local.get $e) (i32.const 63))))
+    (then (return (local.get $e))))
   (local.set $e (call $wasi_rmrf (i32.const 4096) (local.get $plen)))
   (if (i32.eq (local.get $e) (i32.const 44)) (then (return (i32.const 0))))
   (local.get $e))
@@ -849,7 +868,7 @@ const watWasiCore = `
 // watWasiFailTextsMap is the WASI skin's fixed fail-code text table (M1
 // §6a + M2 §2c), held in lockstep with the browser runner's failMessages
 // table in internal/wasm/testdata/run.mjs by TestWasiFailTextsMatchRunner;
-// codes 12, 15, 16, 17, 18, and 27 stage dynamic messages via
+// codes 12, 15, 16, 17, 18, 27, and 28 stage dynamic messages via
 // $zhex_fail_msg and stay out of both tables.
 var watWasiFailTextsMap = map[int]string{
 	1:  "integer overflow",
