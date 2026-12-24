@@ -1,0 +1,219 @@
+use commands
+use std/process
+
+word _scratch() -> String
+    let made = process.run(["mktemp", "-d"]) try
+    text.trim(made.stdout)
+
+word _clean(root: String) -> Unit
+    file.delete-tree(root) catch problem
+        console.err(error.message(problem))
+
+const _today = "2026-12-24"
+
+word _do(path: String, words: String) -> String
+    commands.run([part for part in text.split(words, " ") if part != ""], path, _today) try
+
+word _refused(path: String, words: String) -> String
+    let said = _do(path, words) catch problem
+        return error.message(problem)
+    check.fail("accepted: " + words + " and said " + said)
+    ""
+
+word test-a-day-of-use()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    check.equal(_do(path, "") try, "Nothing to do. Add a task with: todo add <text>")
+    check.equal(_do(path, "add Buy milk @shop") try, "1  Buy milk @shop")
+    _do(path, "add (A) Call Ann due:2026-12-24") try
+    _do(path, "add Pay rent due:2026-12-20 +home") try
+    _do(path, "add Read a book due:2027-01-05") try
+    let expected = [
+        "3  Pay rent due:2026-12-20 +home  [late]",
+        "2  (A) Call Ann due:2026-12-24  [today]",
+        "4  Read a book due:2027-01-05",
+        "1  Buy milk @shop"
+    ]
+    check.equal(_do(path, "list") try, text.join(expected, "\n"))
+    check.equal(_do(path, "") try, text.join(expected, "\n"))
+    check.equal(_do(path, "done 2") try, "done: Call Ann due:2026-12-24")
+    check.false(text.contains(_do(path, "list") try, "Ann"))
+    let shown = text.split(_do(path, "all") try, "\n")
+    check.equal(shown[-1], "2  x Call Ann due:2026-12-24 pri:A")
+    let lines = text.split(file.read(path) try, "\n")
+    check.equal(lines[1], "x 2026-12-24 2026-12-24 Call Ann due:2026-12-24 pri:A")
+    check.equal(lines[0], "2026-12-24 Buy milk @shop")
+
+word test-same-day-goes-by-priority-then-line()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    file.write("plain\n(B) second\n(A) first\nalso plain\n", path) try
+    check.equal(_do(path, "list") try, "3  (A) first\n2  (B) second\n1  plain\n4  also plain")
+
+word test-list-with-words()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    file.write("Mow lawn +garden @out\nBuy seeds +garden @shop\nBuy bread @shop\n", path) try
+    check.equal(_do(path, "list +garden") try, "1  Mow lawn +garden @out\n2  Buy seeds +garden @shop")
+    check.equal(_do(path, "list BUY @shop +garden") try, "2  Buy seeds +garden @shop")
+    check.equal(_do(path, "list nothing") try, "No task has: nothing")
+
+## Blank lines count, and what is not changed stays as it was.
+word test-other-lines-are-kept()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    file.write("one\r\n\n  odd   spacing \nlast without line end", path) try
+    check.equal(_do(path, "list") try, "1  one\n3  odd   spacing\n4  last without line end")
+    _do(path, "done 1") try
+    check.equal(file.read(path) try, "x 2026-12-24 one\r\n\n  odd   spacing \nlast without line end")
+    _do(path, "add five") try
+    check.equal(file.read(path) try, "x 2026-12-24 one\r\n\n  odd   spacing \nlast without line end\n2026-12-24 five\n")
+
+word test-several-done-or-none()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    let before = "one\ntwo\nx 2026-12-01 three\n"
+    file.write(before, path) try
+    check.equal(_refused(path, "done 1 9"), "there is no task 9")
+    check.equal(_refused(path, "done 1 3"), "task 3 is done; open it again with: todo undo 3")
+    check.equal(_refused(path, "done 1 x"), "not a task number: x")
+    check.equal(_refused(path, "done"), "say which: todo done <number>")
+    check.equal(_refused(path, "done 0"), "there is no task 0")
+    check.equal(file.read(path) try, before)
+    check.equal(_do(path, "done 1 2 1") try, "done: one\ndone: two")
+    check.equal(file.read(path) try, "x 2026-12-24 one\nx 2026-12-24 two\nx 2026-12-01 three\n")
+
+word test-refused-additions()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    check.equal(_refused(path, "add"), "say what: todo add <text>")
+    check.equal(_refused(path, "add (A)"), "say what: todo add <text>")
+    check.equal(_refused(path, "add Pay due:someday"), "someday is not a day; say 2026-12-24, today, tomorrow, fri, 3d, 2w, 1m or 1y")
+    check.equal(_refused(path, "add Pay due:2026-02-30"), "2026-02-30 is not a day; say 2026-12-24, today, tomorrow, fri, 3d, 2w, 1m or 1y")
+    check.equal(_refused(path, "ad milk"), "unknown command: ad. Try: todo help")
+    let two = commands.run(["add", "one\ntwo"], path, _today) catch problem
+        error.message(problem)
+    check.equal(two, "a task is one line")
+    check.false(file.exists(path))
+
+## The file may be a link into a synced folder, and private.
+word test-link-and-mode-are-kept()
+    let root = _scratch() try
+    defer _clean(root)
+    file.write("one\ntwo\n", root + "/real.txt") try
+    file.set-mode(root + "/real.txt", 0o600) try
+    process.run(["ln", "-s", "real.txt", root + "/todo.txt"]) try
+    _do(root + "/todo.txt", "done 1") try
+    check.equal(file.read(root + "/real.txt") try, "x 2026-12-24 one\ntwo\n")
+    let kept = process.run(["sh", "-c", "test -L todo.txt && ls -l real.txt | cut -c1-10; ls"], process.ProcessOptions(workdir: root)) try
+    check.equal(kept.stdout, "-rw-------\nreal.txt\ntodo.txt\n")
+
+word test-help()
+    let shown = _do("/nowhere", "help") try
+    for command in ["list", "all", "next", "week", "projects", "add", "done", "undo", "pri", "due", "start", "edit"]
+        check.true(text.contains(shown, "todo " + command), shown)
+
+const _garden = "(B) Dig beds +garden @out due:2026-12-30\nBuy seeds +garden @shop due:2026-12-26\nMail plan to ann@example.org +work\nPay rent due:2026-12-20\n(A) Call plumber +home @phone\nOrder paint +home @phone\nPlan party t:2027-02-01 +home\nx 2026-12-01 Sweep +garden\n"
+
+word _with-garden(root: String) -> String
+    let path = root + "/todo.txt"
+    file.write(_garden, path) try
+    path
+
+word test-projects-and-contexts()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = _with-garden(root) try
+    check.equal(_do(path, "projects") try, "+garden  2 open, next due 2026-12-26\n+home  2 open\n+work  1 open")
+    check.equal(_do(path, "contexts") try, "@out  1 open, next due 2026-12-30\n@phone  2 open\n@shop  1 open, next due 2026-12-26")
+    check.equal(_do(path, "list +gard") try, "No task has: +gard")
+
+## One action for each project, and the tasks that belong to none.
+word test-next()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = _with-garden(root) try
+    let expected = ["4  Pay rent due:2026-12-20  [late]", "2  Buy seeds +garden @shop due:2026-12-26  [sat]", "5  (A) Call plumber +home @phone", "3  Mail plan to ann@example.org +work"]
+    check.equal(_do(path, "next") try, text.join(expected, "\n"))
+    check.equal(_do(path, "next @phone") try, "5  (A) Call plumber +home @phone")
+    check.equal(_do(path, "next @nowhere") try, "Nothing to do next.")
+
+word test-week()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = _with-garden(root) try
+    _do(path, "add Bake due:today t:2026-12-20") try
+    let expected = [
+        "late",
+        "  4  Pay rent due:2026-12-20",
+        "today 2026-12-24",
+        "  9  Bake due:2026-12-24 t:2026-12-20",
+        "sat 2026-12-26",
+        "  2  Buy seeds +garden @shop due:2026-12-26",
+        "wed 2026-12-30",
+        "  1  (B) Dig beds +garden @out due:2026-12-30"
+    ]
+    check.equal(_do(path, "week") try, text.join(expected, "\n"))
+
+## A task with a start day is out of sight until then.
+word test-start()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    _do(path, "add Mow lawn") try
+    check.equal(_do(path, "start 1 2w") try, "1  Mow lawn t:2027-01-07  [not started]")
+    check.equal(_do(path, "list") try, "Nothing to do. Add a task with: todo add <text>\n(1 not started yet; see them with: todo all)")
+    check.equal(_do(path, "all") try, "1  Mow lawn t:2027-01-07  [not started]")
+    check.equal(commands.run([], path, "2027-01-07") try, "1  Mow lawn t:2027-01-07")
+    check.equal(_do(path, "start 1 -") try, "1  Mow lawn")
+
+word test-scheduling()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    check.equal(_do(path, "add Pay due:Fri @bank") try, "1  Pay due:2026-12-25 @bank  [fri]")
+    check.equal(_do(path, "due 1 tomorrow") try, "1  Pay due:2026-12-25 @bank  [fri]")
+    check.equal(_do(path, "due 1 1m") try, "1  Pay due:2027-01-24 @bank")
+    check.equal(_do(path, "due 1 -") try, "1  Pay @bank")
+    check.equal(_do(path, "pri 1 b") try, "1  (B) Pay @bank")
+    check.equal(_do(path, "pri 1 -") try, "1  Pay @bank")
+    check.equal(_refused(path, "pri 1 high"), "a priority is one letter from A to Z, or -")
+    check.equal(_refused(path, "due 1"), "say: todo due <number> <day or ->")
+    check.equal(_refused(path, "due 1 never"), "never is not a day; say 2026-12-24, today, tomorrow, fri, 3d, 2w, 1m or 1y")
+
+## A repeating task comes back at the end of the file, so numbers stay.
+word test-repeating()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    _do(path, "add (A) Water plants +home due:2026-12-20 rec:1w") try
+    _do(path, "add Rent due:2026-12-01 rec:+1m") try
+    _do(path, "add Last") try
+    let said = ["done: Water plants +home due:2026-12-20 rec:1w", "again: Water plants +home due:2026-12-31 rec:1w", "done: Rent due:2026-12-01 rec:+1m", "again: Rent due:2027-01-01 rec:+1m"]
+    check.equal(_do(path, "done 1 2") try, text.join(said, "\n"))
+    let lines = text.split(file.read(path) try, "\n")
+    check.equal(lines[2], "2026-12-24 Last")
+    check.equal(lines[3], "(A) 2026-12-24 Water plants +home due:2026-12-31 rec:1w")
+    check.equal(lines[4], "2026-12-24 Rent due:2027-01-01 rec:+1m")
+    check.equal(_do(path, "undo 1") try, "1  (A) Water plants +home due:2026-12-20 rec:1w  [late]\nThe next one is still there, as 4.")
+    check.equal(_refused(path, "add Swim rec:often"), "rec:often does not repeat; say rec:1d, 2w, 1m or 1y, or rec:+1w")
+
+word test-undo-and-edit()
+    let root = _scratch() try
+    defer _clean(root)
+    let path = root + "/todo.txt"
+    _do(path, "add (A) Call Ann") try
+    let before = file.read(path) try
+    _do(path, "done 1") try
+    check.equal(_do(path, "undo 1") try, "1  (A) Call Ann")
+    check.equal(file.read(path) try, before)
+    check.equal(_refused(path, "undo 1"), "task 1 is not done")
+    check.equal(_do(path, "edit 1 Write to Ann due:3d") try, "1  (A) Write to Ann due:2026-12-27  [sun]")
+    check.equal(file.read(path) try, "(A) 2026-12-24 Write to Ann due:2026-12-27\n")
+    check.equal(_refused(path, "edit 1"), "say: todo edit <number> <text>")

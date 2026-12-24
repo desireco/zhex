@@ -1,0 +1,423 @@
+# The commands of the todo program. Each works on the file at path and returns
+# what to print. A task's number is its line in the file, blank lines counted.
+
+use days
+use std/process
+use tasks
+
+type _Shown = record
+    number: Int
+    task: tasks.Task
+
+word _help() -> String
+    text.join([
+        "look",
+        "  todo                      tasks to do, the next due first",
+        "  todo list <words>         only those with every word, such as +home or @shop",
+        "  todo all <words>          finished and not yet started ones too",
+        "  todo next <words>         the next action of each project",
+        "  todo week                 what is late, and the coming seven days",
+        "  todo projects, contexts   each + or @ word, with its open tasks",
+        "",
+        "change",
+        "  todo add <text>           such as: todo add \"(A) Call Ann +family @phone due:fri\"",
+        "  todo done <number>...     finish tasks; one with rec: comes back",
+        "  todo undo <number>        open a finished task again",
+        "  todo pri <number> <A-Z>   give a priority, or - for none",
+        "  todo due <number> <day>   set when it is due, or - for never",
+        "  todo start <number> <day> hide it until that day, or - for no hiding",
+        "  todo edit <number> <text> put other words in its place",
+        "",
+        "A day is 2026-12-24, today, tomorrow, fri, 3d, 2w, 1m or 1y.",
+        "In a task, due:fri says when, t:2w hides it until then, and rec:1w repeats it:",
+        "a week after it is done, or with rec:+1w a week after it was due.",
+        "",
+        "todo -f <file> ... uses another file; otherwise $TODO_FILE, or ~/.todo.txt."
+    ], "\n")
+
+## Run the command in args. today is a date such as 2026-12-24.
+word run(args: List<String>, path: String, today: String) -> String
+    if list.length(args) == 0
+        return _list([], path, today, false) try
+    let rest = args[1:]
+    let command = args[0]
+    if command == "list"
+        _list(rest, path, today, false) try
+    elif command == "all"
+        _list(rest, path, today, true) try
+    elif command == "next"
+        _next(rest, path, today) try
+    elif command == "week"
+        _week(path, today) try
+    elif command == "projects"
+        _marks("+", path, today) try
+    elif command == "contexts"
+        _marks("@", path, today) try
+    elif command == "add"
+        _add(text.join(rest, " "), path, today) try
+    elif command == "done"
+        _done(rest, path, today) try
+    elif list.contains(["undo", "pri", "due", "start", "edit"], command)
+        _change(command, rest, path, today) try
+    elif command == "help"
+        _help()
+    else
+        return err(_wrong("unknown command: " + command + ". Try: todo help"))
+
+word _wrong(message: String) -> Error
+    error.new("todo", message)
+
+word _read(path: String) -> String
+    if not (file.exists(path) try)
+        return ""
+    file.read(path) try
+
+# ---------------------------------------------------------------- looking ---
+
+word _all(path: String) -> List<_Shown>
+    let lines = text.split(_read(path) try, "\n")
+    let out: List<_Shown> = []
+    for i in range(0, list.length(lines))
+        let line = text.trim(lines[i])
+        if line != ""
+            list.append(out, _Shown(i + 1, tasks.parse(line)))
+    out
+
+word _waits(shown: _Shown, today: String) -> Bool
+    not shown.task.done and shown.task.start != "" and days.number(shown.task.start) > days.number(today)
+
+# The tasks to do now, in the order to do them.
+word _open(path: String, today: String) -> List<_Shown>
+    let found = [shown for shown in _all(path) try if not shown.task.done and not _waits(shown, today)]
+    list.sort-by(found, _order(_))
+
+# By due day, then by priority; a task without one comes last. The sort keeps
+# equal tasks in the order of the file.
+word _order(shown: _Shown) -> Int
+    let day = if shown.task.due == ""
+        99_999_999
+    else
+        days.number(shown.task.due)
+    let priority = if shown.task.priority == ""
+        99
+    else
+        text.code-at(shown.task.priority, 0)
+    day * 100 + priority
+
+word _with(found: List<_Shown>, wanted: List<String>) -> List<_Shown>
+    [shown for shown in found if _has-all(shown.task, wanted)]
+
+# A + or @ word has to be there as a whole; any other may be part of a word.
+word _has-all(task: tasks.Task, wanted: List<String>) -> Bool
+    let low = text.lower(task.text)
+    let parts = text.split(low, " ")
+    for one in wanted
+        let part = text.lower(one)
+        let marked = text.starts-with(part, "+") or text.starts-with(part, "@")
+        if marked and not list.contains(parts, part)
+            return false
+        if not marked and not text.contains(low, part)
+            return false
+    true
+
+word _list(wanted: List<String>, path: String, today: String, everything: Bool) -> String
+    let every = _all(path) try
+    let found = _with(_open(path, today) try, wanted)
+    let waiting = _with([shown for shown in every if _waits(shown, today)], wanted)
+    if everything
+        list.append-all(found, waiting)
+        list.append-all(found, _with([shown for shown in every if shown.task.done], wanted))
+    if list.length(found) == 0 and list.length(wanted) > 0
+        return "No task has: " + text.join(wanted, " ")
+    let lines = _shown-lines(found, today)
+    if list.length(lines) == 0
+        list.append(lines, "Nothing to do. Add a task with: todo add <text>")
+    if not everything and list.length(waiting) > 0
+        list.append(lines, "(" + list.length(waiting) + " not started yet; see them with: todo all)")
+    text.join(lines, "\n")
+
+word _shown-lines(found: List<_Shown>, today: String) -> List<String>
+    [_show(shown, today) for shown in found]
+
+word _show(shown: _Shown, today: String) -> String
+    _plain(shown) + _note(shown, today)
+
+word _plain(shown: _Shown) -> String
+    let task = shown.task
+    let front = if task.done
+        "x "
+    elif task.priority == ""
+        ""
+    else
+        "(" + task.priority + ") "
+    shown.number + "  " + front + task.text
+
+word _note(shown: _Shown, today: String) -> String
+    if shown.task.done
+        return ""
+    if _waits(shown, today)
+        return "  [not started]"
+    if shown.task.due == ""
+        return ""
+    let due = days.number(shown.task.due)
+    let now = days.number(today)
+    let week = days.number(days.plus(today, 7) catch today)
+    if due < now
+        "  [late]"
+    elif due == now
+        "  [today]"
+    elif due < week
+        "  [" + days.weekday(shown.task.due) + "]"
+    else
+        ""
+
+# The first task of each project, and every task that has no project.
+word _next(wanted: List<String>, path: String, today: String) -> String
+    let seen: List<String> = []
+    let found: List<_Shown> = []
+    for shown in _with(_open(path, today) try, wanted)
+        let projects = tasks.marks(shown.task.text, "+")
+        let new = [project for project in projects if not list.contains(seen, project)]
+        if list.length(projects) == 0 or list.length(new) > 0
+            list.append(found, shown)
+        list.append-all(seen, new)
+    if list.length(found) == 0
+        return "Nothing to do next."
+    text.join(_shown-lines(found, today), "\n")
+
+word _week(path: String, today: String) -> String
+    let found = _open(path, today) try
+    let lines: List<String> = []
+    let now = days.number(today)
+    _group(lines, "late", [shown for shown in found if shown.task.due != "" and days.number(shown.task.due) < now])
+    for ahead in range(0, 7)
+        let day = days.plus(today, ahead) try
+        let name = if ahead == 0
+            "today " + day
+        else
+            days.weekday(day) + " " + day
+        _group(lines, name, [shown for shown in found if shown.task.due == day])
+    if list.length(lines) == 0
+        return "Nothing is late, and nothing is due in the coming seven days."
+    text.join(lines, "\n")
+
+word _group(lines: List<String>, name: String, found: List<_Shown>) -> Unit
+    if list.length(found) == 0
+        return
+    list.append(lines, name)
+    for shown in found
+        list.append(lines, "  " + _plain(shown))
+
+word _marks(mark: String, path: String, today: String) -> String
+    let count: Map<String, Int> = {}
+    let due: Map<String, String> = {}
+    for shown in _open(path, today) try
+        for name in tasks.marks(shown.task.text, mark)
+            map.put(count, name, 1 + _or(count[name], 0))
+            if not map.contains(due, name)
+                map.put(due, name, shown.task.due)
+    let lines: List<String> = []
+    for name in list.sort(map.keys(count))
+        let first = _or-text(due[name], "")
+        let when = if first == ""
+            ""
+        else
+            ", next due " + first
+        list.append(lines, name + "  " + _or(count[name], 0) + " open" + when)
+    if list.length(lines) == 0
+        return "No open task has a word that begins with " + mark
+    text.join(lines, "\n")
+
+word _or(value: Option<Int>, fallback: Int) -> Int
+    match value
+        case Option.Some(found)
+            found
+        case Option.None
+            fallback
+
+word _or-text(value: Option<String>, fallback: String) -> String
+    match value
+        case Option.Some(found)
+            found
+        case Option.None
+            fallback
+
+# ----------------------------------------------------------------- adding ---
+
+# The words of a task with its days written out: due:fri becomes a date.
+word _words(raw: String, today: String) -> String
+    if text.contains(raw, "\n") or text.contains(raw, "\r")
+        return err(_wrong("a task is one line"))
+    var words = text.trim(raw)
+    for name in ["due", "t"]
+        let value = tasks.tag(words, name)
+        if value != ""
+            words = tasks.with-tag(words, name, days.resolve(value, today) try)
+    let amount = tasks.tag(words, "rec")
+    if amount != ""
+        days.step(today, text.replace(amount, "+", "")) catch
+            return err(_wrong("rec:" + amount + " does not repeat; say rec:1d, 2w, 1m or 1y, or rec:+1w"))
+    words
+
+word _add(raw: String, path: String, today: String) -> String
+    let words = _words(raw, today) try
+    let line = tasks.new-line(words, today)
+    let task = tasks.parse(line)
+    if task.text == "" or words == "" or (text.length(words) == 3 and tasks.parse(words + " .").priority != "")
+        return err(_wrong("say what: todo add <text>"))
+    let before = _read(path) try
+    let start = if before == "" or text.ends-with(before, "\n")
+        ""
+    else
+        "\n"
+    file.write(start + line + "\n", path, true) try
+    _show(_Shown(list.length(text.split(before + start, "\n")), task), today)
+
+# --------------------------------------------------------------- changing ---
+
+word _done(numbers: List<String>, path: String, today: String) -> String
+    if list.length(numbers) == 0
+        return err(_wrong("say which: todo done <number>"))
+    let before = _read(path) try
+    let lines = text.split(before, "\n")
+    let picked = list.unique([_pick(shown, lines, false) try for shown in numbers])
+    let said: List<String> = []
+    let again: List<String> = []
+    for number in picked
+        let line = _bare(lines[number - 1])
+        let task = tasks.parse(line)
+        list.append(said, "done: " + task.text)
+        if task.repeats != ""
+            let coming = tasks.repeat(line, today) try
+            list.append(again, coming)
+            list.append(said, "again: " + tasks.parse(coming).text)
+        _put(lines, number, tasks.finish(line, today))
+    _append(lines, again)
+    _replace(path, before, text.join(lines, "\n")) try
+    text.join(said, "\n")
+
+# New lines go to the end, so that no task changes its number.
+word _append(lines: List<String>, new: List<String>) -> Unit
+    if list.length(new) == 0
+        return
+    if lines[-1] == ""
+        list.remove-at(lines, list.length(lines) - 1)
+    list.append-all(lines, new)
+    list.append(lines, "")
+
+word _change(command: String, rest: List<String>, path: String, today: String) -> String
+    let usage = {"undo": "undo <number>", "pri": "pri <number> <A-Z or ->", "due": "due <number> <day or ->", "start": "start <number> <day or ->", "edit": "edit <number> <text>"}
+    let wanted = if command == "undo"
+        1
+    else
+        2
+    if list.length(rest) < wanted or (command != "edit" and list.length(rest) > wanted)
+        return err(_wrong("say: todo " + _or-text(usage[command], command)))
+    let before = _read(path) try
+    let lines = text.split(before, "\n")
+    let number = _pick(rest[0], lines, command == "undo") try
+    let line = _bare(lines[number - 1])
+    let changed = _changed(command, line, rest[1:], today) try
+    _put(lines, number, changed)
+    _replace(path, before, text.join(lines, "\n")) try
+    let shown = _show(_Shown(number, tasks.parse(changed)), today)
+    if command == "undo"
+        shown + _also(lines, number)
+    else
+        shown
+
+# Finishing a task that repeats put its next one on the list, and undo leaves
+# that one there, so say where it is.
+word _also(lines: List<String>, number: Int) -> String
+    let task = tasks.parse(_bare(lines[number - 1]))
+    if task.repeats == ""
+        return ""
+    let same = _undated(task.text)
+    for i in range(number, list.length(lines))
+        let other = tasks.parse(text.trim(lines[i]))
+        if not other.done and _undated(other.text) == same
+            return "\nThe next one is still there, as " + (i + 1) + "."
+    ""
+
+word _undated(words: String) -> String
+    tasks.with-tag(tasks.with-tag(words, "due", ""), "t", "")
+
+word _changed(command: String, line: String, rest: List<String>, today: String) -> String
+    if command == "undo"
+        return tasks.reopen(line)
+    if command == "edit"
+        return _edited(line, _words(text.join(rest, " "), today) try) try
+    let value = if rest[0] == "-"
+        ""
+    else
+        rest[0]
+    if command == "pri"
+        let priority = text.upper(value)
+        if priority != "" and not tasks.is-priority(priority)
+            return err(_wrong("a priority is one letter from A to Z, or -"))
+        return tasks.prioritize(line, priority)
+    let day = if value == ""
+        ""
+    else
+        days.resolve(value, today) try
+    if command == "due"
+        tasks.with-tag(line, "due", day)
+    else
+        tasks.with-tag(line, "t", day)
+
+# Other words, with the priority and the day it was made kept unless new ones
+# are given.
+word _edited(line: String, words: String) -> String
+    if words == ""
+        return err(_wrong("say what: todo edit <number> <text>"))
+    let old = tasks.parse(line)
+    let front = text.slice(line, 0, text.length(text.trim(line)) - text.length(old.text))
+    if tasks.parse(words).priority != ""
+        return words
+    front + words
+
+word _bare(raw: String) -> String
+    text.replace(raw, "\r", "")
+
+# Put line in the place of a task, and keep the way its line ended.
+word _put(lines: List<String>, number: Int, line: String) -> Unit
+    let end = if text.ends-with(lines[number - 1], "\r")
+        "\r"
+    else
+        ""
+    lines[number - 1] = line + end
+
+word _pick(shown: String, lines: List<String>, done: Bool) -> Int
+    let number = text.to-int(shown) catch
+        return err(_wrong("not a task number: " + shown))
+    if number < 1 or number > list.length(lines) or text.trim(lines[number - 1]) == ""
+        return err(_wrong("there is no task " + number))
+    let is-done = tasks.parse(text.trim(lines[number - 1])).done
+    if is-done and not done
+        return err(_wrong("task " + number + " is done; open it again with: todo undo " + number))
+    if done and not is-done
+        return err(_wrong("task " + number + " is not done"))
+    number
+
+# Write the whole file beside the old one and move it over, so that a stop in
+# the middle loses nothing. cp -p keeps the file's permissions, and the real
+# path keeps a link a link.
+word _replace(path: String, before: String, contents: String) -> Unit
+    let real = _tool(["realpath", "--", path]) try
+    let next = real + ".next"
+    _tool(["cp", "-p", "--", real, next]) try
+    file.write(contents, next) try
+    if file.read(real) try != before
+        file.delete(next) try
+        return err(_wrong(path + " was changed by another program; nothing was written, try again"))
+    file.move(next, real, true) try
+
+word _tool(argv: List<String>) -> String
+    let ran = process.run(argv) try
+    if ran.exit-code != 0
+        return err(_wrong(argv[0] + ": " + text.trim(ran.stderr)))
+    let shown = ran.stdout
+    if text.ends-with(shown, "\n")
+        text.slice(shown, 0, text.length(shown) - 1)
+    else
+        shown

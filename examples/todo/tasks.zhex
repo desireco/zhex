@@ -1,0 +1,173 @@
+# Lines of the todo.txt format, https://github.com/todotxt/todo.txt: one task
+# on each line, such as "(A) Call Ann +family @phone due:2026-12-24".
+# The tags due:, t: (hidden until that day) and rec: (repeats) are the ones
+# other todo.txt programs use.
+
+use days
+
+## One task as its line says it. `text` is the line without the marks in front.
+## A field the line does not have is "".
+type Task = record
+    done: Bool
+    priority: String
+    text: String
+    due: String
+    start: String
+    repeats: String
+
+## Read a line. Every line is a task: what does not fit the format is text.
+## > parse("(B) 2026-12-01 Buy milk due:2026-12-24").priority
+## B
+## > parse("(B) 2026-12-01 Buy milk due:2026-12-24").due
+## 2026-12-24
+## > parse("x 2026-12-02 2026-12-01 Buy milk").text
+## Buy milk
+## > parse("(b) xylophone").text
+## (b) xylophone
+word parse(line: String) -> Task
+    let done = text.starts-with(line, "x ")
+    var rest = line
+    if done
+        rest = _after-date(text.slice(rest, 2))
+    let priority = _priority(rest)
+    if priority != ""
+        rest = text.slice(rest, 4)
+    rest = text.trim(_after-date(rest))
+    Task(done, priority, rest, _day-tag(rest, "due"), _day-tag(rest, "t"), tag(rest, "rec"))
+
+# The letter of "(A) " at the start of a line.
+word _priority(line: String) -> String
+    if text.length(line) < 4 or text.slice(line, 0, 1) != "(" or text.slice(line, 2, 4) != ") "
+        return ""
+    if is-priority(text.slice(line, 1, 2))
+        text.slice(line, 1, 2)
+    else
+        ""
+
+## Whether shown is one letter from A to Z.
+word is-priority(shown: String) -> Bool
+    text.length(shown) == 1 and text.code-at(shown, 0) >= 65 and text.code-at(shown, 0) <= 90
+
+word _after-date(line: String) -> String
+    if text.slice(line, 10, 11) == " " and days.valid(text.slice(line, 0, 10))
+        text.slice(line, 11)
+    else
+        line
+
+# ------------------------------------------------------------ tags and marks ---
+
+## The value of a tag such as due:, or "".
+## > tag("Pay rent due:2026-12-24 rec:1m", "rec")
+## 1m
+word tag(line: String, name: String) -> String
+    for part in text.split(line, " ")
+        if text.starts-with(part, name + ":") and text.length(part) > text.length(name) + 1
+            return text.slice(part, text.length(name) + 1)
+    ""
+
+word _day-tag(line: String, name: String) -> String
+    let value = tag(line, name)
+    if days.valid(value)
+        value
+    else
+        ""
+
+## The line with a tag set, in its place or at the end. "" takes the tag out.
+## > with-tag("Pay due:2026-12-24 @home", "due", "2027-01-01")
+## Pay due:2027-01-01 @home
+## > with-tag("Pay due:2026-12-24 @home", "due", "")
+## Pay @home
+## > with-tag("Pay", "t", "2027-01-01")
+## Pay t:2027-01-01
+word with-tag(line: String, name: String, value: String) -> String
+    let parts: List<String> = []
+    var placed = value == ""
+    for part in text.split(line, " ")
+        if not text.starts-with(part, name + ":")
+            list.append(parts, part)
+        elif not placed
+            list.append(parts, name + ":" + value)
+            placed = true
+    if not placed
+        list.append(parts, name + ":" + value)
+    text.join(parts, " ")
+
+## The words of a task that begin with mark: "+" for projects, "@" for contexts.
+## > marks("Mail ann@example.org +home +work", "+") |> text.join(" ")
+## +home +work
+word marks(line: String, mark: String) -> List<String>
+    list.unique([part for part in text.split(line, " ") if text.starts-with(part, mark) and text.length(part) > 1])
+
+# ----------------------------------------------------------- changing a line ---
+
+## A new line for words, with the day it was made. A priority stays in front.
+## > new-line("(A) Call Ann", "2026-12-24")
+## (A) 2026-12-24 Call Ann
+word new-line(words: String, today: String) -> String
+    let clean = text.trim(words)
+    if _priority(clean) == ""
+        return today + " " + clean
+    text.slice(clean, 0, 4) + today + " " + text.trim(text.slice(clean, 4))
+
+## The line of a finished task. The format puts no priority on one, so it is
+## kept as a tag.
+## > finish("(A) 2026-12-01 Call Ann", "2026-12-24")
+## x 2026-12-24 2026-12-01 Call Ann pri:A
+word finish(line: String, today: String) -> String
+    let priority = _priority(line)
+    if priority == ""
+        return "x " + today + " " + line
+    "x " + today + " " + with-tag(text.slice(line, 4), "pri", priority)
+
+## The line of a finished task that is to be done after all.
+## > reopen("x 2026-12-24 2026-12-01 Call Ann pri:A")
+## (A) 2026-12-01 Call Ann
+word reopen(line: String) -> String
+    let rest = _after-date(text.slice(line, 2))
+    let priority = tag(rest, "pri")
+    if is-priority(priority)
+        "(" + priority + ") " + with-tag(rest, "pri", "")
+    else
+        rest
+
+## The line with another priority, or with none for "".
+## > prioritize("(A) Call Ann", "C")
+## (C) Call Ann
+## > prioritize("(A) Call Ann", "")
+## Call Ann
+word prioritize(line: String, priority: String) -> String
+    let rest = if _priority(line) == ""
+        line
+    else
+        text.slice(line, 4)
+    if priority == ""
+        rest
+    else
+        "(" + priority + ") " + rest
+
+## The next line of a task that repeats, made on the day it was finished.
+## rec:1w counts from that day, and rec:+1w from the day it was due. A start day
+## keeps its distance to the due day.
+## > repeat("Water plants due:2026-12-20 rec:1w", "2026-12-24") try
+## 2026-12-24 Water plants due:2026-12-31 rec:1w
+## > repeat("(A) Pay rent due:2026-12-01 t:2026-11-28 rec:+1m", "2026-12-24") try
+## (A) 2026-12-24 Pay rent due:2027-01-01 t:2026-12-29 rec:+1m
+word repeat(line: String, today: String) -> String
+    let task = parse(line)
+    var amount = task.repeats
+    var from = today
+    if text.starts-with(amount, "+")
+        amount = text.slice(amount, 1)
+        if task.due != ""
+            from = task.due
+    let due = days.step(from, amount) try
+    var words = with-tag(task.text, "due", due)
+    if task.start != "" and task.due != ""
+        let before = _days-between(task.start, task.due) try
+        words = with-tag(words, "t", days.plus(due, 0 - before) try)
+    new-line(prioritize(words, task.priority), today)
+
+word _days-between(from: String, to: String) -> Int
+    let start = instant.parse(from + "T00:00:00Z") try
+    let end = instant.parse(to + "T00:00:00Z") try
+    duration.to-milliseconds(duration.between(start, end)) / 86_400_000
