@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -589,7 +590,8 @@ func TestTestCommandWatchCurrentDirVsRecursive(t *testing.T) {
 // hanging the suite.
 func TestTestCommandWatchSecondInterruptStopsHungTest(t *testing.T) {
 	dir := t.TempDir()
-	writeZhex(t, dir, "hang.test.zhex", "word test-hang()\n    while true\n        check.equal(1, 1)\n")
+	started := filepath.Join(t.TempDir(), "started")
+	writeZhex(t, dir, "hang.test.zhex", fmt.Sprintf("word test-hang()\n    file.write(\"x\", %q) try\n    while true\n        check.equal(1, 1)\n", started))
 
 	cmd := exec.Command(zhexBinary(t), "test", dir, "--watch")
 	var out syncBuffer
@@ -609,6 +611,15 @@ func TestTestCommandWatchSecondInterruptStopsHungTest(t *testing.T) {
 
 	// "Watching" proves the signal handler is installed before we signal.
 	waitForSubstring(t, &out, "Watching "+dir)
+	// Before the hung test runs, one signal rightly ends the watch.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the hung test never started:\n%s", out.String())
+		}
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
 	}
