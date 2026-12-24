@@ -3797,6 +3797,13 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		return fmt.Sprintf("zhexrt.FileSync(%s, %s)", pos, args[0])
 
 	// json tree words
+	case "json.field":
+		need(2)
+		return fmt.Sprintf("zhexrt.JsonFieldOption(%s, %s)", args[0], args[1])
+	case "json.text", "json.int", "json.bool", "json.list", "json.object":
+		need(2)
+		name := map[string]string{"json.text": "JsonText", "json.int": "JsonInt", "json.bool": "JsonBool", "json.list": "JsonList", "json.object": "JsonObject"}[x.text]
+		return fmt.Sprintf("zhexrt.%s(%s, %s, %s)", name, pos, args[0], args[1])
 	case "json.parse":
 		need(1)
 		return fmt.Sprintf("zhexrt.JsonParse(%s, %s)", pos, args[0])

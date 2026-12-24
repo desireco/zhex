@@ -1397,7 +1397,8 @@ var inferenceArities = map[string][2]int{
 	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.into": {2, 2}, "map.put": {3, 3},
 	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
 	"set.length": {1, 1}, "set.values": {1, 1},
-	"json.parse": {1, 1}, "json.encode": {1, 1}, "json.decode": {2, 2}, "xml.decode": {2, 2},
+	"json.parse": {1, 1}, "json.encode": {1, 1},
+	"json.field": {2, 2}, "json.text": {2, 2}, "json.int": {2, 2}, "json.bool": {2, 2}, "json.list": {2, 2}, "json.object": {2, 2}, "json.decode": {2, 2}, "xml.decode": {2, 2},
 }
 
 type inferenceSignature struct {
@@ -1518,6 +1519,10 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("proc.read-line", terminalReadKeyResultType, procType, intType, intType)
 	add("proc.wait", intResultType, procType, intType)
 	add("proc.kill", unitType, procType)
+	add("json.field", "Option<Json>", jsonType, stringType)
+	for name, word := range jsonFieldWords {
+		add(name, word.result, jsonType, stringType)
+	}
 	add("error.new", errorType, stringType, stringType, errorDetailsType)
 	add("error.wrap", errorType, stringType, stringType, errorType, errorDetailsType)
 	add("error.has-cause", boolType, errorType)

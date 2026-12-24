@@ -1,0 +1,15 @@
+type Message = record
+# <- keyword
+    type: String
+#   ^ variable
+    return: Int
+#   ^ variable
+
+let m = (if: 1, match: 2)
+#        ^ property
+#               ^ property
+let (type: kind, in: n) = m
+#    ^ property
+#                ^ property
+print(m.type)
+#     ^ variable

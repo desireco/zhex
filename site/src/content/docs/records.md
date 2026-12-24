@@ -59,6 +59,25 @@ print(named.verbose)
 
 Required fields must precede defaulted fields. Named fields may be listed in any order, but each field can be supplied only once. Explicit arguments evaluate once in source order; omitted defaults then evaluate in field declaration order, in the type's defining module, each time a record is constructed. Defaults cannot refer to caller bindings or other fields and cannot propagate a Result. Fresh list or map expressions create independent collections; explicitly supplied collections keep their shared identity.
 
+## Keyword field names
+
+A field may be named by any keyword, so a record can match the data it reads:
+
+```zhex
+type Message = record
+    type: String
+    content: String
+
+let message = Message(type: "text", content: "hi")
+print(message.type)
+let pair = (type: "text", for: 2)
+let (type: kind, for: count) = pair
+print(kind)
+print(count)
+```
+
+This prints `text`, `text`, and `2`. That covers nominal and inline record fields and named constructor arguments, and `json.decode`, `json.encode`, and `xml.decode` use the plain name. Keywords stay reserved for words, parameters, bindings, types, modules, and choice alternatives and their payloads. Destructuring a keyword field needs the renaming form, because the keyword cannot be a binding's name.
+
 ## Type aliases
 
 An alias gives an existing type another name without creating a new type or constructor:
@@ -113,7 +132,7 @@ print(w + h)
 print(window == (rows: 24, cols: 80))
 ```
 
-This prints `(cols: 80, rows: 24)`, `104`, and `true`. Type and value syntax require 2 or more `name: Type` / `name: value` fields (trailing commas and multiline forms work inside `()`); zero- or one-field forms fail `inline-record-arity`, and `(x)` remains grouping. Field names follow ordinary Zhex identifier rules and cannot be keywords.
+This prints `(cols: 80, rows: 24)`, `104`, and `true`. Type and value syntax require 2 or more `name: Type` / `name: value` fields (trailing commas and multiline forms work inside `()`); zero- or one-field forms fail `inline-record-arity`, and `(x)` remains grouping. Field names follow ordinary Zhex identifier rules and may be keywords (see [keyword field names](#keyword-field-names)).
 
 **Structural identity and canonical order.** Two inline named records are the same type iff they have the same field names and field types. Field order in source is not part of identity: `(rows: Int, cols: Int)` and `(cols: Int, rows: Int)` are identical, including across modules, and `(rows: 24, cols: 80)` has canonical type `(cols: Int, rows: Int)`. All rendering — `words`, `zhex doc`, LSP hover, REPL echo, `print`, and const values — uses canonical lexicographic field-name order. Field expressions evaluate once in source order, then fields are stored canonically. A transparent alias such as `type Size = (cols: Int, rows: Int)` normalizes to the inline type and is not a constructor. A function type taking one inline record may be written `(cols: Int, rows: Int) -> Bool`, which normalizes to `((cols: Int, rows: Int)) -> Bool`; multi-parameter function types use outer parentheses, and `(Int, Int) -> Bool` remains the two-parameter function type.
 

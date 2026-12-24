@@ -96,7 +96,6 @@ func TestCollectIsAReservedKeyword(t *testing.T) {
 	cases := []string{
 		"let collect = 1\n",
 		"word collect() -> Int\n    1\n",
-		"type Box = record\n    collect: Int\n",
 		"type Pick = choice\n    collect\n",
 		"const collect = 1\n",
 	}

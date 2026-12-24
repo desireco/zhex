@@ -96,7 +96,7 @@ let count = text.to-int("bad") catch 3
 
 A name directly before the newline still names the error for an indented handler, so `catch problem` followed by an indented block keeps its meaning.
 
-The one-line fallback binds wherever an expression can: on `let` and assignment right-hand sides, as a standalone statement, and inside call arguments. Within an argument, everything up to the argument's boundary — the next comma, the closing parenthesis, or the statement's newline — forms the fallback:
+`true` and `false` are never names, so `catch false` is a fallback, not an error binding. The one-line fallback binds wherever an expression can: on `let` and assignment right-hand sides, as a standalone statement, and inside call arguments. Within an argument, everything up to the argument's boundary — the next comma, the closing parenthesis, or the statement's newline — forms the fallback:
 
 ```zhex
 var count = 0

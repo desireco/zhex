@@ -299,6 +299,7 @@ var allocatingBuiltins = map[string]bool{
 	"buffer.to-text-lossy":      true,
 	"json.encode":               true,
 	"json.parse":                true,
+	"json.list":                 true,
 	"json.decode":               true,
 	"xml.decode":                true,
 	"net.headers":               true,

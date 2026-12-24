@@ -8,14 +8,23 @@ const commas = ($, item) => seq(separated($, item), optional(seq(soft($), ',')))
 const delimited = ($, left, right, items) => seq(left, soft($), optional(seq(items, soft($))), right);
 const group = ($, left, right, item) => delimited($, left, right, commas($, item));
 const strictGroup = ($, left, right, item) => delimited($, left, right, separated($, item));
+// Every reserved word. A record field may be named by any of them (#397), and
+// is then an identifier, so it is not highlighted as a keyword.
+const keywords = [
+  'and', 'break', 'case', 'catch', 'choice', 'collect', 'const', 'continue', 'defer', 'elif', 'else', 'false',
+  'flow', 'for', 'if', 'in', 'let', 'match', 'not', 'or', 'pass',
+  'record', 'return', 'true', 'try', 'type', 'use', 'var', 'while', 'with', 'word',
+];
 module.exports = grammar({
   name: 'zhex',
   extras: $ => [/[ \t\r]/, $.comment],
+  inline: $ => [$._field_name],
   word: $ => $.identifier,
   conflicts: $ => [[$.type, $._expression], [$._expression, $.index_assignment], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow], [$.list_literal], [$.type, $.function_type], [$.inline_record_literal_field, $.named_argument]],
   rules: {
     source_file: $ => seq(repeat(seq(optional($._statement), $._newline)), optional($._statement)),
     _newline: _ => '\n',
+    _field_name: $ => choice($.identifier, alias(choice(...keywords), $.identifier)),
     _statement: $ => choice(
       $.word_definition, $.record_definition, $.choice_definition, $.alias_definition, $.variant_definition, $.field_definition, $.use_statement, $.binding, $.indexed_assignment, $.assignment, $.if_header, $.elif_header,
       $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.break_statement, $.continue_statement, $.pass_statement, $.defer_statement, $.expression_statement, $.inline_flow,
@@ -34,13 +43,13 @@ module.exports = grammar({
     alias_definition: $ => seq('type', field('name', $.identifier), '=', field('target', $.type)),
     choice_definition: $ => seq('type', field('name', $.identifier), optional(seq('<', $.identifier, '>')), '=', 'choice'),
     variant_definition: $ => seq(field('name', $.identifier), group($, '(', ')', $.parameter)),
-    field_definition: $ => seq(field('name', $.identifier), ':', field('type', $.type), optional(seq('=', field('default', $._expression)))),
+    field_definition: $ => seq(field('name', $._field_name), ':', field('type', $.type), optional(seq('=', field('default', $._expression)))),
     use_statement: $ => seq('use', field('name', $.identifier), optional(seq('/', field('module', $.identifier)))),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $.type)),
     word_parameter: $ => seq(field('name', $.identifier), optional(seq(':', field('type', $.type))), optional(seq('=', field('default', $._expression)))),
     type: $ => choice('Int', 'Bool', 'String', 'Unit', 'Buffer', 'File', 'Error', $.identifier, $.inline_record_type, $.function_type, seq(choice('List', 'Array', 'Map', 'Option', $.identifier), '<', $.type, repeat(seq(',', $.type)), optional(','), '>')),
     inline_record_type: $ => seq('(', soft($), commas($, $.inline_record_type_field), soft($), ')'),
-    inline_record_type_field: $ => seq(field('name', $.identifier), ':', field('type', $.type)),
+    inline_record_type_field: $ => seq(field('name', $._field_name), ':', field('type', $.type)),
     function_type: $ => choice(
       seq(group($, '(', ')', $.type), '->', $._function_result),
       seq($.inline_record_type, '->', $._function_result),
@@ -53,7 +62,7 @@ module.exports = grammar({
     result_type: $ => seq('Result', '<', $.type, ',', $.error_type, '>'),
     binding: $ => seq(choice('let', 'var', 'const'), choice(field('name', $.identifier), field('pattern', $.destructure_pattern)), optional(seq(':', $.type)), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     destructure_pattern: $ => seq('(', soft($), commas($, $.destructure_field), soft($), ')'),
-    destructure_field: $ => seq(field('name', $.identifier), optional(seq(':', field('binding', $.identifier)))),
+    destructure_field: $ => choice(field('name', $.identifier), seq(field('name', $._field_name), ':', field('binding', $.identifier))),
     indexed_assignment: $ => seq($.index_expression, '=', $._expression),
     assignment: $ => seq(field('name', $.identifier), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     if_header: $ => seq('if', $._expression),
@@ -101,10 +110,10 @@ module.exports = grammar({
     field_expression: $ => prec.left(9, seq($._expression, '.', field('field', $.identifier))),
     index_assignment: $ => seq('(', soft($), $.index_expression, soft($), '=', soft($), $._expression, soft($), ')'),
     inline_record_literal: $ => seq('(', soft($), commas($, $.inline_record_literal_field), soft($), ')'),
-    inline_record_literal_field: $ => seq(field('name', $.identifier), ':', soft($), field('value', $._expression)),
+    inline_record_literal_field: $ => seq(field('name', $._field_name), ':', soft($), field('value', $._expression)),
     parenthesized_expression: $ => seq('(', soft($), choice($._expression, alias($._expression_flow, $.inline_flow)), soft($), ')'),
     call_expression: $ => prec(9, seq(field('function', $.identifier), group($, '(', ')', choice($.named_argument, $._expression, alias($._arg_flow, $.inline_flow))))),
-    named_argument: $ => seq(field('name', $.identifier), ':', soft($), field('value', choice($._expression, alias($._arg_flow, $.inline_flow)))),
+    named_argument: $ => seq(field('name', $._field_name), ':', soft($), field('value', choice($._expression, alias($._arg_flow, $.inline_flow)))),
     catch_expression: $ => prec.right(0, seq($._expression, 'catch', optional($._expression))),
     try_expression: $ => prec.left(8, seq($._expression, 'try')),
     unary_expression: $ => prec(7, seq(choice('-', 'not'), $._expression)),

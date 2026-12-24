@@ -384,7 +384,7 @@ A JSON value does not match the expected Zhex type. Inspect the path and correct
 
 ## json-field
 
-A JSON object has an unknown, duplicate, or missing required field. Inspect the path and reason.
+A JSON object has an unknown, duplicate, or missing required field. Inspect the path and reason. The field words (`json.text`, `json.int`, `json.bool`, `json.list`, `json.object`) raise it with the details `field` and `reason`: `missing` when the object has no such member, `wrong-type` when the member is of another kind or the value read is not an object. Handle it with `catch`, or read the member with `json.field`, which returns an `Option`.
 
 ## json-range
 

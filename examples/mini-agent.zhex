@@ -9,25 +9,6 @@ use std/sse
 word message(role: String, content: String) -> Json
     Json.Object({"role": Json.Text(role), "content": Json.Text(content)})
 
-word string-of(value: Json) -> String
-    match value
-        case Json.Text(content)
-            content
-        case _
-            ""
-
-# The string under name in a Json object, or "" when there is none.
-word field(value: Json, name: String) -> String
-    match value
-        case Json.Object(fields)
-            match fields[name]
-                case Option.Some(found)
-                    string-of(found)
-                case Option.None
-                    ""
-        case _
-            ""
-
 # The scripted model: its events, in the wire form a server would send.
 
 word event(data: Json) -> String
@@ -45,10 +26,11 @@ word ask-for(tool: String, input: String) -> String
 
 word scripted-model(history: List<Json>) -> String
     let last = history[-1]
-    if field(last, "role") == "user"
+    if (json.text(last, "role") catch "") == "user"
         say("I will ") try + say("sort them.") try + ask-for("sort", "pear\napple\nfig\n") try
     else
-        let names = text.replace(text.trim(field(last, "content")), "\n", ", ")
+        let output = json.text(last, "content") catch ""
+        let names = text.replace(text.trim(output), "\n", ", ")
         say("In order: ") try + say(names + ".") try
 
 # The agent.
@@ -61,11 +43,12 @@ word take-turn(history: List<Json>) -> Option<Json>
     var call: Option<Json> = Option.None
     for received in sse.parse(text.split(stream, "\n"))
         let data = json.parse(received.data) try
-        if field(data, "type") == "tool"
+        if (json.text(data, "type") catch "") == "tool"
             call = Option.Some(data)
         else
-            console.write(field(data, "text"))
-            buffer.append(reply, field(data, "text"))
+            let words = json.text(data, "text") catch ""
+            console.write(words)
+            buffer.append(reply, words)
     console.write("\n")
     list.append(history, message("assistant", buffer.to-text(reply) try))
     call
@@ -90,7 +73,8 @@ word main()
             case Option.None
                 break
             case Option.Some(call)
-                let name = field(call, "name")
+                let name = json.text(call, "name") catch ""
                 print("[running " + name + "]")
-                let output = run-tool(name, field(call, "input")) try
+                let input = json.text(call, "input") catch ""
+                let output = run-tool(name, input) try
                 list.append(history, message("tool", output))

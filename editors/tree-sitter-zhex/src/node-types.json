@@ -539,6 +539,11 @@
     "fields": {}
   },
   {
+    "type": "break_statement",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "call_expression",
     "named": true,
     "fields": {
@@ -785,6 +790,11 @@
     }
   },
   {
+    "type": "collect_expression",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "comprehension_for",
     "named": true,
     "fields": {
@@ -986,6 +996,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "continue_statement",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "defer_statement",
@@ -1214,6 +1229,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "else_header",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "error_type",
@@ -2982,6 +3002,11 @@
     }
   },
   {
+    "type": "pass_statement",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "record_definition",
     "named": true,
     "fields": {
@@ -4162,8 +4187,8 @@
     "named": false
   },
   {
-    "type": "break_statement",
-    "named": true
+    "type": "break",
+    "named": false
   },
   {
     "type": "case",
@@ -4178,8 +4203,8 @@
     "named": false
   },
   {
-    "type": "collect_expression",
-    "named": true
+    "type": "collect",
+    "named": false
   },
   {
     "type": "comment",
@@ -4191,8 +4216,8 @@
     "named": false
   },
   {
-    "type": "continue_statement",
-    "named": true
+    "type": "continue",
+    "named": false
   },
   {
     "type": "defer",
@@ -4203,8 +4228,8 @@
     "named": false
   },
   {
-    "type": "else_header",
-    "named": true
+    "type": "else",
+    "named": false
   },
   {
     "type": "escape_sequence",
@@ -4259,8 +4284,8 @@
     "named": false
   },
   {
-    "type": "pass_statement",
-    "named": true
+    "type": "pass",
+    "named": false
   },
   {
     "type": "range",

@@ -58,6 +58,12 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('word is-palindrome', 0, 'storage.type.function.zhex');
   expectScope('word is-palindrome', 5, 'entity.name.function.zhex');
   expectScope('value: String', 0, 'variable.parameter.zhex');
+  // Keyword field names (#397) are not keywords before a colon or after a dot.
+  expectScope('    type: String', 4, 'variable.other.property.zhex');
+  expectScope('    match: Int', 4, 'variable.other.property.zhex');
+  expectScope('(type: "a"', 1, 'variable.other.property.zhex');
+  expectScope(', match: 1', 2, 'variable.other.property.zhex');
+  expectScope('reply.type', 6, 'variable.other.zhex');
   expectScope('value: String', 7, 'support.type.builtin.zhex');
   expectScope('let if-ready', 4, 'variable.other.zhex');
   expectScope('= true', 2, 'constant.language.boolean.zhex');

@@ -37,6 +37,7 @@ var watPreludeM3 = strings.Join([]string{
 	watM3JsonParse,
 	watM3JsonEncode,
 	watM3JsonDecode,
+	watM3JsonFields,
 }, "")
 
 // watM3Literals renders the message fragments the M3 helpers share as tiny
@@ -119,6 +120,23 @@ func watM3Literals() string {
 		"$mj_true":        "true",
 		"$mj_false":       "false",
 		"$mj_null":        "null",
+		// the json.* field words (#397): zhexrt's JsonFieldProblem verbatim
+		"$mj_f_field":    "field",
+		"$mj_f_missing":  "missing",
+		"$mj_f_wrong":    "wrong-type",
+		"$mj_f_no_pre":   "missing JSON field ",
+		"$mj_f_pre":      "JSON field ",
+		"$mj_f_is":       " is ",
+		"$mj_f_not":      ", not ",
+		"$mj_f_read_pre": "cannot read JSON field ",
+		"$mj_f_read_is":  ": the value is ",
+		"$mj_f_read_not": ", not an object",
+		"$mj_k_bool":     "a boolean",
+		"$mj_k_string":   "a string",
+		"$mj_k_number":   "a number",
+		"$mj_k_list":     "a list",
+		"$mj_k_object":   "an object",
+		"$mj_k_int":      "an integer in Int range",
 	}
 	keys := make([]string, 0, len(literals))
 	for k := range literals {
@@ -3346,7 +3364,10 @@ const watM3JsonDecode = `
       (br $dl)))
   (if (i32.eq (local.get $i) (i32.const 0)) (then (return (ref.null eq))))
   (if (local.get $neg)
-    (then (return (struct.new $zhex_some_i64 (i64.sub (i64.const 0) (local.get $v))))))
+    (then
+      (if (i64.gt_u (local.get $v) (i64.const -9223372036854775808))
+        (then (return (ref.null eq))))
+      (return (struct.new $zhex_some_i64 (i64.sub (i64.const 0) (local.get $v))))))
   (if (i64.gt_u (local.get $v) (i64.const 9223372036854775807))
     (then (return (ref.null eq))))
   (struct.new $zhex_some_i64 (local.get $v)))
@@ -3847,4 +3868,125 @@ const watM3JsonDecode = `
   (call $zjson_fail
     (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_looking_b))
     (array.new_fixed $zhex_string 0)))
+`
+
+// watM3JsonFields: the json.* field words (#397) over the Json tree, ordinals
+// Null 0 .. Object 5. The failures carry zhexrt's messages and the field and
+// reason details; error.code and error.operation are not carried here.
+const watM3JsonFields = `
+(func $mj_kind (param $v (ref null eq)) (result i32)
+  (if (ref.test (ref $zt_Json_Object) (local.get $v)) (then (return (i32.const 5))))
+  (if (ref.test (ref $zt_Json_List) (local.get $v)) (then (return (i32.const 4))))
+  (if (ref.test (ref $zt_Json_Number) (local.get $v)) (then (return (i32.const 3))))
+  (if (ref.test (ref $zt_Json_Text) (local.get $v)) (then (return (i32.const 2))))
+  (if (ref.test (ref $zt_Json_Bool) (local.get $v)) (then (return (i32.const 1))))
+  (i32.const 0))
+
+(func $mj_kind_name (param $k i32) (result (ref $zhex_string))
+  (if (i32.eq (local.get $k) (i32.const 1)) (then (return (call $mj_k_bool))))
+  (if (i32.eq (local.get $k) (i32.const 2)) (then (return (call $mj_k_string))))
+  (if (i32.eq (local.get $k) (i32.const 3)) (then (return (call $mj_k_number))))
+  (if (i32.eq (local.get $k) (i32.const 4)) (then (return (call $mj_k_list))))
+  (if (i32.eq (local.get $k) (i32.const 5)) (then (return (call $mj_k_object))))
+  (call $mj_null))
+
+;; json.field as Option<Json>: none when not an object or no such member
+(func $zhex_json_field (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref eq))
+  (if (i32.eqz (ref.test (ref $zt_Json_Object) (local.get $v)))
+    (then (return (struct.new $zhex_none))))
+  (call $zhex_map_lookup_str_ref
+    (struct.get $zt_Json_Object $f0 (ref.cast (ref $zt_Json_Object) (local.get $v)))
+    (local.get $name)))
+
+(func $mj_member (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref null eq))
+  (local $found (ref eq))
+  (local.set $found (call $zhex_json_field (local.get $v) (local.get $name)))
+  (if (ref.test (ref $zhex_some_ref) (local.get $found))
+    (then (return (struct.get $zhex_some_ref $value (ref.cast (ref $zhex_some_ref) (local.get $found))))))
+  (ref.null eq))
+
+(func $mj_field_fail (param $v (ref null eq)) (param $name (ref $zhex_string)) (param $want (ref $zhex_string)) (result (ref $zhex_result))
+  (local $member (ref null eq))
+  (local $reason (ref null $zhex_string))
+  (local $msg (ref null $zhex_string))
+  (local.set $reason (call $mj_f_wrong))
+  (if (i32.eqz (ref.test (ref $zt_Json_Object) (local.get $v)))
+    (then
+      (local.set $msg (call $zhex_cat3
+        (call $zhex_cat3 (call $mj_f_read_pre) (call $zhex_quote (local.get $name)) (call $mj_f_read_is))
+        (call $mj_kind_name (call $mj_kind (local.get $v)))
+        (call $mj_f_read_not))))
+    (else
+      (local.set $member (call $mj_member (local.get $v) (local.get $name)))
+      (if (ref.is_null (local.get $member))
+        (then
+          (local.set $reason (call $mj_f_missing))
+          (local.set $msg (call $zhex_str_concat (call $mj_f_no_pre) (call $zhex_quote (local.get $name)))))
+        (else
+          (local.set $msg (call $zhex_cat3
+            (call $zhex_cat3 (call $mj_f_pre) (call $zhex_quote (local.get $name)) (call $mj_f_is))
+            (call $mj_kind_name (call $mj_kind (local.get $member)))
+            (call $zhex_str_concat (call $mj_f_not) (local.get $want))))))))
+  (struct.new $zhex_result (i32.const 1)
+    (struct.new $zhex_err (i32.const 5) (local.get $msg)
+      (array.new_fixed $zhex_arr_str 4
+        (call $mj_f_field) (local.get $name)
+        (call $m3_d_reason) (ref.as_non_null (local.get $reason))))))
+
+(func $zhex_json_text (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref $zhex_result))
+  (local $m (ref null eq))
+  (local.set $m (call $mj_member (local.get $v) (local.get $name)))
+  (if (ref.test (ref $zt_Json_Text) (local.get $m))
+    (then (return (struct.new $zhex_result (i32.const 0)
+      (struct.get $zt_Json_Text $f0 (ref.cast (ref $zt_Json_Text) (local.get $m)))))))
+  (call $mj_field_fail (local.get $v) (local.get $name) (call $mj_k_string)))
+
+(func $zhex_json_bool (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref $zhex_result))
+  (local $m (ref null eq))
+  (local.set $m (call $mj_member (local.get $v) (local.get $name)))
+  (if (ref.test (ref $zt_Json_Bool) (local.get $m))
+    (then (return (struct.new $zhex_result (i32.const 0)
+      (call $zhex_box_i32 (struct.get $zt_Json_Bool $f0 (ref.cast (ref $zt_Json_Bool) (local.get $m))))))))
+  (call $mj_field_fail (local.get $v) (local.get $name) (call $mj_k_bool)))
+
+(func $zhex_json_int (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref $zhex_result))
+  (local $m (ref null eq))
+  (local $t (ref null $zhex_string))
+  (local $n (ref null eq))
+  (local.set $m (call $mj_member (local.get $v) (local.get $name)))
+  (if (ref.test (ref $zt_Json_Number) (local.get $m))
+    (then
+      (local.set $t (struct.get $zt_Json_Number $f0 (ref.cast (ref $zt_Json_Number) (local.get $m))))
+      (if (call $zjson_lit_ok (ref.as_non_null (local.get $t)))
+        (then
+          (local.set $n (call $zjson_exact_int (ref.as_non_null (local.get $t))))
+          (if (i32.eqz (ref.is_null (local.get $n)))
+            (then (return (struct.new $zhex_result (i32.const 0) (local.get $n)))))))))
+  (call $mj_field_fail (local.get $v) (local.get $name) (call $mj_k_int)))
+
+(func $zhex_json_list (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref $zhex_result))
+  (local $m (ref null eq))
+  (local $list (ref null $zhex_list_ref))
+  (local $items (ref null $zhex_arr_ref))
+  (local $n i32)
+  (local.set $m (call $mj_member (local.get $v) (local.get $name)))
+  (if (ref.test (ref $zt_Json_List) (local.get $m))
+    (then
+      (local.set $list (struct.get $zt_Json_List $f0 (ref.cast (ref $zt_Json_List) (local.get $m))))
+      (local.set $n (struct.get $zhex_list_ref $len (local.get $list)))
+      (local.set $items (array.new_default $zhex_arr_ref (local.get $n)))
+      (if (local.get $n)
+        (then
+          (array.copy $zhex_arr_ref $zhex_arr_ref (ref.as_non_null (local.get $items)) (i32.const 0)
+            (ref.as_non_null (struct.get $zhex_list_ref $items (local.get $list))) (i32.const 0) (local.get $n))))
+      (return (struct.new $zhex_result (i32.const 0)
+        (struct.new $zhex_list_ref (local.get $items) (local.get $n) (i32.const 0))))))
+  (call $mj_field_fail (local.get $v) (local.get $name) (call $mj_k_list)))
+
+(func $zhex_json_object (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref $zhex_result))
+  (local $m (ref null eq))
+  (local.set $m (call $mj_member (local.get $v) (local.get $name)))
+  (if (ref.test (ref $zt_Json_Object) (local.get $m))
+    (then (return (struct.new $zhex_result (i32.const 0) (local.get $m)))))
+  (call $mj_field_fail (local.get $v) (local.get $name) (call $mj_k_object)))
 `

@@ -64,6 +64,12 @@ call s:Check('|> text.length', 0, 'zhexOperator')
 call s:Check('    text.upper |> print', 15, 'zhexOperator')
 call s:Check('    |> text.length', 4, 'zhexOperator')
 call s:Check('"if #', 1, 'zhexString')
+" Keyword field names (#397) are not keywords before a colon or after a dot.
+call s:Check('    type: String', 4, 'zhexFieldName')
+call s:Check('    match: Int', 4, 'zhexFieldName')
+call s:Check('(type: "a"', 1, 'zhexFieldName')
+call s:Check(', match: 1', 2, 'zhexFieldName')
+call s:Check('reply.type', 6, 'zhexIdentifier')
 call s:Check('\n"', 0, 'zhexEscape')
 
 call append('$', ['let broken = "unfinished', 'print(1)'])

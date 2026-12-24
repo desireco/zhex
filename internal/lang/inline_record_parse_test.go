@@ -238,8 +238,6 @@ func TestInlineRecordParserNestingLimit(t *testing.T) {
 
 func TestInlineRecordKeywordsStayReserved(t *testing.T) {
 	for _, src := range []string{
-		"word f(x: (let: Int, rows: Int)) -> Int\n    0\n",
-		"let x = (let: 1, rows: 2)\n",
 		"let (let, rows) = x\n",
 		"let (cols: if, rows: h) = x\n",
 	} {

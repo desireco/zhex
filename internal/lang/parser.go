@@ -225,6 +225,12 @@ func (p *parser) name() token {
 	return t
 }
 
+// fieldName reads a record field's name. A keyword is a fine field name
+// (#397): after a dot or before a colon it cannot be read as anything else.
+func (p *parser) fieldName() token {
+	return p.require("name")
+}
+
 // parseUse reads a top-level import: use math for a sibling module, or
 // use std/math for an embedded standard module. Module names are simple —
 // the dot belongs to qualified calls, not to use.
@@ -291,7 +297,7 @@ func (p *parser) atInlineRecordField() bool {
 }
 
 func (p *parser) inlineRecordFieldName() token {
-	t := p.name()
+	t := p.fieldName()
 	if strings.Contains(t.text, ".") {
 		panic(errorAt(t.pos, CodeExpectedName, "field name %q cannot contain dots", t.text))
 	}
@@ -515,7 +521,12 @@ func (p *parser) parseRecord() *recordType {
 	p.require("indent")
 	result := &recordType{name: name.text, pos: name.pos, choice: choice, typeParam: param}
 	for !p.at("dedent") && !p.at("eof") {
-		field := p.name()
+		var field token
+		if choice {
+			field = p.name()
+		} else {
+			field = p.fieldName()
+		}
 		if choice {
 			variant := choiceVariant{name: field.text, pos: field.pos}
 			if p.accept("(") {
@@ -684,6 +695,11 @@ func (p *parser) parseStatement() *statement {
 			for {
 				fieldTok := p.inlineRecordFieldName()
 				bindingTok := fieldTok
+				if Reserved(fieldTok.text) && !p.at(":") {
+					panic(withHint(
+						errorAt(fieldTok.pos, CodeExpectedName, "expected a name, found keyword %q", fieldTok.text),
+						fmt.Sprintf("bind the field to another name, as in let (%s: newName, ...) = value", fieldTok.text)))
+				}
 				if p.accept(":") {
 					bindingTok = p.name()
 					if builtinTypeNames[bindingTok.text] {
@@ -945,7 +961,25 @@ func (p *parser) flowStep(allowBareComma bool) *expression {
 		}
 	}
 	x.propagate = p.accept("try") || x.propagate
+	if !x.propagate && len(x.args) > 0 && literalTry(x.args[len(x.args)-1]) {
+		// `json.object "message" try`: a literal is never a Result, so a
+		// try after a bare step's last literal is the step's own (#397).
+		x.args[len(x.args)-1] = x.args[len(x.args)-1].left
+		x.propagate = true
+	}
 	return x
+}
+
+// literalTry reports an unparenthesized `"text" try`, `1 try`, or `true try`.
+func literalTry(x *expression) bool {
+	if x.kind != "try" || x.grouped || x.left.grouped {
+		return false
+	}
+	switch x.left.kind {
+	case "string", "int", "bool":
+		return true
+	}
+	return false
 }
 
 // danglingPipe is the flow-step diagnostic a |> without a following step
@@ -1014,13 +1048,20 @@ func (p *parser) oneLineCatch(x *expression) *expression {
 	}
 	saved := p.index
 	t := p.take()
-	if p.current().kind == "newline" || p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+	if p.current().kind == "newline" || p.atErrorBinding() {
 		p.index = saved
 		return x
 	}
 	fallback := p.expression(0)
 	return &expression{kind: "catch", pos: t.pos, end: t.end, left: x,
 		handler: []*statement{{kind: "expression", pos: fallback.pos, expr: fallback}}}
+}
+
+// atErrorBinding reports the block form's `catch name` before its newline.
+// true and false are never names, so `catch false` is a fallback (#397).
+func (p *parser) atErrorBinding() bool {
+	t := p.current()
+	return t.kind == "name" && t.text != "true" && t.text != "false" && p.tokens[p.index+1].kind == "newline"
 }
 
 func (p *parser) argument() *expression {
@@ -1100,7 +1141,7 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		name := ""
 		// A lone name before the newline stays the block form's error binding;
 		// any other same-line content is a one-line fallback expression.
-		if p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+		if p.atErrorBinding() {
 			name = p.name().text
 		} else if p.current().kind != "newline" {
 			fallback := p.expression(0)
@@ -1328,7 +1369,7 @@ func (p *parser) parseCollectValue() (*expression, bool) {
 	if p.at("catch") {
 		t := p.take()
 		name := ""
-		if p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+		if p.atErrorBinding() {
 			name = p.name().text
 		} else if p.current().kind != "newline" && p.current().kind != "dedent" && p.current().kind != "eof" {
 			fallback := p.expression(0)
@@ -1720,7 +1761,7 @@ func (p *parser) callArguments(x *expression) {
 		for {
 			name := ""
 			if p.current().kind == "name" && p.tokens[p.index+1].kind == ":" {
-				name = p.name().text
+				name = p.fieldName().text
 				p.require(":")
 				anyNamed = true
 			}

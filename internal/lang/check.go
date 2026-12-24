@@ -74,6 +74,7 @@ var hostWords = []string{
 	"date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds", "duration.sleep",
 	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
+	"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
 	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
 	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
@@ -2569,6 +2570,12 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		}
 	} else {
 		switch x.text {
+		case "json.field":
+			params = []valueType{jsonType, stringType}
+			result = valueType("Option<Json>")
+		case "json.text", "json.int", "json.bool", "json.list", "json.object":
+			params = []valueType{jsonType, stringType}
+			result = jsonFieldWords[x.text].result
 		case "json.parse":
 			params = []valueType{stringType}
 			result = valueType("Result<Json, Error>")

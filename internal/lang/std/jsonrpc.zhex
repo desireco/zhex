@@ -349,22 +349,12 @@ word _error-fields(fields: Map<String, Json>) -> Result<RpcError, Error>
             err(error.new("jsonrpc-invalid-request", "error \"code\" must be an integer"))
 
 word _error-message(fields: Map<String, Json>, code: Int) -> Result<RpcError, Error>
-    match fields["message"]
-        case Option.Some(message-value)
-            match message-value
-                case Json.Text(message)
-                    ok(_error-data(fields, code, message) try)
-                case _
-                    err(error.new("jsonrpc-invalid-request", "error \"message\" must be a string"))
-        case Option.None
-            err(error.new("jsonrpc-invalid-request", "error \"message\" must be a string"))
+    let message = json.text(Json.Object(fields), "message") catch
+        return err(error.new("jsonrpc-invalid-request", "error \"message\" must be a string"))
+    ok(_error-data(fields, code, message) try)
 
 word _error-data(fields: Map<String, Json>, code: Int, message: String) -> Result<RpcError, Error>
-    match fields["data"]
-        case Option.Some(data)
-            ok(RpcError(code, message, Option.Some(data)))
-        case Option.None
-            ok(RpcError(code, message))
+    ok(RpcError(code, message, json.field(Json.Object(fields), "data")))
 
 # Doctest renderer: a private helper so the parse doctest can show a parsed
 # message without printing the choice value directly.

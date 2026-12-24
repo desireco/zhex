@@ -1,0 +1,77 @@
+# json.* field words (#397): every target agrees.
+word attempt(doc: Json, kind: String, name: String) -> Result<String, Error>
+    if kind == "text"
+        return ok(json.text(doc, name) try)
+    if kind == "int"
+        return ok(int.to-string(json.int(doc, name) try))
+    if kind == "bool"
+        if json.bool(doc, name) try
+            return ok("yes")
+        return ok("no")
+    if kind == "list"
+        return ok(int.to-string(list.length(json.list(doc, name) try)))
+    ok(json.encode(json.object(doc, name) try) try)
+
+word show(doc: Json, kind: String, name: String)
+    let line = attempt(doc, kind, name) catch problem
+        error.message(problem) + " | " + error.detail(problem, "reason") + " | " + error.detail(problem, "field")
+    print(kind + ": " + line)
+
+word look(doc: Json, name: String)
+    match json.field(doc, name)
+        case Option.Some(value)
+            print(json.encode(value) try)
+        case Option.None
+            print("none")
+
+word dig(doc: Json) -> Result<String, Error>
+    var node = doc
+    var depth = 0
+    while depth < 200
+        node = json.object(node, "n") try
+        depth = depth + 1
+    ok(json.text(node, "leaf") try)
+
+let doc = json.parse("{\"name\":\"Ada\",\"age\":36,\"ok\":true,\"no\":false,\"none\":null,\"ratio\":1.5,\"tags\":[\"a\",\"b\"],\"message\":{\"content\":\"hi\"},\"héllo wörld\":\"u\",\"日本 🎉\":\"v\",\"max\":9223372036854775807,\"min\":-9223372036854775808,\"over\":9223372036854775808,\"under\":-9223372036854775809,\"huge\":1000000000000000000000000000000000000000000000000000000000000,\"exp\":1e3,\"point\":2.0,\"zero\":-0}") try
+let names = ["name", "age", "ok", "no", "none", "ratio", "tags", "message", "héllo wörld", "日本 🎉", "max", "min", "over", "under", "huge", "exp", "point", "zero", "absent", "q\"uo\\te\t\u00a0\u200b\u2028"]
+for name in names
+    for kind in ["text", "int", "bool", "list", "object"]
+        show(doc, kind, name)
+    look(doc, name) try
+for other in [Json.Null, Json.Bool(true), Json.Text("s"), Json.Number("1"), Json.List([])]
+    show(other, "text", "name")
+    look(other, "name") try
+for literal in ["007", "+5", "", "-", "abc", "1x", "12"]
+    var fields: Map<String, Json> = {}
+    map.put(fields, "n", Json.Number(literal))
+    show(Json.Object(fields), "int", "n")
+
+var tags = json.list(doc, "tags") try
+list.append(tags, Json.Null)
+look(doc, "tags") try
+print(list.length(tags))
+
+print(dig(json.parse("{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{\"leaf\":\"bottom\"}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}") try) try)
+
+let duplicate = json.parse("{\"a\":1,\"a\":2}") catch problem
+    print(error.message(problem))
+    Json.Null
+look(duplicate, "a") try
+
+word content(reply: Json)
+    flow reply
+        json.object "message" try
+        json.text "content" try
+
+print(content(doc) try)
+let read = json.text _, "name"
+print(read(doc) try)
+let pick = json.field doc, _
+match pick("age")
+    case Option.Some(value)
+        print(json.encode(value) try)
+    case Option.None
+        print("none")
+print(json.text(doc, "absent") catch "fallback")
+print(json.int(doc, "age") catch 0)
+print(json.text(doc, "secret") try)

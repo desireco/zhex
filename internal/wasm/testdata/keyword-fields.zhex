@@ -1,0 +1,155 @@
+# Record fields named by keywords (#397), and by names Go reserves.
+type Message = record
+    type: String
+    match: Int
+    if: Bool
+
+type Wrap = record
+    use: Message
+    pass: List<Message>
+
+const fixed = Message(type: "c", match: 3, if: true)
+
+word tag(m: Message) -> String
+    m.type
+
+word pair(size: (type: String, for: Int)) -> (type: String, for: Int)
+    size
+
+let m = Message(match: 1, type: "text", if: true)
+print(m.type)
+print(m.match + 1)
+print(m.if)
+print(tag(Message("p", 2, false)))
+print(fixed.type)
+let w = Wrap(use: m, pass: [m, fixed])
+print(w.use.type)
+print(w.pass[1].type)
+print(w.pass[1].match - 1)
+let both = pair((type: "x", for: 2))
+print(both)
+print(both.for)
+let (type: kind, for: count) = both
+print(kind + count)
+print((word: 1, let: 2).let)
+let many: List<(type: String, return: Int)> = [(return: 1, type: "a")]
+print(many[0].return)
+let decoded = json.decode("{\"type\":\"j\",\"match\":7,\"if\":false}", m) try
+print(decoded.type)
+print(json.encode(decoded) try)
+let xml = xml.decode("<m type=\"x\" match=\"9\"/>", m) try
+print(xml.type)
+print(json.encode([m]) try)
+
+type All = record
+    and: Int
+    break: Int
+    case: Int
+    catch: Int
+    choice: Int
+    collect: Int
+    const: Int
+    continue: Int
+    defer: Int
+    elif: Int
+    else: Int
+    false: Int
+    flow: Int
+    for: Int
+    if: Int
+    in: Int
+    let: Int
+    match: Int
+    not: Int
+    or: Int
+    pass: Int
+    record: Int
+    return: Int
+    true: Int
+    try: Int
+    type: Int
+    use: Int
+    var: Int
+    while: Int
+    with: Int
+    word: Int
+    func: Int
+    go: Int
+    chan: Int
+    map: Int
+    select: Int
+    struct: Int
+    package: Int
+    import: Int
+    interface: Int
+    fallthrough: Int
+    goto: Int
+    default: Int
+    switch: Int
+    tag: Int
+    string: Int
+    nil: Int
+    len: Int
+    type_: Int
+    if_: Int
+    type__2: Int
+    for_: Int
+let a = All(and: 0, break: 1, case: 2, catch: 3, choice: 4, collect: 5, const: 6, continue: 7, defer: 8, elif: 9, else: 10, false: 11, flow: 12, for: 13, if: 14, in: 15, let: 16, match: 17, not: 18, or: 19, pass: 20, record: 21, return: 22, true: 23, try: 24, type: 25, use: 26, var: 27, while: 28, with: 29, word: 30, func: 31, go: 32, chan: 33, map: 34, select: 35, struct: 36, package: 37, import: 38, interface: 39, fallthrough: 40, goto: 41, default: 42, switch: 43, tag: 44, string: 45, nil: 46, len: 47, type_: 48, if_: 49, type__2: 50, for_: 51)
+let b = (and: 0, break: 1, case: 2, catch: 3, choice: 4, collect: 5, const: 6, continue: 7, defer: 8, elif: 9, else: 10, false: 11, flow: 12, for: 13, if: 14, in: 15, let: 16, match: 17, not: 18, or: 19, pass: 20, record: 21, return: 22, true: 23, try: 24, type: 25, use: 26, var: 27, while: 28, with: 29, word: 30, func: 31, go: 32, chan: 33, map: 34, select: 35, struct: 36, package: 37, import: 38, interface: 39, fallthrough: 40, goto: 41, default: 42, switch: 43, tag: 44, string: 45, nil: 46, len: 47, type_: 48, if_: 49, type__2: 50, for_: 51)
+print(a.and * 100 + b.and)
+print(a.break * 100 + b.break)
+print(a.case * 100 + b.case)
+print(a.catch * 100 + b.catch)
+print(a.choice * 100 + b.choice)
+print(a.collect * 100 + b.collect)
+print(a.const * 100 + b.const)
+print(a.continue * 100 + b.continue)
+print(a.defer * 100 + b.defer)
+print(a.elif * 100 + b.elif)
+print(a.else * 100 + b.else)
+print(a.false * 100 + b.false)
+print(a.flow * 100 + b.flow)
+print(a.for * 100 + b.for)
+print(a.if * 100 + b.if)
+print(a.in * 100 + b.in)
+print(a.let * 100 + b.let)
+print(a.match * 100 + b.match)
+print(a.not * 100 + b.not)
+print(a.or * 100 + b.or)
+print(a.pass * 100 + b.pass)
+print(a.record * 100 + b.record)
+print(a.return * 100 + b.return)
+print(a.true * 100 + b.true)
+print(a.try * 100 + b.try)
+print(a.type * 100 + b.type)
+print(a.use * 100 + b.use)
+print(a.var * 100 + b.var)
+print(a.while * 100 + b.while)
+print(a.with * 100 + b.with)
+print(a.word * 100 + b.word)
+print(a.func * 100 + b.func)
+print(a.go * 100 + b.go)
+print(a.chan * 100 + b.chan)
+print(a.map * 100 + b.map)
+print(a.select * 100 + b.select)
+print(a.struct * 100 + b.struct)
+print(a.package * 100 + b.package)
+print(a.import * 100 + b.import)
+print(a.interface * 100 + b.interface)
+print(a.fallthrough * 100 + b.fallthrough)
+print(a.goto * 100 + b.goto)
+print(a.default * 100 + b.default)
+print(a.switch * 100 + b.switch)
+print(a.tag * 100 + b.tag)
+print(a.string * 100 + b.string)
+print(a.nil * 100 + b.nil)
+print(a.len * 100 + b.len)
+print(a.type_ * 100 + b.type_)
+print(a.if_ * 100 + b.if_)
+print(a.type__2 * 100 + b.type__2)
+print(a.for_ * 100 + b.for_)
+print(a.type)
+print(b)
+print(json.encode(a) try)
+let c = json.decode(json.encode(a) try, a) try
+print(c.while + b.func)

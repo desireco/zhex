@@ -37,7 +37,7 @@ func inlineRecordFields(typ valueType) ([]parameter, bool) {
 }
 
 func validInlineFieldName(name string) bool {
-	if name == "" || strings.Contains(name, ".") || Reserved(name) {
+	if name == "" || strings.Contains(name, ".") {
 		return false
 	}
 	for i, r := range name {

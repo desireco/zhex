@@ -2913,6 +2913,7 @@ func watThunkableBuiltin(text string) bool {
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
 		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
 		"file.write-bytes",
+		"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
 		"buffer.add-line", "buffer.append", "buffer.append-bytes", "buffer.clear",
 		"buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 		"buffer.to-bytes", "buffer.to-text-lossy", "buffer.byte-length":
@@ -2925,6 +2926,8 @@ func watThunkableBuiltin(text string) bool {
 // the stack (used by thunk bodies; args were env-unboxed or param-loaded).
 func (e *watEmitter) builtinCore(x *expression) {
 	switch x.text {
+	case "json.field", "json.text", "json.int", "json.bool", "json.list", "json.object":
+		e.line("call " + watJsonFieldWords[x.text])
 	case "text.reverse":
 		e.line("call " + watTextReverse)
 	case "text.length":
@@ -3361,6 +3364,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "buffer.to-text-lossy":
 		e.expr(x.args[0])
 		e.line("call " + watBufferToTextLossy)
+	case "json.field", "json.text", "json.int", "json.bool", "json.list", "json.object":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.builtinCore(x)
 	case "json.parse":
 		e.expr(x.args[0])
 		e.line("call " + watJsonParse)
