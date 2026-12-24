@@ -115,6 +115,13 @@ type nativeEmitter struct {
 	boundaries   []*word
 	seenBoundary map[*word]bool
 
+	// codecs are the record functions typed JSON needs (#287), and
+	// jsonPartials the function types of its partials: their failures take
+	// the position of the invocation.
+	codecs       []jsonCodec
+	seenCodec    map[string]bool
+	jsonPartials map[valueType]bool
+
 	// usesTZData is set when the program calls timezone.load; only then
 	// does the generated main.go blank-import time/tzdata, so non-zone
 	// programs do not pay for the bundled zone database.
@@ -441,6 +448,9 @@ func (e *nativeEmitter) collect() {
 	for _, w := range e.words {
 		e.packageName(wordKey(w), wordGoName(w))
 	}
+	for _, codec := range e.codecs {
+		e.codecName(codec.schema.typ, codec.decode)
+	}
 }
 
 func (e *nativeEmitter) addWord(w *word) {
@@ -558,6 +568,7 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 		e.stdPartials[x.typ] = true
 	}
 	e.addType(x.typ)
+	e.useJSON(x)
 	if e.bindingRefs != nil && x.binding != nil && (x.kind == "name" || x.kind == "call") {
 		e.bindingRefs[x.binding] = true
 		e.bindingReads[x.binding] = true
@@ -674,6 +685,7 @@ func (e *nativeEmitter) emitBody() {
 		e.line("")
 		e.emitBoundary(w)
 	}
+	e.emitJSONCodecs()
 }
 
 // inlineStructName names one canonical inline named record type's Go struct.
@@ -945,6 +957,9 @@ func (e *nativeEmitter) invocation(pos position, result valueType, call string) 
 func (e *nativeEmitter) bindingCall(x *expression, callee string, args []string) string {
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	_, result, ok := functionTypeParts(x.binding.typ)
+	if ok && e.jsonPartials[x.binding.typ] && isResult(result) {
+		call = fmt.Sprintf("zhexrt.Invoked(%s, %s)", e.posVar(x.pos), call)
+	}
 	if !ok || !e.stdPartials[x.binding.typ] || inStdModule(x.pos) {
 		return call
 	}
@@ -2975,6 +2990,8 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 			// the plain form of a checked operation: the closure hardens
 			// the failure
 			body = builtinPre + fmt.Sprintf("__r := %s\nif __r.Err != nil {\n	panic(__r.Err)\n}\nreturn __r.Value", call)
+		} else if x.jsonSchema != nil {
+			body = builtinPre + "return zhexrt.JsonAtInvoke(" + call + ")"
 		} else {
 			body = builtinPre + "return " + call
 		}
@@ -3049,6 +3066,10 @@ func (e *nativeEmitter) builtin(x *expression) string {
 			call = e.invocation(x.pos, x.typ, call)
 			break
 		}
+	}
+	// list.try-map runs its transform at its own position.
+	if x.text == "list.try-map" && e.jsonPartials[x.args[1].typ] {
+		call = fmt.Sprintf("zhexrt.Invoked(%s, %s)", e.posVar(x.pos), call)
 	}
 	if isCheckedCollectionOperation(x.text) && !x.checkedCollection {
 		return e.hardUnwrap(call)
@@ -3947,6 +3968,10 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		if x.jsonSchema == nil {
 			return fmt.Sprintf("zhexrt.JsonEncode(%s, %s)", pos, args[0])
 		}
+		return fmt.Sprintf("zhexrt.JsonEncodeValue(%s, %s, %s)", pos, args[0], e.jsonCodecExpr(x.jsonSchema, false))
+	case "json.decode":
+		need(2)
+		return fmt.Sprintf("zhexrt.JsonDecodeValue(%s, %s, %s, %s)", pos, args[0], args[1], e.jsonCodecExpr(x.jsonSchema, true))
 	}
 	return ""
 }

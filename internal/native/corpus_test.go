@@ -55,6 +55,7 @@ var corpusTable = map[string]corpusRow{
 	"fizzbuzz.zhex":                    {in: true, stdin: "15\n"},
 	"gcd.zhex":                         {in: true, stdin: "48\n18\n"},
 	"hello.zhex":                       {in: true, stdin: "Ada\n"},
+	"json-config.zhex":                 {in: true},
 	"json-tree.zhex":                   {in: true},
 	"life.zhex":                        {in: true},
 	"line-filter.zhex":                 {in: true},
@@ -95,10 +96,9 @@ var corpusTable = map[string]corpusRow{
 	"word-defaults.zhex":               {in: true},
 
 	// out-of-subset: the first fence the emitter hits names a blocker
-	"choices.zhex":     {blockers: []string{"generic choice"}},
-	"file-work.zhex":   {blockers: []string{"file.free-space"}},
-	"json-config.zhex": {blockers: []string{"json.decode"}},
-	"xml-config.zhex":  {blockers: []string{"xml.decode"}},
+	"choices.zhex":    {blockers: []string{"generic choice"}},
+	"file-work.zhex":  {blockers: []string{"file.free-space"}},
+	"xml-config.zhex": {blockers: []string{"xml.decode"}},
 }
 
 // corpusResolve mirrors the CLI's module reader.
