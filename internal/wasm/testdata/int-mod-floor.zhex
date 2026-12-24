@@ -1,0 +1,27 @@
+# int.mod-floor within the 64-bit width: every sign combination, exact
+# multiples, zero, flow and partial forms, and the signed 64-bit edges.
+print(int.mod-floor(7, 3))
+print(int.mod-floor(-7, 3))
+print(int.mod-floor(7, -3))
+print(int.mod-floor(-7, -3))
+print(int.mod-floor(6, 3))
+print(int.mod-floor(-6, 3))
+print(int.mod-floor(6, -3))
+print(int.mod-floor(-6, -3))
+print(int.mod-floor(0, 5))
+print(int.mod-floor(0, -5))
+print(int.mod-floor(-9223372036854775808, 1))
+print(int.mod-floor(-9223372036854775808, -1))
+print(int.mod-floor(-9223372036854775808, 3))
+print(int.mod-floor(-9223372036854775808, -3))
+print(int.mod-floor(-9223372036854775808, 9223372036854775807))
+print(int.mod-floor(9223372036854775807, 1))
+print(int.mod-floor(9223372036854775807, -1))
+print(int.mod-floor(9223372036854775807, 3))
+print(int.mod-floor(9223372036854775807, -3))
+print(int.mod-floor(9223372036854775807, -9223372036854775808))
+flow -7
+    int.mod-floor 3
+    print
+let wrap = int.mod-floor(_, 3)
+print(wrap(-7))

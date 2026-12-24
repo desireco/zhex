@@ -60,6 +60,20 @@ func Rem(pos Pos, a, b Int) Int {
 	return r
 }
 
+// ModFloor is int.mod-floor: the floored modulo whose nonzero result has the
+// modulus's sign. A zero modulus fails division-zero with the word's own
+// message; |remainder| < |modulus| keeps the sign adjustment in range.
+func ModFloor(pos Pos, a, b Int) Int {
+	if b.IsZero() {
+		FailOp(pos, "division-zero", "int.mod-floor", "int.mod-floor modulus is zero")
+	}
+	_, r := DivMod(a, b)
+	if !r.IsZero() && r.Negative() != b.Negative() {
+		r, _ = AddOvf(r, b)
+	}
+	return r
+}
+
 // ShiftLeft is int.shift-left (#231): the mathematical a·2^n, failing the
 // existing integer-overflow code exactly like * does when that value leaves
 // the signed range. Zero shifted by any count stays zero and never fails;

@@ -138,6 +138,19 @@ const watPreludeArith = `
   (if (i64.lt_s (local.get $n) (i64.const 0)) (then (call $zhex_fail (i32.const 20))))
   (if (i64.ge_s (local.get $n) (i64.const 64)) (then (call $zhex_fail (i32.const 21))))
   (i64.shr_s (local.get $a) (local.get $n)))
+
+(func $zhex_mod_floor (param $a i64) (param $b i64) (result i64)
+  (local $r i64)
+  ;; int.mod-floor: the floored modulo with the modulus's sign, mirroring
+  ;; zhexrt.ModFloor exactly; a zero modulus fails code 29 with the word's
+  ;; own message, and the sign adjustment cannot overflow.
+  (if (i64.eqz (local.get $b)) (then (call $zhex_fail (i32.const 29))))
+  (local.set $r (i64.rem_s (local.get $a) (local.get $b)))
+  (if (i32.and (i64.ne (local.get $r) (i64.const 0))
+               (i32.ne (i64.lt_s (local.get $r) (i64.const 0))
+                       (i64.lt_s (local.get $b) (i64.const 0))))
+    (then (local.set $r (i64.add (local.get $r) (local.get $b)))))
+  (local.get $r))
 `
 
 // watPreludeText: strings are arrays of i32 code points (§2).

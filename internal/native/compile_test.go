@@ -323,6 +323,32 @@ func TestNativeIntShifts(t *testing.T) {
 	diffCase(t, "int-bits-overflow-past-width", "print(int.shift-left(-1, 200))\n", "")
 }
 
+// TestNativeIntModFloor pins int.mod-floor on the native target: the floored
+// modulo word at the full 128-bit width, matching the interpreter on every
+// sign combination, exact multiples, zero, flow and partial forms, the
+// signed 128-bit edges, and the zero-modulus diagnostic.
+func TestNativeIntModFloor(t *testing.T) {
+	diffCase(t, "int-mod-floor",
+		"print(int.mod-floor(7, 3))\nprint(int.mod-floor(-7, 3))\n"+
+			"print(int.mod-floor(7, -3))\nprint(int.mod-floor(-7, -3))\n"+
+			"print(int.mod-floor(6, 3))\nprint(int.mod-floor(-6, 3))\n"+
+			"print(int.mod-floor(6, -3))\nprint(int.mod-floor(-6, -3))\n"+
+			"print(int.mod-floor(0, 5))\nprint(int.mod-floor(0, -5))\n"+
+			"print(int.mod-floor(-170141183460469231731687303715884105728, 1))\n"+
+			"print(int.mod-floor(-170141183460469231731687303715884105728, -1))\n"+
+			"print(int.mod-floor(-170141183460469231731687303715884105728, 3))\n"+
+			"print(int.mod-floor(-170141183460469231731687303715884105728, -3))\n"+
+			"print(int.mod-floor(-170141183460469231731687303715884105728, 170141183460469231731687303715884105727))\n"+
+			"print(int.mod-floor(170141183460469231731687303715884105727, 1))\n"+
+			"print(int.mod-floor(170141183460469231731687303715884105727, -1))\n"+
+			"print(int.mod-floor(170141183460469231731687303715884105727, 3))\n"+
+			"print(int.mod-floor(170141183460469231731687303715884105727, -3))\n"+
+			"print(int.mod-floor(170141183460469231731687303715884105727, -170141183460469231731687303715884105728))\n"+
+			"flow -7\n    int.mod-floor 3\n    print\n"+
+			"let wrap = int.mod-floor(_, 3)\nprint(wrap(-7))\n", "")
+	diffCase(t, "int-mod-floor-zero-modulus", "print(int.mod-floor(7, 0))\n", "")
+}
+
 // TestNativeBranchStatementOrdinaryLines pins #226 on the native target: a
 // branch on an ordinary line drops what its arms produce, so the arms may
 // end with any type - in a loop body, at the top level, nested in an arm,

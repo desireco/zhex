@@ -1,0 +1,3 @@
+# A zero modulus is the runtime division-zero fault with int.mod-floor's
+# own message; the compiled runner prints it after the usual prefix.
+print(int.mod-floor(7, 0))

@@ -3178,6 +3178,10 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "int.to-string":
 		need(1)
 		return fmt.Sprintf("zhexrt.Str(%s)", args[0])
+	case "int.mod-floor":
+		need(2)
+		// The shared floored modulo body: division-zero on a zero modulus.
+		return fmt.Sprintf("zhexrt.ModFloor(%s, %s, %s)", pos, args[0], args[1])
 	case "int.and", "int.or", "int.xor":
 		need(2)
 		// Pure limbwise bit operations (#231): two's complement over the
