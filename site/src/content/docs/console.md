@@ -104,7 +104,15 @@ let path = console.arg(0) try
 print path
 ```
 
-Extra positional arguments are forwarded to the program. Command options such as `--trace` and `--report=json` belong to the interpreter and are not program arguments. Unknown options are rejected.
+Extra positional arguments are forwarded to the program. Command options such as `--trace` and `--report=json` belong to the interpreter and are not program arguments. Unknown options are rejected, with a hint that says to put them after `--`.
+
+Everything after a lone `--` reaches the program unchanged, and the `--` itself is not passed. Options before it still belong to the interpreter, so a misspelled `--trace` stays refused:
+
+```sh
+zhex run program.zhex -- --home x
+```
+
+That program sees two arguments, `--home` and `x`. A second `--` after the first is an ordinary program argument.
 
 Static checker errors occur before any input is read or output is written. Runtime failures can happen after earlier output, such as a prompt, has already appeared. The `zhex` executable exits `0` after a successful run, `1` for file or language errors (including an unhandled `cancelled` diagnostic), and `2` for invalid command usage.
 
