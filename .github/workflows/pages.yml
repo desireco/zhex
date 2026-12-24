@@ -46,7 +46,7 @@ jobs:
         run: go test -timeout 20m ./...
       - name: Check Go source
         run: go vet ./...
-      # The doctests and aoc recipes' commands: just test runs both locally,
+      # The doctests, aoc and apps recipes' commands: just test runs them all locally,
       # but CI only built the site, so a broken doc example or a failing
       # module test landed green.
       - name: Test examples and Advent of Code puzzles
@@ -54,6 +54,7 @@ jobs:
           go build -o bin/zhex ./cmd/zhex
           bin/zhex test examples
           bin/zhex test aoc
+          bin/zhex test apps
       - name: Build the browser engine for the playground
         run: |
           mkdir -p site/public

@@ -1,0 +1,61 @@
+# A todo.txt client: zhex run todo.zhex help
+
+use commands
+use std/process
+
+word main()
+    let run-on = _file(_args()) catch problem
+        console.fail(error.message(problem))
+    let today = _today() catch problem
+        console.fail("todo: " + error.message(problem))
+    let shown = commands.run(run-on.args, run-on.path, today) catch problem
+        console.fail("todo: " + error.message(problem))
+    print(shown)
+
+word _args() -> List<String>
+    let args: List<String> = []
+    for i in range(0, console.args-count())
+        list.append(args, console.arg(i) catch "")
+    args
+
+type _Target = record
+    path: String
+    args: List<String>
+
+word _file(args: List<String>) -> _Target
+    if list.length(args) > 0 and args[0] == "-f"
+        if list.length(args) < 2
+            return err(error.new("todo", "say which file: todo -f <file>"))
+        return _Target(args[1], args[2:])
+    match env.get("TODO_FILE")
+        case Option.Some(path)
+            if path != ""
+                return _Target(path, args)
+        case Option.None
+            pass
+    match env.get("HOME")
+        case Option.Some(home)
+            _Target(file.join(home, ".todo.txt"), args)
+        case Option.None
+            return err(error.new("todo", "set HOME or TODO_FILE, or give -f <file>"))
+
+# Today's date where this computer is. Zhex has no word for it yet (#465), and
+# none that turns an instant into a date: the time since 1970 gives it.
+word _today() -> String
+    let utc = timezone.load("UTC") try
+    let zone = timezone.load(_zone-name()) catch (utc)
+    let start = zoned.new(date.new(1970, 1, 1), time.new(0, 0, 0), utc)
+    let now = zoned.add-duration(start, duration.between(zoned.instant(start), instant.now()))
+    text.slice(zoned.to-string(zoned.in-zone(now, zone)), 0, 10)
+
+word _zone-name() -> String
+    match env.get("TZ")
+        case Option.Some(name)
+            if name != ""
+                return name
+        case Option.None
+            pass
+    let link = process.run(["readlink", "-f", "/etc/localtime"]) catch problem
+        return "UTC"
+    let parts = text.split(text.trim(link.stdout), "/zoneinfo/")
+    parts[-1]

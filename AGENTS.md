@@ -28,7 +28,7 @@ A test keeps this file under 20,000 bytes and every line at 600 characters or fe
 - `docs/` — contract, guides and plans. `site/` with `tools/site-data` — the website.
 - `editors/` — Vim, VS Code, Zed and tree-sitter support.
 - `laws/`, `tools/laws/` — the experimental Lean proof package and runner.
-- `skills/` — agent skills. `aoc/` — Advent of Code. `performance/` — [cross-language benchmarks](performance/README.md).
+- `skills/` — agent skills. `aoc/` — Advent of Code. `apps/` — programs for daily use, such as [todo](apps/todo/README.md). `performance/` — [cross-language benchmarks](performance/README.md).
 - `ROADMAP.md` and the [project board](https://github.com/users/desireco/projects/8) track the same work. Keep them in step.
 
 Proposed signatures in [standard-library-plan.md](docs/standard-library-plan.md) are not implemented.

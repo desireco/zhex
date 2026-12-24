@@ -1,0 +1,103 @@
+# Days written YYYY-MM-DD, and the short ways to say one.
+
+## Whether shown is a day of the calendar, written YYYY-MM-DD.
+## > valid("2026-02-30")
+## false
+word valid(shown: String) -> Bool
+    let day = date.parse(shown) catch
+        return false
+    date.to-string(day) == shown
+
+## A day as a number that orders like the calendar.
+## > number("2026-12-24")
+## 20261224
+word number(day: String) -> Int
+    text.to-int(text.replace(day, "-", "")) catch 0
+
+## The day count days after day.
+## > plus("2026-12-30", 3) try
+## 2027-01-02
+word plus(day: String, count: Int) -> String
+    date.to-string(date.add-days(date.parse(day) try, count))
+
+word _part(day: String, from: Int, to: Int) -> Int
+    text.to-int(text.slice(day, from, to)) catch 0
+
+word _names() -> List<String>
+    ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+# 0 for Monday to 6 for Sunday, after Sakamoto.
+word _weekday(day: String) -> Int
+    let month = _part(day, 5, 7)
+    var year = _part(day, 0, 4)
+    if month < 3
+        year = year - 1
+    let shift = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][month - 1]
+    (year + year / 4 - year / 100 + year / 400 + shift + _part(day, 8, 10) + 6) % 7
+
+## The short name of a day of the week.
+## > weekday("2026-12-24")
+## thu
+word weekday(day: String) -> String
+    _names()[_weekday(day)]
+
+word _bad(shown: String) -> Error
+    error.new("day", shown + " is not a day; say 2026-12-24, today, tomorrow, fri, 3d, 2w, 1m or 1y")
+
+## The day that when means, seen from today. A day of the week is the next one.
+## > resolve("fri", "2026-12-24") try
+## 2026-12-25
+## > resolve("thu", "2026-12-24") try
+## 2026-12-31
+## > resolve("2w", "2026-12-24") try
+## 2027-01-07
+word resolve(when: String, today: String) -> String
+    let low = text.lower(when)
+    if valid(low)
+        return low
+    if low == "today"
+        return today
+    if low == "tomorrow"
+        return plus(today, 1) try
+    for i in range(0, 7)
+        if _is-weekday(low, i)
+            return plus(today, (i - _weekday(today) + 6) % 7 + 1) try
+    step(today, low) catch problem
+        return err(_bad(when))
+
+word _is-weekday(low: String, at: Int) -> Bool
+    let full = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"][at]
+    low == full or low == _names()[at]
+
+## Move day on by an amount: a number and d, w, m or y. A month that is too
+## short gives its last day.
+## > step("2026-01-31", "1m") try
+## 2026-02-28
+## > step("2028-02-29", "1y") try
+## 2029-02-28
+word step(day: String, amount: String) -> String
+    let size = text.length(amount)
+    let count = text.to-int(text.slice(amount, 0, size - 1)) catch 0
+    if size < 2 or count < 1 or count > 1000
+        return err(_bad(amount))
+    let unit = text.slice(amount, size - 1)
+    if unit == "d"
+        return plus(day, count) try
+    if unit == "w"
+        return plus(day, count * 7) try
+    if unit == "m"
+        return _months-on(day, count) try
+    if unit == "y"
+        return _months-on(day, count * 12) try
+    return err(_bad(amount))
+
+word _months-on(day: String, count: Int) -> String
+    let months = _part(day, 0, 4) * 12 + _part(day, 5, 7) - 1 + count
+    let month = text.pad-left(int.to-string(months / 12), 4, "0") + "-" + text.pad-left(int.to-string(months % 12 + 1), 2, "0")
+    for last in [31, 30, 29, 28]
+        if last <= _part(day, 8, 10) and valid(month + "-" + last)
+            return month + "-" + last
+    let same = month + text.slice(day, 7)
+    if valid(same)
+        return same
+    return err(_bad(same))
