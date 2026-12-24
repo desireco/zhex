@@ -179,11 +179,7 @@ word _notification-json(note: Notification) -> Json
     Json.Object(fields)
 
 word _result-json(id: Id, result: Json) -> Json
-    var fields: Map<String, Json> = {}
-    fields = map.put(fields, "jsonrpc", Json.Text("2.0"))
-    fields = map.put(fields, "result", result)
-    fields = map.put(fields, "id", _id-json(id))
-    Json.Object(fields)
+    Json.Object({"jsonrpc": Json.Text("2.0"), "result": result, "id": _id-json(id)})
 
 word _error-json(problem: RpcError) -> Json
     var fields: Map<String, Json> = {}
@@ -193,11 +189,7 @@ word _error-json(problem: RpcError) -> Json
     Json.Object(fields)
 
 word _error-response-json(id: Option<Id>, err: RpcError) -> Json
-    var fields: Map<String, Json> = {}
-    fields = map.put(fields, "jsonrpc", Json.Text("2.0"))
-    fields = map.put(fields, "error", _error-json(err))
-    fields = map.put(fields, "id", _id-json-or-null(id))
-    Json.Object(fields)
+    Json.Object({"jsonrpc": Json.Text("2.0"), "error": _error-json(err), "id": _id-json-or-null(id)})
 
 word _request-id(value: Json) -> Result<Id, Error>
     match value
