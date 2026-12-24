@@ -2,7 +2,9 @@ package lang
 
 import (
 	"fmt"
+	"go/ast"
 	"go/format"
+	goparser "go/parser"
 	"sort"
 	"strconv"
 	"strings"
@@ -1244,7 +1246,7 @@ func (e *nativeEmitter) emitExprStatement(x *expression, target string) {
 	}
 	if target != "" && x.typ != unitType {
 		e.linef("%s = %s", target, v)
-	} else if isCallShaped(x) && !hoisted {
+	} else if isCallShaped(x) && !hoisted && isGoCall(v) {
 		e.linef("%s", v)
 	} else {
 		e.linef("_ = %s", v)
@@ -2167,6 +2169,15 @@ func (e *nativeEmitter) flushPre() {
 // stand alone as a Go statement when its value is discarded.
 func isCallShaped(x *expression) bool {
 	return x != nil && x.kind == "call"
+}
+
+// isGoCall reports whether the emitted Go text is a function call, the only
+// expression Go accepts as a statement. A record or choice constructor is a
+// Zhex call too, but it emits a composite literal (#430).
+func isGoCall(text string) bool {
+	x, err := goparser.ParseExpr(text)
+	_, call := x.(*ast.CallExpr)
+	return err == nil && call
 }
 
 // ---------------------------------------------------------------- expressions
