@@ -3472,8 +3472,11 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		need(2)
 		return fmt.Sprintf("zhexrt.TextCodeAt(%s, %s)", args[0], args[1])
 	case "text.slice":
-		need(3)
-		return fmt.Sprintf("zhexrt.TextSlice(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+		if len(args) == 3 {
+			return fmt.Sprintf("zhexrt.TextSlice(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+		}
+		need(2)
+		return fmt.Sprintf("zhexrt.TextSliceFrom(%s, %s, %s)", pos, args[0], args[1])
 	case "text.replace":
 		need(3)
 		return fmt.Sprintf("zhexrt.TextReplace(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
@@ -3515,7 +3518,7 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		return fmt.Sprintf("zhexrt.TextWrap(%s, %s, %s)", pos, args[0], args[1])
 	case "text.insert":
 		need(3)
-		return fmt.Sprintf("zhexrt.TextInsert(%s, %s, %s)", args[0], args[1], args[2])
+		return fmt.Sprintf("zhexrt.TextInsert(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
 	case "text.remove":
 		need(3)
 		return fmt.Sprintf("zhexrt.TextRemove(%s, %s, %s)", args[0], args[1], args[2])

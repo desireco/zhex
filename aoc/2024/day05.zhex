@@ -19,7 +19,7 @@ word parse(text: String) -> Manual
         if text.contains(line, "|")
             let bar = text.index-of(line, "|")
             let before = text.to-int(text.slice(line, 0, bar)) try
-            let after = text.to-int(text.slice(line, bar + 1, text.length(line))) try
+            let after = text.to-int(text.slice(line, bar + 1)) try
             list.append(rules, Rule(before, after))
         else
             if text.length(line) > 0

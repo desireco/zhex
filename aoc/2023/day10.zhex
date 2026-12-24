@@ -170,7 +170,7 @@ word _row-text(grid: List<String>, y: Int) -> String
     let start = _start(grid)
     if y == start.y
         let row = grid[y]
-        text.slice(row, 0, start.x) + _s-shape(grid) + text.slice(row, start.x + 1, text.length(row))
+        text.slice(row, 0, start.x) + _s-shape(grid) + text.slice(row, start.x + 1)
     else
         grid[y]
 

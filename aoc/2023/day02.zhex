@@ -18,7 +18,7 @@ word _parse-game(line: String) -> Game
     var red = 0
     var green = 0
     var blue = 0
-    for reveal in text.split(text.slice(line, colon + 1, text.length(line)), ";")
+    for reveal in text.split(text.slice(line, colon + 1), ";")
         let clean = text.trim(reveal)
         if text.length(clean) > 0
             for count-color in text.split(clean, ",")

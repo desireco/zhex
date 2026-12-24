@@ -18,7 +18,7 @@ word parse(text: String) -> List<Int>
     let rotations: List<Int> = []
     for line in text.split(text, "\n")
         if text.length(line) > 0
-            let clicks = text.to-int(text.slice(line, 1, text.length(line))) try
+            let clicks = text.to-int(text.slice(line, 1)) try
             if text.slice(line, 0, 1) == "L"
                 list.append(rotations, 0 - clicks)
             else

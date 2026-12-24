@@ -1371,8 +1371,8 @@ func (s *returnInference) partialArity(x *expression, args []*typeConstraint, en
 	if minimum < 0 || (minimum <= len(args) && len(args) <= maximum) {
 		return true
 	}
-	if x.text == "list.slice" {
-		s.err = withSpan(errorAt(x.pos, CodeArgumentCount, "list.slice requires 2 or 3 arguments, found %d", len(args)), x)
+	if x.text == "list.slice" || x.text == "text.slice" {
+		s.err = withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 or 3 arguments, found %d", x.text, len(args)), x)
 	} else {
 		s.err = argumentCountError(x, minimum, maximum, len(args), hasFlowLeadingHole(x, offset))
 	}
@@ -1393,7 +1393,7 @@ var inferenceArities = map[string][2]int{
 	"list.map-indexed": {2, 2}, "list.zip-with": {3, 3}, "list.sort-with": {2, 2},
 	"list.try-map": {2, 2},
 	"array.select": {2, 2}, "list.contains": {2, 2}, "list.insert": {3, 3},
-	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3},
+	"list.first": {1, 1}, "list.last": {1, 1}, "list.slice": {2, 3}, "text.slice": {2, 3},
 	"list.sort": {1, 1}, "list.sort-by": {2, 2}, "file.exists": {1, 1},
 	"bytes.at": {2, 2}, "bytes.concat": {1, 1},
 	"array.new": {2, 2}, "array.resize": {3, 3},
@@ -1428,7 +1428,6 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("text.contains", boolType, stringType, stringType)
 	add("text.index-of", intType, stringType, stringType)
 	add("text.code-at", intType, stringType, intType)
-	add("text.slice", stringType, stringType, intType, intType)
 	add("text.replace", stringType, stringType, stringType, stringType)
 	add("text.split", "List<String>", stringType, stringType)
 	add("text.join", stringType, "List<String>", stringType)
@@ -1967,6 +1966,15 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Result", element, namedType("Error"))
 		}
 		return element
+	case "text.slice":
+		for i, arg := range args {
+			want := "Int"
+			if i == 0 {
+				want = "String"
+			}
+			s.equal(arg, namedType(want), x.pos)
+		}
+		return namedType("String")
 	case "list.slice":
 		element := freshType()
 		if len(args) > 0 {

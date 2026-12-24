@@ -1,6 +1,8 @@
 package lang
 
 import (
+	"bytes"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -286,7 +288,6 @@ func TestTextEditingWords(t *testing.T) {
 		{"wrap flows", "flow \"aa bb cc\"\n    text.wrap(5)\n    list.length\n    print\n", "2\n"},
 		{"insert places text at the index", "print(text.insert(\"ac\", 1, \"b\"))\nprint(text.insert(\"ac\", 0, \"b\"))\n", "abc\nbac\n"},
 		{"insert at the length appends", "print(text.insert(\"ac\", 2, \"-\"))\n", "ac-\n"},
-		{"insert clamps out-of-range indexes like slice", "print(text.insert(\"ac\", -5, \"x\"))\nprint(text.insert(\"ac\", 99, \"!\"))\n", "xac\nac!\n"},
 		{"insert is code-point indexed", "print(text.insert(\"hélo\", 1, \"e\"))\n", "heélo\n"},
 		{"insert into empty text at zero", "print(text.insert(\"\", 0, \"hi\"))\n", "hi\n"},
 		{"insert of empty text changes nothing", "print(text.insert(\"ab\", 1, \"\"))\n", "ab\n"},
@@ -520,4 +521,39 @@ func runText(t *testing.T, source string) string {
 		t.Fatal(err)
 	}
 	return out.String()
+}
+
+// text.insert fails outside 0..length, the list.insert law (#325):
+// negatives do not count from the end.
+func TestTextInsertOutOfRange(t *testing.T) {
+	for _, index := range []string{"-1", "-5", "3", "99", "170141183460469231731687303715884105727"} {
+		var out bytes.Buffer
+		err := Run("test.zhex", "print(text.insert(\"hé\", "+index+", \"x\"))\n", strings.NewReader(""), &out)
+		d, ok := err.(*diagnostic)
+		if !ok {
+			t.Fatalf("index %s: %v, %q", index, err, out.String())
+		}
+		if d.code != CodeTextRange || d.message != "text insert index is out of range" || d.operation != "text.insert" || d.details["index"] != index || d.details["length"] != "2" {
+			t.Errorf("index %s: %s %q %s %v", index, d.code, d.message, d.operation, d.details)
+		}
+	}
+}
+
+// text.slice takes an omitted end meaning the end of the text (#325);
+// clamping is unchanged.
+func TestTextSliceOmittedEnd(t *testing.T) {
+	source, err := os.ReadFile("../wasm/testdata/text-slice.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Run("test.zhex", string(source), strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := "llo\nhéllo\n\n\néllo\nlo\nllo\nllo\nél\n"; out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+	if _, err := Compile("test.zhex", "print(text.slice(\"a\"))\n"); err == nil || !strings.Contains(err.Error(), "text.slice requires 2 or 3 arguments, found 1") {
+		t.Fatalf("arity diagnostic: %v", err)
+	}
 }

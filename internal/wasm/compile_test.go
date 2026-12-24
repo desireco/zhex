@@ -1077,6 +1077,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "buffer-bytes"},
 		{name: "buffer-lines"},
 		{name: "buffer-grow"},
+		{name: "text-slice"},
 		{name: "buffer-plain"},
 		{name: "duration"},
 		{name: "json"},

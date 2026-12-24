@@ -139,6 +139,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"process-open-url", "proc.open-url(\"file:///etc/passwd\") try\n", "", nil, nil},
 		{"process-spawn", "let none: List<String> = []\nproc.spawn(none, \".\", true, {\"A\": \"1\"}, \"inherit\") try\n", "", nil, nil},
 		{"process-io", "let child = proc.spawn([\"true\"], \".\", true, {\"A\": \"1\"}, \"discard\") try\nproc.wait(child, -1) try\n", "", nil, nil},
+		{"text-range", "print(text.insert(\"ab\", 3, \"x\"))\n", "", nil, nil},
 		{"list-range", "let items = [1]\nitems[3] try\n", "", nil, nil},
 		{"source-utf8", "\xff print(1)\n", "", nil, nil},
 		{"tab-character", "\tprint(1)\n", "", nil, nil},

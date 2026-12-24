@@ -330,7 +330,7 @@ word _check-provider(provider: Provider) -> Result<Unit, Error>
             return err(_bad-provider("oauth-callback", "extra-authorize-params cannot set " + name))
     let start = text.index-of(provider.authorize-url, "?")
     if start >= 0
-        let query = text.slice(provider.authorize-url, start + 1, text.length(provider.authorize-url))
+        let query = text.slice(provider.authorize-url, start + 1)
         for part in text.split(query, "&")
             let name = encoding.form-decode(_before(part, "=")) catch _
                 return err(error.new("oauth-callback", "oauth: authorize-url query is not percent-encoded"))
@@ -360,7 +360,7 @@ word _safe-url(url: String) -> Bool
         false
     else
         let scheme = text.lower(text.slice(url, 0, marker))
-        let authority = _before(_before(text.slice(url, marker + 3, text.length(url)), "/"), "?")
+        let authority = _before(_before(text.slice(url, marker + 3), "/"), "?")
         if authority == "" or text.contains(authority, "@") or text.starts-with(authority, ":")
             false
         else
@@ -375,7 +375,7 @@ word _loopback(authority: String) -> Bool
         if authority == host
             return true
         if text.starts-with(authority, host + ":")
-            return _digits(text.slice(authority, text.length(host) + 1, text.length(authority)), 5)
+            return _digits(text.slice(authority, text.length(host) + 1), 5)
     false
 
 # Whether value is 1 to width ASCII digits.
@@ -402,9 +402,9 @@ word _lowercase-host(url: String) -> String
     if text.lower(text.slice(url, 0, start)) != "http://"
         url
     else
-        let rest = text.slice(url, start, text.length(url))
+        let rest = text.slice(url, start)
         let authority = _before(_before(rest, "/"), "?")
-        "http://" + text.lower(authority) + text.slice(rest, text.length(authority), text.length(rest))
+        "http://" + text.lower(authority) + text.slice(rest, text.length(authority))
 
 # Whether the request names the loopback host and port of the redirect URI,
 # as a browser following it does (port 80 goes unwritten).
@@ -444,10 +444,10 @@ word _target(exchange: http.ServerExchange) -> String
     let url = exchange.request.url
     match http.header-get(exchange.request.headers, "host")
         case Option.Some(host)
-            text.slice(url, 7 + text.length(host), text.length(url))
+            text.slice(url, 7 + text.length(host))
         case Option.None
-            let rest = text.slice(url, 7, text.length(url))
-            text.slice(rest, text.length(_before(rest, "/")), text.length(rest))
+            let rest = text.slice(url, 7)
+            text.slice(rest, text.length(_before(rest, "/")))
 
 word _path(exchange: http.ServerExchange) -> String
     _before(_target(exchange), "?")
@@ -461,7 +461,7 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
     let start = text.index-of(target, "?")
     var query = ""
     if start >= 0
-        query = text.slice(target, start + 1, text.length(target))
+        query = text.slice(target, start + 1)
     var params: Map<String, String> = {}
     var seen: Map<String, String> = {}
     var repeated: Map<String, String> = {}
@@ -470,7 +470,7 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
         if part == ""
             continue
         let raw-name = _before(part, "=")
-        let raw-value = text.slice(part, text.length(raw-name) + 1, text.length(part))
+        let raw-value = text.slice(part, text.length(raw-name) + 1)
         var readable = true
         let name = encoding.form-decode(raw-name) catch _
             readable = false

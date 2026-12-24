@@ -288,7 +288,7 @@ word parse(text: String) -> Doc
                 else
                     list.append(body, lines[j])
                 j = j + 1
-            let info = text.trim(text.slice(line, text.length(fence), text.length(line)))
+            let info = text.trim(text.slice(line, text.length(fence)))
             list.append(blocks, Block.Code(fence, info, body))
             next = j
         elif text.trim(line) == ""
@@ -310,7 +310,7 @@ word parse(text: String) -> Doc
             let level = _heading-level(line)
             if level > 0
                 pending = _absorb(blocks, pending)
-                let body = text.trim(text.slice(line, level, text.length(line)))
+                let body = text.trim(text.slice(line, level))
                 list.append(blocks, Block.Heading(level, body))
             else
                 let rest = _strip-indent(line)
@@ -319,7 +319,7 @@ word parse(text: String) -> Doc
                 let ordered = _ordered-marker(rest)
                 if text.starts-with(rest, ">")
                     pending = _absorb(blocks, pending)
-                    list.append(blocks, Block.Quote(text.trim(text.slice(rest, 1, text.length(rest))), ind))
+                    list.append(blocks, Block.Quote(text.trim(text.slice(rest, 1)), ind))
                 elif bullet != ""
                     pending = _absorb(blocks, pending)
                     list.append(blocks, Block.BulletItem(bullet, _item-text(rest, bullet), ind))
@@ -775,7 +775,7 @@ word _strip-indent(line: String) -> String
     let chars = text.split(line, "")
     while i < list.length(chars) and chars[i] == " "
         i = i + 1
-    text.slice(line, i, text.length(line))
+    text.slice(line, i)
 
 word _indent-of(line: String) -> Int
     var i = 0
@@ -785,7 +785,7 @@ word _indent-of(line: String) -> Int
     i / 2
 
 word _item-text(rest: String, marker: String) -> String
-    text.trim(text.slice(rest, text.length(marker), text.length(rest)))
+    text.trim(text.slice(rest, text.length(marker)))
 
 word _bullet-marker(rest: String) -> String
     let chars = text.split(rest, "")
@@ -885,7 +885,7 @@ word _is-dash-cell(cell: String) -> Bool
 word _table-cells(line: String) -> List<String>
     var body = line
     if text.starts-with(body, "|")
-        body = text.slice(body, 1, text.length(body))
+        body = text.slice(body, 1)
     if text.ends-with(body, "|") and text.slice(body, text.length(body) - 2, text.length(body) - 1) != "\\"
         body = text.slice(body, 0, text.length(body) - 1)
     var cells: List<String> = list.new()

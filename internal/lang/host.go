@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -671,7 +672,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "text.code-at":
 		return value{number: zhexrt.TextCodeAt(args[0].text, args[1].number)}, nil
 	case "text.slice":
-		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, args[2].number)}, nil
+		// An omitted end means the end of the text; the slice clamps.
+		end := zhexrt.I64(math.MaxInt64)
+		if len(args) == 3 {
+			end = args[2].number
+		}
+		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, end)}, nil
 	case "text.replace":
 		replaced, err := rtFail(func() string { return zhexrt.TextReplace(rtPos(x.pos), args[0].text, args[1].text, args[2].text) })
 		if err != nil {
@@ -752,7 +758,11 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		return value{list: &listValue{items: items}}, nil
 	case "text.insert":
-		return value{text: zhexrt.TextInsert(args[0].text, args[1].number, args[2].text)}, nil
+		inserted, err := rtFail(func() string { return zhexrt.TextInsert(rtPos(x.pos), args[0].text, args[1].number, args[2].text) })
+		if err != nil {
+			return value{}, err
+		}
+		return value{text: inserted}, nil
 	case "text.remove":
 		return value{text: zhexrt.TextRemove(args[0].text, args[1].number, args[2].number)}, nil
 	case "text.sentences":

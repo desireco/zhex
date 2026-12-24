@@ -8,6 +8,9 @@ and `hint:` line are additive detail. Machine readers use
 ## list-range
 The list index is outside `-length .. length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element. Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
 
+## text-range
+`text.insert` received an insert index outside `0 .. length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`. Check `text.length` first. `text.slice` and `text.remove` clamp their bounds and never raise it.
+
 ## collection-limit
 A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements. Reduce its size.
 

@@ -37,12 +37,12 @@ word _parse-button(token: String) -> Button
     elif body == "bksp"
         Button.Bksp
     elif text.starts-with(body, "*")
-        Button.Mul(_number(text.slice(body, 1, text.length(body)), token))
+        Button.Mul(_number(text.slice(body, 1), token))
     elif text.starts-with(body, "/")
-        Button.Div(_number(text.slice(body, 1, text.length(body)), token))
+        Button.Div(_number(text.slice(body, 1), token))
     elif text.index-of(body, "->") >= 0
         let arrow = text.index-of(body, "->")
-        Button.Replace(_number(text.slice(body, 0, arrow), token), _number(text.slice(body, arrow + 2, text.length(body)), token))
+        Button.Replace(_number(text.slice(body, 0, arrow), token), _number(text.slice(body, arrow + 2), token))
     else
         Button.Digit(_number(body, token))
 

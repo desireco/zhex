@@ -118,6 +118,11 @@ func TextSlice(pos Pos, s string, start, end Int) string {
 	return string(runes[start.AsInt64():end.AsInt64()])
 }
 
+// TextSliceFrom is text.slice with the end omitted: the end of the text.
+func TextSliceFrom(pos Pos, s string, start Int) string {
+	return TextSlice(pos, s, start, I64(int64(len(s))))
+}
+
 func TextReplace(pos Pos, s, old, new string) string {
 	if old == "" {
 		Fail(pos, "replace-empty", "text.replace old text is empty")
@@ -256,15 +261,13 @@ func TextWrap(pos Pos, s string, width Int) *List[string] {
 }
 
 // TextInsert places inserted at the code-point index, 0 through the length
-// inclusive (the length appends); an index outside clamps into range, the
-// TextSlice law.
-func TextInsert(s string, index Int, inserted string) string {
+// inclusive (the length appends); an index outside that range fails
+// text-range, the list.insert law: negatives do not count from the end.
+func TextInsert(pos Pos, s string, index Int, inserted string) string {
 	runes := []rune(s)
-	if index.Negative() {
-		index = I64(0)
-	}
-	if length := I64(int64(len(runes))); Cmp(index, length) > 0 {
-		index = length
+	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() > int64(len(runes)) {
+		panic(&Error{Pos: pos, Code: "text-range", Operation: "text.insert", Message: "text insert index is out of range",
+			Details: map[string]string{"index": Str(index), "length": strconv.Itoa(len(runes))}})
 	}
 	at := index.AsInt64()
 	return string(runes[:at]) + inserted + string(runes[at:])

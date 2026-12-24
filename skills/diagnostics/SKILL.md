@@ -954,6 +954,14 @@ Fix: The width is the target length, so a negative value has no meaning; this is
 
 Learn: https://desireco.github.io/zhex/errors.html#text-pad-width
 
+## text-range
+
+`text.insert` received an insert index outside `0 ..
+
+Fix: length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`. Check `text.length` first. `text.slice` and `text.remove` clamp their bounds and never raise it.
+
+Learn: https://desireco.github.io/zhex/errors.html#text-range
+
 ## text-repeat-count
 
 `text.repeat` received a negative count.

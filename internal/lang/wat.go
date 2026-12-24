@@ -2975,6 +2975,9 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("array.len")
 		e.line("i64.extend_i32_u")
 	case "text.slice":
+		if len(x.args) == 2 {
+			e.line("i64.const 9223372036854775807") // omitted end: the end of the text
+		}
 		e.line("call " + watTextSlice)
 	case "text.index-of":
 		e.line("call " + watTextIndexOf)
@@ -3544,7 +3547,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "text.slice":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
-		e.expr(x.args[2])
+		if len(x.args) == 3 {
+			e.expr(x.args[2])
+		} else {
+			e.line("i64.const 9223372036854775807")
+		}
 		e.line("call " + watTextSlice)
 	case "text.index-of":
 		e.expr(x.args[0])

@@ -3165,7 +3165,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params = []valueType{stringType, intType}
 			result = intType
 		case "text.slice":
-			params = []valueType{stringType, intType, intType}
+			if len(args) != 2 && len(args) != 3 {
+				return "", errorAt(x.pos, CodeArgumentCount, "text.slice requires 2 or 3 arguments, found %d", len(args))
+			}
+			params = []valueType{stringType, intType, intType}[:len(args)]
 			result = stringType
 		case "text.replace":
 			params = []valueType{stringType, stringType, stringType}

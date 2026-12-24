@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Vocabulary (breaking): `text.insert` fails outside `0..length` and `text.slice` may omit its end (#325) — old `text.insert("ac", 99, "!")` gave `ac!`, new it fails `text-range` as `list.insert` does; `text.slice(s, i, text.length(s))` may now be written `text.slice(s, i)`, and slice clamping is unchanged
 - Vocabulary (breaking): `buffer.line` and `buffer.set-line` read and write plainly (#323) — old `buffer.set-line(b, 0, "x") try` was required and `buffer.line(b, 0)` was a `Result`; new `buffer.line(b, 0)` is the `String` and `buffer.set-line(b, 0, "x")` the buffer, stopping with `buffer-range` or `buffer-utf8`, while a direct `try` or `catch` keeps the checked form; a partial is now the plain form
 - Vocabulary (breaking): `map.merge(target, source)` replaces `map.into(source, target)` (#322) — old `flow extra` then `map.into(scores)`, new `flow scores` then `map.merge(extra)`: the target now comes first; order and duplicate keys are unchanged
 - Vocabulary (breaking): `error.cause` returns `Option<Error>` (#321) — old `if error.has-cause(problem)` then `error.cause(problem) try`, new `match error.cause(problem)` with `Option.Some(cause)` and `Option.None`; `error.has-cause` and the `error-no-cause` code are gone

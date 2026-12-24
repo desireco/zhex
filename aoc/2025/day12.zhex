@@ -96,7 +96,7 @@ word _region(line: String) -> Region
     let width = text.to-int(size[0]) try
     let height = text.to-int(size[1]) try
     let counts: List<Int> = []
-    for count in text.split(text.slice(line, colon + 2, text.length(line)), " ")
+    for count in text.split(text.slice(line, colon + 2), " ")
         list.append(counts, text.to-int(count) try)
     Region(width, height, counts)
 

@@ -40,7 +40,7 @@ word _line-value(line: String, spelled: Bool) -> Int
     for index in range(0, text.length(line))
         var value = _digit(text.slice(line, index, index + 1))
         if spelled and value < 0
-            value = _word-digit(text.slice(line, index, text.length(line)))
+            value = _word-digit(text.slice(line, index))
         if value >= 0
             if first < 0
                 first = value
