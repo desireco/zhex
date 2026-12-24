@@ -132,11 +132,11 @@ func writeTextFile(pos position, contents, path string, appendMode bool) value {
 }
 
 // writeBytesFile writes an immutable Bytes value in one internal
-// open-write-close that always truncates (#211's lean surface: no append).
+// open-write-close, create-or-truncate or append as writeTextFile does (#400).
 // Bytes already guarantees the 0..255 domain, so there is no per-call range
 // check.
-func writeBytesFile(pos position, data []byte, path string) value {
-	return writeFileData(pos, path, data, false)
+func writeBytesFile(pos position, data []byte, path string, appendMode bool) value {
+	return writeFileData(pos, path, data, appendMode)
 }
 
 // writeFileData is the shared open-write-close of the two write words,

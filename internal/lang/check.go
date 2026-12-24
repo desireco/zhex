@@ -108,6 +108,7 @@ var hostWords = []string{
 // shortcut: constant defaults only, upgrade when a built-in needs computed defaults
 var builtinTrailingDefaults = map[string]builtinDefault{
 	"file.write":               {arity: 3, values: []value{{boolean: false}}, kind: boolType},
+	"file.write-bytes":         {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.make-folder":         {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.delete-folder":       {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.move":                {arity: 3, values: []value{{boolean: false}}, kind: boolType},
@@ -3281,7 +3282,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params = []valueType{stringType, stringType, boolType}
 			result = unitFileResultType
 		case "file.write-bytes":
-			params = []valueType{bytesType, stringType}
+			params = []valueType{bytesType, stringType, boolType}
 			result = unitFileResultType
 		case "file.list":
 			params = []valueType{stringType}

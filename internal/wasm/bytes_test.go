@@ -63,6 +63,35 @@ print(file.read("text.bin") try)
 	}
 }
 
+// TestWasmBytesFileAppendOnDisk checks the WASI module's real files byte
+// for byte; the browser skin's virtual files are only visible to the program.
+func TestWasmBytesFileAppendOnDisk(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	root := t.TempDir()
+	stdin := filepath.Join(t.TempDir(), "stdin")
+	if err := os.WriteFile(stdin, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runWasmtime(t, compileFixture(t, "write-bytes-append", lang.WatSkinWASI), root, stdin, nil)
+	if code != 0 || stderr != "" {
+		t.Fatalf("wasi run failed: code=%d stderr=%q out=%q", code, stderr, out)
+	}
+	for name, want := range map[string]string{
+		"raw.bin":      "\x00\xff\x80\x00\xff\x80",
+		"deferred.bin": "\x00\xff\x80\x00\xff\x80",
+		"replaced.bin": "\x00\xff\x80",
+		"partial.bin":  "two!",
+	} {
+		got, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestWasmBytesDiagnostics(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	cases := []struct{ name, source, stderr string }{

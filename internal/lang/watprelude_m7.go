@@ -539,11 +539,11 @@ const watM7File = `
       (br $copy)))
   (local.get $n))
 
-(func $zhex_file_write_bytes (param $data (ref $zhex_bytes)) (param $path (ref $zhex_string)) (result (ref $zhex_result))
+(func $zhex_file_write_bytes (param $data (ref $zhex_bytes)) (param $path (ref $zhex_string)) (param $append i32) (result (ref $zhex_result))
   (local $lenp i32) (local $lend i32) (local $e i32)
   (local.set $lenp (call $zhex_stage_utf8_at (local.get $path) (i32.const 0)))
   (local.set $lend (call $zhex_stage_bytes_at (local.get $data) (i32.const 65536)))
-  (local.set $e (call $zhex_host_fs_write_file (i32.const 0) (local.get $lenp) (i32.const 65536) (local.get $lend) (i32.const 0)))
+  (local.set $e (call $zhex_host_fs_write_file (i32.const 0) (local.get $lenp) (i32.const 65536) (local.get $lend) (local.get $append)))
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)

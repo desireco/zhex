@@ -1,6 +1,7 @@
 package native
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -143,6 +144,22 @@ func TestNativeBytesRuntimeDiagnostics(t *testing.T) {
 		"let b = bytes.from-list([0, 255, 65, 128]) try\n"+
 			"file.write-bytes(b, \""+path+"\") try\n"+
 			"print(\"size: \" + file.size(\""+path+"\") try)\n", "")
+}
+
+// TestNativeBytesFileAppend runs the wasm differential's append fixture
+// natively. diffCase runs both builds in one folder, so the program removes
+// what it appends to.
+func TestNativeBytesFileAppend(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", "write-bytes-append.zhex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	cleanup := ""
+	for _, name := range []string{"log.bin", "empty.bin", "partial.bin", "deferred.bin", "replaced.bin", "raw.bin"} {
+		cleanup += "file.delete(\"" + name + "\") try\n"
+	}
+	diffCase(t, "bytes-append", string(source)+cleanup, "")
 }
 
 func TestNativeBytesInlineRecords(t *testing.T) {
