@@ -5,7 +5,7 @@ section: Tools
 order: 135
 ---
 
-**Status: experimental.** Laws checks proofs about pure Zhex programs over `Int`, `Bool`, `String`, `List`, `Array`, nested records, `Option`, user `choice` types, `Result`/`try`/`catch`, bounded recursion, local `var` bindings, and `for ... in range` loops. It takes a Zhex implementation and predicates that describe the law, then asks Lean to check a proof of the generated theorem.
+**Status: experimental.** Laws checks proofs about pure Zhex programs over `Int`, `Bool`, `String`, `List`, `Array`, nested records, `Option`, user `choice` types, `Result`/`try`/`catch`, bounded recursion, local `var` bindings, and `for ... in range` loops. It takes a Zhex implementation and predicates that describe the law, then asks Lean to check a proof of the generated theorem. The [Laws implementation plan](https://github.com/desireco/zhex/blob/main/docs/laws-plan.md) lists the next exporter work and candidate laws; proposed extensions there are not implemented.
 
 ## Install Lean for proof checking
 
