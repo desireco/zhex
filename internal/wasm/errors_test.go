@@ -2,6 +2,8 @@ package wasm
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -92,6 +94,10 @@ func assertSameModuleErrors(t *testing.T, source, stdin string, resolve func(str
 	}
 	// The one place the targets differ by design: compiled Int is 64 bits.
 	want := strings.ReplaceAll(interpreted.String(), "signed 128-bit", "signed 64-bit")
+	compare := func(out string) string { return out }
+	if olderJSONDecoder() {
+		compare = withoutJSONSyntax
+	}
 
 	for skin, module := range modules {
 		var stdout, stderr string
@@ -104,11 +110,33 @@ func assertSameModuleErrors(t *testing.T, source, stdin string, resolve func(str
 		if code != 0 || stderr != "" {
 			t.Errorf("skin %v: code=%d stderr=%q", skin, code, stderr)
 		}
-		if stdout != want {
-			t.Errorf("skin %v differs:\n%s", skin, lineDiff(want, stdout))
+		if compare(stdout) != compare(want) {
+			t.Errorf("skin %v differs:\n%s", skin, lineDiff(compare(want), compare(stdout)))
 		}
 	}
 	return want
+}
+
+// olderJSONDecoder reports whether this toolchain's encoding/json predates the
+// Go 1.27 decoder, whose syntax messages and offsets the compiled parser
+// follows. The floor toolchain's interpreter words them differently.
+func olderJSONDecoder() bool {
+	decoder := json.NewDecoder(strings.NewReader("["))
+	if _, err := decoder.Token(); err != nil {
+		return false
+	}
+	_, err := decoder.Token()
+	return errors.Is(err, io.EOF)
+}
+
+func withoutJSONSyntax(out string) string {
+	var kept []string
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "json-syntax | ") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
 }
 
 func lineDiff(want, got string) string {
