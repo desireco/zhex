@@ -70,7 +70,7 @@ numbering, 0 = success):
 | `fs_make_folder` | `(pptr, plen, parents) -> errno` | one level; `parents` creates ancestors, tolerates existing |
 | `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove); below a plain file or ending in `/`/`/.` → ENOTDIR; trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
 | `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds, below a plain file or a plain file ending in `/`/`/.` → ENOTDIR, trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
-| `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only; a folder into itself → EINVAL, a source ending in `.`/`..` → EBUSY, a target ending in `/` or `/.` → ENOTDIR |
+| `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only; a file onto itself → SUCCESS, unchanged (EEXIST without overwrite); a folder into itself → EINVAL, a source ending in `.`/`..` → EBUSY, a target ending in `/` or `/.` → ENOTDIR |
 | `env_get` | `(kptr, klen) -> i32` | `1` set (scratch `[u32 len][bytes]`), `0` unset, `<0` = `-errno` |
 | `env_environ` | `() -> errno` | scratch: `[u32 count]` then per pair `[u32 klen][key][u32 vlen][value]` |
 
@@ -135,7 +135,9 @@ the root directory answers EPERM before anything is removed, the interpreter's o
 (`filesystemRoot` in `files.go`); a deletion path whose last part is `.` → EINVAL and one whose
 last part is `..` → ENOTEMPTY, both deleting nothing; `fs_move` refuses a folder moved into
 itself by any spelling → EINVAL and a source whose last part is `.` or `..` → EBUSY, changing
-nothing; an empty path is
+nothing; `fs_move` of a file onto itself — the source and the target resolve to the same
+entry, by any spelling such as `sub/../a.txt` — succeeds and leaves the file as it was when
+`overwrite` is set, and still fails EEXIST (the target exists) without it; an empty path is
 ENOENT, and `fs_delete_tree` of a missing path is a no-op, as `os.RemoveAll` is (one whose walk
 goes through a missing folder included); `fs_list` returns bare names in byte-sorted order;
 `fs_read_line`
@@ -360,7 +362,9 @@ is fenced, §8; the fixture renders with `duration.to-string`).
     `zhex-run.mjs` runs the same fixture through `TestSiteRunnerDotDot`, so both JavaScript hosts
     of the in-memory file system are pinned. `dotdot-fail.zhex` (diagnostics) — `file.exists`
     below a plain file is the hard `stat …: not a directory` failure on both skins.
-    `dotdot-edge.zhex` — a folder cannot move into itself (EINVAL, by any spelling), a move
+    `dotdot-edge.zhex` — a folder cannot move into itself (EINVAL, by any spelling), a file
+    moved onto itself with overwrite succeeds and keeps its content (another spelling too),
+    without overwrite it refuses, a move
     source ending in `.` or `..` is EBUSY, and a plain file named with a trailing `/` or `/.` is
     ENOTDIR across read/open/size/list/write/move/delete (write to a trailing slash is EISDIR);
     the site runner runs it too. `dotdot-refuse.zhex` — browser-target only: deleting through a
