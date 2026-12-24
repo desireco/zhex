@@ -1,0 +1,100 @@
+# Path edges beyond plain ".." resolution, agreed by the interpreter, the
+# browser runner and the WASI skin: a folder cannot move into itself, a move
+# source ending in "." or ".." is busy, and a plain file named with a
+# trailing "/" or "/." is not a directory (write reports a folder). Each
+# attempt prints its own message or label.
+
+word read-attempt(label: String, path: String) -> Unit
+    let value = file.read(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word open-attempt(label: String, path: String) -> Unit
+    let handle = file.open(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    file.close(handle)
+    print(label + ": ok")
+
+word size-attempt(label: String, path: String) -> Unit
+    let value = file.size(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word list-attempt(label: String, path: String) -> Unit
+    let names = file.list(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word write-attempt(label: String, path: String, append: Bool) -> Unit
+    file.write("hello\n", path, append) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word delete-attempt(label: String, path: String) -> Unit
+    file.delete(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word move-attempt(label: String, source: String, target: String) -> Unit
+    file.move(source, target) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word move-refusal(label: String, source: String, target: String) -> Unit
+    file.move(source, target) catch problem
+        print(label + ": refused")
+        return
+    print(label + ": ok")
+
+file.make-folder("a/b", true) try
+file.make-folder("d", true) try
+file.make-folder("e/b", true) try
+file.make-folder("f", true) try
+file.write("data\n", "ok.txt") try
+
+# a folder cannot move into itself, by any spelling
+move-attempt("self existing", "a", "a/b/c")
+move-attempt("self dot", "d", "d/./c")
+move-attempt("self dotdot", "e", "e/b/../c")
+move-attempt("self missing parent", "d", "d/b/c")
+print(file.exists("a"))
+print(file.exists("d"))
+print(file.exists("e"))
+
+# a move source whose last part is "." or ".." is busy and changes nothing
+move-attempt("source dot", "f/.", "moved-dot")
+move-attempt("source dotdot", "f/..", "moved-up")
+move-attempt("source inner dotdot", "a/b/..", "moved-inner")
+print(file.exists("f"))
+print(file.exists("moved-dot"))
+print(file.exists("moved-up"))
+print(file.exists("moved-inner"))
+
+# a plain file named with a trailing slash or "/." is not a directory
+read-attempt("read slash", "ok.txt/")
+read-attempt("read dot", "ok.txt/.")
+open-attempt("open slash", "ok.txt/")
+open-attempt("open dot", "ok.txt/.")
+size-attempt("size slash", "ok.txt/")
+size-attempt("size dot", "ok.txt/.")
+list-attempt("list slash", "ok.txt/")
+list-attempt("list dot", "ok.txt/.")
+write-attempt("write slash", "ok.txt/", false)
+write-attempt("append slash", "ok.txt/", true)
+write-attempt("write dot", "ok.txt/.", false)
+write-attempt("append dot", "ok.txt/.", true)
+write-attempt("write new slash", "new/", false)
+move-attempt("move source slash", "ok.txt/", "moved-file")
+move-attempt("move source dot", "ok.txt/.", "moved-file")
+delete-attempt("delete slash", "ok.txt/")
+delete-attempt("delete dot", "ok.txt/.")
+move-refusal("move target slash", "ok.txt", "ok.txt/")
+move-refusal("move target dot", "ok.txt", "ok.txt/.")
+print(file.exists("ok.txt"))
