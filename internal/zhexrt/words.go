@@ -84,7 +84,7 @@ func ErrorNew(pos Pos, code, message string, details *Map[string, string]) *Erro
 }
 
 func ErrorWrap(pos Pos, code, message string, cause *Error, details *Map[string, string]) *Error {
-	return &Error{Pos: cause.Pos, Code: code, Message: message, Operation: cause.Operation, Details: copyDetails(details), Cause: cause, uncataloged: true}
+	return &Error{Pos: cause.Pos, Code: code, Message: message, Operation: cause.Operation, Details: copyDetails(details), Cause: cause, Caller: cause.Caller, uncataloged: true}
 }
 
 // copyDetails snapshots the caller's map, so a later write does not reach the

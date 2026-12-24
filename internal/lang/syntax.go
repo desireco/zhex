@@ -26,6 +26,9 @@ type diagnostic struct {
 	details    map[string]string
 	cause      *diagnostic
 	occurrence *errorOccurrence
+	// caller is the call, outside the standard modules, that an error from
+	// inside one of them came back to (#401). Only reports read it.
+	caller *position
 }
 
 // Error keeps the first line stable — file:line:column: message — so
@@ -38,7 +41,27 @@ func (d *diagnostic) Error() string {
 	if d.spanStart.line == d.spanEnd.line {
 		spanStart, spanEnd = d.spanStart.column, d.spanEnd.column
 	}
-	return zhexrt.RenderDiag(d.pos.file, d.pos.line, d.pos.column, d.message, d.hint, d.line, spanStart, spanEnd, d.code.DocsURL())
+	called := ""
+	if c := d.caller; c != nil {
+		source := ""
+		if c.source != nil {
+			source = zhexrt.SourceLine(*c.source, c.line)
+		}
+		called = zhexrt.RenderCalled(c.file, c.line, c.column, source)
+	}
+	return zhexrt.RenderDiag(d.pos.file, d.pos.line, d.pos.column, d.message, d.hint, d.line, spanStart, spanEnd, called, d.code.DocsURL())
+}
+
+// printed is the diagnostic as an Error value renders it — printed, echoed,
+// or traced — without the caller block, which belongs to the report of a
+// failure.
+func printed(err error) string {
+	if d, ok := err.(*diagnostic); ok && d.caller != nil {
+		value := *d
+		value.caller = nil
+		return value.Error()
+	}
+	return err.Error()
 }
 
 func errorAt(pos position, code Code, format string, args ...any) error {
@@ -64,7 +87,13 @@ func Report(err error) (string, bool) {
 		SpanStartColumn int    `json:"span_start_column,omitempty"`
 		SpanEndColumn   int    `json:"span_end_column,omitempty"`
 		URL             string `json:"url,omitempty"`
-	}{string(d.code), d.severity, d.pos.file, d.pos.line, d.pos.column, d.message, d.hint, d.spanStart.column, d.spanEnd.column, d.code.DocsURL()}
+		CallerFile      string `json:"caller_file,omitempty"`
+		CallerLine      int    `json:"caller_line,omitempty"`
+		CallerColumn    int    `json:"caller_column,omitempty"`
+	}{Code: string(d.code), Severity: d.severity, File: d.pos.file, Line: d.pos.line, Column: d.pos.column, Message: d.message, Hint: d.hint, SpanStartColumn: d.spanStart.column, SpanEndColumn: d.spanEnd.column, URL: d.code.DocsURL()}
+	if c := d.caller; c != nil {
+		report.CallerFile, report.CallerLine, report.CallerColumn = c.file, c.line, c.column
+	}
 	out, err := json.Marshal(report)
 	if err != nil {
 		return "", false

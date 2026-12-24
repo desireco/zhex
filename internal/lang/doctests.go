@@ -189,6 +189,11 @@ func doctestFailure(w *word, t doctest, err error, phase string) error {
 	if !ok {
 		return err
 	}
+	// A caller in the example itself is the doc line the report already
+	// points at; a caller in a word the example ran stays.
+	if c := d.caller; c != nil && c.file == w.pos.file && c.source != w.pos.source {
+		d.caller = nil
+	}
 	shift := doctestColumn(w, t)
 	remapPosition(&d.pos, t.line, shift)
 	remapPosition(&d.spanStart, t.line, shift)

@@ -1296,10 +1296,18 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		err = r.drainDefers(mark, err)
 	}
 	if err != nil {
+		if x.word.std {
+			err = called(x.pos, err)
+		}
 		return value{}, err
 	}
 	if x.word.inferred && result.result == nil {
 		result = value{result: &inputResult{value: result}}
+	}
+	// The boundary where an error leaves a standard module (#401): one bool
+	// test on a successful call.
+	if x.word.std && result.result != nil && result.result.err != nil {
+		result = value{result: &inputResult{err: called(x.pos, result.result.err)}}
 	}
 	r.traceWordReturn(x.word, result)
 	return result, nil
