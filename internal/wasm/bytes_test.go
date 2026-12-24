@@ -37,15 +37,15 @@ func TestWasmBytes(t *testing.T) {
 func TestWasmBytesFileWrite(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	source := `let b = bytes.from-list([0, 255, 65, 128]) try
-file.write-bytes("raw.bin", b) try
+file.write-bytes(b, "raw.bin") try
 print(file.size("raw.bin") try)
 let bad = file.read("raw.bin") catch p
     print(error.message(p))
     "bad"
 print(bad)
-file.write-bytes("raw.bin", bytes.empty()) try
+file.write-bytes(bytes.empty(), "raw.bin") try
 print(file.size("raw.bin") try)
-let put = file.write-bytes _, bytes.from-utf8("hi")
+let put = file.write-bytes bytes.from-utf8("hi"), _
 put("text.bin") try
 print(file.read("text.bin") try)
 `

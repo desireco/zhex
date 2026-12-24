@@ -323,7 +323,7 @@ func writeErr(pos Pos, path, phase string, cause error) *Error {
 // FileWriteBytes writes an immutable Bytes value in one open-write-close
 // that always truncates (the lean #211 surface: no append). Bytes already
 // guarantees the 0..255 domain, so there is no per-call range check.
-func FileWriteBytes(pos Pos, path string, data Bytes) Result[Unit] {
+func FileWriteBytes(pos Pos, data Bytes, path string) Result[Unit] {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return Result[Unit]{Err: writeErr(pos, path, "open", err)}

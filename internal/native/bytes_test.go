@@ -141,7 +141,7 @@ func TestNativeBytesRuntimeDiagnostics(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "b.bin")
 	diffCase(t, "bytes-write",
 		"let b = bytes.from-list([0, 255, 65, 128]) try\n"+
-			"file.write-bytes(\""+path+"\", b) try\n"+
+			"file.write-bytes(b, \""+path+"\") try\n"+
 			"print(\"size: \" + file.size(\""+path+"\") try)\n", "")
 }
 

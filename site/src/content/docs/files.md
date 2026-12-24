@@ -103,16 +103,16 @@ A missing path fails `file-open`; a read failure after the open fails `file-read
 | Signature | Result and behavior |
 | --- | --- |
 | `file.write(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the contents are written to the path. The optional third argument appends instead of truncating. |
-| `file.write-bytes(String, Bytes) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. |
+| `file.write-bytes(Bytes, String) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. |
 
 `file.write(contents, path, append)` takes the contents first, then the path. Omitting `append` (or passing `false`) creates the file or truncates an existing one; `append = true` appends and creates the file if it is missing. The trailing `append` argument is a built-in constant default: calls may omit it, and a partial such as `file.write(_, "out.txt")` keeps it deferred, like a user-word default.
 
 No parent directory is created, and the write is not atomic — a failure can leave a partial or truncated file. The open, write, and close happen inside the operation, so no writable file resource escapes. A created file uses mode 0644 subject to the process umask, and the write follows symlinks.
 
-`file.write-bytes(path, data)` is the binary counterpart: the path first, then an immutable `Bytes` value. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, WebAssembly targets, and browser engine all carry `file.write-bytes`. See [Bytes](bytes.html).
+`file.write-bytes(data, path)` is the binary counterpart: an immutable `Bytes` value first, then the path, as in `file.write`. This order is a breaking change: the old `file.write-bytes(path, data)` is now a type error that names the new order. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, WebAssembly targets, and browser engine all carry `file.write-bytes`. See [Bytes](bytes.html).
 
 ```zhex
-let saved = file.write-bytes("/tmp/mimetype", bytes.from-utf8("application/epub+zip")) catch problem
+let saved = file.write-bytes(bytes.from-utf8("application/epub+zip"), "/tmp/mimetype") catch problem
     print("Byte save failed: " + error.code(problem))
 ```
 

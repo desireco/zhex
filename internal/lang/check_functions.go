@@ -84,7 +84,7 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 			return "", true, err
 		}
 		if typ != params[i] {
-			return "", true, valueError(x.pos, arg, CodeArgumentType, fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, params[i], typ), tryHint(typ), arg)
+			return "", true, valueError(x.pos, arg, CodeArgumentType, fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, params[i], typ), argumentHint(x.text, params[i], typ), arg)
 		}
 		if typ == errorType && arg.binding != nil && arg.binding.errorFamily != "" && arg.binding.errorFamily != "Error" {
 			return "", true, errorAt(x.pos, CodeArgumentType, "convert %s explicitly with error.wrap before passing it to a user word", arg.binding.errorFamily)

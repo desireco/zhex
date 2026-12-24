@@ -1341,7 +1341,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("file.read-chunk", optionBytesFileResultType, fileType, intType)
 	add("file.close", unitType, fileType)
 	add("file.write", unitFileResultType, stringType, stringType, boolType)
-	add("file.write-bytes", unitFileResultType, stringType, bytesType)
+	add("file.write-bytes", unitFileResultType, bytesType, stringType)
 	add("file.list", stringListFileResultType, stringType)
 	add("file.size file.free-space", intFileResultType, stringType)
 	add("file.join", stringType, stringType, stringType)
@@ -1457,7 +1457,7 @@ func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i 
 				span = x.args[i-offset]
 			}
 			msg := fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, required, found)
-			s.err = valueError(x.pos, span, CodeArgumentType, msg, tryHint(found), span)
+			s.err = valueError(x.pos, span, CodeArgumentType, msg, argumentHint(x.text, required, found), span)
 		}
 	}
 	s.equal(actual, expected, x.pos)

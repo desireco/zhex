@@ -135,7 +135,7 @@ func writeTextFile(pos position, contents, path string, appendMode bool) value {
 // open-write-close that always truncates (#211's lean surface: no append).
 // Bytes already guarantees the 0..255 domain, so there is no per-call range
 // check.
-func writeBytesFile(pos position, path string, data []byte) value {
+func writeBytesFile(pos position, data []byte, path string) value {
 	return writeFileData(pos, path, data, false)
 }
 
