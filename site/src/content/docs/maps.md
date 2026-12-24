@@ -33,7 +33,7 @@ match scores["Ada"]
 
 Bracket assignment sets a value and returns `Unit`; it does not produce a `Result`. `map.remove(map, key)` removes a key and returns the same map; removing an absent key does nothing. `map.contains(map, key)` returns `Bool`, and `map.length(map)` returns the number of entries.
 
-`map.put(map, key, value)` inserts or replaces an entry and returns the same map. `map.merge(target, source)` merges the entries of `source` into `target`, changing `target` and returning it. Both preserve insertion order: replacing an existing key keeps its position, and new keys append in source order. Removing a key and inserting it again puts it at the end. `map.into` applies its changes atomically; using the same map as source and target is a no-op unless that map is being traversed.
+`map.put(map, key, value)` inserts or replaces an entry and returns the same map. `map.merge(target, source)` merges the entries of `source` into `target`, changing `target` and returning it. Both preserve insertion order: replacing an existing key keeps its position, and new keys append in source order. Removing a key and inserting it again puts it at the end. `map.merge` applies its changes atomically; using the same map as source and target is a no-op unless that map is being traversed.
 
 `map.keys(map)` and `map.values(map)` extract a fresh list of the keys or the values in insertion order — the same order iteration visits — so a map's data flows into the `list` composition words. Past the 1,000,000-element limit they fail `collection-limit` before the list is materialized.
 
