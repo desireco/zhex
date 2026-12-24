@@ -45,6 +45,8 @@ type VerifyOptions struct {
 // ran and the proof did not check), "exported" (model printed, no proof
 // given), or "failed" (the law could not run to a verdict). Expect and
 // Mismatch are filled only in project mode, from the manifest's "expect".
+// Example is "passed" or "failed" when the manifest gave the law an input to
+// replay, and Note is advice that does not fail the run.
 type LawReport struct {
 	Name      string   `json:"name,omitempty"`
 	Target    string   `json:"target"`
@@ -52,6 +54,8 @@ type LawReport struct {
 	Status    string   `json:"status"`
 	Expect    string   `json:"expect,omitempty"`
 	Mismatch  bool     `json:"mismatch,omitempty"`
+	Example   string   `json:"example,omitempty"`
+	Note      string   `json:"note,omitempty"`
 	Axioms    []string `json:"axioms,omitempty"`
 	Artifacts string   `json:"artifacts,omitempty"`
 	Error     string   `json:"error,omitempty"`

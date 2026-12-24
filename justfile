@@ -9,7 +9,7 @@ test: doctests aoc
 
 # Check the experimental Zhex Laws proofs and project workflow with pinned Lean.
 laws:
-    ZHEX_TEST_LAWS=1 go test ./tools/laws -run '^TestLean(Laws|Project)$' -count=1 -v
+    ZHEX_TEST_LAWS=1 go test ./tools/laws -run '^TestLean(Laws|Project|ProjectEmptyDomain)$' -count=1 -v
 
 # Compare sampled Laws behavior with native and Browser Wasm execution.
 laws-targets:

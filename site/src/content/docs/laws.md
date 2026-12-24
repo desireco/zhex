@@ -162,7 +162,8 @@ Put a `laws.json` file in your program with one entry per law. Give each law a u
       "word": "counts.clamp-count",
       "requires": "clamp-requires",
       "expects": "clamp-expects",
-      "proof": "CountProof.lean"
+      "proof": "CountProof.lean",
+      "example": { "count": -5 }
     },
     {
       "name": "literal-spellings-fold",
@@ -170,7 +171,8 @@ Put a `laws.json` file in your program with one entry per law. Give each law a u
       "word": "literal",
       "requires": "literal-requires",
       "expects": "literal-expects",
-      "proof": "LiteralProof.lean"
+      "proof": "LiteralProof.lean",
+      "example": { "n": 1 }
     },
     {
       "name": "shift-right-floors",
@@ -214,6 +216,8 @@ word half-expects(n: Int, answer: Int) -> Bool
 ```
 
 [ShiftProof.lean](https://github.com/desireco/zhex/blob/main/laws/examples/ShiftProof.lean) is the attempt, and it cannot close: `int.shift-right(-1, 1)` is `-1` because the word floors, while `-1 / 2` is `0` because division truncates. The proof's stuck goal names the difference — `n.fdiv 2 = n / 2`. The entry carries `"expect": "rejected"`, the run reports `Law "shift-right-floors": rejected as expected`, and the suite records why `int.shift-right` is floored division and not the truncating word.
+
+A proof can also hold because it covers nothing: when `requires` is never true, the theorem is true whatever the word does. Give each held law an `example`, one input it applies to, as an object with one member per parameter of the target word. Every project run replays it through the interpreter before the proof: `requires` must return true, the word must return, and `expects` must return true, or the law fails and the report names the input and the step. Values follow [`json.decode`](json.html)'s mapping — `Int` is an integer number anywhere in the signed 128-bit range, a record is an object with every field, a list or array is an array, and `Option` is `null` for `None` and the value itself for `Some`. A choice is an object naming one variant with its fields, `{"Bump": {"delta": 3}}` or `{"Zero": {}}`, and an `Error` is `{"code": "…", "message": "…"}`. `Option<Option<T>>` cannot be written. A missing, extra, wrongly typed, or out-of-range value is a manifest error that stops the run before any law. A target that returns a `Result` follows its theorem: with a success-typed `expects` the example must return `ok`, and with an `Option<T>` one an `err` reaches `expects` as `None`. A held law without an `example` passes with a note, unless its `requires` body is just `true`. A rejected law takes no `example`.
 
 Keep a replay entry whenever a law fails for a real reason. When you fix a word, keep the failing law beside the fixed one and mark it `"expect": "rejected"`: a green run then certifies two things at once — the laws you hold still hold, and the rejections you fixed still reject. When a word's behavior is deliberately outside a law, write the limiting law and mark it rejected, so the suite records the boundary of what is guaranteed. Name each entry for what it pins, the way a test name names its scenario.
 
@@ -309,7 +313,7 @@ zhex laws -word nonnegative -requires option-requires -expects option-expects \
 
 Start with pure words over `Int`, `Bool`, `String`, `List<T>`, and `Array<T>` using comparisons, boolean operators (`and`, `or`, `not`), checked arithmetic (`+`, `-`, `*`, `/`, `%`, and `int.mod-floor`, modeling overflow and division by zero), 128-bit two's-complement bitwise words (`int.and`, `int.or`, `int.xor`, `int.shift-left`, `int.shift-right`, `int.popcount`, and `int.count-trailing-zeros`), string concatenation (`+`, including `String` + `Int`), pure `text.*` words (`text.length`, `text.reverse`, `text.contains`, `text.starts-with`, `text.ends-with`, `text.join`, and `int.to-string`), pure list/array operations (literals, indexing with negative-index bounds, `list.length`, `array.length`, `list.first`, `list.last`, `list.slice`, and `list.contains`), local bindings (`let` and mutable `var` with reassignments, including `let x = if ...`, `let x = match ...`, and `let x = a |> f`), top-level `const` values, `if`/`else` (both value-returning and state-updating), `for n in range(start, end)` loops (lowered to a bounded fold threading mutated locals), `flow` / `with` / `|>` pipelines (including `try` on flow steps), `Result<T, E>` (`ok`, `err`, `try`, `catch`, `error.new` without details, `error.code`, `error.message`, plus inferred `Result` words), and direct or mutually recursive calls (including omitted trailing word defaults). For a target word returning `Result<T, E>`, `expects` may take `T` (proving the target succeeds with `ok` on every eligible input) or `Option<T>` (proving both `ok` as `Some` and `err` as `None` in one law). Recursive and mutually recursive strongly connected components are emitted with structural call-depth fuel (`256 - depth`), matching the interpreter's exact 256-frame limit without requiring custom termination proofs. Records and user `choice` types may nest arbitrarily over supported types, with field access, positional or named constructors, omitted trailing defaults, and `match` (including non-tail `match` and `case _`); emitted Lean structures and inductives derive `DecidableEq` and `Repr`. `Option<T>` works for any supported payload type `T`. The generated theorem restricts every input integer to Zhex's signed 128-bit range, including list elements, nested record fields, choice payloads, and `Option.Some`.
 
-The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash under the user cache directory Go reports for your platform (`~/.cache/zhex/laws` on Linux), bounds each Lean run at ten minutes, and keeps project manifest paths scoped inside the manifest directory. In the JSON report each law carries its `expect` and, on a mismatch, `mismatch: true`, and the summary counts `verified`, `rejected`, `failed`, and `mismatched` laws.
+The runner accepts `-report=json` for machine-readable output (single laws and `-project` manifests), cleans up temporary Lean directories by default (pass `-keep-artifacts` to inspect them), caches the compiled `Laws.olean` per toolchain and semantics hash under the user cache directory Go reports for your platform (`~/.cache/zhex/laws` on Linux), bounds each Lean run at ten minutes, and keeps project manifest paths scoped inside the manifest directory. In the JSON report each law carries its `expect`, its `example` result (`passed` or `failed`) or the advisory `note`, and, on a mismatch, `mismatch: true`, and the summary counts `verified`, `rejected`, `failed`, and `mismatched` laws.
 
 The cache key includes the toolchain and the hash of `Laws.lean` so stale compiled semantics cannot be reused after the model changes. This matters for soundness: a stale cache can make a false statement appear to verify. The runner recompiles the generated model, proof, and checker for each run.
 
