@@ -1,0 +1,549 @@
+====================================
+Line breaks: after a binary operator
+====================================
+
+let x = (a +
+
+b *
+ c)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (parenthesized_expression
+      (binary_expression
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier))))))
+
+======================
+Line breaks: after not
+======================
+
+print(not
+ready)
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      (identifier)
+      (unary_expression
+        (identifier)))))
+
+===========================================
+Line breaks: after the colon of a parameter
+===========================================
+
+word f(a:
+Int)
+    a
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type)))
+  (expression_statement
+    (identifier)))
+
+==========================================
+Line breaks: after the equals of a default
+==========================================
+
+word f(a: Int =
+1)
+    a
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type)
+      (integer)))
+  (expression_statement
+    (identifier)))
+
+==============================================
+Line breaks: type arguments inside parentheses
+==============================================
+
+word f(a: Map
+<
+String
+,
+List
+<
+Int
+>
+>
+)
+    a
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (type)
+        (type
+          (type)))))
+  (expression_statement
+    (identifier)))
+
+==================================
+Line breaks: every token of a call
+==================================
+
+f(
+a
+,
+name
+:
+g
+(
+b
+)
+)
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier)
+      (named_argument
+        (identifier)
+        (call_expression
+          (identifier)
+          (identifier))))))
+
+==================================
+Line breaks: every token of a list
+==================================
+
+let x =[
+1
+,
+-
+y
+,
+...
+z
+,
+]
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (list_literal
+      (integer)
+      (unary_expression
+        (identifier))
+      (splice_expression
+        (identifier)))))
+
+=================================
+Line breaks: every token of a map
+=================================
+
+let x = {
+"a"
+:
+1
+,
+"b"
+:
+n
++
+1
+}
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (map_literal
+      (string)
+      (integer)
+      (string)
+      (binary_expression
+        (identifier)
+        (integer)))))
+
+================================================
+Line breaks: every token of an index and a slice
+================================================
+
+print(
+xs
+[
+i
+]
+[
+1
+:
+n
+]
+.
+name
+)
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      (identifier)
+      (field_expression
+        (slice_expression
+          (index_expression
+            (identifier)
+            (identifier))
+          (integer)
+          (identifier))
+        (identifier)))))
+
+============================================
+Line breaks: every token of an inline record
+============================================
+
+let size =(
+cols
+:
+80
+,
+rows
+:
+24
+)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (inline_record_literal
+      (inline_record_literal_field
+        (identifier)
+        (integer))
+      (inline_record_literal_field
+        (identifier)
+        (integer)))))
+
+===========================================
+Line breaks: every token of a comprehension
+===========================================
+
+let x =[
+v
++
+1
+for
+k
+,
+v
+in
+m
+if
+v
+>
+k
+]
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (list_literal
+      (binary_expression
+        (identifier)
+        (integer))
+      (comprehension_for
+        (identifier)
+        (identifier)
+        (identifier))
+      (comprehension_if
+        (binary_expression
+          (identifier)
+          (identifier))))))
+
+===========================================
+Line breaks: every token of a function type
+===========================================
+
+word f(
+g
+:
+(
+Int
+,
+String
+)
+->
+Result
+<
+Int
+,
+Error
+>
+)
+    g
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (function_type
+          (type)
+          (type)
+          (result_type
+            (type)
+            (error_type))))))
+  (expression_statement
+    (identifier)))
+
+===========================================
+Line breaks: every token of a destructuring
+===========================================
+
+let (
+cols
+:
+w
+,
+rows
+) = size
+
+---
+
+(source_file
+  (binding
+    (destructure_pattern
+      (destructure_field
+        (identifier)
+        (identifier))
+      (destructure_field
+        (identifier)))
+    (identifier)))
+
+==========================================
+Line breaks: comment lines inside brackets
+==========================================
+
+let x = [ # first
+    # a comment line
+
+    1 + # why
+# column one
+    2,
+]
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (list_literal
+      (comment)
+      (comment)
+      (binary_expression
+        (integer)
+        (comment)
+        (comment)
+        (integer)))))
+
+==========================================
+Line breaks: a pipe on a continuation line
+==========================================
+
+let x = (value
+|> f
+
+    |> g
+)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (parenthesized_expression
+      (inline_flow
+        (identifier)
+        (identifier)
+        (identifier)))))
+
+=======================================================
+Line breaks: keyword field names at the start of a line
+=======================================================
+
+let x = Item(
+type: 1,
+word: 2,
+let
+: 3)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer)))))
+
+======================================================
+Line breaks: a closed bracket ends the statement again
+======================================================
+
+print(f(1
+))
+print([
+])
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      (identifier)
+      (call_expression
+        (identifier)
+        (integer))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (list_literal))))
+
+====================================================
+Rejected: a break after an operator outside brackets
+:error
+====================================================
+
+let x = 1 +
+2
+
+---
+
+
+
+============================================
+Rejected: a break after not outside brackets
+:error
+============================================
+
+let x = not
+ready
+
+---
+
+
+
+========================================================
+Rejected: a break inside type arguments outside brackets
+:error
+========================================================
+
+type Names = List<
+String>
+
+---
+
+
+
+=============================================================
+Rejected: a break after the colon of a field outside brackets
+:error
+=============================================================
+
+name:
+String
+
+---
+
+
+
+===============================================================
+Rejected: a break after an operator once the bracket has closed
+:error
+===============================================================
+
+let x = f(1
+) +
+2
+
+---
+
+
+
+=================================================
+Rejected: a break inside a string inside brackets
+:error
+=================================================
+
+print("a
+b")
+
+---
+
+
+
+==================================================
+Unclosed bracket: the next definition still parses
+==================================================
+
+word f()
+    let a = [1,
+    let b = 2
+
+word g()
+    b
+
+---
+
+(source_file
+  (word_definition
+    (identifier))
+  (binding
+    (identifier)
+    (list_literal
+      (integer)
+      (MISSING "]")))
+  (binding
+    (identifier)
+    (integer))
+  (word_definition
+    (identifier))
+  (expression_statement
+    (identifier)))
