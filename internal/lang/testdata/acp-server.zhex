@@ -6,9 +6,6 @@ use std/acp
 # option id; a prompt text of "cancel" waits two seconds so the client can be
 # signalled, then requests permission with a "cancel-me" option.
 
-word _skip() -> Unit
-    0
-
 word _on-new-session(conn: acp.Conn, params: Json) -> acp.Reply
     acp.Reply.Ok(acp.new-session-result("sess-1"))
 
@@ -17,9 +14,9 @@ word _on-load(turn: acp.Turn, params: Json) -> acp.Reply
 
 word _on-prompt(turn: acp.Turn, params: Json) -> acp.Reply
     let first = _emit-chunk(turn, "hello from zhex") catch problem
-        _skip()
+        pass
     let second = _emit-chunk(turn, "still working") catch problem
-        _skip()
+        pass
     let text = _prompt-text(params)
     if text == "permission"
         let options = [acp.permission-option("allow-once", "Allow once", "allow_once"), acp.permission-option("reject-once", "Reject once", "reject_once")]
@@ -28,15 +25,15 @@ word _on-prompt(turn: acp.Turn, params: Json) -> acp.Reply
         let option-id = _option-id(outcome)
         var update: Map<String, Json> = {}
         let emitted = _emit-choice(turn, "chose " + option-id) catch problem
-            _skip()
+            pass
     elif text == "cancel"
         let slept = duration.sleep(duration.from-milliseconds(2000)) catch problem
-            _skip()
+            pass
         let options = [acp.permission-option("cancel-me", "Cancel", "reject_once")]
         let outcome = acp.request-permission(turn, _tool-call(), options) catch problem
             acp.PermissionOutcome.Cancelled
         let emitted = _emit-choice(turn, "chose " + _option-id(outcome)) catch problem
-            _skip()
+            pass
     acp.Reply.Ok(acp.prompt-result("end_turn"))
 
 word _emit-json(turn: acp.Turn, update: Json)
