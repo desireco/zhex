@@ -635,43 +635,40 @@ const watWasiCore = `
       (br $emit)))
   (i32.const 0))
 
+;; fs_make_folder returns 0 or an errno. In parents mode a prefix that is
+;; not a folder returns ENOTDIR with the prefix's length in code points in
+;; the upper bits, so the message names it as os.MkdirAll does.
 (func $zhex_host_fs_make_folder (param $pptr i32) (param $plen i32) (param $parents i32) (result i32)
-  (local $e i32) (local $i i32)
+  (local $e i32) (local $i i32) (local $c i32) (local $points i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
   (if (i32.eqz (local.get $parents))
     (then (return (call $wasi.path_create_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
-  ;; parents mode: create every prefix, tolerating existing folders
-  ;; (os.MkdirAll shape: an existing file reports ENOTDIR, not EEXIST)
+  ;; parents mode: create every prefix; any failure on a prefix that is
+  ;; already a folder is skipped
   (block $walked
     (loop $walk
       (br_if $walked (i32.ge_u (local.get $i) (local.get $plen)))
+      (local.set $c (i32.load8_u (i32.add (i32.const 4096) (local.get $i))))
       (if (i32.and (i32.gt_u (local.get $i) (i32.const 0))
-                   (i32.eq (i32.load8_u (i32.add (i32.const 4096) (local.get $i))) (i32.const 47)))
+                   (i32.eq (local.get $c) (i32.const 47)))
         (then
           (local.set $e (call $wasi.path_create_directory (i32.const 3) (i32.const 4096) (local.get $i)))
-          (if (i32.eq (local.get $e) (i32.const 20))
+          (if (i32.ne (local.get $e) (i32.const 0))
             (then
               (if (i32.eqz (call $wasi_is_dir (i32.const 4096) (local.get $i)))
-                (then (return (i32.const 54))))))
-          (if (i32.eq (local.get $e) (i32.const 54))
-            (then
-              (if (i32.eqz (call $wasi_is_dir (i32.const 4096) (local.get $i)))
-                (then (return (i32.const 54)))))
-            (else
-              (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))))))
+                (then
+                  (if (i32.or (i32.eq (local.get $e) (i32.const 20)) (i32.eq (local.get $e) (i32.const 54)))
+                    (then (return (i32.or (i32.const 54) (i32.shl (local.get $points) (i32.const 8))))))
+                  (return (local.get $e))))))))
+      ;; a UTF-8 continuation byte adds no code point
+      (if (i32.ne (i32.and (local.get $c) (i32.const 192)) (i32.const 128))
+        (then (local.set $points (i32.add (local.get $points) (i32.const 1)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $walk)))
   (local.set $e (call $wasi.path_create_directory (i32.const 3) (i32.const 4096) (local.get $plen)))
-  (if (i32.eq (local.get $e) (i32.const 20))
-    (then
-      (if (i32.eqz (call $wasi_is_dir (i32.const 4096) (local.get $plen)))
-        (then (return (i32.const 54))))
-      (return (i32.const 0))))
-  (if (i32.eq (local.get $e) (i32.const 54))
-    (then
-      (if (i32.eqz (call $wasi_is_dir (i32.const 4096) (local.get $plen)))
-        (then (return (i32.const 54))))
-      (return (i32.const 0))))
+  (if (i32.eqz (local.get $e)) (then (return (i32.const 0))))
+  (if (call $wasi_is_dir (i32.const 4096) (local.get $plen)) (then (return (i32.const 0))))
+  (if (i32.eq (local.get $e) (i32.const 20)) (then (return (i32.const 54))))
   (local.get $e))
 
 ;; wasi_delete_root classifies a path that names the top of the preopen or

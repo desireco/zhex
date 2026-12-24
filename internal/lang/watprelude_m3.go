@@ -1212,15 +1212,23 @@ const watM3File = `
         (call $zhex_os_err (call $m3_v_stat) (local.get $path) (local.get $e))))))
 
 (func $zhex_file_make_folder (param $path (ref $zhex_string)) (param $parents i32) (result (ref $zhex_result))
-  (local $len i32) (local $e i32)
+  (local $len i32) (local $e i32) (local $n i32) (local $failed (ref null $zhex_string))
   (local.set $len (call $zhex_stage_utf8_at (local.get $path) (i32.const 0)))
   (local.set $e (call $zhex_host_fs_make_folder (i32.const 0) (local.get $len) (local.get $parents)))
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
+  ;; the host may name a shorter failing prefix above the errno
+  (local.set $failed (local.get $path))
+  (local.set $n (i32.shr_u (local.get $e) (i32.const 8)))
+  (if (local.get $n)
+    (then
+      (local.set $failed (array.new_default $zhex_string (local.get $n)))
+      (array.copy $zhex_string $zhex_string (local.get $failed) (i32.const 0) (local.get $path) (i32.const 0) (local.get $n))
+      (local.set $e (i32.and (local.get $e) (i32.const 255)))))
   (struct.new $zhex_result (i32.const 1)
     (call $zhex_errv (i32.const 3)
       (call $zhex_cat4 (call $m3_cannot_folder) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_mkdir) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_mkdir) (ref.as_non_null (local.get $failed)) (local.get $e))))))
 
 (func $zhex_file_delete (param $path (ref $zhex_string)) (result (ref $zhex_result))
   (local $len i32) (local $e i32)

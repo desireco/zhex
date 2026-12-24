@@ -272,25 +272,41 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
     },
     fs_make_folder(pptr, plen, parents) {
       const path = readText(pptr, plen);
+      if (path === "") return ERRNO.ENOENT;
       if (parents) {
         let node = fsRoot; // mkdir -p: create ancestors, tolerate existing
-        for (const part of segments(path)) {
-          if (node.kind !== "dir") return ERRNO.ENOTDIR;
-          let child = node.entries.get(part);
-          if (child === undefined) {
-            child = { kind: "dir", entries: new Map() };
-            node.entries.set(part, child);
-          } else if (child.kind !== "dir") {
-            return ERRNO.ENOTDIR;
+        // The path one component at a time; through is the text up to it.
+        let through = "";
+        for (const part of path.split("/")) {
+          through += part;
+          if (part !== "" && part !== ".") {
+            let child = node.entries.get(part);
+            if (child === undefined) {
+              child = { kind: "dir", entries: new Map() };
+              node.entries.set(part, child);
+            } else if (child.kind !== "dir") {
+              // Name a failing ancestor by its length in code points, above
+              // the errno, as os.MkdirAll names it.
+              const ancestor = through.length < path.length && path.slice(through.length) !== "/";
+              return ancestor ? ERRNO.ENOTDIR | ([...through].length << 8) : ERRNO.ENOTDIR;
+            }
+            node = child;
           }
-          node = child;
+          through += "/";
         }
         return ERRNO.SUCCESS;
       }
-      const spot = parentOf(path);
-      if (spot === null || spot.dir.kind !== "dir") return ERRNO.ENOENT;
-      if (spot.dir.entries.has(spot.name)) return ERRNO.EEXIST;
-      spot.dir.entries.set(spot.name, { kind: "dir", entries: new Map() });
+      const parts = segments(path);
+      const name = parts.pop();
+      if (name === undefined) return ERRNO.EEXIST; // the root, or "."
+      let dir = fsRoot;
+      for (const part of parts) {
+        dir = dir.entries.get(part);
+        if (dir === undefined) return ERRNO.ENOENT;
+        if (dir.kind !== "dir") return ERRNO.ENOTDIR;
+      }
+      if (dir.entries.has(name)) return ERRNO.EEXIST;
+      dir.entries.set(name, { kind: "dir", entries: new Map() });
       return ERRNO.SUCCESS;
     },
     fs_delete(pptr, plen) {

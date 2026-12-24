@@ -1066,6 +1066,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "paths"},
 		{name: "files"},
 		{name: "write-bytes-append"},
+		{name: "make-folder", seeds: map[string]string{"plain.txt": "x\n"}},
 		{name: "stream"},
 		{name: "readline", stdin: "Ada\nGrace\n"},
 		{name: "readline-blank", stdin: "Ada\n\nGrace\n"},
