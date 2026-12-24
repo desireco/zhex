@@ -26,6 +26,8 @@ order: 75
 | `bytes.to-utf8(data: Bytes) -> Result<String, Error>` | Strict RFC 3629 decoding; invalid input fails `bytes-utf8` with `bytes.to-utf8 input is not valid UTF-8`. |
 | `bytes.to-utf8-lossy(data: Bytes) -> String` | Total; valid UTF-8 decodes identically to `bytes.to-utf8`, invalid sequences follow the pinned maximal-subpart replacement rule below. |
 
+See the [bytes example](../examples/bytes.html), which builds the start of a PNG image and reads its size back.
+
 ## Indexing and slicing
 
 Bracket access mirrors lists because the parser already has both forms:

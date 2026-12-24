@@ -21,8 +21,9 @@ const block = (page, open, close, label) => {
 const inSection = section => data.Examples.filter(e => e.Group === section.name).map(e => e.ID);
 const shownSources = new Set(data.Examples.flatMap(e => [e.SourceURL, ...(e.Modules || []).map(m => m.URL)]));
 // Tools that live beside the examples but need command-line arguments, so the
-// site cannot execute them; they run in TestExamples instead of at build time.
-const argTools = new Set(['filter.zhex']);
+// site cannot execute them; Go tests run them instead of the build. The sse
+// pair is two programs that need each other, a server and its client.
+const argTools = new Set(['filter.zhex', 'sse/client.zhex', 'sse/server.zhex']);
 // Files under demos/ are demos-page material, not example-page cards: each
 // one must be a demo manifest row (id naming the file) instead.
 for (const file of await readdir('../examples', { recursive: true })) {

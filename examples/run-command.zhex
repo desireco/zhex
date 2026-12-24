@@ -1,0 +1,54 @@
+# Run other programs with std/process. A command is a list of arguments, not a
+# shell line. A nonzero exit code and a timeout are results to look at; only a
+# command that could not run at all is an Error. The failing command here is
+# go, so Go must be on your PATH.
+
+use std/process
+
+word on-windows() -> Bool
+    match env.get("OS")
+        case Option.Some(name)
+            name == "Windows_NT"
+        case Option.None
+            false
+
+# A command that takes a few seconds. Windows has no sleep, so it pings itself.
+word slow-command() -> List<String>
+    if on-windows()
+        ["ping", "-n", "6", "127.0.0.1"]
+    else
+        ["sleep", "5"]
+
+# Output split into lines, whether the system ends them with \n or \r\n.
+word lines(output: String) -> List<String>
+    flow output
+        text.replace "\r", ""
+        text.trim
+        text.split "\n"
+
+word report(label: String, result: process.ProcessResult) -> Unit
+    if result.timed-out
+        print(label + ": timed out")
+    else
+        print(label + ": exit code " + result.exit-code)
+
+word outcome(argv: List<String>) -> String
+    let result = process.run(argv) try
+    "exit code " + result.exit-code
+
+word main()
+    let sorted = process.run(["sort"], process.ProcessOptions(stdin: "pear\napple\nfig\n")) try
+    report("sort", sorted)
+    for line in lines(sorted.stdout)
+        print("  " + line)
+
+    let unknown = process.run(["go", "frobnicate"]) try
+    report("go frobnicate", unknown)
+    print("  " + lines(unknown.stderr)[0])
+
+    let slow = process.run(slow-command(), process.ProcessOptions(timeout-ms: 500)) try
+    report("slow command", slow)
+
+    let missing = outcome(["zhex-no-such-program"]) catch problem
+        "did not run (" + error.code(problem) + ")"
+    print("zhex-no-such-program: " + missing)

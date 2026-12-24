@@ -1,0 +1,53 @@
+# Work through a job list while holding a lock. Each defer sits beside the
+# thing it undoes, and they run in reverse order when the word ends, however
+# it ends. The base folder is the first program argument.
+
+# The next line, or Option.None at end of file. Any other failure is passed on.
+word next-line(jobs: File) -> Result<Option<String>, Error>
+    let line = file.read-line(jobs) catch problem
+        if error.detail(problem, "reason") == "end-of-file"
+            return ok(Option.None)
+        return err(problem)
+    ok(Option.Some(line))
+
+word release(lock: Lock) -> Unit
+    file.unlock(lock)
+    print("lock released")
+
+word close-jobs(jobs: File) -> Unit
+    file.close(jobs)
+    print("job file closed")
+
+word run-jobs(path: String) -> Int
+    let lock = file.lock(path + ".lock") try
+    defer release(lock)
+
+    let jobs = file.open(path) try
+    defer close-jobs(jobs)
+
+    var done = 0
+    while true
+        match next-line(jobs) try
+            case Option.None
+                break
+            case Option.Some(job)
+                if job == "" or text.starts-with(job, "#")
+                    continue
+                if job == "stop"
+                    break
+                print("running " + job)
+                done = done + 1
+    done
+
+word main()
+    let base = console.arg(0) try
+    let path = base + "/zhex-jobs.txt"
+    file.make-folder(base, true) try
+    file.write("# nightly\nbackup\n\nreport\nstop\npurge\n", path) try
+    defer file.delete(path + ".lock") catch problem
+        console.err(error.message(problem))
+    defer file.delete(path) catch problem
+        console.err(error.message(problem))
+
+    let done = run-jobs(path) try
+    print("jobs done: " + done)

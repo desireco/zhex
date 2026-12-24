@@ -1,0 +1,27 @@
+# Serve one short event stream over HTTP, then stop. The argument is the port
+# (0 picks a free one). Run this in one terminal and client.zhex in another:
+#   zhex run examples/sse/server.zhex 8080
+#   zhex run examples/sse/client.zhex http://127.0.0.1:8080/
+
+use std/http
+use std/sse
+
+word stream-words(exchange: http.ServerExchange) -> Unit
+    let writer = sse.start(exchange) try
+    defer http.finish-response(writer) catch problem
+        console.err(error.message(problem))
+    for part in ["Events", "arrive", "one", "at", "a", "time."]
+        sse.write(writer, sse.Event(data: part)) try
+    sse.write(writer, sse.Event(data: "[DONE]")) try
+
+word main()
+    let port = text.to-int(console.arg(0) try) try
+    let listener = http.listen("127.0.0.1", port) try
+    defer http.close(listener)
+    console.write("listening on http://127.0.0.1:" + http.port(listener) + "/\n")
+
+    match http.accept(listener, 60_000) try
+        case Option.Some(exchange)
+            stream-words(exchange) try
+        case Option.None
+            print("no client connected")

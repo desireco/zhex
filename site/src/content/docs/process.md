@@ -116,6 +116,8 @@ Cancellation composes with the protocol, not against it: Ctrl-C wakes a blocked 
 
 One documented caveat: Zhex drives one child at a time, so a write larger than the OS pipe buffer to a child that replies without draining can deadlock both sides — keep protocol messages small or have the child drain before replying.
 
+See the [run-command example](../examples/run-command.html), which tells apart success, a nonzero exit code, a timeout, and a program that could not run, and the [mini-agent example](../examples/mini-agent.html), which runs a tool for a scripted model.
+
 ## Targets
 
 The interpreter and the native target carry the whole `proc` vocabulary and `std/process` through one shared runtime. Compiled WebAssembly (browser and WASI) and the browser engine fence `proc.run`, `proc.open-url`, `env.all`, and every streaming word with `not-available-in-build` — the module itself compiles, so calls through `process.run`/`process.open-url` fence at the `proc.*` words (a defaulted `process.run` first hits the existing default-expansion fence) — and in the engine the Result words fail catchably inside their own Results while the total `env.all` and the `proc.close-stdin`/`proc.kill` pair are hard diagnostics. See [compiling](compiling.html).

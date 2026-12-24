@@ -91,6 +91,8 @@ invalid-escape
 3
 ```
 
+See the [bytes example](../examples/bytes.html), which builds binary data from hex literals, hashes it, and round-trips it through base64.
+
 ## Decoder failures
 
 Every decoder failure is `encoding-decode`, `error.operation` names the word, and `error.detail(problem, "reason")` classifies it:

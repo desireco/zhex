@@ -1,0 +1,66 @@
+# Build the first bytes of a PNG image, read its size back out of them, then
+# fingerprint the data and carry it as text. Number literals can be written
+# in hex, and _ keeps long ones readable.
+
+# A four-byte unsigned number, most significant byte first.
+word big-endian(number: Int) -> Bytes
+    bytes.from-list([
+        number / 0x100_0000,
+        number / 0x1_0000 % 0x100,
+        number / 0x100 % 0x100,
+        number % 0x100,
+    ]) try
+
+word read-big-endian(data: Bytes, start: Int) -> Int
+    var number = 0
+    for byte in bytes.to-list(data[start:start + 4])
+        number = number * 0x100 + byte
+    number
+
+# The eight-byte signature every PNG file starts with.
+word signature() -> Bytes
+    bytes.from-list([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) try
+
+# The signature, then the start of the header chunk: its length, its name,
+# and the image size.
+word png-start(width: Int, height: Int) -> Bytes
+    bytes.concat([
+        signature() try,
+        big-endian(13) try,
+        bytes.from-utf8("IHDR"),
+        big-endian(width) try,
+        big-endian(height) try,
+    ])
+
+word is-png(data: Bytes) -> Bool
+    data[0:8] == signature() try
+
+word image-size(data: Bytes) -> (width: Int, height: Int)
+    (width: read-big-endian(data, 16), height: read-big-endian(data, 20))
+
+word fingerprint(data: Bytes) -> String
+    flow data
+        hash.sha256
+        encoding.hex-encode
+
+word main()
+    let image = png-start(640, 480) try
+    print("length: " + bytes.length(image))
+    print("first byte: " + bytes.at(image, 0))
+    print("signature: " + encoding.hex-encode(signature() try))
+    print(is-png(image) try)
+
+    let (width, height) = image-size(image)
+    print("size: " + width + " by " + height)
+
+    print("sha256: " + fingerprint(image))
+
+    let carried = encoding.base64-encode(image)
+    print("base64: " + carried)
+    let restored = encoding.base64-decode(carried) try
+    print(restored == image)
+
+    let fallback = encoding.base64-decode("not base64!") catch problem
+        print("rejected: " + error.message(problem))
+        bytes.empty()
+    print("using " + bytes.length(fallback) + " bytes instead")

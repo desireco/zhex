@@ -1,0 +1,96 @@
+# A small headless agent. The model replies with a stream of events: text to
+# show, or a tool to run. The agent runs the tool, sends the result back, and
+# the model answers. Here a script stands in for the model; a real one would
+# be reached with http.fetch and read with sse.next, as in examples/sse/.
+
+use std/process
+use std/sse
+
+word message(role: String, content: String) -> Json
+    Json.Object({"role": Json.Text(role), "content": Json.Text(content)})
+
+word string-of(value: Json) -> String
+    match value
+        case Json.Text(content)
+            content
+        case _
+            ""
+
+# The string under name in a Json object, or "" when there is none.
+word field(value: Json, name: String) -> String
+    match value
+        case Json.Object(fields)
+            match fields[name]
+                case Option.Some(found)
+                    string-of(found)
+                case Option.None
+                    ""
+        case _
+            ""
+
+# The scripted model: its events, in the wire form a server would send.
+
+word event(data: Json) -> String
+    sse.format(sse.Event(data: json.encode(data) try))
+
+word say(words: String) -> String
+    event(Json.Object({"type": Json.Text("text"), "text": Json.Text(words)})) try
+
+word ask-for(tool: String, input: String) -> String
+    event(Json.Object({
+        "type": Json.Text("tool"),
+        "name": Json.Text(tool),
+        "input": Json.Text(input)
+    })) try
+
+word scripted-model(history: List<Json>) -> String
+    let last = history[-1]
+    if field(last, "role") == "user"
+        say("I will ") try + say("sort them.") try + ask-for("sort", "pear\napple\nfig\n") try
+    else
+        let names = text.replace(text.trim(field(last, "content")), "\n", ", ")
+        say("In order: ") try + say(names + ".") try
+
+# The agent.
+
+# Show one reply as it is read, add it to the history, and hand back the tool
+# call it made, if it made one.
+word take-turn(history: List<Json>) -> Option<Json>
+    let stream = scripted-model(history) try
+    let reply = buffer.new()
+    var call: Option<Json> = Option.None
+    for received in sse.parse(text.split(stream, "\n"))
+        let data = json.parse(received.data) try
+        if field(data, "type") == "tool"
+            call = Option.Some(data)
+        else
+            console.write(field(data, "text"))
+            buffer.append(reply, field(data, "text"))
+    console.write("\n")
+    list.append(history, message("assistant", buffer.to-text(reply) try))
+    call
+
+# The model picks a tool by name and never writes a command line.
+word run-tool(name: String, input: String) -> String
+    if name == "sort"
+        let options = process.ProcessOptions(stdin: input, timeout-ms: 5_000)
+        let result = process.run(["sort"], options) try
+        text.replace(result.stdout, "\r", "")
+    else
+        "unknown tool: " + name
+
+word main()
+    let question = "Put these in order: pear, apple, fig"
+    print("user: " + question)
+    let history: List<Json> = [message("user", question)]
+
+    # A limit, so a model that keeps asking for tools cannot run forever.
+    for turn in range(0, 5)
+        match take-turn(history) try
+            case Option.None
+                break
+            case Option.Some(call)
+                let name = field(call, "name")
+                print("[running " + name + "]")
+                let output = run-tool(name, field(call, "input")) try
+                list.append(history, message("tool", output))
