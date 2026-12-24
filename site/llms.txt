@@ -678,6 +678,7 @@
 ## Zhex Laws
 
 - Exports checked Zhex words (`Int`, `Bool`, `String`, `List<T>`, `Array<T>`, nested records with defaults/named constructors, `Option`, user `choice` types, `Result`/`try`/`catch`, `Error`, `const`, arithmetic, 128-bit bitwise ops, `flow`/`with`/`|>`, word defaults, non-tail `match`, direct & mutual bounded recursion, `var` bindings, and `for ... in range` loops) to Lean and verifies proofs against the standard axiom allowlist (`zhex laws [-project laws.json] [-report=json]` or `just laws`).
+- The [Laws implementation plan](https://github.com/desireco/zhex/blob/main/docs/laws-plan.md) lists the next exporter work and candidate laws; proposed extensions there are not implemented.
 - Manifest entries state `expect`: `holds` (default) or `rejected` — a green project run certifies the held proofs still hold and the pinned rejections still reject, and the JSON report counts `verified`, `rejected`, `failed`, and `mismatched`.
 - A held entry may carry `"example": {"param": value}`: one member per target parameter, values as `json.decode` reads them, a choice as `{"Variant": {fields}}`.
 - Every project run replays the example through the interpreter and fails when `requires` is not true, the target fails, or `expects` is not true, so a `requires` that is never true cannot pass.
