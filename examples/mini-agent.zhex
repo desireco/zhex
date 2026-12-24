@@ -40,7 +40,7 @@ word ask-for(tool: String, input: String) -> String
     event(Json.Object({
         "type": Json.Text("tool"),
         "name": Json.Text(tool),
-        "input": Json.Text(input),
+        "input": Json.Text(input)
     })) try
 
 word scripted-model(history: List<Json>) -> String
