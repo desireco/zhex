@@ -166,7 +166,7 @@ The Zed extension is not published to Zed's registry — the local dev extension
 
 ## Verification and maintenance
 
-The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code, and the editor CI asserts that the Zed outline query lists each definition kind in it (word, record, choice, and alias). It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, subtraction, a `with` block, one-line flows (one on its own line, one as a binding's right-hand side), and pipe step lines inside a flow block (steps piped on one line, and a leading `|>` step). Tree-sitter has parse cases and highlight assertions, and is checked against all shipped interpreter examples.
+The same [highlight fixture](../editors/testdata/highlighting.zhex) exercises Vim/Neovim and VS Code, and the editor CI asserts that the Zed outline query lists each definition kind in it (word, record, choice, and alias). It includes qualified and hyphenated names, keyword-like names such as `if-ready`, string-contained `#` characters, escapes, subtraction, a `with` block, one-line flows (one on its own line, one as a binding's right-hand side), and pipe step lines inside a flow block (steps piped on one line, and a leading `|>` step). Tree-sitter has parse cases and highlight assertions, and CI parses every `.zhex` file Git tracks, so a file kept invalid on purpose would need excluding there.
 
 Run the checks from the repository root:
 
@@ -183,7 +183,8 @@ With Tree-sitter CLI 0.26.9 installed:
 ```sh
 cd editors/tree-sitter-zhex
 tree-sitter test --config-path test/config.json
-tree-sitter parse --grammar-path . --config-path test/config.json --quiet ../../examples/*.zhex ../testdata/highlighting.zhex
+git -C ../.. ls-files '*.zhex' | sed 's|^|../../|' > /tmp/zhex-files
+tree-sitter parse --grammar-path . --config-path test/config.json --quiet --paths /tmp/zhex-files
 ```
 
 After changing the Tree-sitter grammar, run `tree-sitter generate --abi 14` and check in the generated `src/` files. Keep `queries/highlights.scm` and Zed's copy identical. Zed's manifest pins a commit containing the generated parser; update that revision when the grammar changes, then rerun the local preparation command. A commit cannot contain its own hash, so the revision moves in the commit after the grammar change: `TestZedGrammarPinContainsTheGrammar` in `internal/lang` fails `just test` while the pinned commit is older than the grammar, and `just publish` runs the bar before every push. The test skips in a shallow clone, where the pinned commit may be absent.
@@ -195,3 +196,5 @@ The VS Code packaging tools pin a patched `minimatch` version through an npm ove
 The implementation follows the official [Vim/Neovim runtime](https://neovim.io/doc/user/syntax/), [VS Code TextMate](https://code.visualstudio.com/api/language-extensions/syntax-highlight-guide), and [Zed language extension](https://zed.dev/docs/extensions/languages) mechanisms.
 
 The Tree-sitter grammar parses inline named record types and literals plus `let` destructuring patterns; the highlight queries mark inline record field names and destructuring fields/bindings, the corpus and shared highlight fixture cover them, and the Zed grammar pin moves to the grammar commit.
+
+A comma-separated list takes one trailing comma, as in the interpreter (#311, #405): list, map, and inline record literals, call, constructor, and step arguments, word parameters, choice variant fields, generic and callable type arguments, inline record types, and destructuring patterns. The corpus holds each form beside the ones that stay errors: a comma alone, a double comma, and a trailing comma in an index, a match arm's bindings, `range`, or a word's own `-> Result<T, Error>`.
