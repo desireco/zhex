@@ -532,8 +532,12 @@ func TestFileReadChunk(t *testing.T) {
 		"    print(error.code(problem))\n"+
 		"    print(error.detail(problem, \"reason\"))\n"+
 		"    print(error.message(problem))\n"+
-		"    \"no\"\n"+
-		"print(l)\n"+
+		"    Option.Some(\"no\")\n"+
+		"match l\n"+
+		"    case Option.None\n"+
+		"        print(\"end\")\n"+
+		"    case Option.Some(text)\n"+
+		"        print(text)\n"+
 		"file.close(g)\n")
 	if err != nil {
 		t.Fatal(err)
@@ -547,7 +551,7 @@ func TestFileReadChunk(t *testing.T) {
 	for _, tc := range []struct{ opener, call, fallback string }{
 		{"file.open-bytes", "file.read-chunk(f, 4)", "Option.None"},
 		{"file.open", "file.read-chunk(f, 4)", "Option.None"},
-		{"file.open-bytes", "file.read-line(f)", "\"closed\""},
+		{"file.open-bytes", "file.read-line(f)", "Option.None"},
 	} {
 		out, err = runFile(t, "let f = "+tc.opener+"("+zhexString(path)+") try\n"+
 			"file.close(f)\n"+
@@ -715,7 +719,7 @@ func TestFileBytesReadDiagnostics(t *testing.T) {
 			"file-read", "read-failed", "file.read-bytes", "reading " + strconv.Quote(dir) + " failed: ", dir},
 		{"read-chunk wrong-mode", "line", `file.read-chunk(f)`, "Option.None",
 			"file-read", "wrong-mode", "file.read-chunk", "file " + quoted + " is not open in byte mode", path},
-		{"read-line wrong-mode", "bytes", `file.read-line(f)`, `"no"`,
+		{"read-line wrong-mode", "bytes", `file.read-line(f)`, `Option.None`,
 			"file-read", "wrong-mode", "file.read-line", "file " + quoted + " is not open in line mode", path},
 		{"read-chunk closed", "closed", `file.read-chunk(f)`, "Option.None",
 			"file-read", "closed", "file.read-chunk", "file " + quoted + " is closed", path},
@@ -855,7 +859,7 @@ func TestFileBytesReadStrictUnchanged(t *testing.T) {
 	path := writeRawFile(t, "bad.txt", []byte("one\n\xff\nthree\n"))
 	for _, source := range []string{
 		"let t = file.read(" + zhexString(path) + ") try\nprint(t)\n",
-		"let f = file.open(" + zhexString(path) + ") try\nlet a = file.read-line(f) try\nlet b = file.read-line(f) try\nprint(b)\n",
+		"let f = file.open(" + zhexString(path) + ") try\nlet a = file.read-line(f) try\nlet b = file.read-line(f) try\nprint(\"unreachable\")\n",
 		"for line in file.stream(" + zhexString(path) + ")\n    print(line)\n",
 	} {
 		if _, err := runFile(t, source); err == nil || !strings.Contains(err.Error(), "file-utf8") {
@@ -864,10 +868,16 @@ func TestFileBytesReadStrictUnchanged(t *testing.T) {
 	}
 	good := writeRawFile(t, "good.txt", []byte("one\r\ntwo\nthrée"))
 	out, err := runFile(t,
-		"let f = file.open("+zhexString(good)+") try\n"+
-			"print(file.read-line(f) try)\n"+
-			"print(file.read-line(f) try)\n"+
-			"print(file.read-line(f) try)\n"+
+		"word show(f: File) -> Unit\n"+
+			"    match file.read-line(f) try\n"+
+			"        case Option.None\n"+
+			"            print(\"end\")\n"+
+			"        case Option.Some(line)\n"+
+			"            print(line)\n"+
+			"let f = file.open("+zhexString(good)+") try\n"+
+			"show(f) try\n"+
+			"show(f) try\n"+
+			"show(f) try\n"+
 			"file.close(f)\n"+
 			"for line in file.stream("+zhexString(good)+")\n"+
 			"    print(text.upper(line))\n"+

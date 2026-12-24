@@ -42,9 +42,9 @@ type File struct {
 	reader *bufio.Reader
 	closed bool
 	mode   fileMode
-	// eof is byte mode's sticky end of file: once a read reaches it,
-	// every later file.read-chunk on the handle answers None without
-	// reading, even if the file grows afterwards.
+	// eof is the sticky end of file: once file.read-chunk (byte mode) or
+	// file.read-line (line mode) reaches it, every later call of that word
+	// on the handle answers None without reading, even if the file grows.
 	eof bool
 	// readErr is byte mode's recorded read failure: a read that returned
 	// no bytes failed the call and left the error here, and a read that
@@ -178,17 +178,22 @@ func StreamLine(pos Pos, f *File) (string, bool) {
 	return line, ok
 }
 
-// FileReadLineOf is file.read-line on an open file: end of file fails
-// inside the Result.
-func FileReadLineOf(pos Pos, f *File) Result[string] {
+// FileReadLineOf is file.read-line on an open file: the next line as Some,
+// or None at end of file, which then stays sticky on the handle even if the
+// file grows. A closed or byte-mode handle still fails, through nextLine.
+func FileReadLineOf(pos Pos, f *File) Result[Option[string]] {
+	if f.eof && !f.closed && f.mode == fileModeLine {
+		return Ok(None[string]())
+	}
 	line, ok, err := f.nextLine(pos)
 	if err != nil {
-		return Result[string]{Err: err}
+		return Result[Option[string]]{Err: err}
 	}
 	if !ok {
-		return Result[string]{Err: fileErr(pos, "file-read", f.path, "end-of-file", "end of file")}
+		f.eof = true
+		return Ok(None[string]())
 	}
-	return Ok(line)
+	return Ok(Some(line))
 }
 
 // readChunk is file.read-chunk's body once the arguments and the mode are

@@ -3264,7 +3264,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			result = stringFileResultType
 		case "file.read-line":
 			params = []valueType{fileType}
-			result = stringFileResultType
+			result = terminalReadKeyResultType
 		case "file.read-chunk":
 			params = []valueType{fileType, intType}
 			result = optionBytesFileResultType

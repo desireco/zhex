@@ -364,7 +364,7 @@ let c = file.read-line(bytes-mode) catch problem
     print(error.detail(problem, "path"))
     print(error.operation(problem))
     print(error.message(problem))
-    "no"
+    Option.None
 file.close(bytes-mode)
 let closed-bytes = file.open-bytes(%q) try
 file.close(closed-bytes)
@@ -376,7 +376,7 @@ let d = file.read-chunk(closed-bytes, 4) catch problem
     Option.None
 let e = file.read-line(closed-bytes) catch problem
     print(error.detail(problem, "reason"))
-    "closed"
+    Option.None
 let g = file.read-chunk(closed-bytes, 0) catch problem
     print(error.detail(problem, "reason"))
     Option.None

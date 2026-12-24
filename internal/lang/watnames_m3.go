@@ -198,7 +198,7 @@ const (
 const (
 	watFileRead         = "$zhex_file_read"          // (path) -> Result<String, Error>
 	watFileOpen         = "$zhex_file_open"          // (path) -> Result<File, Error>
-	watFileReadLine     = "$zhex_file_read_line"     // (file) -> Result<String, Error>
+	watFileReadLine     = "$zhex_file_read_line"     // (file) -> Result<Option<String>, Error>
 	watFileClose        = "$zhex_file_close"         // (file) -> Unit
 	watFileWrite        = "$zhex_file_write"         // (contents, path, append) -> Result<Unit, Error>
 	watFileList         = "$zhex_file_list"          // (path) -> Result<List<String>, Error>

@@ -56,7 +56,7 @@ print(text.line-count(merged))
 | Signature | Behavior |
 | --- | --- |
 | `file.open(String) -> Result<File, Error>` | On success, open the file in line mode. |
-| `file.read-line(File) -> Result<String, Error>` | On success, return the next line. End of file is a failure. |
+| `file.read-line(File) -> Result<Option<String>, Error>` | On success, the next line as `Option.Some`, or `Option.None` at end of file. |
 | `file.open-bytes(String) -> Result<File, Error>` | On success, open the file in byte mode. |
 | `file.read-chunk(File, Int = 65_536) -> Result<Option<Bytes>, Error>` | On success, the next available chunk as `Option.Some`, or `Option.None` at end of file. |
 | `file.close(File) -> Unit` | Close the file, in either mode. Calling it more than once is safe. |
@@ -75,6 +75,21 @@ for line in file.stream("examples/text-stats-sample.txt")
 The `file.stream` form is available only as the source of a `for` loop.
 
 ### Chunked byte reads
+
+`file.read-line(f)` returns each line, chomped, as `Option.Some` and answers end of file with `Option.None`; an empty line is `Option.Some("")`, and once `None` is returned every later call on that handle returns it too. Before 0.1 this is a breaking change: the old word returned `Result<String, Error>` and failed at end of file with `reason` `end-of-file`.
+
+```zhex
+# old
+let line = file.read-line(f) catch problem
+    "" # end of file, or any other failure
+
+# new
+match file.read-line(f) try
+    case Option.None
+        print("end")
+    case Option.Some(line)
+        print(line)
+```
 
 One `File` handle carries a mode: `file.open` (and `file.stream`) open line mode, `file.open-bytes` opens byte mode, and one handle never mixes the two — `file.read-line` on a byte-mode handle fails `file-read` with `reason` `wrong-mode`, as does `file.read-chunk` on a line-mode handle; a closed handle fails with `reason` `closed`, which wins when both apply. `file.close` works on either mode and stays safe to call twice.
 
@@ -269,7 +284,7 @@ See the [cleanup example](../examples/cleanup.html), which reads a job list unde
 
 Line reading removes one trailing line feed (`LF`) and removes an immediately preceding carriage return (`CR`) with it. A bare final `CR` without `LF` is retained. A final nonempty line without a newline is still read. An empty file produces no lines in a loop.
 
-Opening or reading can fail, and invalid UTF-8 is rejected by the strict text reads. Whole-file open failures use `file-open`; read failures use `file-read`, whose `reason` detail (read it with `error.detail`) names the case: `end-of-file` (`file.read-line` only — `file.read-chunk` reports end of file as `Option.None`, not a failure), `closed`, `wrong-mode` (the wrong read word for the handle's mode, with `closed` winning when both apply), `invalid-argument` (a `max-bytes` outside its range, checked before the path or handle is touched), `too-large` (`file.read-bytes` over its bound), and `read-failed` (the operating system's read failed after the open, as for a directory). Invalid text uses `file-utf8`, raised only by the strict reads (`file.read`, `file.read-line`, `file.stream`) — `file.read-lossy` replaces instead and `file.read-bytes` skips validation. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a malformed byte value fails earlier in `bytes.from-list` (`bytes-range`) or `bytes.from-utf8` (`bytes-limit`) before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
+Opening or reading can fail, and invalid UTF-8 is rejected by the strict text reads. Whole-file open failures use `file-open`; read failures use `file-read`, whose `reason` detail (read it with `error.detail`) names the case (end of file is not one of them: `file.read-line` and `file.read-chunk` report it as `Option.None`): `closed`, `wrong-mode` (the wrong read word for the handle's mode, with `closed` winning when both apply), `invalid-argument` (a `max-bytes` outside its range, checked before the path or handle is touched), `too-large` (`file.read-bytes` over its bound), and `read-failed` (the operating system's read failed after the open, as for a directory). Invalid text uses `file-utf8`, raised only by the strict reads (`file.read`, `file.read-line`, `file.stream`) — `file.read-lossy` replaces instead and `file.read-bytes` skips validation. A write that cannot open, write, or close the path fails `file-write`, naming the path, the failing phase, and the operating system's reason; a failed write may leave a partial or truncated file, and a missing parent directory is never created. `file.write-bytes` fails `file-write` the same way, and a malformed byte value fails earlier in `bytes.from-list` (`bytes-range`) or `bytes.from-utf8` (`bytes-limit`) before the file is touched. Add `try` to propagate a failure or `catch` to handle it locally. See [results and error handling](results.html).
 
 The four byte and lossy reads (`file.read-bytes`, `file.read-lossy`, `file.open-bytes`, `file.read-chunk`) run on the interpreter and native target and are fenced with `not-available-in-build` on compiled WebAssembly and the browser engine; local file reads are not interruptible in v1, so no `cancelled` failure comes from them.
 

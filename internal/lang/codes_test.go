@@ -201,7 +201,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"random-error", "let b = random.secure-bytes(-1) try\n", "", nil, nil},
 		{"file-open", "let t = file.read(\"/nonexistent-zhex\") try\n", "", nil, nil},
 		{"file-utf8", "let t = file.read(\"" + utf8Path + "\") try\n", "", nil, nil},
-		{"file-read", "let f = file.open(\"" + eofPath + "\") try\nlet l = file.read-line(f) try\n", "", nil, nil},
+		{"file-read", "let f = file.open(\"" + eofPath + "\") try\nfile.close(f)\nlet l = file.read-line(f) try\n", "", nil, nil},
 		{"file-write", "file.write(\"x\", \"/nonexistent-zhex-dir-58/x.txt\") try\n", "", nil, nil},
 		{"file-mode", "file.set-mode(\"x\", 0o1000) try\n", "", nil, nil},
 		{"file-mode", "file.set-mode(\"/nonexistent-zhex-58\", 0o600) try\n", "", nil, nil},

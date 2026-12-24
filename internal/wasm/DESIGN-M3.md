@@ -148,8 +148,8 @@ byte-match.
   position, paths `%q`-quoted via `$zhex_quote`): `read`, `open`, `read-line(handle)`, `close`,
   `write`, `list`, `exists`, `size`, `make-folder`, `delete`, `delete-folder`, `move`. Handles
   are `$zhex_file {path: (ref $zhex_string), handle: i32, closed: i32}` (ref-spec; two names
-  observe one file). `file.read-line(handle)`: closed → `file <q> is closed`; clean EOF → `end
-  of file`; read failure → `reading <q> failed: read <path>: <err>`; invalid UTF-8 in the line →
+  observe one file). `file.read-line(handle)`: closed → `file <q> is closed`; clean EOF → a sticky
+  `Option.None` (#407), each line → `Option.Some`; read failure → `reading <q> failed: read <path>: <err>`; invalid UTF-8 in the line →
   `file <q> is not valid UTF-8`. Chomp (strip one trailing `"\n"` then one `"\r"`, only when the
   newline was present) is prelude-side, once, for console and file reads alike. `file.move`
   pre-checks with `fs_stat` (module-side, the interpreter's check-then-act shape): target dir →

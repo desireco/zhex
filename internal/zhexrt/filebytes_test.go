@@ -305,18 +305,26 @@ func TestFileOpenBytesAndReadChunk(t *testing.T) {
 
 // TestFileModesKeepLineReadersUnchanged pins the line mode after the mode
 // split: file.open and file.stream still read, chomp, and validate UTF-8,
-// end-of-file fails inside the Result, and a closed line handle reports
+// end of file is a sticky None, and a closed line handle reports
 // closed.
 func TestFileModesKeepLineReadersUnchanged(t *testing.T) {
 	pos := At("f.zhex", 1, 1)
 	path := writeFixture(t, "lines.txt", []byte("one\r\ntwo\nthrée"))
 	f := FileOpen(pos, path).Value
 	for _, want := range []string{"one", "two", "thrée"} {
-		if res := FileReadLineOf(pos, f); res.Err != nil || res.Value != want {
-			t.Fatalf("line %q: %q %v", want, res.Value, res.Err)
+		if res := FileReadLineOf(pos, f); res.Err != nil || res.Value != Some(want) {
+			t.Fatalf("line %q: %+v %v", want, res.Value, res.Err)
 		}
 	}
-	wantFileFailure(t, FileReadLineOf(pos, f).Err, "file-read", "end-of-file", "end of file")
+	for range 2 {
+		if res := FileReadLineOf(pos, f); res.Err != nil || res.Value.Some {
+			t.Fatalf("end of file: %+v %v", res.Value, res.Err)
+		}
+		// None is sticky: a line appended afterwards is not read.
+		if res := FileWrite(pos, "four\n", path, true); res.Err != nil {
+			t.Fatal(res.Err)
+		}
+	}
 	FileClose(f)
 	wantFileFailure(t, FileReadLineOf(pos, f).Err, "file-read", "closed", `file "`+path+`" is closed`)
 
@@ -330,8 +338,8 @@ func TestFileModesKeepLineReadersUnchanged(t *testing.T) {
 	// Invalid UTF-8 in a line still fails file-utf8.
 	bad := writeFixture(t, "bad.txt", []byte("ok\n\xff\n"))
 	f = FileOpen(pos, bad).Value
-	if res := FileReadLineOf(pos, f); res.Err != nil || res.Value != "ok" {
-		t.Fatalf("first line: %q %v", res.Value, res.Err)
+	if res := FileReadLineOf(pos, f); res.Err != nil || res.Value != Some("ok") {
+		t.Fatalf("first line: %+v %v", res.Value, res.Err)
 	}
 	if err := FileReadLineOf(pos, f).Err; err == nil || err.Code != "file-utf8" {
 		t.Fatalf("invalid line: %v", err)

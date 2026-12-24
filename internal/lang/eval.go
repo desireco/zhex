@@ -70,8 +70,9 @@ type bufferValue struct{ zhexrt.Buffer }
 
 // fileValue keeps the handle so close can release it; closed makes close
 // idempotent and read-after-close a file-read failure. mode is the
-// handle's read mode (fileModeLine or fileModeBytes, see files.go); eof and
-// readErr are byte mode's sticky end-of-file and recorded read failure.
+// handle's read mode (fileModeLine or fileModeBytes, see files.go); eof is
+// the sticky end of file of the handle's read word, and readErr byte mode's
+// recorded read failure.
 type fileValue struct {
 	path    string
 	handle  *os.File

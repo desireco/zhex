@@ -1337,7 +1337,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("file.read-lossy", stringFileResultType, stringType)
 	add("file.open", fileResultType, stringType)
 	add("file.open-bytes", fileResultType, stringType)
-	add("file.read-line", stringFileResultType, fileType)
+	add("file.read-line", terminalReadKeyResultType, fileType)
 	add("file.read-chunk", optionBytesFileResultType, fileType, intType)
 	add("file.close", unitType, fileType)
 	add("file.write", unitFileResultType, stringType, stringType, boolType)

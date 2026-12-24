@@ -150,7 +150,7 @@ These built-in operations return a `Result` directly:
 | `file.read-lossy(path)` | `Result<String, Error>` | File cannot be opened or the read fails; never invalid UTF-8 — invalid sequences become U+FFFD. |
 | `file.open(path)` | `Result<File, Error>` | File cannot be opened. |
 | `file.open-bytes(path)` | `Result<File, Error>` | File cannot be opened. |
-| `file.read-line(file)` | `Result<String, Error>` | End of file, closed file, wrong mode (a byte-mode handle), or read failure. |
+| `file.read-line(file)` | `Result<Option<String>, Error>` | Closed file, wrong mode (a byte-mode handle), invalid UTF-8, or read failure; end of file is `Option.None`, not a failure. |
 | `file.read-chunk(file, max-bytes = 65_536)` | `Result<Option<Bytes>, Error>` | A `max-bytes` outside `1..16_777_216` (`file-read` `invalid-argument`), a closed file, a wrong-mode (line-mode) handle, or a read failure; end of file is `Option.None`, not a failure. |
 | `file.write(contents, path, append = false)` | `Result<Unit, Error>` | The path cannot be opened for writing, the write fails, or closing fails; a partial or truncated file may remain. |
 | `file.set-mode(path, mode)` | `Result<Unit, Error>` | Mode outside `0..0o777` (`file-mode` `invalid-argument`, rejected before the syscall), or the chmod fails (`not-found`, `permission-denied`, or `other`). |

@@ -495,12 +495,12 @@ func TestFileFailureDetailsDescribeReadReason(t *testing.T) {
 
 func TestFileReadLineFailureReasons(t *testing.T) {
 	path := writeFile(t, "")
-	source := "let f = file.open(\"" + path + "\") try\nlet first = file.read-line(f) catch problem\n    print(error.detail(problem, \"reason\"))\n    \"\"\nfile.close(f)\nlet next = file.read-line(f) catch problem\n    print(error.detail(problem, \"reason\"))\n    \"\"\n"
+	source := "let f = file.open(\"" + path + "\") try\nlet first = file.read-line(f) catch problem\n    print(error.detail(problem, \"reason\"))\n    Option.None\nmatch first\n    case Option.None\n        print(\"none\")\n    case Option.Some(line)\n        print(line)\nfile.close(f)\nlet next = file.read-line(f) catch problem\n    print(error.detail(problem, \"reason\"))\n    Option.None\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "end-of-file\nclosed\n" {
+	if out.String() != "none\nclosed\n" {
 		t.Fatalf("output = %q", out.String())
 	}
 }

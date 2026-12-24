@@ -331,8 +331,12 @@ let r = work(f) catch e
 print(int.to-string(r))
 let line = file.read-line(f) catch problem
     print(error.detail(problem, "reason"))
-    "none"
-print(line)
+    Option.None
+match line
+    case Option.None
+        print("none")
+    case Option.Some(text)
+        print(text)
 `
 	got, err := runDefer(t, src)
 	want := "text-to-int\n-1\nclosed\nnone\n"

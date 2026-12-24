@@ -1,0 +1,20 @@
+# file.read-line answers Option.None at end of file, and keeps answering it
+# after the file grows. A closed handle is still a failure.
+word next(f: File) -> String
+    match file.read-line(f) try
+        case Option.None
+            "<none>"
+        case Option.Some(line)
+            "[" + line + "]"
+
+word main()
+    file.write("a\n\nb", "lines.txt") try
+    let f = file.open("lines.txt") try
+    for i in range(0, 4)
+        print(next(f) try)
+    file.write("c\n", "lines.txt", true) try
+    print(next(f) try)
+    file.close(f)
+    let after = next(f) catch problem
+        error.message(problem)
+    print(after)

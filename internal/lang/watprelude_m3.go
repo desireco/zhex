@@ -63,7 +63,6 @@ func watM3Literals() string {
 		"$m3_v_remove":      "remove",
 		"$m3_v_rename":      "rename",
 		"$m3_v_readdirent":  "readdirent",
-		"$m3_end_of_file":   "end of file",
 		"$m3_is_closed_b":   " is closed",
 		"$m3_is_utf8_b":     " is not valid UTF-8",
 		"$m3_end_of_input":  "end of input",
@@ -138,7 +137,7 @@ func watM3Literals() string {
 const watM3Types = `
 ;; zhex wasm runtime prelude, milestone 3 (DESIGN-M3 3-7)
 
-(type $zhex_file (struct (field $path (ref $zhex_string)) (field $handle i32) (field $closed (mut i32))))
+(type $zhex_file (struct (field $path (ref $zhex_string)) (field $handle i32) (field $closed (mut i32)) (field $eof (mut i32))))
 ;; the JSON parser/encoder's generic reference vector: a nullable-eqref
 ;; array with capacity slack and a logical length (prelude-private repr).
 ;; The user-facing byte-backed Buffer is a separate type in M8, not this one.
@@ -1062,7 +1061,7 @@ const watM3File = `
           (call $zhex_cat4 (call $m3_cannot_open) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
             (call $zhex_os_err (call $m3_v_open) (local.get $path) (i32.sub (i32.const 0) (local.get $h)))))))))
   (struct.new $zhex_result (i32.const 0)
-    (struct.new $zhex_file (local.get $path) (local.get $h) (i32.const 0))))
+    (struct.new $zhex_file (local.get $path) (local.get $h) (i32.const 0) (i32.const 0))))
 
 (func $zhex_file_read_line (param $f (ref $zhex_file)) (result (ref $zhex_result))
   (local $path (ref $zhex_string)) (local $r i32) (local $n i32)
@@ -1072,11 +1071,14 @@ const watM3File = `
       (return (struct.new $zhex_result (i32.const 1)
         (call $zhex_errv (i32.const 3)
           (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_closed_b)))))))
+  ;; end of file is Option.None and stays so, even if the file grows
+  (if (i32.ne (struct.get $zhex_file $eof (local.get $f)) (i32.const 0))
+    (then (return (struct.new $zhex_result (i32.const 0) (struct.new $zhex_none)))))
   (local.set $r (call $zhex_host_fs_read_line (struct.get $zhex_file $handle (local.get $f))))
   (if (i32.eqz (local.get $r))
     (then
-      (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3) (call $m3_end_of_file))))))
+      (struct.set $zhex_file $eof (local.get $f) (i32.const 1))
+      (return (struct.new $zhex_result (i32.const 0) (struct.new $zhex_none)))))
   (if (i32.lt_s (local.get $r) (i32.const 0))
     (then
       (return (struct.new $zhex_result (i32.const 1)
@@ -1096,7 +1098,8 @@ const watM3File = `
       (return (struct.new $zhex_result (i32.const 1)
         (call $zhex_errv (i32.const 3)
           (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_utf8_b)))))))
-  (struct.new $zhex_result (i32.const 0) (call $zhex_bytes_to_string (i32.const 4) (local.get $n))))
+  (struct.new $zhex_result (i32.const 0)
+    (struct.new $zhex_some_ref (call $zhex_bytes_to_string (i32.const 4) (local.get $n)))))
 
 (func $zhex_file_close (param $f (ref $zhex_file))
   (if (i32.eqz (struct.get $zhex_file $closed (local.get $f)))

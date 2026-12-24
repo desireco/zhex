@@ -9,8 +9,12 @@ let r = work(f) catch e
     -1
 print(int.to-string(r))
 let line = file.read-line(f) catch problem
-    "closed"
-print(line)
+    Option.Some("closed")
+match line
+    case Option.None
+        print("end")
+    case Option.Some(text)
+        print(text)
 
 word writer() -> Unit
     defer file.write("bye\n", "out.txt") catch e

@@ -444,16 +444,24 @@ func (f *fileValue) readChunk(pos position, maxBytes i128) value {
 	}
 }
 
-// readLine reads one line as a Result; end of file fails inside the Result.
+// readLine is file.read-line: Option.Some with the next line, or Option.None
+// at end of file, which then stays sticky on the handle even if the file
+// grows. A closed or byte-mode handle still fails, through nextLine. The same
+// body as zhexrt.FileReadLineOf.
 func (f *fileValue) readLine(pos position) value {
+	none := value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
+	if f.eof && !f.closed && f.mode == fileModeLine {
+		return none
+	}
 	line, ok, err := f.nextLine(pos)
 	if err != nil {
 		return value{result: &inputResult{err: err}}
 	}
 	if !ok {
-		return value{result: &inputResult{err: fileReason(errorAt(pos, CodeFileRead, "end of file"), f.path, "end-of-file")}}
+		f.eof = true
+		return none
 	}
-	return value{result: &inputResult{value: value{text: line}}}
+	return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: line}}}}}}
 }
 
 // close releases the handle; closing again is a no-op.
