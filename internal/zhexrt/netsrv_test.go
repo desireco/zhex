@@ -47,6 +47,37 @@ func dialRawQuiet(addr, request string) (net.Conn, error) {
 	return conn, nil
 }
 
+// wholeReply sends one GET and delivers everything the server sends until it
+// closes. A test that a refused response wrote nothing answers properly
+// afterwards and checks that the reply is exactly that answer: stray bytes
+// would come first, and no timeout has to pass to prove silence.
+func wholeReply(l *NetListener) <-chan string {
+	reply := make(chan string, 1)
+	go func() {
+		conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+		if err != nil {
+			reply <- "dial: " + err.Error()
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+		data, err := io.ReadAll(conn)
+		if err != nil {
+			data = append(data, " read: "+err.Error()...)
+		}
+		reply <- string(data)
+	}()
+	return reply
+}
+
+func wantOnlyReply(t *testing.T, reply <-chan string, end string) {
+	t.Helper()
+	got := <-reply
+	if !strings.HasPrefix(got, "HTTP/1.1 200 OK\r\n") || strings.Count(got, "HTTP/1.1 ") != 1 || !strings.HasSuffix(got, end) {
+		t.Fatalf("client received %q, want only the 200 reply ending %q", got, end)
+	}
+}
+
 func acceptOne(t *testing.T, l *NetListener) *NetRequest {
 	t.Helper()
 	ar := NetAccept(At("t.zhex", 2, 1), l, I64(0), nil)
@@ -352,21 +383,7 @@ func TestNetRespondValidationBeforeAnyBytes(t *testing.T) {
 		{"bad-value", 200, "OK", "X-Bad: no\x02pe", "invalid-header"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			silence := make(chan int, 1)
-			release := make(chan struct{})
-			go func() {
-				conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-				if err != nil {
-					silence <- 2
-					return
-				}
-				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-				buf := make([]byte, 64)
-				n, _ := conn.Read(buf)
-				silence <- n
-				<-release // the conn stays open until the retry completes
-				_ = conn.Close()
-			}()
+			reply := wholeReply(l)
 			r := acceptOne(t, l)
 			headers := NewMap[string, *List[string]]()
 			if tc.header != "" {
@@ -379,15 +396,12 @@ func TestNetRespondValidationBeforeAnyBytes(t *testing.T) {
 			if rr.Err == nil || rr.Err.Code != "net-respond" || rr.Err.Details["reason"] != tc.reason {
 				t.Fatalf("respond = %+v, want net-respond/%s", rr.Err, tc.reason)
 			}
-			if seen := <-silence; seen > 0 {
-				t.Fatalf("client observed %d response bytes, want zero", seen)
-			}
 			// A validation failure leaves the request respondable.
 			fixed := NewMap[string, *List[string]]()
 			if retry := NetRespond(At("t.zhex", 3, 1), r, I64(200), "OK", fixed, BytesFromUTF8(At("t.zhex", 0, 0), "hi"), nil); retry.Err != nil {
 				t.Fatalf("retry after validation failure = %+v, want success", retry.Err)
 			}
-			release <- struct{}{}
+			wantOnlyReply(t, reply, "\r\n\r\nhi")
 		})
 	}
 }
@@ -636,25 +650,7 @@ func TestNetRespondTwiceRejectedBothDirections(t *testing.T) {
 
 func TestNetRespondStreamValidationLeavesRespondable(t *testing.T) {
 	l := mustListen(t)
-	firstRead := make(chan int, 1)
-	secondRead := make(chan int, 1)
-	retry := make(chan struct{})
-	go func() {
-		conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-		if err != nil {
-			firstRead <- 2
-			return
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		buf := make([]byte, 32)
-		n, _ := conn.Read(buf)
-		firstRead <- n
-		<-retry
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		n2, _ := conn.Read(buf)
-		secondRead <- n2
-		_ = conn.Close()
-	}()
+	reply := wholeReply(l)
 	r := acceptOne(t, l)
 	bad := NetRespondStream(At("t.zhex", 3, 1), r, I64(99), "OK", nil, nil)
 	if bad.Err == nil || bad.Err.Details["reason"] != "invalid-argument" {
@@ -663,16 +659,10 @@ func TestNetRespondStreamValidationLeavesRespondable(t *testing.T) {
 	if _, unresponded := r.respondable(); !unresponded {
 		t.Fatal("validation failure must leave the request respondable")
 	}
-	if seen := <-firstRead; seen > 0 {
-		t.Fatalf("client observed %d bytes, want zero", seen)
-	}
 	if good := NetRespond(At("t.zhex", 4, 1), r, I64(200), "OK", nil, BytesEmpty(), nil); good.Err != nil {
 		t.Fatalf("corrected respond = %+v, want success", good.Err)
 	}
-	retry <- struct{}{}
-	if seen := <-secondRead; seen == 0 {
-		t.Fatal("corrected respond produced no bytes")
-	}
+	wantOnlyReply(t, reply, "\r\n\r\n")
 }
 
 // TestNetAcceptBodyInSameWriteAsHead pins the buffered-over-read law: a
@@ -815,21 +805,7 @@ func TestNetWriteCancellationPendingBeforeWrite(t *testing.T) {
 
 	t.Run("respond", func(t *testing.T) {
 		l := mustListen(t)
-		silence := make(chan int, 1)
-		release := make(chan struct{})
-		go func() {
-			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-			if err != nil {
-				silence <- 2
-				return
-			}
-			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-			buf := make([]byte, 32)
-			n, _ := conn.Read(buf)
-			silence <- n
-			<-release
-			_ = conn.Close()
-		}()
+		reply := wholeReply(l)
 		r := acceptOne(t, l)
 		cancel := NewCancel()
 		cancel.Signal()
@@ -840,33 +816,16 @@ func TestNetWriteCancellationPendingBeforeWrite(t *testing.T) {
 		if cancel.Pending() {
 			t.Fatal("cancellation must be consumed")
 		}
-		if seen := <-silence; seen > 0 {
-			t.Fatalf("client observed %d bytes, want zero", seen)
-		}
 		// Nothing was written, so the request is still respondable.
 		if good := NetRespond(pos, r, I64(200), "OK", nil, BytesEmpty(), nil); good.Err != nil {
 			t.Fatalf("respond after the cancelled attempt = %+v, want success", good.Err)
 		}
-		release <- struct{}{}
+		wantOnlyReply(t, reply, "\r\n\r\n")
 	})
 
 	t.Run("respond-stream", func(t *testing.T) {
 		l := mustListen(t)
-		silence := make(chan int, 1)
-		release := make(chan struct{})
-		go func() {
-			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-			if err != nil {
-				silence <- 2
-				return
-			}
-			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-			buf := make([]byte, 32)
-			n, _ := conn.Read(buf)
-			silence <- n
-			<-release
-			_ = conn.Close()
-		}()
+		reply := wholeReply(l)
 		r := acceptOne(t, l)
 		cancel := NewCancel()
 		cancel.Signal()
@@ -877,33 +836,21 @@ func TestNetWriteCancellationPendingBeforeWrite(t *testing.T) {
 		if cancel.Pending() {
 			t.Fatal("cancellation must be consumed")
 		}
-		if seen := <-silence; seen > 0 {
-			t.Fatalf("client observed %d bytes, want zero", seen)
-		}
 		// The cancelled attempt wrote nothing and left the request respondable.
-		if good := NetRespondStream(pos, r, I64(200), "OK", nil, nil); good.Err != nil {
+		good := NetRespondStream(pos, r, I64(200), "OK", nil, nil)
+		if good.Err != nil {
 			t.Fatalf("respond-stream after the cancelled attempt = %+v, want success", good.Err)
 		}
-		release <- struct{}{}
+		if done := NetFinishResponse(pos, good.Value); done.Err != nil {
+			t.Fatalf("finish = %+v", done.Err)
+		}
+		wantOnlyReply(t, reply, "\r\n\r\n0\r\n\r\n")
 	})
 
 	t.Run("write-chunk", func(t *testing.T) {
 		l := mustListen(t)
-		clientErr := make(chan error, 1)
-		go func() {
-			conn, err := dialRawQuiet(fmt.Sprintf("127.0.0.1:%d", l.port), "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-			if err == nil {
-				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-				buf := make([]byte, 256)
-				_, _ = conn.Read(buf) // hold the conn open; absorb the flushed head
-				_ = conn.Close()
-			}
-			clientErr <- err
-		}()
+		reply := wholeReply(l)
 		r := acceptOne(t, l)
-		if err := <-clientErr; err != nil {
-			t.Fatalf("dial: %v", err)
-		}
 		wr := NetRespondStream(pos, r, I64(200), "OK", nil, nil)
 		if wr.Err != nil {
 			t.Fatalf("respond-stream failed: %v", wr.Err)
@@ -921,6 +868,8 @@ func TestNetWriteCancellationPendingBeforeWrite(t *testing.T) {
 		if later := NetWriteChunk(pos, wr.Value, BytesFromUTF8(pos, "x"), nil); later.Err == nil || later.Err.Details["reason"] != "closed" {
 			t.Fatalf("chunk after the cancelled write = %+v, want closed", later.Err)
 		}
+		// The client got the head and no chunk.
+		wantOnlyReply(t, reply, "\r\n\r\n")
 	})
 }
 

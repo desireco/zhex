@@ -221,8 +221,6 @@ func TestACPHelperProcess(t *testing.T) {
 			} else if peer.method == "session/prompt" {
 				_, _ = os.Stdout.WriteString("this is not json at all\n")
 				_, _ = os.Stdout.WriteString("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"plain\"}\n")
-				time.Sleep(10 * time.Second)
-				os.Exit(0)
 			}
 		}
 	case "stderr-large":

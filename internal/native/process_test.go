@@ -127,7 +127,6 @@ func TestNativeProcHelper(t *testing.T) {
 				_, _ = os.Stdout.WriteString(payload + "\n")
 			}
 		}
-		time.Sleep(10 * time.Second)
 		os.Exit(0)
 	case "slow-stream":
 		_, _ = os.Stdout.WriteString("part")

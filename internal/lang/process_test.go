@@ -122,7 +122,7 @@ func TestProcessHelper(t *testing.T) {
 		}
 	case "stream-lines":
 		// Emit the \x1f-joined payloads as strict LF lines; the last payload
-		// stays unterminated. Sleeps afterwards so tests control EOF.
+		// stays unterminated until the exit that follows.
 		for i, payload := range strings.Split(os.Getenv("ZHEX_PROC_LINES"), "\x1f") {
 			if i == strings.Count(os.Getenv("ZHEX_PROC_LINES"), "\x1f") {
 				_, _ = os.Stdout.WriteString(payload)
@@ -130,7 +130,6 @@ func TestProcessHelper(t *testing.T) {
 				_, _ = os.Stdout.WriteString(payload + "\n")
 			}
 		}
-		time.Sleep(10 * time.Second)
 		os.Exit(0)
 	case "slow-stream":
 		_, _ = os.Stdout.WriteString("part")
