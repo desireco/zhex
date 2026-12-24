@@ -61,6 +61,19 @@ word parse-explicit(raw: String) -> Result<Int, Error>
 
 This form remains compatible with inferred effects. It also allows a word to make its Result construction visible at the declaration and return points.
 
+## Success without a value
+
+A word whose result is `Result<Unit, Error>` succeeds with `ok()`:
+
+```zhex
+word require-name(name: String) -> Result<Unit, Error>
+    if name == ""
+        return err(error.new("name-missing", "a name is required"))
+    ok()
+```
+
+In a word that infers its `Result` from a `try` and returns nothing, a bare `return` leaves early and succeeds.
+
 ## Recover with `catch`
 
 Write `catch` after a Result-producing expression as a statement, optionally naming the error. Its indented body runs only on failure and must produce the success type `T`:
@@ -109,7 +122,7 @@ flow retry-count("bad")
 
 The word stays a plain `Int` operation because it handles the parse failure locally. The `flow` sends the fallback value straight to `print`.
 
-If a handler needs to preserve the failure instead of returning a fallback, a fallible word can leave the handler early with `return err(error)`:
+If a handler needs to preserve the failure instead of returning a fallback, a fallible word can leave the handler early with `return err(error)`. `return` leaves the whole word, so the handler needs no replacement value; `return value` works there too:
 
 ```zhex
 word read-settings(path: String) -> String

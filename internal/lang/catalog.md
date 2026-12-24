@@ -128,6 +128,7 @@ A word with this name already exists, or it collides with a host word. Rename on
 
 ## word-result
 The word's final statement produces a different type than its declared result. Make the last statement's type match the signature, or fix the signature.
+A `return` fails the same way when its value is not the word's result type, when it carries a value out of a word that returns nothing, when it is bare in a word that returns a value, or when it stands at the top level. In a word with no declared result, the message names the two places that disagree.
 A word with no declared result whose last line is an `if` or `match` with arms of different types fails the same way: if the word returns nothing, declare `-> Unit`; otherwise give both arms the same type.
 
 ## immutable-name
