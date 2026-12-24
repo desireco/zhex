@@ -268,3 +268,14 @@ func itoa(n int) string {
 	}
 	return string(b[i:])
 }
+
+// The json.* field words (#397), each (tree, name): json.field answers
+// Option<Json> as eq, the typed words a Result.
+var watJsonFieldWords = map[string]string{
+	"json.field":  "$zhex_json_field",
+	"json.text":   "$zhex_json_text",
+	"json.int":    "$zhex_json_int",
+	"json.bool":   "$zhex_json_bool",
+	"json.list":   "$zhex_json_list",
+	"json.object": "$zhex_json_object",
+}

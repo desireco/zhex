@@ -650,7 +650,7 @@ Learn: https://desireco.github.io/zhex/errors.html#json-depth
 
 A JSON object has an unknown, duplicate, or missing required field.
 
-Fix: Inspect the path and reason.
+Fix: Inspect the path and reason. The field words (`json.text`, `json.int`, `json.bool`, `json.list`, `json.object`) raise it with the details `field` and `reason`: `missing` when the object has no such member, `wrong-type` when the member is of another kind or the value read is not an object. Handle it with `catch`, or read the member with `json.field`, which returns an `Option`.
 
 Learn: https://desireco.github.io/zhex/errors.html#json-field
 

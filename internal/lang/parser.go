@@ -945,7 +945,25 @@ func (p *parser) flowStep(allowBareComma bool) *expression {
 		}
 	}
 	x.propagate = p.accept("try") || x.propagate
+	if !x.propagate && len(x.args) > 0 && literalTry(x.args[len(x.args)-1]) {
+		// `json.object "message" try`: a literal is never a Result, so a
+		// try after a bare step's last literal is the step's own (#397).
+		x.args[len(x.args)-1] = x.args[len(x.args)-1].left
+		x.propagate = true
+	}
 	return x
+}
+
+// literalTry reports an unparenthesized `"text" try`, `1 try`, or `true try`.
+func literalTry(x *expression) bool {
+	if x.kind != "try" || x.grouped || x.left.grouped {
+		return false
+	}
+	switch x.left.kind {
+	case "string", "int", "bool":
+		return true
+	}
+	return false
 }
 
 // danglingPipe is the flow-step diagnostic a |> without a following step

@@ -115,6 +115,10 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return encodeJSONTree(x.pos, args[0]), nil
 		}
 		return encodeJSON(x.pos, args[0], x.jsonSchema), nil
+	case "json.field":
+		return jsonFieldOption(args[0], args[1].text), nil
+	case "json.text", "json.int", "json.bool", "json.list", "json.object":
+		return readJSONField(x.pos, x.text, args[0], args[1].text), nil
 	case "json.parse":
 		return parseJSONTree(x.pos, args[0].text), nil
 	case "xml.decode":
