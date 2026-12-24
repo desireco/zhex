@@ -1117,7 +1117,7 @@ let updated = map.put(scores, "Cy", 3)
 print(map.length(updated))
 print(map.contains(scores, "Cy"))
 let base: Map<String, Int> = {}
-let merged = map.into(updated, base)
+let merged = map.merge(base, updated)
 print(map.length(merged))
 `)
 	for _, want := range []string{
@@ -1126,7 +1126,7 @@ print(map.length(merged))
 		"call " + watMapRemove(watMapKeyStr, watSpecI64),
 		"call " + watMapLength(watMapKeyStr, watSpecI64),
 		"call " + watMapContains(watMapKeyStr, watSpecI64),
-		"call " + watMapInto(watMapKeyStr, watSpecI64),
+		"call " + watMapMerge(watMapKeyStr, watSpecI64),
 	} {
 		if !strings.Contains(wat, want) {
 			t.Errorf("missing %q", want)

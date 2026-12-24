@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Vocabulary (breaking): `map.merge(target, source)` replaces `map.into(source, target)` (#322) — old `flow extra` then `map.into(scores)`, new `flow scores` then `map.merge(extra)`: the target now comes first; order and duplicate keys are unchanged
 - Vocabulary (breaking): `error.cause` returns `Option<Error>` (#321) — old `if error.has-cause(problem)` then `error.cause(problem) try`, new `match error.cause(problem)` with `Option.Some(cause)` and `Option.None`; `error.has-cause` and the `error-no-cause` code are gone
 - Language (breaking): a binding cannot hold a `Result` (#320) — old `let pending = text.to-int("12")` then `let n = pending try`, new `let n = text.to-int("12") try`; `let` and `var` without `try` or `catch` fail `unhandled-result` at the binding, and the pending-binding rule is gone
 - Diagnostics: an error from a standard module names the line that called it (#401) — `called from <file>:<line>:<column>` with its excerpt in the report, `caller_file`/`caller_line`/`caller_column` under `--report=json`, the same in the interpreter, native binaries, and the browser engine

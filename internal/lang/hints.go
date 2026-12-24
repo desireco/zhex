@@ -19,6 +19,7 @@ func suggestHint(name string, candidates []string) string {
 // suggestion would miss the replacement or say too little about it.
 var retiredWordHints = map[string]string{
 	"list.select":     `did you mean "list.filter"?`,
+	"map.into":        "use map.merge(target, source): the target now comes first",
 	"error.has-cause": "error.cause returns Option<Error>: match on it, and Option.None means there is no cause",
 }
 

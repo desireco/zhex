@@ -197,13 +197,13 @@ flow scores
     map.length
     print
 
-flow {"Grace": 42}
-    map.into(scores)
+flow scores
+    map.merge({"Grace": 42})
 ```
 
 Nonempty literals infer exact homogeneous Map<K,V>; empty literals require an expected type. Constant String/Int/Bool keys include negative integers; escaped-string and signed-integer equality determines duplicate literal keys, which diagnose before effects. Value expressions evaluate once left to right. Map values cannot hide Results or implicitly erase concrete Error families.
 
-Option<T> is a built-in reserved generic choice with qualified `Option.Some(value)` and nullary `Option.None`; the latter requires an expected type. Lookup returns Option<V> without try. `map.length` returns Int and `map.contains` returns Bool. Plain index assignment and `map.remove` return Unit; removing an absent key is a no-op. `map.put(target,key,value)` returns that same target. `map.into(source,target)` merges and returns that same target, using source-first order to fit the flow rule.
+Option<T> is a built-in reserved generic choice with qualified `Option.Some(value)` and nullary `Option.None`; the latter requires an expected type. Lookup returns Option<V> without try. `map.length` returns Int and `map.contains` returns Bool. Plain index assignment and `map.remove` return Unit; removing an absent key is a no-op. `map.put(target,key,value)` returns that same target. `map.merge(target,source)` merges and returns that same target, taking the receiver first to fit the flow rule (#322).
 
 Maps share mutable identity and traverse in insertion order: one loop binding receives values, two receive key and value. Updates keep a key's existing position; removing then reinserting moves it last. Automatic growth has no visible fixed capacity or 1M map cap; process OOM is not promised recoverable. Reclaim deleted order entries rather than growing tombstone storage without bound.
 

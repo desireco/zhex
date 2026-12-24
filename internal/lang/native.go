@@ -3644,9 +3644,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "map.remove":
 		need(2)
 		return fmt.Sprintf("zhexrt.MapRemove(%s, %q, %s, %s)", pos, x.text, args[0], args[1])
-	case "map.into":
+	case "map.merge":
 		need(2)
-		return fmt.Sprintf("zhexrt.MapInto(%s, %s, %s)", pos, args[0], args[1])
+		return fmt.Sprintf("zhexrt.MapMerge(%s, %s, %s)", pos, args[0], args[1])
 	case "map.keys":
 		need(1)
 		return fmt.Sprintf("zhexrt.MapKeys(%s, %q, %s)", pos, x.text, args[0])

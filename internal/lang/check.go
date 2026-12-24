@@ -74,7 +74,7 @@ var hostWords = []string{
 	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
 	"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
-	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
+	"map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
 	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
@@ -1998,12 +1998,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					}
 				}
 			}
-			if x.text == "map.into" && i == 1 && len(args) > 0 {
+			if x.text == "map.merge" && i == 1 && len(args) > 0 {
 				if _, _, ok := mapTypes(args[0]); ok {
 					expected = args[0]
 				}
 			}
-			if x.text == "map.into" && i == 0 && len(x.args) > 1 && x.args[1].kind == "name" {
+			if x.text == "map.merge" && i == 0 && len(x.args) > 1 && x.args[1].kind == "name" {
 				if b := env.find(x.args[1].text); b != nil {
 					if _, _, ok := mapTypes(b.typ); ok {
 						expected = b.typ
@@ -2598,9 +2598,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			} else {
 				result = valueType("Result<String, Error>")
 			}
-		case "map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values":
+		case "map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
 			count := 1
-			if x.text == "map.contains" || x.text == "map.remove" || x.text == "map.into" {
+			if x.text == "map.contains" || x.text == "map.remove" || x.text == "map.merge" {
 				count = 2
 			}
 			if x.text == "map.put" {
@@ -2634,11 +2634,11 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 					return "", errorAt(x.pos, CodeArgumentType, "convert concrete errors with error.wrap before storing them")
 				}
 				result = args[0]
-			case "map.into":
+			case "map.merge":
 				if args[1] != args[0] {
-					return "", errorAt(x.pos, CodeArgumentType, "map.into requires matching maps")
+					return "", errorAt(x.pos, CodeArgumentType, "map.merge requires matching maps")
 				}
-				result = args[1]
+				result = args[0]
 			case "map.keys":
 				result = valueType("List<" + string(key) + ">")
 			case "map.values":

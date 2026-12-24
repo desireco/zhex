@@ -1399,7 +1399,7 @@ var inferenceArities = map[string][2]int{
 	"array.new": {2, 2}, "array.resize": {3, 3},
 	"array.shape": {1, 1}, "array.rank": {1, 1}, "array.length": {1, 1},
 	"map.length": {1, 1}, "map.keys": {1, 1}, "map.values": {1, 1},
-	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.into": {2, 2}, "map.put": {3, 3},
+	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.merge": {2, 2}, "map.put": {3, 3},
 	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
 	"set.length": {1, 1}, "set.values": {1, 1},
 	"json.parse": {1, 1}, "json.encode": {1, 1},
@@ -1998,13 +1998,13 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		default:
 			return namedType("Int")
 		}
-	case "map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values":
+	case "map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
 		key, value := freshType(), freshType()
 		collection := namedType("Map", key, value)
 		if len(args) > 0 {
 			s.equal(args[0], collection, x.pos)
 		}
-		if x.text == "map.into" {
+		if x.text == "map.merge" {
 			if len(args) > 1 {
 				s.equal(args[1], collection, x.pos)
 			}

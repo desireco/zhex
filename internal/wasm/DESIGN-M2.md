@@ -170,9 +170,9 @@ from `maps.go`/`host.go`):
   of len−1, copy the prefix/suffix (shift), rebuild buckets/next entirely from
   the surviving entries in array order. Absent key: no-op. Returns Unit.
 - `map.contains(m, k)` → Bool lookup. `map.length(m)` = `array.len $keys`.
-- `map.into(source, target)` → guard **target only** (an iterated *source* is
+- `map.merge(source, target)` → guard **target only** (an iterated *source* is
   legal), then merge source entries in source order (overwrite-in-place or
-  append); `map.into(m, m)` self-merge is a guarded no-op. Returns target.
+  append); `map.merge(m, m)` self-merge is a guarded no-op. Returns target.
 
 **(c) Literals.** `expression kind "map"`: for each k/v pair left to right
 (key expr, then value expr), then a put — duplicate dynamic keys behave as put

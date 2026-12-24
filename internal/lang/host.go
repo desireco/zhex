@@ -139,12 +139,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		args[0].mapping.remove(args[1])
 		return args[0], nil
-	case "map.into":
-		if err := args[1].mapping.guard(x.pos, "map.into"); err != nil {
+	case "map.merge":
+		if err := args[0].mapping.guard(x.pos, "map.merge"); err != nil {
 			return value{}, err
 		}
-		args[1].mapping.merge(args[0].mapping)
-		return args[1], nil
+		args[0].mapping.merge(args[1].mapping)
+		return args[0], nil
 	case "map.keys", "map.values":
 		// A read, so the traversal guard does not apply: extraction completes
 		// before the fresh list escapes, the file.list shape.

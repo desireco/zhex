@@ -56,7 +56,7 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 				"(func "+watMapRemove(k, v)+" ",
 				"(func "+watMapContains(k, v)+" ",
 				"(func "+watMapLength(k, v)+" ",
-				"(func "+watMapInto(k, v)+" ",
+				"(func "+watMapMerge(k, v)+" ",
 			)
 		}
 	}
@@ -516,7 +516,7 @@ const watPreludeM2TestExports = `
   (local.set $src (call $t_map_src2))
   (local.set $tgt (call $t_map_tgt2))
   (struct.set $zhex_map_str_i64 $active (local.get $tgt) (i32.const 1))
-  (drop (call $zhex_map_into_str_i64 (local.get $src) (local.get $tgt))))
+  (drop (call $zhex_map_merge_str_i64 (local.get $tgt) (local.get $src))))
 (func (export "t_map_lookup_active") (result i64)
   (local $m (ref $zhex_map_str_i64))
   (local.set $m (call $t_map_scenario))
@@ -574,26 +574,26 @@ const watPreludeM2TestExports = `
   (drop (call $zhex_map_put_str_i64 (local.get $m) (call $t_mapY) (i64.const 5)))
   (drop (call $zhex_map_put_str_i64 (local.get $m) (call $t_mapZ) (i64.const 6)))
   (local.get $m))
-(func (export "t_map_into_len") (result i64)
-  (call $zhex_map_length_str_i64 (call $zhex_map_into_str_i64 (call $t_map_src2) (call $t_map_tgt2))))
-(func (export "t_map_into_key_at") (param $i i64) (result i32)
+(func (export "t_map_merge_len") (result i64)
+  (call $zhex_map_length_str_i64 (call $zhex_map_merge_str_i64 (call $t_map_tgt2) (call $t_map_src2))))
+(func (export "t_map_merge_key_at") (param $i i64) (result i32)
   (call $zhex_stage_utf8
     (array.get $zhex_arr_str
-      (struct.get $zhex_map_str_i64 $keys (call $zhex_map_into_str_i64 (call $t_map_src2) (call $t_map_tgt2)))
+      (struct.get $zhex_map_str_i64 $keys (call $zhex_map_merge_str_i64 (call $t_map_tgt2) (call $t_map_src2)))
       (i32.wrap_i64 (local.get $i)))))
-(func (export "t_map_into_val_at") (param $i i64) (result i64)
+(func (export "t_map_merge_val_at") (param $i i64) (result i64)
   (array.get $zhex_arr_i64
-    (struct.get $zhex_map_str_i64 $vals (call $zhex_map_into_str_i64 (call $t_map_src2) (call $t_map_tgt2)))
+    (struct.get $zhex_map_str_i64 $vals (call $zhex_map_merge_str_i64 (call $t_map_tgt2) (call $t_map_src2)))
     (i32.wrap_i64 (local.get $i))))
-(func (export "t_map_into_self_len") (result i64)
+(func (export "t_map_merge_self_len") (result i64)
   (local $m (ref $zhex_map_str_i64))
   (local.set $m (call $t_map_src2))
-  (call $zhex_map_length_str_i64 (call $zhex_map_into_str_i64 (local.get $m) (local.get $m))))
-(func (export "t_map_into_src_active_len") (result i64)
+  (call $zhex_map_length_str_i64 (call $zhex_map_merge_str_i64 (local.get $m) (local.get $m))))
+(func (export "t_map_merge_src_active_len") (result i64)
   (local $src (ref $zhex_map_str_i64))
   (local.set $src (call $t_map_src2))
   (struct.set $zhex_map_str_i64 $active (local.get $src) (i32.const 1))
-  (call $zhex_map_length_str_i64 (call $zhex_map_into_str_i64 (local.get $src) (call $t_map_tgt2))))
+  (call $zhex_map_length_str_i64 (call $zhex_map_merge_str_i64 (call $t_map_tgt2) (local.get $src))))
 
 ;; ---- callbacks: thunks, closures, lists, arrays --------------------------
 (func $t_inc (param $clo (ref $zhex_closure)) (param $x i64) (result i64)
@@ -1452,19 +1452,19 @@ t('map str->str lookup stages the value', () => {
 });
 t('map into merges in source order (overwrite in place, append new)', () => {
   fresh();
-  eq(exports.t_map_into_len(), 3n, 'len');
-  eq(outStr(exports.t_map_into_key_at(0n)), 'y', 'key 0');
-  eq(outStr(exports.t_map_into_key_at(1n)), 'z', 'key 1');
-  eq(outStr(exports.t_map_into_key_at(2n)), 'x', 'key 2');
-  eq(exports.t_map_into_val_at(0n), 2n, 'y overwritten with source value');
+  eq(exports.t_map_merge_len(), 3n, 'len');
+  eq(outStr(exports.t_map_merge_key_at(0n)), 'y', 'key 0');
+  eq(outStr(exports.t_map_merge_key_at(1n)), 'z', 'key 1');
+  eq(outStr(exports.t_map_merge_key_at(2n)), 'x', 'key 2');
+  eq(exports.t_map_merge_val_at(0n), 2n, 'y overwritten with source value');
 });
 t('map into self is a no-op', () => {
   fresh();
-  eq(exports.t_map_into_self_len(), 2n, 'len');
+  eq(exports.t_map_merge_self_len(), 2n, 'len');
 });
 t('map into with an iterated source is legal', () => {
   fresh();
-  eq(exports.t_map_into_src_active_len(), 3n, 'len');
+  eq(exports.t_map_merge_src_active_len(), 3n, 'len');
 });
 
 // ---- callbacks ----------------------------------------------------------
