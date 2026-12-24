@@ -2409,28 +2409,29 @@ func (e *nativeEmitter) hardUnwrap(resultExpr string) string {
 	return temp + ".Value"
 }
 
-// binaryPrec is one Zhex/Go operator precedence class (both languages
-// agree on the ordering): or < and < comparisons < additive <
-// multiplicative.
-// inlineEqualityExpr builds a field-by-field Go comparison for an inline
-// named record; only equality-capable scalar and nested inline fields reach it.
-func (e *nativeEmitter) inlineEqualityExpr(left, right string, typ valueType) string {
-	fields, _ := inlineRecordFields(typ)
-	names := e.inlineRecordFieldNames(typ)
-	parts := make([]string, len(fields))
-	for i, field := range fields {
-		l := left + "." + names[i]
-		r := right + "." + names[i]
-		switch {
-		case isInlineRecordType(field.typ):
-			parts[i] = "(" + e.inlineEqualityExpr(l, r, field.typ) + ")"
-		case field.typ == bytesType:
-			parts[i] = "zhexrt.BytesEqual(" + l + ", " + r + ")"
-		default:
-			parts[i] = l + " == " + r
-		}
+// equalityExpr compares two Go values of an equality-capable type. left and
+// right are read more than once for a record, so they must be plain names or
+// field paths there.
+func (e *nativeEmitter) equalityExpr(pos position, left, right string, typ valueType) string {
+	if inner, ok := optionInner(typ); ok {
+		goInner := e.goType(pos, inner)
+		return "zhexrt.OptionEqual(" + left + ", " + right + ", func(a, b " + goInner + ") bool { return " + e.equalityExpr(pos, "a", "b", inner) + " })"
 	}
-	return strings.Join(parts, " && ")
+	if fields, ok := inlineRecordFields(typ); ok {
+		names := e.inlineRecordFieldNames(typ)
+		parts := make([]string, len(fields))
+		for i, field := range fields {
+			parts[i] = e.equalityExpr(pos, left+"."+names[i], right+"."+names[i], field.typ)
+			if isInlineRecordType(field.typ) {
+				parts[i] = "(" + parts[i] + ")"
+			}
+		}
+		return strings.Join(parts, " && ")
+	}
+	if typ == bytesType {
+		return "zhexrt.BytesEqual(" + left + ", " + right + ")"
+	}
+	return left + " == " + right
 }
 
 // inlinePrintExpr builds the Go string expression for printing an inline named
@@ -2540,11 +2541,18 @@ func (e *nativeEmitter) binary(x *expression) string {
 			leftTemp, rightTemp := e.temp(), e.temp()
 			e.pre("%s := %s", leftTemp, left)
 			e.pre("%s := %s", rightTemp, right)
-			cmp := e.inlineEqualityExpr(leftTemp, rightTemp, x.left.typ)
+			cmp := e.equalityExpr(x.pos, leftTemp, rightTemp, x.left.typ)
 			if x.text == "!=" {
 				return "(!(" + cmp + "))"
 			}
 			return "(" + cmp + ")"
+		}
+		if _, ok := optionInner(x.left.typ); ok {
+			cmp := e.equalityExpr(x.pos, left, right, x.left.typ)
+			if x.text == "!=" {
+				return "!" + cmp
+			}
+			return cmp
 		}
 		if x.left.typ == bytesType {
 			if x.text == "!=" {

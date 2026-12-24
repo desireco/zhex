@@ -1250,9 +1250,15 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 }
 
 // equalTypedValue implements == for the equality-capable types: Int, Bool,
-// String, and inline named records whose fields are recursively
-// equality-capable (checked before evaluation).
+// String, Bytes, and the inline named records and Options built from them
+// (checked before evaluation).
 func equalTypedValue(a, b value, typ valueType) bool {
+	if inner, ok := optionInner(typ); ok {
+		if a.choice == nil || b.choice == nil || a.choice.variant != b.choice.variant {
+			return false
+		}
+		return a.choice.variant == 0 || equalTypedValue(a.choice.fields[0], b.choice.fields[0], inner)
+	}
 	if fields, ok := inlineRecordFields(typ); ok {
 		if a.record == nil || b.record == nil || len(a.record.fields) != len(fields) || len(b.record.fields) != len(fields) {
 			return false

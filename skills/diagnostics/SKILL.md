@@ -204,9 +204,9 @@ Learn: https://desireco.github.io/zhex/errors.html#collection-limit
 
 ## compare-type
 
-Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records whose fields are all equality-capable.
+Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records and `Option`s built from them.
 
-Fix: If one side is a `Result`, add postfix `try` to unwrap it. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: If one side is a `Result`, add postfix `try` to unwrap it. For `Option.None == Option.None`, neither side gives the type: annotate one, as in `let empty: Option<Int> = Option.None`. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#compare-type
 
@@ -770,7 +770,7 @@ Learn: https://desireco.github.io/zhex/errors.html#not-available-in-build
 
 A binary operator got two different operand types.
 
-Fix: If one side is a `Result`, add postfix `try` to unwrap it. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: If one side is a `Result`, add postfix `try` to unwrap it. To compare an `Option<T>` with a plain value, wrap the value: `x == Option.Some(value)`. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#operand-types
 

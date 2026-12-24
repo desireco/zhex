@@ -25,7 +25,7 @@ Both words are partially appliable like other value-returning built-ins; a parti
 
 ## Reading one name
 
-`env.get` never fails and returns no `Result`: missing and empty stay distinct through the built-in `Option`. An environment variable set to the empty string answers `Option.Some("")`, and a name that is not set at all answers `Option.None` — the two states never collapse, so a match is the natural reader.
+`env.get` never fails and returns no `Result`: missing and empty stay distinct through the built-in `Option`. An environment variable set to the empty string answers `Option.Some("")`, and a name that is not set at all answers `Option.None` — the two states never collapse, so a match is the natural reader. To test for one known value, compare: `env.get("OS") == Option.Some("Windows_NT")`.
 
 ## Loading a file
 

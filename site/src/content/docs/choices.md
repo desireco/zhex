@@ -95,7 +95,19 @@ print(list.length(xs))
 
 This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the list from `list.append` and the other with `print`.
 
-Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values.
+Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values. The built-in `Option` is the one exception for comparison.
+
+## Comparing options
+
+`==` and `!=` work on `Option<T>` when they work on `T`: `Option.None` equals `Option.None` and differs from every `Option.Some`, and two `Option.Some`s compare their values. Options inside inline records, records inside options, and nested options compare the same way. Use it when the only question is whether an option holds a known value; keep `match` when you need the payload.
+
+```zhex
+let ages = {"Ada": 36}
+print(ages["Ada"] == Option.Some(36))
+print(Option.None != ages["Morgan"])
+```
+
+This prints `true` and `false`. Either side gives `Option.None` its type. `Option.None == Option.None` has no type to take and is an error, as is comparing an `Option<Int>` with an `Option<String>`. A plain value is not an option: write `env.get("OS") == Option.Some("Windows_NT")`, not `== "Windows_NT"`. A payload that cannot be compared, such as a list, fails `compare-type`.
 
 Imported choices use the module-qualified type and alternative names, for example `model.Status.Pending` and `model.Status.Failed("offline")`. All alternatives share their parent type's module visibility. A module's public signatures cannot expose a private choice type.
 

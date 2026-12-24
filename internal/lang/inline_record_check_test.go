@@ -201,11 +201,11 @@ func TestInlineRecordEqualityCheckerAndOrderingRejection(t *testing.T) {
 	cases := []string{
 		"let a: (xs: List<Int>, n: Int) = (xs: [1], n: 2)\nlet b = (xs: [2], n: 2)\nprint(a == b)\n",
 		"type R = record\n    n: Int\nlet a = (r: R(1), n: 2)\nlet b = (r: R(1), n: 2)\nprint(a == b)\n",
-		"let a: (o: Option<Int>, n: Int) = (o: Option.Some(1), n: 2)\nlet b = (o: Option.Some(1), n: 2)\nprint(a == b)\n",
+		"let a: (o: Option<List<Int>>, n: Int) = (o: Option.Some([1]), n: 2)\nprint(a == a)\n",
 	}
 	for _, src := range cases {
 		code, msg := compileErr(t, src)
-		if code != "compare-type" || !strings.Contains(msg, "cannot compare type") || !strings.Contains(msg, `field "`) {
+		if code != "compare-type" || !strings.Contains(msg, "cannot compare type") || !(strings.Contains(msg, `field "`) || strings.Contains(msg, `payload "o.Some"`)) {
 			t.Errorf("comparison %q: code=%s msg=%s", src, code, msg)
 		}
 	}
@@ -230,7 +230,7 @@ func TestInlineRecordPrintCheckerAndFieldPrintability(t *testing.T) {
 		"type C = choice\n    A\nlet s = (c: C.A, n: 2)\nprint(s)\n",
 	} {
 		code, msg := compileErr(t, src)
-		if code != "print-type" || !strings.Contains(msg, "print does not support type") || !strings.Contains(msg, `field "`) {
+		if code != "print-type" || !strings.Contains(msg, "print does not support type") || !(strings.Contains(msg, `field "`) || strings.Contains(msg, `payload "o.Some"`)) {
 			t.Errorf("print %q: code=%s msg=%s", src, code, msg)
 		}
 	}

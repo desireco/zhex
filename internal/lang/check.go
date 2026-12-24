@@ -2279,11 +2279,18 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			return "", valueError(x.pos, x, CodeUnaryType, fmt.Sprintf("operator %q requires type %s, found %s", x.text, typ, inner), tryHint(inner), x.left)
 		}
 	case "binary":
-		left, err := c.expression(x.left, env)
-		if err != nil {
-			return "", err
+		var left, right valueType
+		var err error
+		if x.text == "==" || x.text == "!=" {
+			left, right, err = equalityOperands(x, func(operand *expression, expected valueType) (valueType, error) {
+				if expected == "" {
+					return c.expression(operand, env)
+				}
+				return c.expressionExpected(operand, env, expected)
+			})
+		} else if left, err = c.expression(x.left, env); err == nil {
+			right, err = c.expression(x.right, env)
 		}
-		right, err := c.expression(x.right, env)
 		if err != nil {
 			return "", err
 		}
@@ -2296,7 +2303,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if isResult(right) && !isResult(left) {
 				nLeft, nRight = x.right, x.left
 			}
-			return "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), tryHint(left, right), nLeft, nRight)
+			return "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), operandHint(x.text, left, right), nLeft, nRight)
 		}
 		typ = left
 		if mixedConcat {
@@ -2308,15 +2315,8 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				return "", valueError(x.pos, x, CodeBoolOperand, fmt.Sprintf("operator %q requires type Bool", x.text), tryHint(left), x.left, x.right)
 			}
 		case "==", "!=":
-			if left != intType && left != stringType && left != boolType && left != bytesType {
-				if isInlineRecordType(left) {
-					if path, bad, ok := c.equalityCapable(left, ""); !ok {
-						hint := fmt.Sprintf("field %q has type %s, which is not equality-capable", path, bad)
-						return "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), hint, x.left, x.right)
-					}
-				} else {
-					return "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
-				}
+			if err := c.checkEqualityType(x, left); err != nil {
+				return "", err
 			}
 			typ = boolType
 		case "<", "<=", ">", ">=":
@@ -3589,32 +3589,6 @@ func (c *checker) lookupField(typ valueType, name string) (int, valueType, []str
 
 func unknownFieldError(pos position, typ valueType, part string, names []string) error {
 	return withHint(errorAt(pos, CodeUnknownName, "type %s has no field %q", typ, part), suggestHint(part, names))
-}
-
-// equalityCapable reports whether == and != accept typ: Int, Bool, String, or
-// an inline named record whose fields are recursively equality-capable. On
-// failure it names the offending field path and type.
-func (c *checker) equalityCapable(typ valueType, path string) (string, valueType, bool) {
-	switch typ {
-	case intType, boolType, stringType, bytesType:
-		return "", "", true
-	}
-	if fields, ok := inlineRecordFields(typ); ok {
-		for _, field := range fields {
-			next := field.name
-			if path != "" {
-				next = path + "." + field.name
-			}
-			if badPath, badType, ok := c.equalityCapable(field.typ, next); !ok {
-				if badPath != "" {
-					return badPath, badType, false
-				}
-				return next, field.typ, false
-			}
-		}
-		return "", "", true
-	}
-	return "", typ, false
 }
 
 // printable reports whether print accepts typ, recursively through inline

@@ -156,7 +156,7 @@ The unary operator (`-`, `not`) received the wrong type. `-` needs `Int`; `not` 
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## operand-types
-A binary operator got two different operand types. If one side is a `Result`, add postfix `try` to unwrap it.
+A binary operator got two different operand types. If one side is a `Result`, add postfix `try` to unwrap it. To compare an `Option<T>` with a plain value, wrap the value: `x == Option.Some(value)`.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## bool-operand
@@ -164,7 +164,7 @@ When the checker can trace the value to the word that produced it, the message s
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## compare-type
-Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records whose fields are all equality-capable. If one side is a `Result`, add postfix `try` to unwrap it.
+Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records and `Option`s built from them. If one side is a `Result`, add postfix `try` to unwrap it. For `Option.None == Option.None`, neither side gives the type: annotate one, as in `let empty: Option<Int> = Option.None`.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## ordering-type
