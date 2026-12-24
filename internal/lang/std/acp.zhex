@@ -11,15 +11,18 @@
 ## The client half drives an external coding agent (`opencode acp`,
 ## `codex-acp`, `claude-code-acp`, `pi-acp`, or another Zhex ACP server):
 ## `spawn`, `initialize`, `new-session`, `load-session`, `prompt` with the
-## bidirectional mid-turn loop, `cancel`, and `close`. The server half serves
-## one Zhex agent over stdin/stdout through `acp.serve`, delivering
-## `session/update` notifications and answering reverse client requests
-## (`session/request_permission`, `fs/*`, `terminal/*` when advertised).
+## bidirectional mid-turn loop, `config-options`/`set-config-option`,
+## `cancel`, and `close`. The server half serves one Zhex agent over
+## stdin/stdout through `acp.serve`, delivering `session/update`
+## notifications, answering reverse client requests
+## (`session/request_permission`, `fs/*`, `terminal/*` when advertised), and
+## handling `session/set_config_option` through the agent's optional handler.
 ##
 ## Errors are application codes raised with `error.new`: `acp-uninitialized`,
 ## `acp-invalid-state`, `acp-protocol-version`, `acp-protocol-error`,
-## `acp-agent-exit`, `acp-error`, and `acp-unadvertised`. Malformed JSON lines
-## surface the underlying `json.parse` errors unchanged.
+## `acp-agent-exit`, `acp-error`, `acp-unadvertised`, and
+## `acp-invalid-option`. Malformed JSON lines surface the underlying
+## `json.parse` errors unchanged.
 ##
 ## Every client read is bounded by the client's `timeout-ms` (an idle
 ## timeout, 0 waits forever) and `max-bytes`, both set at `spawn`. Cancelling
@@ -108,6 +111,28 @@ type PromptResult = record
     raw: Json
     usage: Option<Json> = Option.None
 
+# One allowed value of a select session config option: its wire value and
+# display name.
+type ConfigValue = record
+    value: String
+    name: String
+
+# Another name for one allowed config value.
+type ConfigOptionValue = ConfigValue
+
+# One session configuration option offered by the agent: its id, display
+# name, optional category ("" when absent), present value, and allowed values
+# in order with select groups flattened. `value` and `options` mirror
+# `current-value` and `values`.
+type ConfigOption = record
+    id: String
+    name: String
+    category: String
+    current-value: String
+    values: List<ConfigValue>
+    value: String = ""
+    options: List<ConfigValue> = []
+
 # A reverse request the agent sent to the client (`fs/*`, `terminal/*`, or
 # `session/request_permission` during load): method and raw params.
 type ReverseRequest = record
@@ -132,8 +157,9 @@ type Turn = record
     conn: Conn
     session-id: String
 
-# The server-side agent description: identity, advertised capabilities, and
-# the three session handlers. Every handler returns a `Reply`.
+# The server-side agent description: identity, advertised capabilities, the
+# three session handlers, and an optional `session/set_config_option` handler.
+# Every handler returns a `Reply`.
 type Agent = record
     name: String
     version: String
@@ -142,6 +168,7 @@ type Agent = record
     on-prompt: (Turn, Json) -> Reply
     on-load-session: (Turn, Json) -> Reply
     auth-methods: List<Json> = []
+    on-set-config-option: Option<(Turn, Json) -> Reply> = Option.None
 
 # ---------------------------------------------------------------- private ---
 
@@ -330,8 +357,9 @@ word _initialize-info(client: Client, caps: Json, raw: Json, fields: Map<String,
 
 ## Create a session with `session/new` and return the agent's session id.
 ## Requires a completed `initialize` (`acp-uninitialized`); a result without
-## a string sessionId fails `acp-protocol-error`. cwd is passed through
-## verbatim; ACP requires an absolute path.
+## a string sessionId fails `acp-protocol-error`. The result's `configOptions`
+## are kept for `config-options`. cwd is passed through verbatim; ACP requires
+## an absolute path.
 word new-session(client: Client, cwd: String, mcp-servers: List<Json> = []) -> Result<String, Error>
     if _state-bool(client.state, "initialized")
         ok(_new-session-request(client, cwd, mcp-servers) try)
@@ -347,7 +375,16 @@ word _new-session-request(client: Client, cwd: String, mcp-servers: List<Json>) 
         case Option.Some(problem)
             err(_agent-error(problem))
         case Option.None
-            ok(_decode-session-id(response.result) try)
+            let session-id = _decode-session-id(response.result) try
+            _store-config-options-from-result(client, session-id, _result-json(response.result))
+            ok(session-id)
+
+word _result-json(result: Option<Json>) -> Json
+    match result
+        case Option.Some(value)
+            value
+        case Option.None
+            Json.Null
 
 word _decode-session-id(result: Option<Json>) -> Result<String, Error>
     match result
@@ -364,13 +401,203 @@ word _decode-session-id(result: Option<Json>) -> Result<String, Error>
         case Option.None
             err(_protocol-error("session/new result must be a JSON object"))
 
+# Session config options are kept per session as the raw `configOptions` JSON
+# list the agent last answered with, so options the client cannot read stay
+# out of the decoded view without failing the session.
+word _config-key(session-id: String) -> String
+    "config-options:" + session-id
+
+word _config-options-of(fields: Map<String, Json>) -> List<Json>
+    match _list-field(fields, "configOptions")
+        case Option.Some(items)
+            items
+        case Option.None
+            []
+
+word _store-config-options(client: Client, session-id: String, options: List<Json>) -> Unit
+    _state-put(client.state, _config-key(session-id), Json.List(options))
+    pass
+
+word _store-config-options-from-result(client: Client, session-id: String, result: Json) -> Unit
+    match result
+        case Json.Object(fields)
+            _store-config-options(client, session-id, _config-options-of(fields))
+        case _
+            _store-config-options(client, session-id, [])
+    pass
+
+word _append-config-value(item: Json, values: List<ConfigValue>) -> Unit
+    match item
+        case Json.Object(fields)
+            match _string-field(fields, "value")
+                case Option.Some(value)
+                    match _string-field(fields, "name")
+                        case Option.Some(name)
+                            list.append(values, ConfigValue(value, name))
+                        case Option.None
+                            pass
+                case Option.None
+                    pass
+        case _
+            pass
+    pass
+
+word _append-config-item(item: Json, values: List<ConfigValue>) -> Unit
+    match item
+        case Json.Object(fields)
+            match _string-field(fields, "value")
+                case Option.Some(_)
+                    _append-config-value(item, values)
+                case Option.None
+                    match _list-field(fields, "options")
+                        case Option.Some(nested)
+                            for child in nested
+                                _append-config-value(child, values)
+                        case Option.None
+                            pass
+        case _
+            pass
+    pass
+
+word _decode-config-values(items: List<Json>) -> List<ConfigValue>
+    let values: List<ConfigValue> = []
+    for item in items
+        _append-config-item(item, values)
+    values
+
+word _decode-config-select(fields: Map<String, Json>, id: String, name: String) -> Option<ConfigOption>
+    match _string-field(fields, "currentValue")
+        case Option.None
+            Option.None
+        case Option.Some(current)
+            match _list-field(fields, "options")
+                case Option.None
+                    Option.None
+                case Option.Some(items)
+                    let category = match _string-field(fields, "category")
+                        case Option.Some(value)
+                            value
+                        case Option.None
+                            ""
+                    let values = _decode-config-values(items)
+                    Option.Some(ConfigOption(id, name, category, current, values, current, values))
+
+word _decode-config-option-fields(fields: Map<String, Json>) -> Option<ConfigOption>
+    match _string-field(fields, "id")
+        case Option.None
+            Option.None
+        case Option.Some(id)
+            match _string-field(fields, "name")
+                case Option.None
+                    Option.None
+                case Option.Some(name)
+                    match _string-field(fields, "type")
+                        case Option.Some(kind)
+                            if kind == "select"
+                                _decode-config-select(fields, id, name)
+                            else
+                                Option.None
+                        case Option.None
+                            Option.None
+
+word _decode-config-option(item: Json) -> Option<ConfigOption>
+    match item
+        case Json.Object(fields)
+            _decode-config-option-fields(fields)
+        case _
+            Option.None
+
+word _decode-config-options(raw: List<Json>) -> List<ConfigOption>
+    let options: List<ConfigOption> = []
+    for item in raw
+        match _decode-config-option(item)
+            case Option.Some(option)
+                list.append(options, option)
+            case Option.None
+                pass
+    options
+
+## The session configuration options the agent last offered for session-id,
+## in the agent's order, with select groups flattened and options the client
+## cannot read (an unknown type or a malformed entry) left out. An agent
+## that offered none gives an empty list.
+word config-options(client: Client, session-id: String) -> List<ConfigOption>
+    match client.state[_config-key(session-id)]
+        case Option.Some(value)
+            match value
+                case Json.List(items)
+                    _decode-config-options(items)
+                case _
+                    []
+        case Option.None
+            []
+
+word _find-config-option(options: List<ConfigOption>, option-id: String) -> Option<ConfigOption>
+    for option in options
+        if option.id == option-id
+            return Option.Some(option)
+    Option.None
+
+word _config-value-offered(option: ConfigOption, value: String) -> Bool
+    for allowed in option.values
+        if allowed.value == value
+            return true
+    false
+
+## Change one select session config option between turns with
+## `session/set_config_option`, keeping the complete option list the agent
+## answers with (a model change can change the allowed thought levels). Fails
+## `acp-uninitialized` before initialize, and `acp-invalid-option` before
+## anything is sent when the option or value was not offered; an error from
+## the agent is `acp-error`.
+word set-config-option(client: Client, session-id: String, option-id: String, value: String) -> Result<Unit, Error>
+    if not _state-bool(client.state, "initialized")
+        return err(error.new("acp-uninitialized", "call acp.initialize before acp.set-config-option"))
+    let options = config-options(client, session-id)
+    match _find-config-option(options, option-id)
+        case Option.None
+            err(error.new("acp-invalid-option", "config option \"" + option-id + "\" was not offered for session " + session-id))
+        case Option.Some(option)
+            if not _config-value-offered(option, value)
+                err(error.new("acp-invalid-option", "value \"" + value + "\" was not offered for config option \"" + option-id + "\""))
+            else
+                _set-config-option-request(client, session-id, option-id, value) try
+                ok()
+
+word _set-config-option-request(client: Client, session-id: String, option-id: String, value: String) -> Result<Unit, Error>
+    let params = Json.Object({"sessionId": Json.Text(session-id), "configId": Json.Text(option-id), "value": Json.Text(value)})
+    let id = _next-id(client.ids)
+    _send-request(client, id, "session/set_config_option", params) try
+    let response = _await-response(client, id) try
+    match response.error
+        case Option.Some(problem)
+            err(_agent-error(problem))
+        case Option.None
+            ok(_decode-set-config-result(client, session-id, response.result) try)
+
+word _decode-set-config-result(client: Client, session-id: String, result: Option<Json>) -> Result<Unit, Error>
+    match result
+        case Option.Some(value)
+            match value
+                case Json.Object(fields)
+                    match _list-field(fields, "configOptions")
+                        case Option.Some(items)
+                            _store-config-options(client, session-id, items)
+                            ok()
+                        case Option.None
+                            err(_protocol-error("session/set_config_option result needs a list configOptions"))
+                case _
+                    err(_protocol-error("session/set_config_option result must be a JSON object"))
+        case Option.None
+            err(_protocol-error("session/set_config_option result must be a JSON object"))
+
 ## Resume an existing session with `session/load`, delivering replayed
 ## `session/update` notifications to on-update and servicing reverse
 ## requests through on-reverse, until the matching response arrives.
 ## Requires a completed `initialize`. Advertised `fs/*` and `terminal/*`
 ## requests route to on-reverse; `session/request_permission` during load
 ## also routes to on-reverse (the module cannot call a permission callback it
-## was not given).
+## was not given). The result's `configOptions` replace the kept options.
 word load-session(client: Client, session-id: String, cwd: String, mcp-servers: List<Json>, on-update: (SessionUpdate) -> Unit, on-reverse: (ReverseRequest) -> Reply) -> Result<Unit, Error>
     if _state-bool(client.state, "initialized")
         ok(_load-session-request(client, session-id, cwd, mcp-servers, on-update, on-reverse) try)
@@ -384,6 +611,7 @@ word _load-session-request(client: Client, session-id: String, cwd: String, mcp-
     _send-request(client, id, "session/load", params) try
     let permit = _load-permission-reply(_, on-reverse)
     let result = _drain-turn(client, session-id, id, "session/load", on-update, permit, on-reverse) try
+    _store-config-options-from-result(client, session-id, result)
 
 # On load the module has no permission callback, so the request goes to
 # on-reverse.
@@ -480,7 +708,7 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                                         Json.Null
                                     found = Option.Some(value)
                             case jsonrpc.Message.Notification(note)
-                                let delivered = _deliver-update(note, on-update) catch update-problem
+                                let delivered = _deliver-update(client, note, on-update) catch update-problem
                                     problem = Option.Some(update-problem)
                                     done = true
                                     abort = true
@@ -517,16 +745,31 @@ word _response-value(resp: jsonrpc.Response, what: String) -> Result<Json, Error
                 case Option.None
                     err(_protocol-error(what + " response carried no result"))
 
-# Hand a `session/update` to on-update; other notifications are ignored.
-word _deliver-update(note: jsonrpc.Notification, on-update: (SessionUpdate) -> Unit) -> Unit
+# Hand a `session/update` to on-update; other notifications are ignored. A
+# `config_option_update` also replaces the session's kept config options.
+word _deliver-update(client: Client, note: jsonrpc.Notification, on-update: (SessionUpdate) -> Unit) -> Unit
     if note.method == "session/update"
         match note.params
             case Option.Some(params)
                 let update = _parse-update(params) try
+                _remember-config-update(client, update)
                 let deliver = on-update
                 deliver(update)
             case Option.None
                 pass
+
+word _remember-config-update(client: Client, update: SessionUpdate) -> Unit
+    if update-kind(update) == "config_option_update"
+        match update.update
+            case Json.Object(fields)
+                match _list-field(fields, "configOptions")
+                    case Option.Some(items)
+                        _store-config-options(client, update.session-id, items)
+                    case Option.None
+                        pass
+            case _
+                pass
+    pass
 
 # The error a cancelled turn gives up with: the signal's own when one
 # cancelled it.
@@ -900,6 +1143,8 @@ word _serve-initialized(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
         _serve-load(agent, conn, req)
     elif req.method == "session/prompt"
         _serve-prompt(agent, conn, req)
+    elif req.method == "session/set_config_option"
+        _serve-set-config-option(agent, conn, req)
     else
         _serve-write-error(req.id, jsonrpc.method-not-found, "Method not found")
 
@@ -1055,6 +1300,52 @@ word _load-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, 
                     _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params need a string cwd")
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params need a string sessionId")
+
+word _serve-set-config-option(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
+    match agent.on-set-config-option
+        case Option.None
+            _serve-write-error(req.id, jsonrpc.method-not-found, "Method not found")
+        case Option.Some(handle)
+            match req.params
+                case Option.Some(params)
+                    _set-config-option-params(conn, req, params, handle)
+                case Option.None
+                    _serve-write-error(req.id, jsonrpc.invalid-params, "session/set_config_option params must be a JSON object")
+
+word _set-config-option-params(conn: Conn, req: jsonrpc.Request, params: Json, handle: (Turn, Json) -> Reply) -> Unit
+    match params
+        case Json.Object(fields)
+            _set-config-option-fields(conn, req, params, fields, handle)
+        case _
+            _serve-write-error(req.id, jsonrpc.invalid-params, "session/set_config_option params must be a JSON object")
+
+word _valid-config-value(fields: Map<String, Json>) -> Bool
+    match fields["value"]
+        case Option.Some(value)
+            match value
+                case Json.Text(_)
+                    true
+                case Json.Bool(_)
+                    true
+                case _
+                    false
+        case Option.None
+            false
+
+word _set-config-option-fields(conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>, handle: (Turn, Json) -> Reply) -> Unit
+    match _string-field(fields, "sessionId")
+        case Option.None
+            _serve-write-error(req.id, jsonrpc.invalid-params, "session/set_config_option params need a string sessionId")
+        case Option.Some(session-id)
+            match _string-field(fields, "configId")
+                case Option.None
+                    _serve-write-error(req.id, jsonrpc.invalid-params, "session/set_config_option params need a string configId")
+                case Option.Some(_)
+                    if _valid-config-value(fields)
+                        let turn = Turn(conn, session-id)
+                        _serve-reply(req, turn, handle(turn, params))
+                    else
+                        _serve-write-error(req.id, jsonrpc.invalid-params, "session/set_config_option params need a string or boolean value")
 
 word _serve-prompt(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     match req.params
@@ -1253,11 +1544,39 @@ word _outcome-kind(outcome-fields: Map<String, Json>) -> Result<PermissionOutcom
 
 # ----------------------------------------------------------- server helpers ---
 
+## One allowed value object of a select config option.
+## > json.encode(config-value("m1", "Model 1")) try
+## {"value":"m1","name":"Model 1"}
+word config-value(value: String, name: String) -> Json
+    Json.Object({"value": Json.Text(value), "name": Json.Text(name)})
+
+## One select session config option object with its allowed value objects.
+word config-option(id: String, name: String, category: String, current-value: String, values: List<Json>) -> Json
+    Json.Object({"id": Json.Text(id), "name": Json.Text(name), "category": Json.Text(category), "type": Json.Text("select"), "currentValue": Json.Text(current-value), "options": Json.List(values)})
+
+## One group of select config value objects.
+word config-option-group(group: String, name: String, options: List<Json>) -> Json
+    Json.Object({"group": Json.Text(group), "name": Json.Text(name), "options": Json.List(options)})
+
+## A complete `configOptions` result object, for `session/set_config_option`
+## replies.
+word config-options-result(options: List<Json>) -> Json
+    Json.Object({"configOptions": Json.List(options)})
+
+## A complete `config_option_update` session update object, for `emit-update`.
+word config-option-update(options: List<Json>) -> Json
+    Json.Object({"sessionUpdate": Json.Text("config_option_update"), "configOptions": Json.List(options)})
+
 ## {"sessionId": session-id} for an `on-new-session` handler.
 ## > json.encode(new-session-result("s1")) try
 ## {"sessionId":"s1"}
 word new-session-result(session-id: String) -> Json
     Json.Object({"sessionId": Json.Text(session-id)})
+
+## {"sessionId": session-id, "configOptions": options} for an
+## `on-new-session` handler offering config options.
+word new-session-result-with-options(session-id: String, options: List<Json>) -> Json
+    Json.Object({"sessionId": Json.Text(session-id), "configOptions": Json.List(options)})
 
 ## {"stopReason": stop-reason} with an optional usage object, for an
 ## `on-prompt` handler.

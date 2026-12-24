@@ -1,12 +1,25 @@
 use std/acp
 
 # The end-to-end Zhex ACP client: spawns the server binary given as argv[0],
-# runs three turns (plain, permission, cancel), and prints one deterministic
-# line per update and per stop reason. argv[0] is the first program argument
-# after the file.
+# reads the offered config options, sets one, runs three turns (plain,
+# permission, cancel) with a config_option_update during the first, and
+# prints one deterministic line per config option, update and stop reason.
+# argv[0] is the first program argument after the file.
 
 word _on-update(update: acp.SessionUpdate)
     print("update " + acp.update-kind(update) + ": " + _update-text(update))
+
+word _values-text(values: List<acp.ConfigValue>) -> String
+    var text = ""
+    for value in values
+        if text != ""
+            text = text + ","
+        text = text + value.value + ":" + value.name
+    text
+
+word _print-config(client: acp.Client, session-id: String, label: String)
+    for option in acp.config-options(client, session-id)
+        print(label + " " + option.id + " " + option.category + " " + option.current-value + " [" + _values-text(option.values) + "]")
 
 # The text of a message chunk's content block, or of a tool call update's
 # first content item.
@@ -70,12 +83,17 @@ let info = acp.initialize(client, acp.client-capabilities(true, true, false)) tr
 print("agent " + info.agent-name)
 let session-id = acp.new-session(client, "/tmp/work") try
 print("session " + session-id)
+_print-config(client, session-id, "config")
+acp.set-config-option(client, session-id, "model", "model-2") try
+print("set model model-2")
+_print-config(client, session-id, "config")
 let onupd = _on-update _
 let permit = _on-permission _
 let onrev = _on-reverse _
 
 let first = acp.prompt(client, session-id, acp.text-prompt("hello"), onupd, permit, onrev) try
 print("stop " + first.stop-reason)
+_print-config(client, session-id, "config")
 
 let second = acp.prompt(client, session-id, acp.text-prompt("permission"), onupd, permit, onrev) try
 print("stop " + second.stop-reason)

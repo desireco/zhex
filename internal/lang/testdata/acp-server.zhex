@@ -1,13 +1,52 @@
 use std/acp
 
 # The end-to-end Zhex ACP server: a deterministic test agent served over the
-# process's own stdio. Prompts answer with two streaming updates; a prompt
-# text of "permission" adds a permission round trip that emits the chosen
-# option id; a prompt text of "cancel" waits two seconds so the client can be
-# signalled, then requests permission with a "cancel-me" option.
+# process's own stdio. It offers model and thought-level config options,
+# handles session/set_config_option, and a "hello" prompt sends a
+# config_option_update before its two streaming updates; a prompt text of
+# "permission" adds a permission round trip that emits the chosen option id;
+# a prompt text of "cancel" waits two seconds so the client can be signalled,
+# then requests permission with a "cancel-me" option.
+
+word _thoughts-medium() -> List<Json>
+    [acp.config-value("low", "Low"), acp.config-value("medium", "Medium"), acp.config-value("high", "High")]
+
+word _thoughts-high() -> List<Json>
+    [acp.config-value("low", "Low"), acp.config-value("high", "High")]
+
+word _config-options(model: String, thought: String, thoughts: List<Json>) -> List<Json>
+    let model-groups = [
+        acp.config-option-group("recommended", "Recommended", [acp.config-value("model-1", "Model 1")]),
+        acp.config-option-group("other", "Other", [acp.config-value("model-2", "Model 2")]),
+    ]
+    [acp.config-option("model", "Model", "model", model, model-groups), acp.config-option("thought_level", "Thought level", "thought_level", thought, thoughts)]
+
+word _param-text(params: Json, key: String) -> String
+    match params
+        case Json.Object(fields)
+            match fields[key]
+                case Option.Some(value)
+                    match value
+                        case Json.Text(body)
+                            body
+                        case _
+                            ""
+                case Option.None
+                    ""
+        case _
+            ""
 
 word _on-new-session(conn: acp.Conn, params: Json) -> acp.Reply
-    acp.Reply.Ok(acp.new-session-result("sess-1"))
+    let options = _config-options("model-1", "medium", _thoughts-medium())
+    acp.Reply.Ok(acp.new-session-result-with-options("sess-1", options))
+
+word _on-set-config-option(turn: acp.Turn, params: Json) -> acp.Reply
+    let config-id = _param-text(params, "configId")
+    let value = _param-text(params, "value")
+    if config-id == "model"
+        acp.Reply.Ok(acp.config-options-result(_config-options(value, "high", _thoughts-high())))
+    else
+        acp.Reply.Ok(acp.config-options-result(_config-options("model-1", value, _thoughts-medium())))
 
 word _on-load(turn: acp.Turn, params: Json) -> acp.Reply
     acp.Reply.Ok(Json.Object({}))
@@ -18,6 +57,10 @@ word _on-prompt(turn: acp.Turn, params: Json) -> acp.Reply
     let second = _emit-chunk(turn, "still working") catch problem
         pass
     let text = _prompt-text(params)
+    if text == "hello"
+        let updated = _config-options("model-2", "low", _thoughts-high())
+        let emitted = acp.emit-update(turn, acp.config-option-update(updated)) catch problem
+            pass
     if text == "permission"
         let options = [acp.permission-option("allow-once", "Allow once", "allow_once"), acp.permission-option("reject-once", "Reject once", "reject_once")]
         let outcome = acp.request-permission(turn, _tool-call(), options) catch problem
@@ -101,7 +144,8 @@ caps-fields = map.put(caps-fields, "loadSession", Json.Bool(false))
 let on-new = _on-new-session(_, _)
 let on-load = _on-load(_, _)
 let on-prompt = _on-prompt(_, _)
-let agent = acp.Agent("zhex-test-agent", "0.1.0", Json.Object(caps-fields), on-new, on-prompt, on-load)
+let on-set = _on-set-config-option(_, _)
+let agent = acp.Agent("zhex-test-agent", "0.1.0", Json.Object(caps-fields), on-new, on-prompt, on-load, [], Option.Some(on-set))
 acp.serve(agent) try
 # The clean close-stdin shutdown marker: e2e tests point
 # ZHEX_ACP_SERVEDONE at a temp file and poll it after the client exits.

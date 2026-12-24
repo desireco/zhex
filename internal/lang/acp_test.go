@@ -318,6 +318,10 @@ func TestACPHelperProcess(t *testing.T) {
 				peer.initializeReply()
 			}
 		}
+	case "config":
+		acpConfigAgent(peer, false)
+	case "config-error":
+		acpConfigAgent(peer, true)
 	case "script":
 		acpScriptedAgent(peer, os.Getenv("ZHEX_ACP_SCRIPT"))
 	case "server":
@@ -478,11 +482,14 @@ func TestACPModuleDocsAndDoctests(t *testing.T) {
 	}
 	for _, name := range []string{
 		"spawn", "initialize", "new-session", "load-session", "prompt", "cancel", "close",
+		"config-options", "set-config-option",
 		"client-capabilities", "text-block", "text-prompt", "update-kind",
 		"reject-reverse", "ignore-update",
 		"serve", "emit-update", "request-permission", "request-read-file", "request-write-file",
 		"turn-cancelled", "client-advertised",
-		"new-session-result", "prompt-result", "permission-option",
+		"config-value", "config-option", "config-option-group", "config-options-result",
+		"config-option-update", "new-session-result", "new-session-result-with-options",
+		"prompt-result", "permission-option",
 	} {
 		if !strings.Contains(ms.Source, "word "+name+"(") {
 			t.Fatalf("public word %q missing from std/acp", name)
@@ -493,7 +500,7 @@ func TestACPModuleDocsAndDoctests(t *testing.T) {
 			t.Fatalf("public const %q missing from std/acp", name)
 		}
 	}
-	for _, name := range []string{"Client", "AgentInfo", "SessionUpdate", "PermissionRequest", "PermissionOutcome", "PromptResult", "ReverseRequest", "Reply", "Conn", "Turn", "Agent"} {
+	for _, name := range []string{"Client", "AgentInfo", "SessionUpdate", "PermissionRequest", "PermissionOutcome", "PromptResult", "ConfigValue", "ConfigOption", "ReverseRequest", "Reply", "Conn", "Turn", "Agent"} {
 		if !strings.Contains(ms.Source, "type "+name+" = record") && !strings.Contains(ms.Source, "type "+name+" = choice") {
 			t.Fatalf("public type %q missing from std/acp", name)
 		}
@@ -505,7 +512,7 @@ func TestACPModuleDocsAndDoctests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"acp.spawn", "acp.serve", "acp.prompt-result", "acp.emit-update"} {
+	for _, name := range []string{"acp.spawn", "acp.serve", "acp.config-options", "acp.set-config-option", "acp.prompt-result", "acp.emit-update"} {
 		if !strings.Contains(doc, name) {
 			t.Fatalf("doc output missing %q", name)
 		}
@@ -1233,7 +1240,7 @@ func TestACPApplicationCodesAreNotCataloged(t *testing.T) {
 	codes := DiagnosticCodes()
 	for _, code := range []string{
 		"acp-uninitialized", "acp-invalid-state", "acp-protocol-version",
-		"acp-protocol-error", "acp-agent-exit", "acp-error", "acp-unadvertised",
+		"acp-protocol-error", "acp-agent-exit", "acp-error", "acp-unadvertised", "acp-invalid-option",
 	} {
 		for _, listed := range codes {
 			if listed == code {

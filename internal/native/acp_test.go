@@ -31,6 +31,12 @@ print(json.encode(acp.client-capabilities(false, false, false)) try)
 print(json.encode(acp.text-block("hi")) try)
 print(int.to-string(list.length(acp.text-prompt("hi"))))
 print(json.encode(acp.new-session-result("s1")) try)
+let config-values = [acp.config-value("m1", "Model 1"), acp.config-value("m2", "Model 2")]
+print(json.encode(acp.config-option("model", "Model", "model", "m1", config-values)) try)
+print(json.encode(acp.config-option-group("recommended", "Recommended", config-values)) try)
+print(json.encode(acp.config-options-result(config-values)) try)
+print(json.encode(acp.config-option-update(config-values)) try)
+print(json.encode(acp.new-session-result-with-options("s1", config-values)) try)
 print(json.encode(acp.prompt-result("end_turn", Option.None)) try)
 print(json.encode(acp.permission-option("allow-once", "Allow once", "allow_once")) try)
 print("[" + acp.update-kind(acp.SessionUpdate("s1", json.parse("{}") try)) + "]")
@@ -154,9 +160,17 @@ func readACPFixture(t *testing.T, name string) string {
 func acpExpectedNativeOutput() string {
 	return "agent zhex-test-agent\n" +
 		"session sess-1\n" +
+		"config model model model-1 [model-1:Model 1,model-2:Model 2]\n" +
+		"config thought_level thought_level medium [low:Low,medium:Medium,high:High]\n" +
+		"set model model-2\n" +
+		"config model model model-2 [model-1:Model 1,model-2:Model 2]\n" +
+		"config thought_level thought_level high [low:Low,high:High]\n" +
 		"update agent_message_chunk: hello from zhex\n" +
 		"update agent_message_chunk: still working\n" +
+		"update config_option_update: \n" +
 		"stop end_turn\n" +
+		"config model model model-2 [model-1:Model 1,model-2:Model 2]\n" +
+		"config thought_level thought_level low [low:Low,high:High]\n" +
 		"update agent_message_chunk: hello from zhex\n" +
 		"update agent_message_chunk: still working\n" +
 		"update tool_call_update: chose allow-once\n" +
