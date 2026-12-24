@@ -1,16 +1,12 @@
-# Deleting through a trailing "." or "..", and delete-tree below a plain
-# file named with a trailing slash or "/.": browser-target only. The
-# interpreter and the WASI target delete real files, so these refusals are
-# pinned on the in-memory file system alone and never reach a real disk.
+# Deleting through a trailing "." or "..", and moving onto a plain file named
+# with a trailing slash or "/.": browser-target only. The interpreter and
+# the WASI target delete real files, so these refusals are pinned on the
+# in-memory file system alone and never reach a real disk. delete-tree's
+# last-part and trailing-slash refusals are shared by every target and live
+# in delete-tree-edge.zhex (#444).
 
 word delete-attempt(label: String, path: String) -> Unit
     file.delete(path) catch problem
-        print(label + ": " + error.message(problem))
-        return
-    print(label + ": ok")
-
-word tree-attempt(label: String, path: String) -> Unit
-    file.delete-tree(path) catch problem
         print(label + ": " + error.message(problem))
         return
     print(label + ": ok")
@@ -29,17 +25,6 @@ delete-attempt("delete dot", "a/.")
 print(file.exists("a"))
 delete-attempt("delete dotdot", "a/..")
 print(file.exists("a"))
-tree-attempt("tree dot", "a/b/.")
-print(file.exists("a/b"))
-tree-attempt("tree dotdot", "a/b/..")
-print(file.exists("a/b"))
-print(file.exists("a"))
-tree-attempt("tree alone dot", "a/./")
-print(file.exists("a"))
-tree-attempt("tree plain slash", "ok.txt/")
-print(file.exists("ok.txt"))
-tree-attempt("tree plain dot", "ok.txt/.")
-print(file.exists("ok.txt"))
 move-attempt("move target slash", "ok.txt", "ok.txt/")
 print(file.exists("ok.txt"))
 move-attempt("move target dot", "ok.txt", "ok.txt/.")

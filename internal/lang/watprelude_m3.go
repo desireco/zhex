@@ -52,6 +52,7 @@ func watM3Literals() string {
 		"$m3_cannot_size":   "cannot get the size of ",
 		"$m3_cannot_folder": "cannot create folder ",
 		"$m3_cannot_del":    "cannot delete ",
+		"$m3_del_last_part": `the last part is "." or ".."; name the folder itself`,
 		"$m3_cannot_move":   "cannot move ",
 		"$m3_to":            " to ",
 		"$m3_reading":       "reading ",
@@ -1232,7 +1233,27 @@ const watM3File = `
         (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_delete_tree (param $path (ref $zhex_string)) (result (ref $zhex_result))
-  (local $len i32) (local $e i32)
+  (local $len i32) (local $e i32) (local $base (ref $zhex_string))
+  ;; a path that cleans to the top of the tree is the root refusal, and one
+  ;; whose last part is "." or ".." names the folder before it: both are
+  ;; refused up front, before anything is removed, with the interpreter's
+  ;; messages (#444)
+  (if (i32.ne (array.len (local.get $path)) (i32.const 0))
+    (then
+      (if (call $zhex_str_eq (call $zhex_path_clean (local.get $path)) (array.new_fixed $zhex_string 1 (i32.const 47)))
+        (then
+          (return (struct.new $zhex_result (i32.const 1)
+            (call $zhex_errv_path (call $ec_file_delete)
+              (call $zhex_cat4 (call $m3_cannot_del) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
+                (call $zhex_os_err (call $m3_v_remove) (local.get $path) (i32.const 63))) (local.get $path) (call $zhex_os_reason (i32.const 63)))))))
+      (local.set $base (call $zhex_path_base (local.get $path)))
+      (if (i32.or (call $zhex_str_eq (local.get $base) (array.new_fixed $zhex_string 1 (i32.const 46)))
+                  (call $zhex_str_eq (local.get $base) (array.new_fixed $zhex_string 2 (i32.const 46) (i32.const 46))))
+        (then
+          (return (struct.new $zhex_result (i32.const 1)
+            (call $zhex_errv_path (call $ec_file_delete)
+              (call $zhex_cat4 (call $m3_cannot_del) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
+                (call $m3_del_last_part)) (local.get $path) (call $ev_other))))))))
   (local.set $len (call $zhex_stage_utf8_at (local.get $path) (i32.const 0)))
   (local.set $e (call $zhex_host_fs_delete_tree (i32.const 0) (local.get $len)))
   (if (i32.eqz (local.get $e))

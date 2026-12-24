@@ -69,7 +69,7 @@ numbering, 0 = success):
 | `fs_list` | `(pptr, plen) -> errno` | scratch: `[u32 count]` then per entry `[u32 len][bytes]`; sorted, dotfiles included, no `.`/`..` |
 | `fs_make_folder` | `(pptr, plen, parents) -> errno` | one level; `parents` creates ancestors, tolerates existing |
 | `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove); below a plain file or ending in `/`/`/.` → ENOTDIR; trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
-| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds, below a plain file or a plain file ending in `/`/`/.` → ENOTDIR, trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
+| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds, below a plain file or a plain file ending in `/` or `/.` → ENOTDIR, a plain file ending in `/` → ENOTDIR on WASI too (`#444`); a last part of `.` or `..` is refused by the prelude before the host is called |
 | `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only; a file onto itself → SUCCESS, unchanged (EEXIST without overwrite); a folder into itself → EINVAL, a source ending in `.`/`..` → EBUSY, a target ending in `/` or `/.` → ENOTDIR |
 | `env_get` | `(kptr, klen) -> i32` | `1` set (scratch `[u32 len][bytes]`), `0` unset, `<0` = `-errno` |
 | `env_environ` | `() -> errno` | scratch: `[u32 count]` then per pair `[u32 klen][key][u32 vlen][value]` |
@@ -104,7 +104,8 @@ browser** (D4). Unknown `--target` value is a usage error (exit 2). `lang.Compil
 entrySource, resolve, skin)` gains the skin; `internal/wasm.Compile` forwards it. The WASI skin
 emits a module importing `wasi_snapshot_preview1` (`fd_write`, `fd_read`, `path_open`,
 `fd_close`, `fd_filestat_get`, `fd_readdir`, `path_create_directory`, `path_unlink_file`,
-`path_remove_directory`, `path_rename`, `environ_sizes_get`, `environ_get`, `proc_exit`) whose
+`path_remove_directory`, `path_rename`, `path_filestat_get`, `environ_sizes_get`,
+`environ_get`, `proc_exit`) whose
 adapter functions (WAT text in the host layer, H's file) implement the same `$zhex_host_*`
 names; all guest paths resolve against the first preopen (fd 3), leading `/` stripped (shortcut:
 single-preopen assumption). `fs_open_read` handles live in a growable `$wasi_file_slots` array
@@ -132,8 +133,11 @@ truncates/creates (0644, unobservable); append creates missing files; `fs_make_f
 `parents` fails EEXIST on any existing target, with `parents` tolerates one; `fs_delete` of a
 non-empty folder → ENOTEMPTY; the top of the tree is never a deletion target — a path spelled as
 the root directory answers EPERM before anything is removed, the interpreter's own refusal
-(`filesystemRoot` in `files.go`); a deletion path whose last part is `.` → EINVAL and one whose
-last part is `..` → ENOTEMPTY, both deleting nothing; `fs_move` refuses a folder moved into
+(`filesystemRoot` in `files.go`); `file.delete` of a path whose last part is `.` → EINVAL and one
+whose last part is `..` → ENOTEMPTY, both deleting nothing; `file.delete-tree` refuses a path
+whose last part is `.` or `..` in the prelude before the host is called, with one message
+matching the interpreter (`the last part is "." or ".."; name the folder itself`, `#444`), a
+spelling that cleans to the top also refused there as the root refusal; `fs_move` refuses a folder moved into
 itself by any spelling → EINVAL and a source whose last part is `.` or `..` → EBUSY, changing
 nothing; `fs_move` of a file onto itself — the source and the target resolve to the same
 entry, by any spelling such as `sub/../a.txt` — succeeds and leaves the file as it was when
@@ -146,12 +150,14 @@ modeled (EACCES unreachable on this skin; WASI shares the fixture set). Open han
 node contents; delete-then-read-into-an-open-handle is excluded by fixture discipline
 (documented limit). The prelude checks `file.list`'s 1,000,000-entry limit on `fs_list`'s count
 (Result, family 3, `file.list exceeds element limit`). **Portable-path discipline:** every shared
-file fixture uses relative `/`-separated paths only — no absolute paths, no drive letters, and no
-deletion through a trailing `.` or `..` or of a plain file named with a trailing slash (those
-refusals are pinned browser-only in `dotdot-refuse.zhex`, since the interpreter and WASI delete
-real files) — so all three runs (Linux interpreter, virtual FS, WASI preopen) see identical
-trees and byte-match. `dotdot.zhex` pins the `..` resolution of every file word across the three,
-and `dotdot-edge.zhex` the move and trailing-slash edges.
+file fixture uses relative `/`-separated paths only — no absolute paths, no drive letters; a
+deletion through a trailing `.` or `..` or of a plain file named with a trailing slash is refused
+up front by every target since #444 and pinned in `delete-tree-edge.zhex`, while the `file.delete`
+side of those spellings stays browser-only in `dotdot-refuse.zhex` (the interpreter and WASI
+delete real files) — so all three runs (Linux interpreter, virtual FS, WASI preopen) see
+identical trees and byte-match. `dotdot.zhex` pins the `..` resolution of every file word across
+the three, `dotdot-edge.zhex` the move and trailing-slash edges, and `delete-tree-edge.zhex`
+delete-tree's last-part and trailing-slash refusals.
 
 ## 3. `file.*` mapping
 
@@ -367,10 +373,13 @@ is fenced, §8; the fixture renders with `duration.to-string`).
     without overwrite it refuses, a move
     source ending in `.` or `..` is EBUSY, and a plain file named with a trailing `/` or `/.` is
     ENOTDIR across read/open/size/list/write/move/delete (write to a trailing slash is EISDIR);
-    the site runner runs it too. `dotdot-refuse.zhex` — browser-target only: deleting through a
-    trailing `.` (EINVAL) or `..` (ENOTEMPTY), delete-tree below a plain file named with a
-    trailing `/` or `/.` (ENOTDIR), and move onto a trailing-slash plain file all refuse and
-    remove nothing; `TestBrowserDotDotRefusals` runs it through both `run.mjs` and `zhex-run.mjs`.
+    the site runner runs it too. `dotdot-refuse.zhex` — browser-target only: `file.delete`
+    through a trailing `.` (EINVAL) or `..` (ENOTEMPTY) and move onto a trailing-slash plain file
+    all refuse and remove nothing; `TestBrowserDotDotRefusals` runs it through both `run.mjs` and
+    `zhex-run.mjs`. `delete-tree-edge.zhex` (#444) — shared by all three targets: `file.delete-tree`
+    refuses a last part of `.` or `..` (trailing slashes included) with one message and removes
+    nothing, a plain file named `ok.txt/` is ENOTDIR, and a folder named `a/` is deleted as
+    before.
 
 ## 10. Builder split (3-way, disjoint files; names first)
 

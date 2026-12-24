@@ -1193,6 +1193,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "files-many-open", seeds: openSeeds},
 		{name: "file-read-line-eof"},
 		{name: "delete-edge"},
+		{name: "delete-tree-edge"},
 		{name: "dotdot"},
 		{name: "dotdot-edge"},
 		{name: "defer-files", seeds: map[string]string{"data.txt": "line\n"}},
@@ -1226,7 +1227,7 @@ console.log(runZhex(readFileSync(process.argv[1])).error);`
 func TestSiteRunnerDotDot(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	requireTool(t, "node")
-	for _, name := range []string{"dotdot", "dotdot-edge"} {
+	for _, name := range []string{"dotdot", "dotdot-edge", "delete-tree-edge"} {
 		t.Run(name, func(t *testing.T) {
 			c := m3Case{name: name}
 			root, _ := prepareM3Root(t, c)
@@ -1278,22 +1279,11 @@ console.log(JSON.stringify({ error: r.error, stdout: Buffer.from(r.stdout).toStr
 }
 
 // dotdotRefuseWant pins the browser target's refusals for deleting through
-// a trailing "." or ".." and for delete-tree below a plain file named with
-// a trailing slash or "/.".
+// a trailing "." or ".." and for moving onto a plain file named with a
+// trailing slash or "/.".
 const dotdotRefuseWant = `delete dot: cannot delete "a/.": remove a/.: invalid argument
 true
 delete dotdot: cannot delete "a/..": remove a/..: directory not empty
-true
-tree dot: cannot delete "a/b/.": remove a/b/.: invalid argument
-true
-tree dotdot: cannot delete "a/b/..": remove a/b/..: directory not empty
-true
-true
-tree alone dot: cannot delete "a/./": remove a/./: invalid argument
-true
-tree plain slash: cannot delete "ok.txt/": remove ok.txt/: not a directory
-true
-tree plain dot: cannot delete "ok.txt/.": remove ok.txt/.: not a directory
 true
 move target slash: cannot move "ok.txt" to "ok.txt/": stat ok.txt/: not a directory
 true

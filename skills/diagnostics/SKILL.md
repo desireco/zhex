@@ -426,7 +426,7 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-token
 
 `file.delete` or `file.delete-tree` could not delete the path.
 
-Fix: `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `error.detail(problem, "reason")` is `not-found`, `permission-denied`, or `other`.
+Fix: `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `file.delete-tree` also refuses a path whose last part is `.` or `..` before anything is removed, trailing slashes included, with one message on every target: name the folder itself. `error.detail(problem, "reason")` is `not-found`, `permission-denied`, or `other`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-delete
 

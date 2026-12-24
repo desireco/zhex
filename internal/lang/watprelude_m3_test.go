@@ -334,6 +334,13 @@ const watPreludeM3TestExports = `
 (func (export "t_deltree_tag") (param $len i32) (result i32)
   (struct.get $zhex_result $tag
     (call $zhex_file_delete_tree (call $t_in (i32.const 0) (local.get $len)))))
+(func (export "t_deltree_msg") (param $len i32) (result i32)
+  (call $zhex_stage_utf8_at
+    (ref.as_non_null
+      (struct.get $zhex_err $message
+        (ref.cast (ref $zhex_err)
+          (struct.get $zhex_result $payload (call $zhex_file_delete_tree (call $t_in (i32.const 0) (local.get $len)))))))
+    (i32.const 0)))
 (func (export "t_move_msg") (param $slen i32) (param $dlen i32) (param $ow i32) (result i32)
   (call $zhex_stage_utf8_at
     (ref.as_non_null
@@ -1097,6 +1104,17 @@ t('file delete non-empty message', () => {
   seedDir('full');
   seedFile('full/inner', 'x');
   eq(callMsg('t_del_msg', 'full'), 'cannot delete "full": remove full: directory not empty', 'msg');
+});
+t('file delete-tree refuses a last part of "." or ".." (#444)', () => {
+  fresh();
+  seedDir('a');
+  seedFile('a/keep.txt', 'x');
+  const want = (path) => 'cannot delete "' + path + '": the last part is "." or ".."; name the folder itself';
+  for (const path of ['a/.', 'a/..', 'a/./', 'a/../']) {
+    eq(call('t_deltree_tag', path), 1, path + ' tag');
+    eq(callMsg('t_deltree_msg', path), want(path), path + ' msg');
+  }
+  eq(call('t_file_exists', 'a/keep.txt'), 1, 'nothing removed');
 });
 t('file delete-tree succeeds', () => {
   fresh();

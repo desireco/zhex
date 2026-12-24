@@ -17,3 +17,4 @@
 /.opencode/
 /aoc/*/data/
 .operator/
+nvim.log

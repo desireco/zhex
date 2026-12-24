@@ -1,0 +1,31 @@
+# file.delete-tree path edges every target agrees on (#444): a path whose
+# last part is "." or ".." is refused before anything is removed, with one
+# message naming what to do, trailing slashes after it included; a plain
+# file named with a trailing slash is not a directory; a folder named with a
+# trailing slash is deleted as before. Every path stays inside the working
+# tree the test made for this run.
+
+word tree-attempt(label: String, path: String) -> Unit
+    file.delete-tree(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+file.make-folder("t/a/b", true) try
+file.write("keep", "t/a/b/keep.txt") try
+file.write("x", "ok.txt") try
+
+tree-attempt("dot", "t/a/.")
+tree-attempt("dotdot", "t/a/..")
+tree-attempt("dot slash", "t/a/./")
+tree-attempt("dotdot slash", "t/a/../")
+print(file.exists("t/a/b/keep.txt"))
+print(file.exists("t/a"))
+print(file.exists("ok.txt"))
+
+tree-attempt("plain slash", "ok.txt/")
+print(file.exists("ok.txt"))
+
+tree-attempt("folder slash", "t/a/b/")
+print(file.exists("t/a/b"))
+print(file.exists("t/a"))

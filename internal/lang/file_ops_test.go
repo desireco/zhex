@@ -226,6 +226,130 @@ func TestFileDeleteTreeNeverFollowsLinks(t *testing.T) {
 	}
 }
 
+// file.delete-tree refuses a path whose last part is "." or "..", and a
+// plain file named with a trailing separator, before anything is removed
+// (#444). Every path here is inside a test temporary folder.
+func TestFileDeleteTreeRefusesLastPartDotAndTrailingSlash(t *testing.T) {
+	work := t.TempDir()
+	folder := filepath.Join(work, "t", "a")
+	keep := filepath.Join(folder, "b", "keep.txt")
+	if err := os.MkdirAll(filepath.Dir(keep), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plain := filepath.Join(work, "ok.txt")
+	if err := os.WriteFile(plain, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{folder + "/.", folder + "/..", folder + "/./", folder + "/../"} {
+		want := "cannot delete \"" + path + "\": the last part is \".\" or \"..\"; name the folder itself"
+		out, err := runFile(t, "let gone = file.delete-tree(\""+path+"\") catch problem\n"+
+			"    print(error.code(problem))\n"+
+			"    print(error.detail(problem, \"reason\"))\n"+
+			"    print(error.message(problem))\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wantOut := "file-delete\nother\n" + want + "\n"; out != wantOut {
+			t.Errorf("%s: got %q, want %q", path, out, wantOut)
+		}
+		if _, statErr := os.Stat(keep); statErr != nil {
+			t.Fatalf("%s: the refused call removed part of the tree: %v", path, statErr)
+		}
+	}
+
+	// A plain file named with a trailing separator is not a directory, as
+	// file.delete reports; nothing is removed.
+	slash := plain + "/"
+	_, err := runFile(t, "file.delete-tree(\""+slash+"\") try\n")
+	code, message := codeOf(t, err)
+	if code != "file-delete" || message != `cannot delete "`+slash+`": remove `+slash+`: not a directory` {
+		t.Fatalf("plain file with trailing slash: %s %q", code, message)
+	}
+	if _, statErr := os.Stat(plain); statErr != nil {
+		t.Fatalf("the refused call removed the plain file: %v", statErr)
+	}
+
+	// A folder named with a trailing separator is deleted as before.
+	if _, err := runFile(t, "file.delete-tree(\""+filepath.Join(folder, "b")+"/\") try\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, statErr := os.Stat(filepath.Join(folder, "b")); !os.IsNotExist(statErr) {
+		t.Fatalf("folder with trailing slash survived: %v", statErr)
+	}
+}
+
+// A plain file named with a trailing separator is refused as not a
+// directory even when its mode forbids reading it: the kind is asked for
+// with a stat, which never opens the file (#444). Root reads everything,
+// so the case is skipped there.
+func TestFileDeleteTreeRefusesLockedPlainFileWithTrailingSlash(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a 000 file, so the permission edge does not exist")
+	}
+	work := t.TempDir()
+	locked := filepath.Join(work, "locked.txt")
+	if err := os.WriteFile(locked, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o600)
+	slash := locked + "/"
+	out, err := runFile(t, "let gone = file.delete-tree(\""+slash+"\") catch problem\n"+
+		"    print(error.code(problem))\n"+
+		"    print(error.message(problem))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "file-delete\ncannot delete \"" + slash + "\": remove " + slash + ": not a directory\n"; out != want {
+		t.Fatalf("locked plain file with trailing slash: got %q, want %q", out, want)
+	}
+	if _, statErr := os.Lstat(locked); statErr != nil {
+		t.Fatalf("the refused call removed the locked file: %v", statErr)
+	}
+}
+
+// A refused delete-tree asks nothing of the operating system: the last-part
+// and trailing-slash checks run before the removal call.
+func TestFileDeleteTreeRefusalsNeverReachTheOperatingSystem(t *testing.T) {
+	work := t.TempDir()
+	if err := os.Mkdir(filepath.Join(work, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "ok.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reached := false
+	origRemoveAll := osRemoveAll
+	osRemoveAll = func(string) error {
+		reached = true
+		return nil
+	}
+	defer func() { osRemoveAll = origRemoveAll }()
+	for _, path := range []string{
+		filepath.Join(work, "a") + "/.",
+		filepath.Join(work, "a") + "/..",
+		filepath.Join(work, "a") + "/./",
+		filepath.Join(work, "a") + "/../",
+		filepath.Join(work, "ok.txt") + "/",
+	} {
+		out, err := runFile(t, "let gone = file.delete-tree(\""+path+"\") catch problem\n    print(error.code(problem))\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "file-delete\n" {
+			t.Errorf("%s: got %q, want file-delete", path, out)
+		}
+	}
+	if reached {
+		t.Error("a refused delete-tree reached the operating system")
+	}
+}
+
 // TestFileDeleteTreeBestEffort pins the documented best-effort contract:
 // RemoveAll may delete part of the tree before the first failure, and the
 // failure reports file-delete with the reason taxonomy.

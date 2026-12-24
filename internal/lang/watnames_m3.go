@@ -34,7 +34,7 @@ const (
 )
 
 // watHostImports is the skin's import block: browser = the fifteen env.*
-// imports of §1a; WASI = the thirteen wasi_snapshot_preview1 imports of §1c.
+// imports of §1a; WASI = the fourteen wasi_snapshot_preview1 imports of §1c.
 // It must be written before every module definition (wasm-tools rule).
 func watHostImports(skin WatSkin) string {
 	if skin == WatSkinWASI {

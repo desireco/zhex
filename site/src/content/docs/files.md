@@ -219,6 +219,8 @@ See the [paths example](../examples/paths.html), which composes report paths and
 
 `file.delete-tree` also accepts a plain file, and a missing path is nothing to remove: it succeeds. It never follows a symbolic link. Given a link to a folder, however it is spelled, it removes the link and leaves the folder and its contents alone, and a link found inside the tree is treated the same way. Removal is best-effort, so part of the tree may already be gone when the first failure is reported, and earlier effects stand. The top of the filesystem is never a deletion target: both words refuse it with `permission-denied` before anything is removed.
 
+A path whose last part is `.` or `..` names the folder before it, so `file.delete-tree` refuses it before anything is removed, trailing slashes included (`a/../` too) — a program that means that folder names it itself. A plain file named with a trailing slash (`ok.txt/`) is not a directory and is refused, as `file.delete` refuses it, while a folder named that way (`a/`) is deleted as before.
+
 `file.move(source, target, overwrite)` is rename-based, so it moves folders as well as files. With `overwrite` omitted or `false` it fails when the target exists; with `overwrite = true` it replaces an existing file only — an existing folder target fails under both values, and a cross-device move fails with the platform's error rather than copying. The check of the target and the rename have an unavoidable check-then-act window: a target that appears in between is left to the rename itself.
 
 ```zhex

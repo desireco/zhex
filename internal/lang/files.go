@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -248,23 +249,67 @@ func deletePath(pos position, path string) value {
 	return value{result: &inputResult{}}
 }
 
+// deleteTreeLastPart is the refusal of a recursive removal whose path's last
+// part is "." or "..": the call would act on the folder named before it, so
+// the caller names that folder itself (#444). Every target carries this one
+// message, before anything is removed.
+const deleteTreeLastPart = `the last part is "." or ".."; name the folder itself`
+
 // deleteTree removes a file, or a folder with everything in it,
 // best-effort: os.RemoveAll may delete part of the tree before the first
 // failure, and earlier effects stand — no transaction promise. A symbolic
 // link is removed itself and never followed, and a missing path is nothing
-// to remove.
+// to remove. A path whose last part is "." or "..", and a plain file named
+// with a trailing separator, are refused before anything is removed.
 func deleteTree(pos position, path string) value {
-	var err error
 	switch {
 	case filesystemRoot(path):
-		err = syscall.EPERM
-	default:
-		err = osRemoveAll(path)
+		err := syscall.EPERM
+		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
+	case path != "" && deleteLastPartDot(path):
+		err := fileReason(errorAt(pos, CodeFileDelete, "cannot delete %q: %s", path, deleteTreeLastPart), path, "other")
+		return value{result: &inputResult{err: err}}
+	case trailingSeparatorFile(path):
+		err := &fs.PathError{Op: "remove", Path: path, Err: syscall.ENOTDIR}
+		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
 	}
-	if err != nil {
+	if err := osRemoveAll(path); err != nil {
 		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
 	}
 	return value{result: &inputResult{}}
+}
+
+// deleteLastPartDot reports whether path's final part is "." or "..",
+// trailing separators ignored.
+func deleteLastPartDot(path string) bool {
+	base := filepath.Base(path)
+	return base == "." || base == ".."
+}
+
+// trailingSeparatorFile reports whether path names a plain file with a
+// trailing separator ("ok.txt/", and "\" too on Windows): a folder named
+// that way is removed as usual, a plain file is not a directory, as
+// file.delete reports.
+func trailingSeparatorFile(path string) bool {
+	if !hasTrailingSeparator(path) {
+		return false
+	}
+	info, err := osStat(trimTrailingSeparators(path))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// hasTrailingSeparator reports whether path ends in a separator: "/", and
+// "\" on Windows, as os.IsPathSeparator knows them.
+func hasTrailingSeparator(path string) bool {
+	return path != "" && os.IsPathSeparator(path[len(path)-1])
+}
+
+// trimTrailingSeparators drops every trailing separator.
+func trimTrailingSeparators(path string) string {
+	for len(path) > 0 && os.IsPathSeparator(path[len(path)-1]) {
+		path = path[:len(path)-1]
+	}
+	return path
 }
 
 // moveError reports a failed move naming both paths, with the shared reason

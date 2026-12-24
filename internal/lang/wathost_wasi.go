@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// The WASI host skin (DESIGN-M3 §1c, Surprises 8): thirteen
+// The WASI host skin (DESIGN-M3 §1c, Surprises 8): fourteen
 // wasi_snapshot_preview1 imports whose adapter functions implement the same
 // fifteen $zhex_host_* names the browser skin imports, plus the stderr fail
 // path (fd_write to fd 2 + proc_exit(1), because traps cannot carry staged
@@ -33,7 +33,7 @@ import (
 // Persistent file handles, pending input, and stdout live in GC objects;
 // linear memory is reusable staging for synchronous host calls only.
 
-// watWasiImports: the thirteen wasi_snapshot_preview1 imports (§1c).
+// watWasiImports: the fourteen wasi_snapshot_preview1 imports (§1c).
 const watWasiImports = `
 ;; wasi host imports (DESIGN-M3 1c)
 (import "wasi_snapshot_preview1" "fd_write" (func $wasi.fd_write (param i32 i32 i32 i32) (result i32)))
@@ -46,6 +46,7 @@ const watWasiImports = `
 (import "wasi_snapshot_preview1" "path_unlink_file" (func $wasi.path_unlink_file (param i32 i32 i32) (result i32)))
 (import "wasi_snapshot_preview1" "path_remove_directory" (func $wasi.path_remove_directory (param i32 i32 i32) (result i32)))
 (import "wasi_snapshot_preview1" "path_rename" (func $wasi.path_rename (param i32 i32 i32 i32 i32 i32) (result i32)))
+(import "wasi_snapshot_preview1" "path_filestat_get" (func $wasi.path_filestat_get (param i32 i32 i32 i32 i32) (result i32)))
 (import "wasi_snapshot_preview1" "environ_sizes_get" (func $wasi.environ_sizes_get (param i32 i32) (result i32)))
 (import "wasi_snapshot_preview1" "environ_get" (func $wasi.environ_get (param i32 i32) (result i32)))
 (import "wasi_snapshot_preview1" "proc_exit" (func $wasi.proc_exit (param i32)))
@@ -709,9 +710,11 @@ const watWasiCore = `
 ;; delete-tree is os.RemoveAll: an empty path and a missing one are nothing
 ;; to remove, and a file or a symbolic link is unlinked itself. Trailing
 ;; slashes are trimmed first so a link spelled "link/" is never followed;
-;; only a directory, which unlink refuses (EISDIR, or EPERM), is walked.
+;; only a directory, which unlink refuses (EISDIR, or EPERM), is walked. A
+;; trailing slash names a folder only: a plain file spelled "ok.txt/" is
+;; ENOTDIR (open with oflags DIRECTORY fails that way), as file.delete says.
 (func $zhex_host_fs_delete_tree (param $pptr i32) (param $plen i32) (result i32)
-  (local $e i32)
+  (local $e i32) (local $trimmed i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
   (if (i32.eqz (local.get $plen)) (then (return (i32.const 0))))
   (local.set $e (call $wasi_delete_root (i32.const 4096) (local.get $plen)))
@@ -721,7 +724,19 @@ const watWasiCore = `
       (br_if $trimmed (i32.le_u (local.get $plen) (i32.const 1)))
       (br_if $trimmed (i32.ne (i32.load8_u (i32.add (i32.const 4095) (local.get $plen))) (i32.const 47)))
       (local.set $plen (i32.sub (local.get $plen) (i32.const 1)))
+      (local.set $trimmed (i32.const 1))
       (br $trim)))
+  ;; a trailing slash names a folder only: stat the trimmed path following
+  ;; symlinks (lookupflags 1, as Go's os.Stat does) and refuse a regular file
+  ;; as ENOTDIR. path_filestat_get asks the kind without opening the file, so
+  ;; a mode that forbids reading it still answers; a failed call (a missing
+  ;; path, a link that leads nowhere) goes on, as the file or link is then
+  ;; removed or is nothing to remove.
+  (if (local.get $trimmed)
+    (then
+      (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen) (i32.const 8192)))
+      (if (i32.and (i32.eqz (local.get $e)) (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 4)))
+        (then (return (i32.const 54))))))
   (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 4096) (local.get $plen)))
   (if (i32.or (i32.eqz (local.get $e)) (i32.eq (local.get $e) (i32.const 44)))
     (then (return (i32.const 0))))

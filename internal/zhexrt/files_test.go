@@ -43,6 +43,49 @@ func TestFileDeleteRefusesTheFilesystemRoot(t *testing.T) {
 	}
 }
 
+// file.delete-tree refuses a path whose last part is "." or ".." and a
+// plain file named with a trailing separator before anything is removed
+// (#444), with the interpreter's message; every path stays inside a
+// temporary folder and the removal seam is swapped out.
+func TestFileDeleteTreeRefusesLastPartAndTrailingSlash(t *testing.T) {
+	dir := t.TempDir()
+	folder := filepath.Join(dir, "a")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plain := filepath.Join(dir, "ok.txt")
+	if err := os.WriteFile(plain, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reached := false
+	origRemoveAll := osRemoveAll
+	osRemoveAll = func(string) error {
+		reached = true
+		return nil
+	}
+	defer func() { osRemoveAll = origRemoveAll }()
+	pos := At("f.zhex", 1, 1)
+	for _, path := range []string{folder + "/.", folder + "/..", folder + "/./", folder + "/../"} {
+		res := FileDeleteTree(pos, path)
+		want := `cannot delete "` + path + `": the last part is "." or ".."; name the folder itself`
+		if res.Err == nil || res.Err.Code != "file-delete" || res.Err.Message != want || res.Err.Details["reason"] != "other" {
+			t.Errorf("%s: %v; want file-delete with %q", path, res.Err, want)
+		}
+	}
+	slash := plain + "/"
+	res := FileDeleteTree(pos, slash)
+	want := `cannot delete "` + slash + `": remove ` + slash + `: not a directory`
+	if res.Err == nil || res.Err.Code != "file-delete" || res.Err.Message != want || res.Err.Details["reason"] != "other" {
+		t.Errorf("plain file with trailing slash: %v; want %q", res.Err, want)
+	}
+	if reached {
+		t.Error("a refused delete-tree reached the operating system")
+	}
+	if res := FileDeleteTree(pos, folder+"/"); res.Err != nil {
+		t.Errorf("folder with trailing slash: %v", res.Err)
+	}
+}
+
 // TestFileSync pins #290 on the native runtime: FileSync flushes a written
 // file (or a folder's directory entries) to durable storage, and a missing
 // path fails with the file-sync code and reason not-found.
