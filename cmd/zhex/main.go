@@ -32,7 +32,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -93,8 +93,15 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 	var pprofOutPath string
 	var heartbeatInterval time.Duration
 	var programArgs []string
+	literal := false
 	for _, arg := range args[1:] {
+		if literal {
+			programArgs = append(programArgs, arg)
+			continue
+		}
 		switch {
+		case arg == "--":
+			literal = true
 		case arg == "--report=text" || arg == "--report=json":
 			report = strings.TrimPrefix(arg, "--report=")
 		case strings.HasPrefix(arg, "--report="):
@@ -143,6 +150,9 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 			cost = diagnostics
 		case strings.HasPrefix(arg, "--"):
 			fmt.Fprintln(diagnostics, usage)
+			if file != "" {
+				fmt.Fprintf(diagnostics, "hint: to pass %s to the program, put it after --\n", arg)
+			}
 			return 2
 		case file == "":
 			file = arg
