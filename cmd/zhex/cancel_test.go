@@ -326,7 +326,9 @@ func TestReplSecondSignalWhilePendingForceExits(t *testing.T) {
 	requireForceExitSignal(t)
 	p := startCancelProc(t, "repl")
 	waitForProcOutput(t, p.out, "zhex> ")
-	p.write("print(\"spin\")\nwhile true\n    1 + 1\n\n")
+	// The looping entry prints the marker itself: a signal between two entries
+	// is cleared at the boundary.
+	p.write("word spin() -> Unit\n    print(\"spin\")\n    while true\n        1 + 1\n\nspin()\n")
 	waitForProcOutput(t, p.out, "spin\n")
 	p.signal(os.Interrupt)
 	if !p.stillRunning(300 * time.Millisecond) {
