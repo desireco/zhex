@@ -512,12 +512,12 @@ print(duration.to-string(ms(3)))
 word nap(ms: Int)
     duration.sleep(duration.from-milliseconds(ms)) try
 
-word pass(d: Duration)
+word pause(d: Duration)
     duration.sleep(d) try
 
 snooze(duration.new(0)) try
 nap(0) try
-pass(duration.new(0)) try
+pause(duration.new(0)) try
 print("done")
 `
 	out.Reset()
@@ -536,7 +536,7 @@ print("done")
 		// the success type stays what the annotation or tail says
 		{"snooze", "Result<Unit, Error>"},
 		{"nap", "Result<Unit, Error>"},
-		{"pass", "Result<Unit, Error>"},
+		{"pause", "Result<Unit, Error>"},
 	} {
 		var found *word
 		for _, w := range p.words {

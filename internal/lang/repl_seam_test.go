@@ -393,14 +393,14 @@ func TestReplSeamRejectsEnterResultDeclaration(t *testing.T) {
 func TestReplSeamDriverBindingsSurviveNestedEnter(t *testing.T) {
 	var out bytes.Buffer
 	s := seamSession(&out)
-	source := "var pass = \"\"\nvar count = 0\nwhile count < 2\n" +
+	source := "var dots = \"\"\nvar count = 0\nwhile count < 2\n" +
 		"    let outcome = repl.enter(\"5 + 5\")\n" +
 		"    match outcome\n" +
 		"        case EnterResult.Ran(echo)\n            print(echo)\n" +
 		"        case EnterResult.Failed(report)\n            print(report)\n" +
 		"        case EnterResult.Exited(status)\n            console.exit(status)\n" +
-		"    count = count + 1\n    pass = pass + \".\"\n" +
-		"print(text.length(pass))\n"
+		"    count = count + 1\n    dots = dots + \".\"\n" +
+		"print(text.length(dots))\n"
 	if _, err := s.Enter(source); err != nil {
 		t.Fatal(err)
 	}

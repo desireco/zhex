@@ -833,3 +833,39 @@ func TestExportLeanLawOptionEquality(t *testing.T) {
 		}
 	}
 }
+
+// pass exports as nothing at all; a return as the last line is that line's
+// value; a return that leaves early is refused where it stands.
+func TestExportLeanLawReturnAndPass(t *testing.T) {
+	const entry = `word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    true
+`
+	law := Law{Word: "target", Requires: "requires", Expects: "expects"}
+	for _, tc := range []struct{ name, body, want string }{
+		{"pass", "word target(n: Int) -> Int\n    var x = n\n    pass\n    for i in range(0, 3)\n        pass\n        x = x + i\n    if x > 0\n        pass\n    else\n        x = 0\n    x\n", ""},
+		{"last-line-return", "word target(n: Int) -> Int\n    if n > 0\n        return n\n    else\n        return 0\n", ""},
+		{"early-return", "word target(n: Int) -> Int\n    if n > 0\n        return n\n    0\n", "laws: early return inside loop or branch"},
+		{"early-return-statement", "word target(n: Int) -> Int\n    return n\n    0\n", "law.zhex:7:5: laws: early return"},
+		{"return-in-loop", "word target(n: Int) -> Int\n    for i in range(0, 3)\n        return i\n    0\n", "laws: early return inside loop or branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("law.zhex", entry+tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := p.ExportLeanLaw(law)
+			if tc.want == "" {
+				if err != nil || out == "" {
+					t.Fatalf("export failed: %v", err)
+				}
+				return
+			}
+			if out != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("export = %q, error = %v, want %q", out, err, tc.want)
+			}
+		})
+	}
+}

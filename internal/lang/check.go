@@ -56,10 +56,12 @@ type checker struct {
 	uses           []string
 	module         string // the module being checked; "" for the entry file and the REPL
 	wordResult     valueType
+	word           *word // the word whose body is being checked; nil at the top level
 	consuming      *binding
 	blockDepth     int
 	loopDepth      int // enclosing while/for count; break and continue need one
 	inDefer        int // enclosing defer count; return/break/continue/try cannot escape one
+	inCollect      int // enclosing collect count; return cannot leave a word from inside one
 	expected       valueType
 	blockExpected  valueType
 	flowExpected   valueType
@@ -757,6 +759,7 @@ func (c *checker) checkWords(words []*word) error {
 			expectedResult = w.success
 		}
 		c.wordResult = w.result
+		c.word = w
 		c.blockExpected = expectedResult
 		env := newScope(nil)
 		for i := range w.params {
@@ -782,10 +785,17 @@ func (c *checker) checkWords(words []*word) error {
 			if isSuccessOf(result, expectedResult) {
 				return withHint(err, successValueHint(result))
 			}
+			if result == unitType && endsInPass(w.body) {
+				return withHint(err, passHint(expectedResult))
+			}
+			if result == unitType && len(w.body) > 0 && endsInLoop(w.body[len(w.body)-1]) && statementsHaveReturn(w.body) {
+				return withHint(err, "the last line is the word's result; end the word with a value after the loop")
+			}
 			return err
 		}
 	}
 	c.wordResult = ""
+	c.word = nil
 	c.blockExpected = ""
 	return nil
 }
@@ -1067,7 +1077,7 @@ func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, e
 				pending = s.binding
 			}
 		}
-		if s.kind == "return" && isResult(s.expr.typ) {
+		if s.kind == "return" && s.expr != nil && isResult(s.expr.typ) {
 			directConstructor := s.expr.kind == "call" && (s.expr.text == "ok" || s.expr.text == "err")
 			flowConstructor := s.expr.kind == "statement-value" && s.expr.statement.kind == "flow" && len(s.expr.statement.steps) > 0 && (s.expr.statement.steps[len(s.expr.statement.steps)-1].text == "ok" || s.expr.statement.steps[len(s.expr.statement.steps)-1].text == "err")
 			if !directConstructor && !flowConstructor {
@@ -1303,7 +1313,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			expected = binding.typ
 		}
 	}
-	if expected == "" {
+	if expected == "" && s.kind != "return" {
 		expected = c.expected
 	}
 	if s.kind == "let-pattern" {
@@ -1312,9 +1322,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if s.kind == "defer" {
 		return c.checkDefer(s, env)
 	}
-	if s.kind == "return" && c.inDefer > 0 {
-		return "", withHint(errorAt(s.pos, CodeDeferLocation, "return is not allowed inside a defer"),
-			"let the deferred call finish normally")
+	if s.kind == "pass" {
+		return unitType, nil
+	}
+	if s.kind == "return" {
+		return c.checkReturn(s, env)
 	}
 	if s.kind == "break" || s.kind == "continue" {
 		if c.loopDepth == 0 {
@@ -1338,15 +1350,6 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	switch s.kind {
 	case "expression":
 		return typ, nil
-	case "return":
-		if !isResult(c.wordResult) || typ != c.wordResult {
-			err := errorAt(s.pos, CodeWordResult, "return requires the enclosing word's declared Result type")
-			if hint := returnHint(typ, c.wordResult); hint != "" {
-				return "", withHint(err, hint)
-			}
-			return "", err
-		}
-		return neverType, nil
 	case "let-pattern":
 		if err := c.checkLetPattern(s, typ, env); err != nil {
 			return "", err
@@ -1354,7 +1357,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		return unitType, nil
 	case "let", "var":
 		if s.annotation != "" && typ != neverType && s.annotation != typ {
-			return "", withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
+			err := withSpan(errorAt(s.pos, CodeAssignmentType, "binding %s has type %s; declared %s", s.name, typ, s.annotation), s.expr)
+			if typ == unitType && exprEndsInPass(s.expr) {
+				return "", withHint(err, passHint(s.annotation))
+			}
+			return "", err
 		}
 		bindType := typ
 		if typ == neverType && s.annotation != "" {
@@ -1427,7 +1434,13 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return left, nil
 		}
 		if left != right {
-			return "", withHint(errorAt(s.pos, CodeBranchType, "branch result types must match: %s and %s", left, right), branchMismatchHint)
+			hint := branchMismatchHint
+			if left == unitType && endsInPass(s.body) {
+				hint = passHint(right)
+			} else if right == unitType && endsInPass(s.otherwise) {
+				hint = passHint(left)
+			}
+			return "", withHint(errorAt(s.pos, CodeBranchType, "branch result types must match: %s and %s", left, right), hint)
 		}
 		return left, nil
 	case "for":
@@ -2124,6 +2137,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		seen := make(map[int]bool)
 		hasDefault := false
 		branchType := valueType("")
+		passArm := false
 		for i := range x.arms {
 			arm := &x.arms[i]
 			scope := newScope(env)
@@ -2167,6 +2181,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					arm.bindings[n] = b
 				}
 			}
+			passArm = passArm || endsInPass(arm.body)
 			previousExpected := c.blockExpected
 			c.blockExpected = c.expected
 			result, err := c.block(arm.body, scope, matchReads)
@@ -2181,7 +2196,13 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				if branchType == "" {
 					branchType = result
 				} else if branchType != result {
-					return "", withHint(errorAt(arm.pos, CodeBranchType, "match case result types must match: %s and %s", branchType, result), branchMismatchHint)
+					hint := branchMismatchHint
+					if result == unitType && endsInPass(arm.body) {
+						hint = passHint(branchType)
+					} else if branchType == unitType && passArm {
+						hint = passHint(result)
+					}
+					return "", withHint(errorAt(arm.pos, CodeBranchType, "match case result types must match: %s and %s", branchType, result), hint)
 				}
 			}
 			if result != neverType && isResult(result) {
@@ -2263,7 +2284,11 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			return "", errorAt(x.pos, CodeBranchType, "convert the concrete error explicitly with error.wrap before using it as Error")
 		}
 		if fallback != inner && fallback != neverType {
-			return "", errorAt(x.pos, CodeBranchType, "catch fallback must have type %s, found %s", inner, fallback)
+			err := errorAt(x.pos, CodeBranchType, "catch fallback must have type %s, found %s", inner, fallback)
+			if fallback == unitType && endsInPass(x.handler) {
+				return "", withHint(err, passHint(inner))
+			}
+			return "", err
 		}
 		typ = inner
 	case "unary":
@@ -2345,7 +2370,10 @@ func (c *checker) checkCollect(x *expression, env *scope) (valueType, error) {
 	if kind, inner, ok := collectionInner(c.expected); ok && kind == "List" {
 		element = inner
 	}
-	if err := c.checkCollectEntries(x.entries, env, &element); err != nil {
+	c.inCollect++
+	err := c.checkCollectEntries(x.entries, env, &element)
+	c.inCollect--
+	if err != nil {
 		return "", err
 	}
 	if element == "" {
@@ -3044,6 +3072,18 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			}
 			params = []valueType{inner}
 			result = c.wordResult
+			// ok() is success without a value, for Result<Unit, Error> only.
+			if len(x.args) == 0 {
+				if inner != unitType {
+					name := ""
+					if c.word != nil {
+						name = c.word.name
+					}
+					return "", withHint(errorAt(x.pos, CodeArgumentCount, "ok() has no value; word %q returns %s", name, c.wordResult),
+						fmt.Sprintf("pass the success value, as in ok(value) with a value of type %s", inner))
+				}
+				params = nil
+			}
 			if inner == errorType && len(x.args) == 1 && x.args[0].binding != nil && x.args[0].binding.errorFamily != "" && x.args[0].binding.errorFamily != "Error" {
 				return "", errorAt(x.pos, CodeArgumentType, "convert %s explicitly with error.wrap before returning it as Error", x.args[0].binding.errorFamily)
 			}

@@ -56,23 +56,19 @@ func TestSuccessValueUnderDeclaredResultHints(t *testing.T) {
 	}
 }
 
-// return is only available in a word whose result is a Result, so the hint
-// names what works where it was written.
+// A return that does not fit its word names what works where it was written.
 func TestEarlyReturnHints(t *testing.T) {
 	const first = "return requires the enclosing word's declared Result type"
 	assertDiagnostic(t,
-		"word f(n: Int) -> Int\n    if n > 0\n        return 1\n    2\n\nprint(f(1))\n",
-		first, "end the word with the value instead, using if/else to choose it")
-	assertDiagnostic(t,
 		"word f(n: Int) -> Unit\n    if n > 0\n        return print(1)\n    print(2)\n\nf(1)\n",
-		first, "let the word run to its end instead, using if/else to skip lines")
+		`word "f" returns nothing; return cannot carry a value`, "write a bare `return`, or declare the type of the value as the word's result")
 	assertDiagnostic(t,
 		"return 1\n",
-		first, "remove `return`; it belongs inside a word with a Result type")
+		"return is only allowed inside a word", "remove `return`; it leaves a word early")
 	assertDiagnostic(t,
 		"word f(n: Int) -> Result<Int, Error>\n    if n > 0\n        return 1\n    ok(2)\n\nprint(f(1) try)\n",
 		first, "wrap the value, as in return ok(value)")
-	// The shape the first hint names compiles.
+	// Early return and the if/else shape both compile.
 	if _, err := Compile("t.zhex", "word f(n: Int) -> Int\n    if n > 0\n        1\n    else\n        2\n\nprint(f(1))\n"); err != nil {
 		t.Fatal(err)
 	}

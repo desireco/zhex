@@ -1,0 +1,21 @@
+# Returning out of file.stream closes the file (#406), also under nested
+# traversals and while a try fails inside the returned value.
+word head(path: String) -> String
+    for line in file.stream(path)
+        return line
+    ""
+
+word number(path: String, xs: List<Int>) -> Int
+    for x in xs
+        for line in file.stream(path)
+            return text.to-int(line) try
+    0
+
+file.write("x\nb\n", "lines.txt") try
+for i in range(0, 2000)
+    let _line = head("lines.txt")
+print(head("lines.txt"))
+let xs = [1]
+print(number("lines.txt", xs) catch -1)
+list.append(xs, 2)
+print(list.length(xs))

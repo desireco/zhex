@@ -223,6 +223,8 @@ func (e *leanLawEmitter) stateBlock(stmts []*statement, mutated []*binding, env 
 			return "", err
 		}
 		return leanBind(value, "_", body), nil
+	case "pass":
+		return e.stateBlock(rest, mutated, env)
 	case "return":
 		return "", lawUnsupported(s.pos, "early return inside loop or branch")
 	case "defer":

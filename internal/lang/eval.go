@@ -334,6 +334,12 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 	if s.kind == "continue" {
 		return value{}, &continueSignal{}
 	}
+	if s.kind == "pass" {
+		return value{}, nil
+	}
+	if s.kind == "return" && s.expr == nil {
+		return value{}, &returnValue{}
+	}
 	v, err := r.expression(s.expr, env)
 	if err != nil {
 		return value{}, err

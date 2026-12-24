@@ -1,0 +1,95 @@
+# pass in each position a statement may take (#398), and ok() without a value.
+type C = choice
+    A
+    B
+
+word nothing()
+    pass
+
+word declared() -> Unit
+    pass
+
+word go(n: Int, c: C) -> Unit
+    if n > 0
+        pass
+    elif n < 0
+        pass
+    else
+        print("zero")
+    match c
+        case C.A
+            pass
+        case C.B
+            print("b")
+    for i in range(0, 2)
+        pass
+    for x in [1]
+        pass
+    for k, v in {"a": 1}
+        pass
+    var i = 0
+    while i < 0
+        pass
+    print(n)
+
+word unit-ok(n: Int) -> Result<Unit, Error>
+    if n > 0
+        return ok()
+    print("ran " + n)
+    ok()
+
+word unit-try(s: String) -> Unit
+    let n = text.to-int(s) try
+    if n > 0
+        return ok()
+    print("parsed " + n)
+    ok()
+
+word a-failure(s: String) -> Error
+    let _n = text.to-int(s) catch problem
+        return problem
+    a-failure("nope")
+
+word tail-err(s: String) -> Unit
+    let _n = text.to-int(s) try
+    err(a-failure("boom"))
+
+word arm-err(s: String) -> Unit
+    let n = text.to-int(s) try
+    if n > 0
+        err(a-failure("boom"))
+    else
+        ok()
+
+word handled(s: String)
+    text.to-int(s) catch
+        print("bad " + s)
+        return
+    print("good " + s)
+
+word deferred()
+    defer print("done")
+    defer nothing()
+    pass
+
+if true
+    pass
+pass
+nothing()
+declared()
+go(1, C.A)
+go(0, C.B)
+go(-1, C.A)
+unit-ok(1) try
+unit-ok(0) try
+unit-try("1") try
+unit-try("0") try
+tail-err("1") catch
+    print("caught tail")
+arm-err("1") catch
+    print("caught arm")
+arm-err("0") catch
+    print("wrong")
+handled("1")
+handled("x")
+deferred()

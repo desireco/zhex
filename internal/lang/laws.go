@@ -181,6 +181,10 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 	s := block[0]
 	if len(block) > 1 {
 		switch s.kind {
+		case "pass":
+			return e.block(block[1:], env, site)
+		case "return":
+			return "", lawUnsupported(s.pos, "early return")
 		case "let", "var", "assign":
 			value, err := e.expression(s.expr, env)
 			if err != nil {
@@ -233,6 +237,9 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 	if len(block) == 1 {
 		switch s.kind {
 		case "expression", "return":
+			if s.expr == nil {
+				return "", lawUnsupported(s.pos, "a return without a value")
+			}
 			return e.expression(s.expr, env)
 		case "defer":
 			return "", lawUnsupported(s.pos, "defer statement")
