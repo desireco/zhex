@@ -24,9 +24,9 @@ var watPreludeM4 = strings.Join([]string{
 
 // watM4Types: the xml element tree (§2a) — one rec group; attrs are
 // $zxml_attr structs and children are elem refs, both boxed into the
-// nullable-eqref array; text accumulates by $zhex_str_concat (O(n²)
-// accepted; parity beats speed). The names global pairs schema-node refs
-// with their Zhex type names: the emitter's schema builders fill it (wat.go
+// nullable-eqref array; text and children accumulate in vectors until
+// the close tag finalizes the exact decoder representation. The names
+// global pairs schema-node refs with their Zhex type names: the emitter's schema builders fill it (wat.go
 // appendSchemaFuncs), $zxml_node_name reads it back so `expected <Type>`
 // failures render the interpreter's jsonSchema.typ string, aliases included.
 const watM4Types = `
@@ -36,8 +36,11 @@ const watM4Types = `
     (struct (field $name (ref $zhex_string))
             (field $attrs (ref null $zhex_arr_ref))
             (field $text (mut (ref null $zhex_string)))
-            (field $children (mut (ref null $zhex_arr_ref)))))
+            (field $children (mut (ref null $zhex_arr_ref)))
+            (field $text_chunks (mut (ref null $zhex_refvec)))
+            (field $child_items (mut (ref null $zhex_refvec)))))
   (type $zxml_attr (struct (field $name (ref $zhex_string)) (field $value (ref $zhex_string)))))
+(type $zxml_cpvec (struct (field $items (mut (ref $zhex_string))) (field $len (mut i32))))
 (global $zxml_i (mut i32) (i32.const 0))
 (global $zxml_line (mut i32) (i32.const 1))
 (global $zxml_ent (mut (ref null $zhex_string)) (ref.null $zhex_string))
@@ -293,41 +296,42 @@ const watM4XmlHelpers = `
       (br $l)))
   (ref.as_non_null (local.get $r)))
 
-(func $zxml_cp_push (param $arr (ref null $zhex_arr_i32)) (param $cp i32) (result (ref $zhex_arr_i32))
+;; Code points grow geometrically; finish copies only the logical length.
+(func $zxml_cp_push (param $v (ref null $zxml_cpvec)) (param $cp i32) (result (ref $zxml_cpvec))
+  (local $items (ref $zhex_string))
+  (local $fresh (ref $zhex_string))
   (local $n i32)
-  (local $i i32)
-  (local $f (ref null $zhex_arr_i32))
-  (if (ref.is_null (local.get $arr))
+  (if (ref.is_null (local.get $v))
     (then
-      (local.set $f (array.new_default $zhex_arr_i32 (i32.const 1)))
-      (array.set $zhex_arr_i32 (ref.as_non_null (local.get $f)) (i32.const 0) (local.get $cp))
-      (return (ref.as_non_null (local.get $f)))))
-  (local.set $n (array.len (ref.as_non_null (local.get $arr))))
-  (local.set $f (array.new_default $zhex_arr_i32 (i32.add (local.get $n) (i32.const 1))))
-  (block $cp
-    (loop $cl
-      (br_if $cp (i32.ge_u (local.get $i) (local.get $n)))
-      (array.set $zhex_arr_i32 (ref.as_non_null (local.get $f)) (local.get $i)
-        (array.get $zhex_arr_i32 (ref.as_non_null (local.get $arr)) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $cl)))
-  (array.set $zhex_arr_i32 (ref.as_non_null (local.get $f)) (local.get $n) (local.get $cp))
-  (ref.as_non_null (local.get $f)))
+      (local.set $v (struct.new $zxml_cpvec
+        (array.new_default $zhex_string (i32.const 4)) (i32.const 0)))))
+  (local.set $items (struct.get $zxml_cpvec $items (ref.as_non_null (local.get $v))))
+  (local.set $n (struct.get $zxml_cpvec $len (ref.as_non_null (local.get $v))))
+  (if (i32.eq (local.get $n) (array.len (local.get $items)))
+    (then
+      (local.set $fresh (array.new_default $zhex_string (i32.mul (local.get $n) (i32.const 2))))
+      (array.copy $zhex_string $zhex_string (local.get $fresh) (i32.const 0)
+        (local.get $items) (i32.const 0) (local.get $n))
+      (struct.set $zxml_cpvec $items (ref.as_non_null (local.get $v)) (local.get $fresh))
+      (local.set $items (local.get $fresh))))
+  (array.set $zhex_string (local.get $items) (local.get $n) (local.get $cp))
+  (struct.set $zxml_cpvec $len (ref.as_non_null (local.get $v)) (i32.add (local.get $n) (i32.const 1)))
+  (ref.as_non_null (local.get $v)))
 
-(func $zxml_cps_str (param $a (ref $zhex_arr_i32)) (result (ref $zhex_string))
+(func $zxml_cps_str (param $v (ref null $zxml_cpvec)) (result (ref $zhex_string))
+  (local $items (ref $zhex_string))
   (local $n i32)
-  (local $i i32)
-  (local $r (ref null $zhex_string))
-  (local.set $n (array.len (local.get $a)))
+  (local $r (ref $zhex_string))
+  (if (ref.is_null (local.get $v))
+    (then (return (array.new_fixed $zhex_string 0))))
+  (local.set $items (struct.get $zxml_cpvec $items (ref.as_non_null (local.get $v))))
+  (local.set $n (struct.get $zxml_cpvec $len (ref.as_non_null (local.get $v))))
+  (if (i32.eq (local.get $n) (array.len (local.get $items)))
+    (then (return (local.get $items))))
   (local.set $r (array.new_default $zhex_string (local.get $n)))
-  (block $cp
-    (loop $cl
-      (br_if $cp (i32.ge_u (local.get $i) (local.get $n)))
-      (array.set $zhex_string (ref.as_non_null (local.get $r)) (local.get $i)
-        (array.get $zhex_arr_i32 (local.get $a) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $cl)))
-  (ref.as_non_null (local.get $r)))
+  (array.copy $zhex_string $zhex_string (local.get $r) (i32.const 0)
+    (local.get $items) (i32.const 0) (local.get $n))
+  (local.get $r))
 
 ;; a module string is invalid UTF-8 exactly when it holds a surrogate
 (func $zxml_utf8_ok (param $s (ref $zhex_string)) (result i32)
@@ -516,23 +520,6 @@ const watM4XmlParse = `
       (br $l)))
   (ref.as_non_null (local.get $r)))
 
-;; pop must shrink the stack array: the next push appends at the array end,
-;; so a stale entry past $depth would take the next element's slot
-(func $zxml_stack_trunc (param $arr (ref null $zhex_arr_ref)) (param $n i32) (result (ref null $zhex_arr_ref))
-  (local $i i32)
-  (local $f (ref null $zhex_arr_ref))
-  (if (ref.is_null (local.get $arr))
-    (then (return (ref.null $zhex_arr_ref))))
-  (local.set $f (array.new_default $zhex_arr_ref (local.get $n)))
-  (block $cp
-    (loop $cl
-      (br_if $cp (i32.ge_u (local.get $i) (local.get $n)))
-      (array.set $zhex_arr_ref (ref.as_non_null (local.get $f)) (local.get $i)
-        (array.get $zhex_arr_ref (ref.as_non_null (local.get $arr)) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $cl)))
-  (local.get $f))
-
 (func $zxml_field_path (param $path (ref $zhex_string)) (param $name (ref $zhex_string)) (result (ref $zhex_string))
   (call $zhex_str_concat (local.get $path) (call $zhex_str_concat (call $mx_slash) (local.get $name))))
 
@@ -557,10 +544,23 @@ const watM4XmlParse = `
 (func $zxml_text (param $e (ref $zxml_elem)) (result (ref $zhex_string))
   (ref.as_non_null (struct.get $zxml_elem $text (local.get $e))))
 
-;; elem.text += chunk (O(n^2) accepted; parity beats speed)
+;; Build text and children in vectors, then finalize once at close.
 (func $zxml_add_text (param $e (ref $zxml_elem)) (param $chunk (ref $zhex_string))
-  (struct.set $zxml_elem $text (local.get $e)
-    (call $zhex_str_concat (call $zxml_text (local.get $e)) (local.get $chunk))))
+  (struct.set $zxml_elem $text_chunks (local.get $e)
+    (call $zjson_vec_push (struct.get $zxml_elem $text_chunks (local.get $e)) (local.get $chunk))))
+
+(func $zxml_finish (param $e (ref $zxml_elem))
+  (local $chunks (ref null $zhex_refvec))
+  (local.set $chunks (struct.get $zxml_elem $text_chunks (local.get $e)))
+  (if (i32.eqz (ref.is_null (local.get $chunks)))
+    (then
+      (struct.set $zxml_elem $text (local.get $e) (call $zjson_sb_str (ref.as_non_null (local.get $chunks))))
+      (struct.set $zxml_elem $text_chunks (local.get $e) (ref.null $zhex_refvec))))
+  (if (i32.eqz (ref.is_null (struct.get $zxml_elem $child_items (local.get $e))))
+    (then
+      (struct.set $zxml_elem $children (local.get $e)
+        (call $zjson_vec_arr (struct.get $zxml_elem $child_items (local.get $e))))
+      (struct.set $zxml_elem $child_items (local.get $e) (ref.null $zhex_refvec)))))
 
 (func $zxml_parse (param $s (ref $zhex_string)) (result (ref $zhex_result))
   (local $n i32)
@@ -573,23 +573,26 @@ const watM4XmlParse = `
   (local $name (ref null $zhex_string))
   (local $clo (ref null $zhex_string))
   (local $attrs (ref null $zhex_arr_ref))
+  (local $attr_items (ref null $zhex_refvec))
   (local $an (ref null $zhex_string))
   (local $sc i32)
   (local $top (ref $zxml_elem))
   (local $elm (ref $zxml_elem))
-  (local $cps (ref null $zhex_arr_i32))
+  (local $cps (ref null $zxml_cpvec))
   (local $r i32)
   (local $j i32)
   (local $k i32)
   (local $q i32)
   (local $ac i32)
+  ;; The nesting limit bounds the stack, so push/pop only change its slots.
+  (local.set $stack (array.new_default $zhex_arr_ref (i32.const 256)))
   (global.set $zxml_i (i32.const 0))
   (global.set $zxml_line (i32.const 1))
   (local.set $n (array.len (local.get $s)))
   (block $eof
     (loop $main
       ;; ---- one text run until '<' ----
-      (local.set $cps (ref.null $zhex_arr_i32))
+      (local.set $cps (ref.null $zxml_cpvec))
       (block $trun
         (loop $tl
           (br_if $trun (i32.ge_u (global.get $zxml_i) (local.get $n)))
@@ -617,7 +620,7 @@ const watM4XmlParse = `
       (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.eqz (ref.is_null (local.get $cps))))
         (then
           (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-          (call $zxml_add_text (local.get $top) (call $zxml_cps_str (ref.as_non_null (local.get $cps))))))
+          (call $zxml_add_text (local.get $top) (call $zxml_cps_str (local.get $cps)))))
       (br_if $eof (i32.ge_u (global.get $zxml_i) (local.get $n)))
       (drop (call $zxml_next (local.get $s)))
       (local.set $c (call $zxml_peek (local.get $s)))
@@ -646,7 +649,8 @@ const watM4XmlParse = `
             (then (return (call $zxml_syntax_err
               (call $zhex_cat5 (call $mx_elem_pre) (struct.get $zxml_elem $name (local.get $top)) (call $mx_closed_by) (ref.as_non_null (local.get $clo)) (call $mx_gt))))))
           (local.set $depth (i32.sub (local.get $depth) (i32.const 1)))
-          (local.set $stack (call $zxml_stack_trunc (local.get $stack) (local.get $depth)))
+          (call $zxml_finish (local.get $top))
+          (array.set $zhex_arr_ref (ref.as_non_null (local.get $stack)) (local.get $depth) (ref.null eq))
           (br $main)))
       ;; ---- ProcInst ----
       (if (i32.eq (local.get $c) (i32.const 63))
@@ -699,7 +703,7 @@ const watM4XmlParse = `
             (then
               (local.set $k (i32.const 0))
               (block $sk (loop $skl (br_if $sk (i32.ge_u (local.get $k) (i32.const 7))) (drop (call $zxml_next (local.get $s))) (local.set $k (i32.add (local.get $k) (i32.const 1))) (br $skl)))
-              (local.set $cps (ref.null $zhex_arr_i32))
+              (local.set $cps (ref.null $zxml_cpvec))
               (block $cd
                 (loop $cl
                   (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const -1))
@@ -726,7 +730,7 @@ const watM4XmlParse = `
               (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.eqz (ref.is_null (local.get $cps))))
                 (then
                   (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-                  (call $zxml_add_text (local.get $top) (call $zxml_cps_str (ref.as_non_null (local.get $cps))))))
+                  (call $zxml_add_text (local.get $top) (call $zxml_cps_str (local.get $cps)))))
               (br $main)))
           (if (i32.eq (call $zxml_peek (local.get $s)) (i32.const 91))
             (then (return (call $zxml_syntax_err (call $mx_inv_cdata)))))
@@ -745,7 +749,7 @@ const watM4XmlParse = `
         (then (return (call $zxml_syntax_err (call $mx_exp_name)))))
       (if (i32.eqz (call $zxml_name_start (array.get $zhex_string (ref.as_non_null (local.get $name)) (i32.const 0))))
         (then (return (call $zxml_syntax_err (call $zhex_str_concat (call $mx_inv_name) (ref.as_non_null (local.get $name)))))))
-      (local.set $attrs (ref.null $zhex_arr_ref))
+      (local.set $attr_items (ref.null $zhex_refvec))
       (local.set $sc (i32.const 0))
       (block $attdone
         (loop $al
@@ -779,7 +783,7 @@ const watM4XmlParse = `
           (local.set $q (call $zxml_next (local.get $s)))
           (if (i32.and (i32.ne (local.get $q) (i32.const 34)) (i32.ne (local.get $q) (i32.const 39)))
             (then (return (call $zxml_syntax_err (call $mx_attr_unq)))))
-          (local.set $cps (ref.null $zhex_arr_i32))
+          (local.set $cps (ref.null $zxml_cpvec))
           (block $vd
             (loop $vl
               (local.set $c (call $zxml_peek (local.get $s)))
@@ -806,9 +810,12 @@ const watM4XmlParse = `
               (local.set $cps (call $zxml_cp_push (local.get $cps) (local.get $c)))
               (br $vl)))
           (drop (call $zxml_next (local.get $s)))
-          (local.set $attrs (call $zjson_arr_push (local.get $attrs)
-            (struct.new $zxml_attr (ref.as_non_null (local.get $an)) (call $zxml_cps_str (ref.as_non_null (local.get $cps))))))
+          (local.set $attr_items (call $zjson_vec_push (local.get $attr_items)
+            (struct.new $zxml_attr (ref.as_non_null (local.get $an)) (call $zxml_cps_str (local.get $cps)))))
           (br $al)))
+      (local.set $attrs (ref.null $zhex_arr_ref))
+      (if (i32.eqz (ref.is_null (local.get $attr_items)))
+        (then (local.set $attrs (call $zjson_vec_arr (local.get $attr_items)))))
       (local.set $ac (i32.const 0))
       (if (i32.eqz (ref.is_null (local.get $attrs)))
         (then (local.set $ac (array.len (ref.as_non_null (local.get $attrs))))))
@@ -849,18 +856,19 @@ const watM4XmlParse = `
       (local.set $elm (struct.new $zxml_elem (ref.as_non_null (local.get $name))
         (local.get $attrs)
         (array.new_fixed $zhex_string 0)
-        (array.new_fixed $zhex_arr_ref 0)))
+        (array.new_fixed $zhex_arr_ref 0)
+        (ref.null $zhex_refvec) (ref.null $zhex_refvec)))
       (if (i32.eqz (local.get $depth))
         (then
           (local.set $root (local.get $elm))
           (local.set $seen (i32.const 1)))
         (else
           (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-          (struct.set $zxml_elem $children (local.get $top)
-            (call $zjson_arr_push (struct.get $zxml_elem $children (local.get $top)) (local.get $elm)))))
+          (struct.set $zxml_elem $child_items (local.get $top)
+            (call $zjson_vec_push (struct.get $zxml_elem $child_items (local.get $top)) (local.get $elm)))))
       (if (i32.eqz (local.get $sc))
         (then
-          (local.set $stack (call $zjson_arr_push (local.get $stack) (local.get $elm)))
+          (array.set $zhex_arr_ref (ref.as_non_null (local.get $stack)) (local.get $depth) (local.get $elm))
           (local.set $depth (i32.add (local.get $depth) (i32.const 1)))))
       (br $main)))
   (if (i32.gt_u (local.get $depth) (i32.const 0))
@@ -1114,21 +1122,17 @@ const watM4XmlDecode = `
         (struct.new $zhex_list_ref (ref.as_non_null (local.get $items)) (local.get $cc) (i32.const 0))))))
   (if (i32.eq (local.get $kind) (i32.const 5))
     (then
-      ;; duplicate tag names are duplicate map keys (first offender reported)
+      ;; duplicate tag names are duplicate map keys (first offender reported);
+      ;; $mi32 is the set of names seen so far, so the check stays linear
+      (local.set $mi32 (call $zhex_map_new_str_i32))
       (local.set $j (i32.const 0))
       (block $kd (loop $kl
         (br_if $kd (i32.ge_u (local.get $j) (local.get $cc)))
-        (local.set $k (i32.const 0))
-        (block $sd (loop $sl
-          (br_if $sd (i32.ge_u (local.get $k) (local.get $j)))
-          (if (call $zhex_str_eq
-                (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j)))
-                (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $k))))
-            (then (return (call $zjson_fail (call $mx_dup_key)
-              (call $zxml_field_path (local.get $path)
-                (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j))))))))
-          (local.set $k (i32.add (local.get $k) (i32.const 1)))
-          (br $sl)))
+        (local.set $child (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j)))
+        (if (call $zhex_map_contains_str_i32 (ref.as_non_null (local.get $mi32)) (struct.get $zxml_elem $name (local.get $child)))
+          (then (return (call $zjson_fail (call $mx_dup_key)
+            (call $zxml_field_path (local.get $path) (struct.get $zxml_elem $name (local.get $child)))))))
+        (drop (call $zhex_map_put_str_i32 (ref.as_non_null (local.get $mi32)) (struct.get $zxml_elem $name (local.get $child)) (i32.const 1)))
         (local.set $j (i32.add (local.get $j) (i32.const 1)))
         (br $kl)))
       (local.set $elkind (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))))
@@ -1397,6 +1401,6 @@ const watM4XmlDecode = `
     (then (return (local.get $r))))
   (call $zxml_decode_value (ref.cast (ref $zxml_elem) (struct.get $zhex_result $payload (local.get $r)))
     (local.get $s) (local.get $defaults)
-    (struct.new $zjson_memo (ref.null $zhex_arr_ref) (ref.null $zhex_arr_ref))
+    (struct.new $zjson_memo (ref.null $zhex_refvec) (ref.null $zhex_refvec))
     (array.new_fixed $zhex_string 0)))
 `

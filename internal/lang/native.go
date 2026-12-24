@@ -63,7 +63,8 @@ type nativeFunc struct {
 	locals    map[string]string
 	localUsed map[string]bool
 	pre       *strings.Builder
-	refs      map[*binding]bool // bindings the body reads
+	refs      map[*binding]bool // bindings the body reads or assigns
+	reads     map[*binding]bool // bindings the body reads
 	cleanups  []string          // statements run before early returns inside their scope
 }
 
@@ -93,10 +94,11 @@ type nativeEmitter struct {
 	expandingDefaults map[*expression]bool
 	fn                *nativeFunc
 
-	// bindingRefs collects the bindings a function body reads, so lets
+	// bindingRefs collects the bindings a function body reads or assigns, so lets
 	// Zhex never uses can evaluate for effect without a Go declaration
 	// (Go rejects unused declarations; Zhex allows them).
-	bindingRefs map[*binding]bool
+	bindingRefs  map[*binding]bool
+	bindingReads map[*binding]bool
 
 	recordFields map[string][]string // record id -> Go field names
 
@@ -507,6 +509,7 @@ func (e *nativeEmitter) walkStatement(s *statement) {
 	if e.bindingRefs != nil {
 		for _, b := range s.deferCaptures {
 			e.bindingRefs[b] = true
+			e.bindingReads[b] = true
 		}
 	}
 	e.walkExpression(s.expr)
@@ -542,6 +545,7 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 	e.addType(x.typ)
 	if e.bindingRefs != nil && x.binding != nil && (x.kind == "name" || x.kind == "call") {
 		e.bindingRefs[x.binding] = true
+		e.bindingReads[x.binding] = true
 	}
 	if x.word != nil {
 		e.addWord(x.word)
@@ -581,14 +585,16 @@ func (e *nativeEmitter) walkCollectEntries(entries []*collectEntry) {
 	}
 }
 
-// collectRefs prewalks a body collecting every binding it reads, so the
-// emitter can skip Go declarations Zhex itself never uses.
-func (e *nativeEmitter) collectRefs(body []*statement) map[*binding]bool {
+// collectRefs prewalks a body to collect all references and the subset that
+// read values. The emitter uses these to avoid unused Go declarations.
+func (e *nativeEmitter) collectRefs(body []*statement) (map[*binding]bool, map[*binding]bool) {
 	e.bindingRefs = map[*binding]bool{}
+	e.bindingReads = map[*binding]bool{}
 	e.walkStatements(body)
-	refs := e.bindingRefs
+	refs, reads := e.bindingRefs, e.bindingReads
 	e.bindingRefs = nil
-	return refs
+	e.bindingReads = nil
+	return refs, reads
 }
 
 // ---------------------------------------------------------------- emit
@@ -801,7 +807,8 @@ func wordGoName(w *word) string {
 // word with an explicit Result signature returns the Result directly and
 // escaping failures become its Err.
 func (e *nativeEmitter) emitWord(w *word) {
-	e.fn = &nativeFunc{word: w, fallible: w.inferred, hasDefer: w.hasDefer, locals: map[string]string{}, localUsed: map[string]bool{}, refs: e.collectRefs(w.body)}
+	refs, reads := e.collectRefs(w.body)
+	e.fn = &nativeFunc{word: w, fallible: w.inferred, hasDefer: w.hasDefer, locals: map[string]string{}, localUsed: map[string]bool{}, refs: refs, reads: reads}
 	e.fn.pre = &strings.Builder{}
 	resultType := e.goType(w.pos, w.result)
 	if w.inferred {
@@ -955,7 +962,8 @@ func (e *nativeEmitter) failReturn(errExpr string) {
 // emitEntry writes zhexMain (the top-level statements, or the entry's
 // zero-argument main word) and the Go main that runs it.
 func (e *nativeEmitter) emitEntry() {
-	e.fn = &nativeFunc{hasDefer: statementsHaveDefer(e.p.body), locals: map[string]string{}, localUsed: map[string]bool{}, refs: e.collectRefs(e.p.body)}
+	refs, reads := e.collectRefs(e.p.body)
+	e.fn = &nativeFunc{hasDefer: statementsHaveDefer(e.p.body), locals: map[string]string{}, localUsed: map[string]bool{}, refs: refs, reads: reads}
 	e.fn.pre = &strings.Builder{}
 	e.line("func zhexMain() *zhexrt.Error {")
 	e.depth++
@@ -1113,6 +1121,13 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	if s.kind == "assign" && s.binding != nil {
 		name = e.bindingRef(s.binding)
 	}
+	// An assigned-only local still needs its storage for subsequent writes.
+	// Go requires a read even when the Zhex program never reads the value.
+	markUnread := func() {
+		if s.kind == "var" && !e.fn.reads[s.binding] {
+			e.linef("_ = %s", name)
+		}
+	}
 	if s.expr != nil && s.expr.typ == neverType {
 		if s.kind != "assign" {
 			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
@@ -1124,6 +1139,7 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	if s.expr != nil && s.expr.kind == "statement-value" {
 		if s.kind != "assign" {
 			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
+			markUnread()
 		}
 		e.statement(s.expr.statement, name)
 		return
@@ -1133,6 +1149,7 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	if s.expr != nil && s.expr.kind == "match" {
 		if s.kind != "assign" {
 			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
+			markUnread()
 		}
 		e.emitMatch(s.expr, name)
 		return
@@ -1144,6 +1161,7 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 		e.linef("%s = %s", name, v)
 	} else {
 		e.linef("%s := %s", name, v)
+		markUnread()
 	}
 }
 

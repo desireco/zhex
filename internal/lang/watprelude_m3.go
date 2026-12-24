@@ -177,7 +177,7 @@ const watM3Types = `
             (field $make (ref null $zjson_make_fn))
             (field $get (ref null $zjson_get_fn))))
   (type $zjson_field (struct (field $name (ref $zhex_string)) (field $schema (ref null $zjson_schema))))
-  (type $zjson_memo (struct (field $srcs (mut (ref null $zhex_arr_ref))) (field $dsts (mut (ref null $zhex_arr_ref))))))
+  (type $zjson_memo (struct (field $srcs (mut (ref null $zhex_refvec))) (field $dsts (mut (ref null $zhex_refvec))))))
 ;; Pending stdin lives in a GC array so unrelated linear-memory staging
 ;; cannot overwrite unread bytes. Positions advance per line; compaction
 ;; happens only on refill and capacity doubles for long lines.
@@ -2147,8 +2147,8 @@ const watM3JsonParse = `
     (call $zhex_str_concat (local.get $path) (array.new_fixed $zhex_string 1 (i32.const 47)))
     (call $zhex_str_sub (ref.as_non_null (local.get $out)) (i32.const 0) (local.get $w))))
 
-;; grow-by-copy append for the short nullable-eqref arrays: XML names and
-;; the clone memo. A long array or object builds through $zjson_vec_push,
+;; grow-by-copy append for the short XML schema names table. A long
+;; array or object builds through $zjson_vec_push,
 ;; since one copy per push is quadratic over thousands of values (#282).
 (func $zjson_arr_push (param $arr (ref null $zhex_arr_ref)) (param $v (ref null eq)) (result (ref $zhex_arr_ref))
   (local $n i32) (local $i i32)
@@ -3350,26 +3350,30 @@ const watM3JsonDecode = `
 
 ;; memo find: linear scan, ref.eq identity
 (func $zjson_memo_find (param $m (ref $zjson_memo)) (param $v (ref null eq)) (result (ref null eq))
-  (local $srcs (ref null $zhex_arr_ref)) (local $n i32) (local $i i32)
+  (local $srcs (ref null $zhex_refvec)) (local $n i32) (local $i i32)
+  (local $items (ref null $zhex_arr_ref))
   (local.set $srcs (struct.get $zjson_memo $srcs (local.get $m)))
   (if (ref.is_null (local.get $srcs))
     (then (return (ref.null eq))))
-  (local.set $n (array.len (ref.as_non_null (local.get $srcs))))
+  (local.set $n (struct.get $zhex_refvec $len (ref.as_non_null (local.get $srcs))))
+  (local.set $items (struct.get $zhex_refvec $items (ref.as_non_null (local.get $srcs))))
   (block $done
     (loop $scan
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-      (if (ref.eq (array.get $zhex_arr_ref (ref.as_non_null (local.get $srcs)) (local.get $i)) (local.get $v))
+      (if (ref.eq (array.get $zhex_arr_ref (ref.as_non_null (local.get $items)) (local.get $i)) (local.get $v))
         (then
-          (return (array.get $zhex_arr_ref (ref.as_non_null (struct.get $zjson_memo $dsts (local.get $m))) (local.get $i)))))
+          (return (array.get $zhex_arr_ref
+            (ref.as_non_null (struct.get $zhex_refvec $items
+              (ref.as_non_null (struct.get $zjson_memo $dsts (local.get $m))))) (local.get $i)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $scan)))
   (ref.null eq))
 
 (func $zjson_memo_push (param $m (ref $zjson_memo)) (param $src (ref null eq)) (param $dst (ref null eq))
   (struct.set $zjson_memo $srcs (local.get $m)
-    (call $zjson_arr_push (struct.get $zjson_memo $srcs (local.get $m)) (local.get $src)))
+    (call $zjson_vec_push (struct.get $zjson_memo $srcs (local.get $m)) (local.get $src)))
   (struct.set $zjson_memo $dsts (local.get $m)
-    (call $zjson_arr_push (struct.get $zjson_memo $dsts (local.get $m)) (local.get $dst))))
+    (call $zjson_vec_push (struct.get $zjson_memo $dsts (local.get $m)) (local.get $dst))))
 
 ;; schema-directed deep clone with the identity memo (the interpreter's
 ;; jsonClone over defaults; kinds without interior mutability pass through).
@@ -3830,7 +3834,7 @@ const watM3JsonDecode = `
     (then
       (return (call $zjson_decode_value (ref.cast (ref $zjson_node) (struct.get $zhex_result $payload (local.get $r)))
         (local.get $s) (local.get $defaults)
-        (struct.new $zjson_memo (ref.null $zhex_arr_ref) (ref.null $zhex_arr_ref))
+        (struct.new $zjson_memo (ref.null $zhex_refvec) (ref.null $zhex_refvec))
         (array.new_fixed $zhex_string 0)))))
   (if (i32.or (i32.or (i32.or (i32.eq (local.get $c) (i32.const 123)) (i32.eq (local.get $c) (i32.const 91))) (i32.eq (local.get $c) (i32.const 34)))
               (i32.or (i32.or (i32.eq (local.get $c) (i32.const 116)) (i32.eq (local.get $c) (i32.const 102)))

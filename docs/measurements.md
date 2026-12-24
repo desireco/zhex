@@ -150,6 +150,33 @@ The typed path — `json.decode` into the harness's `Config` record, then `json.
 - A 12 MB object of 1,000,000 keys, which did not finish in ten minutes, parses in 1.8 s; at 1,000,001 keys the parser reports the `map exceeds element limit` the direct limit test pins.
 - The harness module grew by 820 bytes (108,853 to 109,673): the growth helpers alone.
 
+### WebAssembly XML parser growth (#283)
+
+Measured with the M4 Node harness on 2026-12-23 (Node v26.15.1, wasm-tools 1.264.0). Each row doubles the input units twice. Timings exclude module instantiation and UTF-8 input staging. Before the change, three fresh-instance parses per size gave these medians:
+
+| input shape | units | before (ms) | doubling ratios |
+|---|---|---|---|
+| one text run | 8k / 16k / 32k code points | 12.81 / 46.83 / 210.48 | 3.66× / 4.49× |
+| text split by comments | 8k / 16k / 32k chunks | 16.13 / 55.78 / 214.90 | 3.46× / 3.85× |
+| sibling elements | 8k / 16k / 32k children | 28.05 / 106.74 / 854.91 | 3.81× / 8.01× |
+| nested records | 8k / 16k / 32k rows | 29.29 / 108.51 / 844.51 | 3.70× / 7.78× |
+
+After the change, seven fresh-instance parses per size after three warmups, with GC before each timed sample:
+
+| input shape | units | after (ms) | doubling ratios |
+|---|---|---|---|
+| one text run | 8k / 16k / 32k code points | 0.075 / 0.104 / 0.199 | 1.38× / 1.91× |
+| one attribute value | 8k / 16k / 32k code points | 0.057 / 0.111 / 0.217 | 1.95× / 1.95× |
+| text split by comments | 8k / 16k / 32k chunks | 0.413 / 0.712 / 1.436 | 1.72× / 2.02× |
+| sibling elements | 8k / 16k / 32k children | 0.193 / 0.373 / 0.763 | 1.93× / 2.05× |
+| nested records | 4k / 8k / 16k rows | 1.005 / 1.982 / 3.904 | 1.97× / 1.97× |
+
+Each nested row is `<c a="v">text<![CDATA[x]]><b/></c>`. Nested records are measured at smaller sizes because one later step costs more: a second set of runs measured 16k to 32k rows at 3.0 to 3.3×, probably garbage collection, with 64k and 128k rows back at 2.0× and 2.5×. The regression test does not check ratios, which fail on a busy machine. It bounds a 128,000-unit parse of each shape at 5 s; the parser before the change took 23 to 48 s.
+
+`xml.decode` into a `Map` also checked every child name against all earlier ones. It now remembers the names it has seen.
+
+Code-point buffers and reference vectors grow geometrically. Each element's text chunks join once and the child vector becomes an exact-length array when its close tag is read. Attribute arrays and clone memo entries also grow geometrically, and the nesting-limited stack reuses its 256 slots. The typed decoder consumes the same element text, attribute arrays and child arrays. The clone memo's identity lookup remains a linear scan.
+
 ## Profiling and trace overhead (Wave 1: #252, #253, #254)
 
 Five-run median wall time on `aoc/2026/day03.zhex` against `aoc/2026/data/day03.txt` (real input, including built-in calls in both trace and profile):
