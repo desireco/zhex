@@ -39,17 +39,17 @@ type ProcessResult = record
 ## child only those entries.
 ## > ProcessOptions().timeout-ms
 ## 120000
-word run(argv: List<String>, options: ProcessOptions = ProcessOptions()) -> Result<ProcessResult, Error>
+word run(argv: List<String>, options: ProcessOptions = ProcessOptions()) -> ProcessResult
     let raw = proc.run(argv, options.workdir, options.timeout-ms, options.stdin, options.max-bytes, options.merge-stderr, options.inherit-env, options.env) try
-    ok(_decode(raw) try)
+    _decode(raw) try
 
 ## Open url (http:// or https:// only; the host validates the scheme and
 ## rejects control characters and flag-like strings) with the platform URL
 ## handler. process-open-url validation/launch errors pass through unchanged.
 ## Callers and standard modules such as std/oauth use this wrapper rather than
 ## calling proc.open-url directly.
-word open-url(url: String) -> Result<Unit, Error>
-    ok(proc.open-url(url) try)
+word open-url(url: String) -> Unit
+    proc.open-url(url) try
 
 # Decode the pinned proc.run Json.Object into ProcessResult. Any malformed
 # seam result fails with the module's own application error code
