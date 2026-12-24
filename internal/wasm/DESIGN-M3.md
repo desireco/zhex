@@ -61,16 +61,16 @@ numbering, 0 = success):
 | `print` | `(ptr, len)` | raw UTF-8 stdout bytes, no newline added (Surprises 2) |
 | `stdin_read` | `(ptr, cap) -> n` | up to `cap` bytes at `ptr`; `0` = EOF; `-1` = read failure |
 | `fs_read_file` | `(pptr, plen) -> errno` | whole file → scratch (below); dir → EISDIR (read stage) |
-| `fs_write_file` | `(pptr, plen, dptr, dlen, append) -> errno` | create-or-truncate / append (creates missing) |
+| `fs_write_file` | `(pptr, plen, dptr, dlen, append) -> errno` | create-or-truncate / append (creates missing); a trailing slash is EISDIR once the parent path resolves, a trailing `/.` follows the path walk |
 | `fs_open_read` | `(pptr, plen) -> i32` | `>=0` handle, `<0` = `-errno` |
 | `fs_read_line` | `(handle) -> i32` | `1` line (raw bytes incl. trailing `"\n"`) → scratch; `0` clean EOF; `<0` = `-errno` |
 | `fs_close` | `(handle) -> errno` | idempotent |
 | `fs_stat` | `(pptr, plen) -> errno` | scratch: `[u32 kind][i64 size]`, kind 0 file / 1 dir |
 | `fs_list` | `(pptr, plen) -> errno` | scratch: `[u32 count]` then per entry `[u32 len][bytes]`; sorted, dotfiles included, no `.`/`..` |
 | `fs_make_folder` | `(pptr, plen, parents) -> errno` | one level; `parents` creates ancestors, tolerates existing |
-| `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove); a path below a plain file → ENOTDIR |
-| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds, a path below a plain file → ENOTDIR |
-| `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only |
+| `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove); below a plain file or ending in `/`/`/.` → ENOTDIR; trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
+| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds, below a plain file or a plain file ending in `/`/`/.` → ENOTDIR, trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
+| `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only; a folder into itself → EINVAL, a source ending in `.`/`..` → EBUSY, a target ending in `/` or `/.` → ENOTDIR |
 | `env_get` | `(kptr, klen) -> i32` | `1` set (scratch `[u32 len][bytes]`), `0` unset, `<0` = `-errno` |
 | `env_environ` | `() -> errno` | scratch: `[u32 count]` then per pair `[u32 klen][key][u32 vlen][value]` |
 
@@ -80,9 +80,10 @@ discipline. Module→host strings are arbitrary `(ptr, len)` pairs into module m
 multi-value imports; single-value errno / handle-or-`-errno` returns everywhere.
 
 **(b) Errno → text.** Prelude table renders Go/Linux `syscall.Errno` strings; fixture-reachable
-set: 2 EACCES `permission denied`, 20 EEXIST `file exists`, 28 EINVAL `invalid argument`, 31
-EISDIR `is a directory`, 44 ENOENT `no such file or directory`, 54 ENOTDIR `not a directory`, 55
-ENOTEMPTY `directory not empty`, 75 EXDEV `invalid cross-device link`. Full 1–75 table generated
+set: 2 EACCES `permission denied`, 10 EBUSY `device or resource busy`, 20 EEXIST `file exists`,
+28 EINVAL `invalid argument`, 31 EISDIR `is a directory`, 44 ENOENT `no such file or directory`,
+54 ENOTDIR `not a directory`, 55 ENOTEMPTY `directory not empty`, 75 EXDEV `invalid cross-device
+link`. Full 1–75 table generated
 offline like the M2 case tables; unknown errno renders `errno N` (shortcut: unreachable through
 the fixture set). Verb table (the prelude renders the interpreter's wrapper plus the inner
 `PathError`/`LinkError` text, matching `files.go` exactly):
@@ -119,17 +120,22 @@ open as many files as the host allows). Its `$zhex_fail`/`$zhex_fail_msg` follow
 In-memory tree the runner seeds from `--root`; starts empty otherwise (a real page can back it
 with anything later). Paths are resolved against the root with `/` the separator on **all skins**
 (parity is with `zhex run` on the CI OS — Linux, where `filepath` uses `/`; Windows `zhex run`
-divergence is out of scope), and `.` and `..` resolve as on a real file system: `.` is skipped,
-`..` moves one level up and stops at the top of the tree, a walk through a missing folder misses
-(ENOENT) and a walk through a plain file is not a directory (ENOTDIR) — `missing/../b` and
-`ok.txt/../b` fail the way `stat` on the same path does, except where the word creates missing
+divergence is out of scope), and `.` and `..` resolve as on a real file system: `.` requires the
+current node to be a folder, `..` moves one level up and stops at the top of the tree, a walk
+through a missing folder misses (ENOENT) and a walk through a plain file is not a directory
+(ENOTDIR) — `missing/../b` and `ok.txt/../b` fail the way `stat` on the same path does, and a
+plain file named with a trailing `/` or `/.` (`ok.txt/`, `ok.txt/.`) is ENOTDIR for every word
+(write to a trailing slash is EISDIR, as `open` reports), except where the word creates missing
 parents (`fs_make_folder` with `parents` follows os.MkdirAll's lexical walk and so makes the
 folder a `..` steps over too). Pinned semantics: `fs_write_file`
 truncates/creates (0644, unobservable); append creates missing files; `fs_make_folder` without
 `parents` fails EEXIST on any existing target, with `parents` tolerates one; `fs_delete` of a
-non-empty folder → ENOTEMPTY; the top of the tree is never a deletion target — both delete words
-answer EPERM for it before anything is removed, the interpreter's own refusal (`filesystemRoot` in
-`files.go`), and a path a `..` resolves to the top is refused the same way; an empty path is
+non-empty folder → ENOTEMPTY; the top of the tree is never a deletion target — a path spelled as
+the root directory answers EPERM before anything is removed, the interpreter's own refusal
+(`filesystemRoot` in `files.go`); a deletion path whose last part is `.` → EINVAL and one whose
+last part is `..` → ENOTEMPTY, both deleting nothing; `fs_move` refuses a folder moved into
+itself by any spelling → EINVAL and a source whose last part is `.` or `..` → EBUSY, changing
+nothing; an empty path is
 ENOENT, and `fs_delete_tree` of a missing path is a no-op, as `os.RemoveAll` is (one whose walk
 goes through a missing folder included); `fs_list` returns bare names in byte-sorted order;
 `fs_read_line`
@@ -137,12 +143,13 @@ returns raw bytes through the next `"\n"` (partial final line included). No perm
 modeled (EACCES unreachable on this skin; WASI shares the fixture set). Open handles read live
 node contents; delete-then-read-into-an-open-handle is excluded by fixture discipline
 (documented limit). The prelude checks `file.list`'s 1,000,000-entry limit on `fs_list`'s count
-(Result, family 3, `file.list exceeds element limit`). **Portable-path discipline:** every file
-fixture uses relative `/`-separated paths only — no absolute paths, no drive letters, and no
-`..` in the deletion words (a path resolving to the top is refused on the compiled skins while
-the interpreter's working directory has a real parent above the sandbox) —
-so all three runs (Linux interpreter, virtual FS, WASI preopen) see identical trees and
-byte-match. `dotdot.zhex` pins the `..` resolution of every other file word across the three.
+(Result, family 3, `file.list exceeds element limit`). **Portable-path discipline:** every shared
+file fixture uses relative `/`-separated paths only — no absolute paths, no drive letters, and no
+deletion through a trailing `.` or `..` or of a plain file named with a trailing slash (those
+refusals are pinned browser-only in `dotdot-refuse.zhex`, since the interpreter and WASI delete
+real files) — so all three runs (Linux interpreter, virtual FS, WASI preopen) see identical
+trees and byte-match. `dotdot.zhex` pins the `..` resolution of every file word across the three,
+and `dotdot-edge.zhex` the move and trailing-slash edges.
 
 ## 3. `file.*` mapping
 
@@ -353,6 +360,13 @@ is fenced, §8; the fixture renders with `duration.to-string`).
     `zhex-run.mjs` runs the same fixture through `TestSiteRunnerDotDot`, so both JavaScript hosts
     of the in-memory file system are pinned. `dotdot-fail.zhex` (diagnostics) — `file.exists`
     below a plain file is the hard `stat …: not a directory` failure on both skins.
+    `dotdot-edge.zhex` — a folder cannot move into itself (EINVAL, by any spelling), a move
+    source ending in `.` or `..` is EBUSY, and a plain file named with a trailing `/` or `/.` is
+    ENOTDIR across read/open/size/list/write/move/delete (write to a trailing slash is EISDIR);
+    the site runner runs it too. `dotdot-refuse.zhex` — browser-target only: deleting through a
+    trailing `.` (EINVAL) or `..` (ENOTEMPTY), delete-tree below a plain file named with a
+    trailing `/` or `/.` (ENOTDIR), and move onto a trailing-slash plain file all refuse and
+    remove nothing; `TestBrowserDotDotRefusals` runs it through both `run.mjs` and `zhex-run.mjs`.
 
 ## 10. Builder split (3-way, disjoint files; names first)
 

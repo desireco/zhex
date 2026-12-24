@@ -181,6 +181,14 @@ const hostContractWat = `(module
   (data (i32.const 1344) "nope.txt/../b")
   (data (i32.const 1360) "a.txt/x")
   (data (i32.const 1368) "a.txt/under")
+  (data (i32.const 1400) "dir/sub")
+  (data (i32.const 1420) "dir/sub/x")
+  (data (i32.const 1430) "dir/sub/../x")
+  (data (i32.const 1450) "dir/.")
+  (data (i32.const 1470) "a.txt/")
+  (data (i32.const 1480) "a.txt/.")
+  (data (i32.const 1500) "new/")
+  (data (i32.const 1510) "dir/sub/..")
   (data (i32.const 2048) "one\ntwo\npartial")
   (data (i32.const 2080) "app")
   (data (i32.const 2096) "x\n")
@@ -300,6 +308,30 @@ const hostContractWat = `(module
     (call $report (i32.const 97) (call $fs_delete_tree (i32.const 1310) (i32.const 16)))
     (call $report (i32.const 98) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1330) (i32.const 10) (i32.const 0)))
     (call $report (i32.const 100) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1344) (i32.const 13) (i32.const 0)))
+    ;; a folder cannot move into itself; a move source ending in "." or
+    ;; ".." is busy; a plain file named with a trailing slash or "/." is
+    ;; not a directory (write reports a folder); deleting through a
+    ;; trailing "." or ".." is refused without removing anything
+    (call $report (i32.const 78) (call $fs_make_folder (i32.const 1400) (i32.const 7) (i32.const 0)))
+    (call $report (i32.const 81) (call $fs_move (i32.const 1052) (i32.const 3) (i32.const 1420) (i32.const 9) (i32.const 0)))
+    (call $report (i32.const 115) (call $fs_move (i32.const 1052) (i32.const 3) (i32.const 1430) (i32.const 12) (i32.const 0)))
+    (call $report (i32.const 116) (call $fs_move (i32.const 1450) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
+    (call $report (i32.const 117) (call $fs_move (i32.const 1280) (i32.const 6) (i32.const 1110) (i32.const 9) (i32.const 0)))
+    (call $report (i32.const 121) (call $fs_move (i32.const 1510) (i32.const 10) (i32.const 1110) (i32.const 9) (i32.const 0)))
+    (call $report (i32.const 122) (call $fs_delete_tree (i32.const 1450) (i32.const 5)))
+    (call $report (i32.const 63) (call $fs_delete (i32.const 1450) (i32.const 5)))
+    (call $report (i32.const 94) (call $fs_stat (i32.const 1052) (i32.const 3)))
+    (call $report (i32.const 38) (call $fs_read_file (i32.const 1470) (i32.const 6)))
+    (call $report (i32.const 42) (call $fs_read_file (i32.const 1480) (i32.const 7)))
+    (call $report (i32.const 43) (call $fs_write_file (i32.const 1470) (i32.const 6) (i32.const 2080) (i32.const 3) (i32.const 0)))
+    (call $report (i32.const 61) (call $fs_write_file (i32.const 1480) (i32.const 7) (i32.const 2080) (i32.const 3) (i32.const 0)))
+    (call $report (i32.const 44) (call $fs_write_file (i32.const 1500) (i32.const 4) (i32.const 2080) (i32.const 3) (i32.const 0)))
+    (call $report (i32.const 58) (call $fs_delete (i32.const 1470) (i32.const 6)))
+    (call $report (i32.const 59) (call $fs_delete_tree (i32.const 1470) (i32.const 6)))
+    (call $report (i32.const 95) (call $fs_delete_tree (i32.const 1480) (i32.const 7)))
+    (call $report (i32.const 126) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1470) (i32.const 6) (i32.const 0)))
+    (call $report (i32.const 123) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1480) (i32.const 7) (i32.const 0)))
+    (call $report (i32.const 62) (call $fs_stat (i32.const 1024) (i32.const 5)))
     (call $report (i32.const 86) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 118) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 119) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 1)))
@@ -385,12 +417,32 @@ func TestRunnerM3HostContract(t *testing.T) {
 		"5+54\n" + // read below a plain file: ENOTDIR
 		"6+44\n" + // write through a missing folder: ENOENT
 		"7+54\n" + // write below a plain file: ENOTDIR
-		"8+63\n" + // delete "dir/..": resolves to the top, never a target, EPERM
-		"9+63\n" + // remove the top through "..": EPERM
+		"8+55\n" + // delete "dir/..": a trailing ".." is not removable, ENOTEMPTY
+		"9+55\n" + // remove "dir/..": ENOTEMPTY, nothing removed
 		"0+54\n" + // remove below a plain file: ENOTDIR
 		"a+00\n" + // remove through a missing folder: nothing to remove
 		"b+54\n" + // move from below a plain file: ENOTDIR
 		"d+44\n" + // move through a missing folder: ENOENT
+		"N+00\n" + // make "dir/sub"
+		"Q+28\n" + // move "dir" into "dir/sub/x": EINVAL
+		"s+28\n" + // move "dir" into "dir/sub/../x": EINVAL
+		"t+10\n" + // move source "dir/.": EBUSY
+		"u+10\n" + // move source "dir/..": EBUSY
+		"y+10\n" + // move source "dir/sub/..": EBUSY
+		"z+28\n" + // delete-tree "dir/.": EINVAL
+		"?+28\n" + // delete "dir/.": EINVAL
+		"^+00\n" + // stat "dir": still there after the refused deletions
+		"&+54\n" + // read "a.txt/": ENOTDIR
+		"*+54\n" + // read "a.txt/.": ENOTDIR
+		"++31\n" + // write "a.txt/": EISDIR
+		"=+54\n" + // write "a.txt/.": ENOTDIR
+		",+31\n" + // write "new/": EISDIR
+		":+54\n" + // delete "a.txt/": ENOTDIR
+		";+54\n" + // delete-tree "a.txt/": ENOTDIR
+		"_+54\n" + // delete-tree "a.txt/.": ENOTDIR
+		"~+54\n" + // move target "a.txt/": ENOTDIR
+		"{+54\n" + // move target "a.txt/.": ENOTDIR
+		">+00\n" + // stat "a.txt": still there after the refused deletes
 		"V+00\n" + // move a file
 		"v+20\n" + // move onto an existing file without overwrite: EEXIST
 		"w+00\n" + // move with overwrite replaces
@@ -1141,6 +1193,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "file-read-line-eof"},
 		{name: "delete-edge"},
 		{name: "dotdot"},
+		{name: "dotdot-edge"},
 		{name: "defer-files", seeds: map[string]string{"data.txt": "line\n"}},
 	}
 }
@@ -1165,25 +1218,43 @@ console.log(runZhex(readFileSync(process.argv[1])).error);`
 	}
 }
 
-// TestSiteRunnerDotDot runs the dotdot fixture through the site's
+// TestSiteRunnerDotDot runs the dotdot fixtures through the site's
 // zhex-run.mjs — the second copy of the in-memory file system, used by the
-// browser engine — and compares it with the interpreter, so ".." resolution
-// is pinned in both JavaScript hosts.
+// browser engine — and compares them with the interpreter, so ".." and the
+// path edges are pinned in both JavaScript hosts.
 func TestSiteRunnerDotDot(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	requireTool(t, "node")
-	c := m3Case{name: "dotdot"}
-	root, _ := prepareM3Root(t, c)
-	wantOut, wantCode := interpretFixture(t, c, root)
-	if wantCode != 0 {
-		t.Fatalf("interpreter run of dotdot exited %d", wantCode)
+	for _, name := range []string{"dotdot", "dotdot-edge"} {
+		t.Run(name, func(t *testing.T) {
+			c := m3Case{name: name}
+			root, _ := prepareM3Root(t, c)
+			wantOut, wantCode := interpretFixture(t, c, root)
+			if wantCode != 0 {
+				t.Fatalf("interpreter run of %s exited %d", name, wantCode)
+			}
+			outPath := compileFixture(t, name, lang.WatSkinBrowser)
+			gotOut, gotErr := runSiteZhex(t, outPath)
+			if gotErr != "" {
+				t.Fatalf("site runner failed: %s", gotErr)
+			}
+			if gotOut != wantOut {
+				t.Fatalf("stdout mismatch:\ninterpreted: %q\nsite runner: %q", wantOut, gotOut)
+			}
+		})
 	}
-	outPath := compileFixture(t, "dotdot", lang.WatSkinBrowser)
+}
+
+// runSiteZhex runs a compiled browser module through the site's
+// zhex-run.mjs, returning its stdout and runtime error line (empty when
+// the run succeeded).
+func runSiteZhex(t *testing.T, wasmPath string) (string, string) {
+	t.Helper()
 	script := `import { readFileSync } from "node:fs";
 import { runZhex } from "../../site/src/scripts/zhex-run.mjs";
 const r = runZhex(readFileSync(process.argv[1]));
 console.log(JSON.stringify({ error: r.error, stdout: Buffer.from(r.stdout).toString("base64") }));`
-	out, err := exec.Command("node", "--input-type=module", "-e", script, outPath).CombinedOutput()
+	out, err := exec.Command("node", "--input-type=module", "-e", script, wasmPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("site runner: %v: %s", err, out)
 	}
@@ -1194,15 +1265,56 @@ console.log(JSON.stringify({ error: r.error, stdout: Buffer.from(r.stdout).toStr
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("site runner output: %v: %s", err, out)
 	}
-	if got.Error != nil {
-		t.Fatalf("site runner failed: %s", *got.Error)
-	}
 	decoded, err := base64.StdEncoding.DecodeString(got.Stdout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(decoded) != wantOut {
-		t.Fatalf("stdout mismatch:\ninterpreted: %q\nsite runner: %q", wantOut, string(decoded))
+	errText := ""
+	if got.Error != nil {
+		errText = *got.Error
+	}
+	return string(decoded), errText
+}
+
+// dotdotRefuseWant pins the browser target's refusals for deleting through
+// a trailing "." or ".." and for delete-tree below a plain file named with
+// a trailing slash or "/.".
+const dotdotRefuseWant = `delete dot: cannot delete "a/.": remove a/.: invalid argument
+true
+delete dotdot: cannot delete "a/..": remove a/..: directory not empty
+true
+tree dot: cannot delete "a/b/.": remove a/b/.: invalid argument
+true
+tree dotdot: cannot delete "a/b/..": remove a/b/..: directory not empty
+true
+true
+tree alone dot: cannot delete "a/./": remove a/./: invalid argument
+true
+tree plain slash: cannot delete "ok.txt/": remove ok.txt/: not a directory
+true
+tree plain dot: cannot delete "ok.txt/.": remove ok.txt/.: not a directory
+true
+move target slash: cannot move "ok.txt" to "ok.txt/": stat ok.txt/: not a directory
+true
+move target dot: cannot move "ok.txt" to "ok.txt/.": stat ok.txt/.: not a directory
+true
+`
+
+// TestBrowserDotDotRefusals runs dotdot-refuse.zhex on the browser target
+// alone — the interpreter and WASI delete real files, so the trailing "."
+// and ".." refusals are pinned only in memory — through both run.mjs and
+// the site's zhex-run.mjs.
+func TestBrowserDotDotRefusals(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	requireTool(t, "node")
+	outPath := compileFixture(t, "dotdot-refuse", lang.WatSkinBrowser)
+	out, stderr, code := runNode(t, outPath)
+	if code != 0 || stderr != "" || out != dotdotRefuseWant {
+		t.Fatalf("browser runner: code=%d stderr=%q\n got: %q\nwant: %q", code, stderr, out, dotdotRefuseWant)
+	}
+	siteOut, siteErr := runSiteZhex(t, outPath)
+	if siteErr != "" || siteOut != dotdotRefuseWant {
+		t.Fatalf("site runner: error=%q\n got: %q\nwant: %q", siteErr, siteOut, dotdotRefuseWant)
 	}
 }
 
