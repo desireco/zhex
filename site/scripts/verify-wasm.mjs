@@ -6,14 +6,14 @@ const encoder = new TextEncoder();
 const data = JSON.parse(await readFile('data.json', 'utf8'));
 const runnable = data.Examples.filter(e => e.Wasm);
 // Pinned by hand as the twin of corpusTable in internal/wasm/corpus_test.go:
-// 23 is that table's in-subset files, less the demos-page programs under
+// 25 is that table's in-subset files, less the demos-page programs under
 // examples/demos/ that are not example-page cards, and the library files
 // that appear only as Modules of their entry example, never as runnable
 // entries. The site data cannot supply this number — its only count of
 // runnable examples is the very list below — so an example that silently
 // turns fenced on its page is caught here and nowhere else in the site
 // build. Bump it when the corpus changes.
-assert.equal(runnable.length, 23, 'runnable example count');
+assert.equal(runnable.length, 25, 'runnable example count');
 for (const example of data.Examples) {
   assert.ok(!example.Wasm || !example.WasmNote, `${example.ID} cannot be runnable and fenced at once`);
   if (!example.Wasm) assert(example.WasmNote, `${example.ID} fence note`);
