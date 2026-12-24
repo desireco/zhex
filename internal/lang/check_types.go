@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -116,6 +117,15 @@ func (c *checker) typeError(pos position, typ valueType) error {
 // dottedName finds the dotted names inside a written type.
 var dottedName = regexp.MustCompile(`[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 
+// builtinScalarTypes are the built-in types that take no type argument and
+// resolve to themselves.
+var builtinScalarTypes = []valueType{
+	intType, boolType, stringType, bytesType, unitType, errorType,
+	bufferType, fileType, lockType, procType,
+	netResponseType, netStreamType, netListenerType, netRequestType, netResponseWriterType,
+	dateType, timeType, durationType, instantType, timezoneType, zonedType,
+}
+
 func (c *checker) normalizeType(typ valueType) (valueType, bool) {
 	return c.normalizeTypeSeen(typ, map[*recordType]bool{})
 }
@@ -210,9 +220,7 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 		}
 		return valueType("Result<" + string(normalized) + ", " + resultFamily(typ) + ">"), true
 	}
-	switch typ {
-	case intType, boolType, stringType, bytesType, unitType, bufferType, fileType, lockType, procType, netResponseType, netStreamType, errorType, dateType, timeType, durationType, instantType, timezoneType, zonedType,
-		netListenerType, netRequestType, netResponseWriterType:
+	if slices.Contains(builtinScalarTypes, typ) {
 		return typ, true
 	}
 	if record := c.types.visible[string(typ)]; record != nil && record.typeParam == "" {

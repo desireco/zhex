@@ -35,7 +35,7 @@
       "name": "keyword.operator.logical.zhex"
     },
     {
-      "match": "(?<![A-Za-z0-9_.-])(?:Int|Bool|String|Bytes|Unit|Buffer|File|Lock|NetListener|NetRequest|NetResponseWriter|NetResponse|NetStream|Error|Result|List|Array|Map|Option|Date|Time|Duration|Instant|TimeZone|ZonedDateTime|InputError|ParseError|FileError|BufferError)(?![A-Za-z0-9_.-])",
+      "match": "(?<![A-Za-z0-9_.-])(?:Int|Bool|String|Bytes|Unit|Buffer|File|Lock|Proc|NetListener|NetRequest|NetResponseWriter|NetResponse|NetStream|Error|Json|Result|List|Array|Map|Set|Option|Date|Time|Duration|Instant|TimeZone|ZonedDateTime|InputError|ParseError|FileError|BufferError)(?![A-Za-z0-9_.-])",
       "name": "support.type.builtin.zhex"
     },
     {
