@@ -22,7 +22,10 @@ use std/process
 # 127.0.0.1. redirect-port 0 takes a free port, and a busy preferred port
 # falls back to one. The extra maps add parameters; naming one the module
 # owns fails. A confidential client passes client_secret in
-# extra-token-params. timeout-ms bounds the wait for the browser.
+# extra-token-params. timeout-ms bounds the wait for the browser. With an
+# issuer, a callback whose iss (RFC 9207) is another one is refused;
+# require-issuer also refuses one without iss, for a server that says it
+# sends it.
 type Provider = record
     authorize-url: String
     token-url: String
@@ -35,6 +38,8 @@ type Provider = record
     extra-authorize-params: Map<String, String> = {}
     extra-token-params: Map<String, String> = {}
     timeout-ms: Int = 600_000
+    issuer: String = ""
+    require-issuer: Bool = false
 
 # One sign-in in progress: the listener is bound and url is ready to open.
 # verifier is a secret; never print or store it.
@@ -127,7 +132,10 @@ word open(sign-in: SignIn) -> Result<Unit, Error>
 ## send one. At the deadline the failure is `oauth-state` if such a request
 ## came and `oauth-timeout` otherwise; a provider that omits state from its
 ## error reply ends this way. With the right state, a provider error, or no
-## single code, fails `oauth-callback` at once. A sign-in waits once.
+## single code, fails `oauth-callback` at once. So does, when the provider
+## has an issuer, an `iss` that is not exactly it, is repeated or unreadable,
+## or is missing though required: that is judged before the code or the error,
+## and nothing the callback said is shown. A sign-in waits once.
 word wait-callback(sign-in: SignIn) -> Result<Callback, Error>
     defer http.close(sign-in._listener)
     let limit = sign-in.provider.timeout-ms
@@ -325,6 +333,8 @@ word _check-provider(provider: Provider) -> Result<Unit, Error>
     let path = provider.redirect-path
     if not text.starts-with(path, "/") or text.contains(path, "?") or text.contains(path, "#") or text.contains(path, " ")
         return err(_bad-provider("oauth-callback", "redirect-path must be an absolute path without query or fragment"))
+    if provider.require-issuer and provider.issuer == ""
+        return err(_bad-provider("oauth-callback", "require-issuer needs issuer"))
     if provider.timeout-ms <= 0
         return err(_bad-provider("oauth-callback", "timeout-ms must be positive"))
     let owned = ["response_type", "client_id", "redirect_uri", "scope", "resource", "state", "nonce", "code_challenge", "code_challenge_method", "code_verifier", "grant_type", "client_secret"]
@@ -494,6 +504,15 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
     if map.contains(repeated, "state") or map.contains(broken, "state") or _param(params, "state") != sign-in.state
         _reply(exchange, 400, "This request does not belong to the current sign-in.") try
         return ok(Option.None)
+    let issuer = sign-in.provider.issuer
+    if issuer != ""
+        let unreadable = map.contains(repeated, "iss") or map.contains(broken, "iss")
+        var wrong = sign-in.provider.require-issuer
+        if map.contains(params, "iss")
+            wrong = _param(params, "iss") != issuer
+        if unreadable or wrong
+            _reply(exchange, 400, "Sign-in failed: the reply is not from the expected issuer.") try
+            return err(error.new("oauth-callback", "oauth: the callback is not from the expected issuer"))
     if map.contains(params, "error") or map.contains(broken, "error")
         let reason = _clean(_param(params, "error"), 60)
         let description = _clean(_param(params, "error_description"), 200)

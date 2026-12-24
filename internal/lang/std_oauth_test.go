@@ -1294,3 +1294,59 @@ go(console.arg(0) try) try
 		t.Fatalf("output: %q", out.String())
 	}
 }
+
+// RFC 9207 (#354): with an issuer set, a callback from another one fails
+// before its code or its error is used, and shows none of its text.
+func TestOAuthCallbackIssuer(t *testing.T) {
+	const issuer = `issuer: "https://i.example"`
+	const required = "require-issuer: true"
+	const right = "&iss=https%3A%2F%2Fi.example"
+	for _, c := range []struct {
+		name, query string
+		fields      []string
+		refused     bool
+	}{
+		{"matching", "code=good&state={state}" + right, []string{issuer, required}, false},
+		{"absent, not required", "code=good&state={state}", []string{issuer}, false},
+		{"no issuer set", "code=good&state={state}&iss=https%3A%2F%2Fother.example", nil, false},
+		{"absent, required", "code=good&state={state}", []string{issuer, required}, true},
+		{"another", "code=good&state={state}&iss=https%3A%2F%2Fevil.example", []string{issuer}, true},
+		{"trailing slash", "code=good&state={state}" + right + "%2F", []string{issuer}, true},
+		{"empty", "code=good&state={state}&iss=", []string{issuer}, true},
+		{"repeated", "code=good&state={state}" + right + right, []string{issuer}, true},
+		{"undecodable", "code=good&state={state}&iss=%zz", []string{issuer}, true},
+		{"error from another", "error=SECRET-E&error_description=SECRET-D&state={state}&iss=https%3A%2F%2Fevil.example", []string{issuer}, true},
+		{"error, absent, required", "error=SECRET-E&error_description=SECRET-D&state={state}", []string{issuer, required}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			server := newOAuthServer(t, oauthOK)
+			var status atomic.Int32
+			var page atomic.Value
+			fakeBrowser(t, func(b *oauthBrowser) {
+				code, body, _ := b.callback(c.query)
+				status.Store(int32(code))
+				page.Store(body)
+			})
+			out := runOAuth(t, oauthProvider(server.URL, c.fields...)+oauthLogin)
+			if !c.refused {
+				wantOutput(t, out, "signed-in 3600\n")
+				return
+			}
+			wantOutput(t, out, "oauth-callback\noauth: the callback is not from the expected issuer\n")
+			shown, _ := page.Load().(string)
+			if status.Load() != 400 || strings.Contains(shown, "SECRET") || strings.Contains(shown, "evil") {
+				t.Errorf("page = %d %q", status.Load(), shown)
+			}
+			if len(server.seen()) != 0 {
+				t.Error("the code was exchanged")
+			}
+		})
+	}
+}
+
+func TestOAuthRequireIssuerNeedsAnIssuer(t *testing.T) {
+	server := newOAuthServer(t, oauthOK)
+	fakeBrowser(t, nil)
+	out := runOAuth(t, oauthProvider(server.URL, "require-issuer: true")+oauthLogin)
+	wantOutput(t, out, "oauth-callback\noauth: require-issuer needs issuer\n")
+}

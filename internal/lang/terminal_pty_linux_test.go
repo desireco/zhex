@@ -230,7 +230,7 @@ word same(k: Option<String>, expected: String) -> Bool
 // reports true.
 func TestTerminalIsTTYChecksInterpreter(t *testing.T) {
 	s := startInterpPTY(t, "print(terminal.stdin-is-tty())\nprint(terminal.stdout-is-tty())\nprint(terminal.stderr-is-tty())\n", false)
-	got := s.until(t, "true")
+	got := s.until(t, "true\ntrue\ntrue\n")
 	if code := s.waitExit(t); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
@@ -239,7 +239,7 @@ func TestTerminalIsTTYChecksInterpreter(t *testing.T) {
 	}
 
 	s2 := startInterpPTY(t, "print(terminal.stdin-is-tty())\nprint(terminal.stdout-is-tty())\nprint(terminal.stderr-is-tty())\nconsole.err-write(\"E\")\n", true)
-	got2 := s2.until(t, "true")
+	got2 := s2.until(t, "true\ntrue\nfalse\n")
 	if code := s2.waitExit(t); code != 0 {
 		t.Fatalf("stderr-piped exit = %d", code)
 	}

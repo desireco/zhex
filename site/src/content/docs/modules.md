@@ -74,6 +74,8 @@ let build = process.run(["bash", "-lc", "make"], process.ProcessOptions(
 
 Build child-environment filters in pure Zhex over `env.all()` and pass `inherit-env: false`. The module is carried by the interpreter and native target; compiled WebAssembly fences the `proc.*` calls with `not-available-in-build`, and the browser engine propagates the same catchable boundary errors.
 
+`std/mcp` speaks the Model Context Protocol, revision `2026-07-28` — the [MCP reference](mcp.html) has the full contract: a client and a stateless server over stdio and Streamable HTTP, with tool failures as data and protocol failures as `mcp-*` errors.
+
 `std/acp` speaks the Agent Client Protocol — the [ACP reference](acp.html) has the full contract: an ACP client that drives an agent subprocess over `proc.spawn`, and an ACP server that exposes a Zhex agent over the process's own stdio. The wire is strict single-message NDJSON — one JSON-RPC 2.0 message per LF-delimited line over `std/jsonrpc` — with independent client and agent id spaces.
 
 ```zhex
