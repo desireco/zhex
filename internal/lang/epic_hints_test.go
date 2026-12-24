@@ -77,3 +77,83 @@ func TestEarlyReturnHints(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func shippedHint(module string) string {
+	return "`" + module + "` is a shipped standard module; add `use std/" + module + "`"
+}
+
+// Every public word, record, choice, and const of every shipped module,
+// written without its import, names the import.
+func TestUnimportedStdModuleHints(t *testing.T) {
+	modules := StdModuleNames()
+	if len(modules) == 0 {
+		t.Fatal("no standard modules")
+	}
+	for _, module := range modules {
+		source, _ := StdModule(module)
+		parsed, err := parse(source.Path, source.Source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range parsed.words {
+			if strings.HasPrefix(w.name, "_") {
+				continue
+			}
+			name := module + "." + w.name
+			assertDiagnostic(t, "print("+name+"())\n", `unknown word "`+name+`"`, shippedHint(module))
+		}
+		for _, record := range parsed.records {
+			if strings.HasPrefix(record.name, "_") {
+				continue
+			}
+			name := module + "." + record.name
+			assertDiagnostic(t, "word f(v: List<"+name+">) -> Int\n    1\nprint(1)\n",
+				`unknown type "List<`+name+`>"`, shippedHint(module))
+		}
+	}
+}
+
+func TestUnimportedStdModuleHintPaths(t *testing.T) {
+	hint := shippedHint("http")
+	for _, source := range []string{
+		"let r = http.Request(\"GET\", \"u\")\n",
+		"let f = http.fetch(_)\n",
+		// The return-inference pass reports the same hint.
+		"word f(x)\n    http.fetch(x)\nprint(f(1))\n",
+	} {
+		got := runError(t, source)
+		if !strings.Contains(got, "hint: "+hint+"\n") {
+			t.Fatalf("want %q for %q, got:\n%s", hint, source, got)
+		}
+	}
+	assertDiagnostic(t, "print(math.limit)\n", `unknown name "math.limit"`, shippedHint("math"))
+	// A local value, an imported module, or a closer spelling explains the
+	// name better than a missing import.
+	assertDiagnostic(t, "let http = 1\nhttp.fetch()\n", `unknown word "http.fetch"`, "")
+	assertDiagnostic(t, "word f(http: Int) -> Int\n    http.fetch()\nprint(f(1))\n", `unknown word "http.fetch"`, "")
+	assertDiagnostic(t, "use std/math\nprint(math.zzzzzz(1))\n", `unknown word "math.zzzzzz"`, "")
+	got := runError(t, "print(jsonrpc.encode(1))\n")
+	if !strings.Contains(got, "shipped standard module") && !strings.Contains(got, "did you mean") {
+		t.Fatalf("no hint:\n%s", got)
+	}
+}
+
+func useHint(module string) string {
+	return "`" + module + "` is a shipped standard module; write `use std/" + module + "`"
+}
+
+// A plain use of a shipped module's name points at the std/ spelling.
+func TestPlainUseOfStdNameHints(t *testing.T) {
+	missing := func(string) (ModuleSource, bool) { return ModuleSource{}, false }
+	for _, module := range StdModuleNames() {
+		_, err := CompileModules("t.zhex", "use "+module+"\n", missing)
+		if err == nil || !strings.Contains(err.Error(), "hint: "+useHint(module)) {
+			t.Fatalf("use %s: %v", module, err)
+		}
+	}
+	// The REPL resolves against the working directory with its own message.
+	_, err := NewSession(strings.NewReader(""), &strings.Builder{}, nil, missing).Enter("use http")
+	if err == nil || !strings.Contains(err.Error(), "hint: "+useHint("http")) {
+		t.Fatalf("repl use http: %v", err)
+	}
+}

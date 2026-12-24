@@ -131,7 +131,7 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 		return "", true, errorAt(x.pos, CodeArgumentType, "record constructors cannot be partially applied")
 	}
 	if !HostWord(x.text) {
-		return "", true, withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), suggestWordHint(x.text, c.wordNames())), x)
+		return "", true, withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), c.unknownWordHint(x.text, env.has)), x)
 	}
 	switch x.text {
 	case "range", "file.stream", "ok", "err", "console.exit", "console.fail",
@@ -222,7 +222,7 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 		}
 	}
 	x.checkedCollection = false
-	resultType, err := c.call(x, argTypes)
+	resultType, err := c.call(x, argTypes, env)
 	if err != nil {
 		return "", true, err
 	}

@@ -2,6 +2,7 @@ package lang
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
@@ -80,6 +81,15 @@ func resolveUse(u use, resolve func(string) (ModuleSource, bool)) (ModuleSource,
 		return ModuleSource{}, false
 	}
 	return resolve(u.name)
+}
+
+// missingModuleHint prefers the std/ spelling over creating a file when a
+// plain use names a shipped standard module.
+func missingModuleHint(name, create string) string {
+	if _, ok := StdModule(name); ok {
+		return fmt.Sprintf("`%s` is a shipped standard module; write `use std/%s`", name, name)
+	}
+	return create
 }
 
 // missingStdModule reports a use std/<name> that names no shipped standard

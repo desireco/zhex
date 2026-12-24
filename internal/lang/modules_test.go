@@ -119,15 +119,15 @@ func TestUseMissingNamesTheSearchedPath(t *testing.T) {
 		entry   string
 		resolve func(string) (ModuleSource, bool)
 	}{
-		{"resolver without the file", "use math\nprint(1)\n", mapResolver(nil)},
-		{"no resolver at all", "use math\nprint(1)\n", nil},
+		{"resolver without the file", "use geometry\nprint(1)\n", mapResolver(nil)},
+		{"no resolver at all", "use geometry\nprint(1)\n", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := compileModulesError(t, tc.entry, tc.resolve)
-			if !strings.HasPrefix(got, `main.zhex:1:1: module "math" not found; searched math.zhex`) {
+			if !strings.HasPrefix(got, `main.zhex:1:1: module "geometry" not found; searched geometry.zhex`) {
 				t.Fatalf("first line changed: %q", got)
 			}
-			if !strings.Contains(got, "\n    ^^^^^^^^\nhint: create math.zhex next to main.zhex, or fix the module name") {
+			if !strings.Contains(got, "\n    ^^^^^^^^^^^^\nhint: create geometry.zhex next to main.zhex, or fix the module name") {
 				t.Fatalf("missing caret or hint: %q", got)
 			}
 		})

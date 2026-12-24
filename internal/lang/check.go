@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"zhex/internal/zhexrt"
 )
@@ -23,6 +24,7 @@ func (s *scope) find(name string) *binding {
 	}
 	return nil
 }
+func (s *scope) has(name string) bool { return s.find(name) != nil }
 func (s *scope) names() []string {
 	var out []string
 	for current := s; current != nil; current = current.parent {
@@ -205,6 +207,12 @@ func (c *checker) wordNames() []string {
 func (c *checker) unknownNameHint(name string, names []string) string {
 	candidates := append(append(append([]string{}, names...), c.constNames()...), c.wordNames()...)
 	hint := nameHint(name, candidates)
+	if suggestHint(name, candidates) == "" {
+		local := func(module string) bool { return slices.Contains(names, module) }
+		if missing := c.stdUseHint(name, local); missing != "" {
+			hint = missing
+		}
+	}
 	if word, private := c.resolveWord(name); word != nil && private == nil {
 		args := "..."
 		if len(word.params) == 0 {
@@ -577,7 +585,7 @@ func (c *checker) checkWordDefaults(words []*word) error {
 func useMissing(u use, importingPath string) error {
 	searched := filepath.Join(filepath.Dir(importingPath), u.name+".zhex")
 	return withSpanRange(withHint(errorAt(u.pos, CodeUseMissing, "module %q not found; searched %s", u.name, searched),
-		fmt.Sprintf("create %s next to %s, or fix the module name", searched, importingPath)), u.pos, u.end)
+		missingModuleHint(u.name, fmt.Sprintf("create %s next to %s, or fix the module name", searched, importingPath))), u.pos, u.end)
 }
 
 // annotateSource attaches the excerpt from the file a diagnostic points into;
@@ -2084,7 +2092,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				}
 			}
 		}
-		return c.call(x, args)
+		return c.call(x, args, env)
 	case "match":
 		matchReads := c.valueReads
 		armResult := valueType("")
@@ -2446,7 +2454,9 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 	return nil
 }
 
-func (c *checker) call(x *expression, args []valueType) (valueType, error) {
+// call types a call of a word or built-in; env names the values in scope at
+// the call, for the unknown-word hint.
+func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, error) {
 	var params []valueType
 	var result valueType
 	if choice, module := c.privateVariant(x.text); choice != nil {
@@ -3465,7 +3475,7 @@ func (c *checker) call(x *expression, args []valueType) (valueType, error) {
 		case "range", "file.stream":
 			return "", errorAt(x.pos, CodeRangeContext, "%s is only available in a for loop", x.text)
 		default:
-			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), suggestWordHint(x.text, c.wordNames())), x)
+			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), c.unknownWordHint(x.text, env.has)), x)
 		}
 	}
 	minimum := len(params)
