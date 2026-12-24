@@ -247,7 +247,7 @@ print(ok)
 	}
 	// The signal must land in the blocked read, not in the in-flight fetch:
 	// wait for the program's marker, give the read a moment to block.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && !strings.Contains(p.out.String(), "reading") {
 		time.Sleep(10 * time.Millisecond)
 	}

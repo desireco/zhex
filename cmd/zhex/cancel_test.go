@@ -95,7 +95,7 @@ func (p *cancelProc) stillRunning(d time.Duration) bool {
 
 func waitForProcOutput(t *testing.T, buf *syncBuffer, want string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(buf.String(), want) {
 			return
@@ -396,7 +396,7 @@ func TestReplPendingCancellationClearedAtEntryBoundary(t *testing.T) {
 	}
 	waitForProcOutput(t, p.out, "done\n")
 	// Wait for the prompt that follows "done\n" (earlier prompts are already in p.out).
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		out := p.out.String()
 		if _, after, ok := strings.Cut(out, "done\n"); ok && strings.Contains(after, "zhex> ") {

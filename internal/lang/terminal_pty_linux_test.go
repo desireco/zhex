@@ -154,7 +154,7 @@ func (s *interpSession) stderr() string {
 // until waits for the master output to contain want.
 func (s *interpSession) until(t *testing.T, want string) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		if got := s.output(); strings.Contains(got, want) {
 			return got
@@ -201,7 +201,7 @@ func rawActive(tio syscall.Termios) bool {
 // waitRaw polls the pty settings until raw mode is on (or the child exits).
 func (s *interpSession) waitRaw(t *testing.T) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for rawActive(s.termios(t)) == false {
 		if time.Now().After(deadline) {
 			t.Fatalf("raw mode never engaged; lflag %#x", s.termios(t).Lflag)

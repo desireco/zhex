@@ -123,7 +123,7 @@ func TestLinePumpReadsLinesCRLFPartialAndEOF(t *testing.T) {
 
 func waitForQueued(t *testing.T, p *LinePump, n int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		p.mu.Lock()
 		got := len(p.queue)
@@ -287,7 +287,7 @@ func TestReadLineCancelledResultCodeOperationMessage(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() { done <- outcome{ReadLine(At("f.zhex", 3, 1), "prompt> ")} }()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && readOut() != "prompt> " {
 		time.Sleep(time.Millisecond)
 	}

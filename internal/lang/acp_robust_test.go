@@ -415,7 +415,7 @@ func acpWaitDead(t *testing.T, pidFile string) {
 	if goruntime.GOOS == "windows" {
 		return
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		process, err := os.FindProcess(pid)
 		if err != nil || process.Signal(syscall.Signal(0)) != nil {

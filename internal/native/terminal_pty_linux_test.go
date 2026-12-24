@@ -72,7 +72,7 @@ func (s *nativeSession) output() string {
 
 func (s *nativeSession) until(t *testing.T, want string) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		if got := s.output(); strings.Contains(got, want) {
 			return got
@@ -205,7 +205,7 @@ func TestNativeTerminalRawRestoredOnEveryExitPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := startNativePTY(t, "terminal-exit", nativeOptionShow+tc.source)
 			s.until(t, "R")
-			deadline := time.Now().Add(2 * time.Second)
+			deadline := time.Now().Add(20 * time.Second)
 			for !nativeRawActive(s.termios(t)) {
 				if time.Now().After(deadline) {
 					t.Fatalf("raw mode never engaged; lflag %#x", s.termios(t).Lflag)

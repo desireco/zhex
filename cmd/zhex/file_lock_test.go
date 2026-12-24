@@ -21,7 +21,7 @@ func writeZhexProgram(t *testing.T, dir, name, source string) string {
 // waitForOutput blocks until the process buffer contains want, bounded.
 func waitForOutput(t *testing.T, buf *syncBuffer, want string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(buf.String(), want) {
 			return

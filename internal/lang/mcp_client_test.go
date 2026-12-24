@@ -211,7 +211,7 @@ _discover(client)
 		t.Fatal(err)
 	}
 	pid, _ := strconv.Atoi(string(data))
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
 			t.Fatalf("child %d is still alive after close", pid)

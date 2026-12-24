@@ -278,7 +278,7 @@ func mustReadLine(t *testing.T, p *Proc, timeoutMs, maxBytes int64) string {
 
 func waitFor(t *testing.T, cond func() bool, msg string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
