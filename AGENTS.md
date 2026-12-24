@@ -56,7 +56,7 @@ print(names[-1] + " " + cols * rows)
 `Int` is signed 128-bit; overflow and division by zero are errors. `Bool` never converts. Records and choices are nominal; inline records are structural.
 Negative indexes count from the end. User words are not generic.
 Record constructors are all positional or all named; other calls are positional only. `==` does not compare nominal records or choices.
-Every list, map and `Option.None` needs a type from context. See [values](site/src/content/docs/values.md) and [records](site/src/content/docs/records.md).
+An empty list or map and a bare `Option.None` need a type from context. See [values](site/src/content/docs/values.md) and [records](site/src/content/docs/records.md).
 
 ### Words and results
 
@@ -130,14 +130,16 @@ Mutating words change the collection and return it: `list.append`, `map.put`, `b
 `defer` schedules one call for when the enclosing word exits, not the loop or block. The call may not produce a `Result`, so handle failures with `catch` inside it.
 
 ```zhex
-word save(path: String) -> Unit
+word upper-through-scratch(lines: List<String>, scratch: String) -> String
     let out = buffer.new()
-    buffer.add-line(out, "one")
-    let lock = file.lock(path + ".lock") try
+    for line in lines
+        buffer.add-line(out, line)
+    let lock = file.lock(scratch + ".lock") try
     defer file.unlock(lock)
-    file.write(buffer.to-text(out) try, path) try
-    defer file.delete(path) catch problem
+    file.write(buffer.to-text(out) try, scratch) try
+    defer file.delete(scratch) catch problem
         console.err(error.message(problem))
+    text.upper(file.read(scratch) try)
 
 print("checked, not run")
 ```
@@ -148,30 +150,42 @@ print("checked, not run")
 A leading underscore makes a word, type or constant private. Built-in namespaces such as `list`, `file` and `net` are reserved module names.
 Imported names are qualified: `http.Request`, `http.fetch`.
 
-`std/http` treats every status as data, so check `http.is-ok`. Close a response body with `defer http.body-close(...)`.
-`json.parse` gives a `Json` tree; `json.text`, `json.int` and the like read one field and return Results. `json.decode(raw, defaults)` fills a record.
+`std/http` treats every status as data, so check `http.is-ok(response)`. Close a response body with `defer`.
+`http.body-json` gives a `Json` tree. `json.text`, `json.int`, `json.bool`, `json.list` and `json.object` read one required field and return Results; `json.field` returns an `Option` for an optional one.
+`json.decode(raw, defaults)` fills a record from JSON text; `json.encode(value)` returns the text. Both return Results.
+Fail a word yourself with `return err(error.new(code, message))`. Its callers use `try` or `catch` as for a built-in.
+`console.arg(0)` is the first program argument. `console.fail(message)` prints to stderr and exits 1; `console.exit(status)` picks the status.
 
 ```zhex
 use std/http
 
 type Item = record
     title: String
-    count: Int = 0
+    count: Int
 
-word fetch-item(url: String) -> Item
+word fetch-items(url: String) -> List<Item>
     let response = http.fetch(http.Request(url)) try
     defer http.body-close(response.body)
+    if not http.is-ok(response)
+        return err(error.new("bad-status", "server answered " + response.status))
     let doc = http.body-json(response.body) try
-    Item(json.text(doc, "title") try, json.int(doc, "count") catch 0)
+    let items: List<Item> = []
+    for entry in json.list(doc, "items") try
+        let count = match json.field(entry, "count")
+            case Option.Some(_)
+                json.int(entry, "count") try
+            case Option.None
+                0
+        list.append(items, Item(json.text(entry, "title") try, count))
+    items
 
-word show(url: String) -> Unit
-    let item = fetch-item(url) catch problem
-        console.err(error.message(problem))
-        return
-    print(json.encode(item) try)
-
-let stored = json.decode("{\"title\":\"tea\"}", Item("none")) try
-print(stored.title)
+word main()
+    let url = console.arg(0) catch
+        console.fail("usage: items <url>")
+    let items = fetch-items(url) catch problem
+        console.fail(error.message(problem))
+    for item in items
+        print(item.title + ": " + item.count)
 ```
 
 `net.*`, `proc.*`, `terminal.*` and many `file.*` words are refused by WebAssembly builds with `not-available-in-build`.
