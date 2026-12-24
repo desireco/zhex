@@ -656,6 +656,10 @@ func (r *runtime) forConsole(s *statement, env frame) (value, error) {
 			return stop(failed)
 		}
 		if !ok {
+			if zhexrt.InputCutOff(r.cancel) {
+				r.cancel.Consume()
+				return stop(zhexrt.CancelledError(rtPos(s.pos), "console.lines"))
+			}
 			return value{}, nil
 		}
 		env[s.binding] = value{text: line}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"time"
 	"unicode/utf8"
 )
 
@@ -148,6 +149,25 @@ func InputLine(pos Pos, raw string, err error) (line string, ok bool, failed *Er
 	return "", false, result.Err
 }
 
+// inputEndGrace is how long the end of a pipe waits for a signal that ended it.
+const inputEndGrace = 5 * time.Millisecond
+
+// InputCutOff reports that a cancellation came with the end of input. Ctrl-C on
+// a pipeline stops the producer too, so its pipe can close just before this
+// program sees the signal; such input is cut off, not complete.
+func InputCutOff(cancel *Cancel) bool {
+	if cancel == nil {
+		return false
+	}
+	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeNamedPipe != 0 {
+		select {
+		case <-cancel.Wait():
+		case <-time.After(inputEndGrace):
+		}
+	}
+	return cancel.Pending()
+}
+
 // ConsoleLine is one pass of a console.lines loop. It reads from the input
 // ReadLine reads from, and a failure or a cancellation is a hard diagnostic.
 func ConsoleLine(pos Pos) (string, bool) {
@@ -170,6 +190,9 @@ func ConsoleLine(pos Pos) (string, bool) {
 	line, ok, failed := InputLine(pos, raw, err)
 	if failed != nil {
 		panic(failed)
+	}
+	if !ok && InputCutOff(activeCancel) {
+		panic(ConsumeCancelledError(pos, "console.lines"))
 	}
 	return line, ok
 }

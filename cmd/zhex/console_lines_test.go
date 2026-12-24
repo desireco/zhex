@@ -82,3 +82,24 @@ func TestReplPipedConsoleLines(t *testing.T) {
 		}
 	}
 }
+
+// TestRunSignalWithEndOfInputIsCancelled: Ctrl-C on a pipeline ends the input
+// and signals the program at once; the cut-off input must not look complete.
+func TestRunSignalWithEndOfInputIsCancelled(t *testing.T) {
+	file := writeZhex(t, t.TempDir(), "lines.zhex", linesProgram)
+	for i := 0; i < 5; i++ {
+		p := startCancelProc(t, "run", file)
+		p.write("a\n")
+		waitForProcOutput(t, p.out, "got a\n")
+		p.signal(os.Interrupt)
+		if err := p.stdin.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if code := exitCode(p.waitExit(10 * time.Second)); code != 1 {
+			t.Fatalf("exit = %d, want 1\nstdout %q\nstderr %s", code, p.out.String(), p.diag.String())
+		}
+		if got, want := p.out.String(), "got a\ncleanup\n"; got != want {
+			t.Fatalf("stdout = %q, want %q", got, want)
+		}
+	}
+}
