@@ -3,6 +3,9 @@ package lang
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"zhex/internal/zhexrt"
@@ -204,5 +207,84 @@ func TestJSONOptionDoesNotConsumeWireNestingDepth(t *testing.T) {
 	decoded := decodeJSON(pos, encoded.result.value.text, v, schema)
 	if decoded.result.err != nil {
 		t.Fatalf("decode: %v", decoded.result.err)
+	}
+}
+
+func jsonSyntaxCases(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "json-syntax-cases.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		raw, err := strconv.Unquote(line)
+		if err != nil {
+			t.Fatalf("case %q: %v", line, err)
+		}
+		cases = append(cases, raw)
+	}
+	return cases
+}
+
+// TestJSONSyntaxCases runs the malformed JSON documents shared by the
+// interpreter, native, WASI, and browser differentials through both
+// interpreter entry points: json.parse and typed json.decode.
+func TestJSONSyntaxCases(t *testing.T) {
+	pos := position{file: "test.zhex", line: 1, column: 1}
+	schema := &jsonSchema{typ: intType, kind: "int"}
+	for _, raw := range jsonSyntaxCases(t) {
+		for _, tc := range []struct {
+			name string
+			v    value
+		}{
+			{"parse", parseJSONTree(pos, raw)},
+			{"decode", decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema)},
+		} {
+			if tc.v.result == nil || tc.v.result.err == nil {
+				t.Errorf("%s(%q) parsed", tc.name, raw)
+				continue
+			}
+			code := tc.v.result.err.(*diagnostic).code
+			if code != CodeJSONSyntax && code != CodeJSONField {
+				t.Errorf("%s(%q) code = %s", tc.name, raw, code)
+			}
+		}
+	}
+}
+
+// TestJSONSyntaxCasesMatchScanner: the interpreter reports the shared
+// scanner's message, path, and offset over the shared cases on every Go
+// version. Duplicate keys, depth, size, and surrogate failures may answer
+// first.
+func TestJSONSyntaxCasesMatchScanner(t *testing.T) {
+	pos := position{file: "test.zhex", line: 1, column: 1}
+	schema := &jsonSchema{typ: intType, kind: "int"}
+	for _, raw := range jsonSyntaxCases(t) {
+		scan := zhexrt.ScanJSON(raw)
+		if scan == nil {
+			continue
+		}
+		wantMessage := fmt.Sprintf("%s at %q", scan.Message, scan.Path)
+		wantOffset := strconv.FormatInt(scan.Offset, 10)
+		for _, tc := range []struct {
+			name string
+			v    value
+		}{
+			{"parse", parseJSONTree(pos, raw)},
+			{"decode", decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema)},
+		} {
+			if tc.v.result == nil || tc.v.result.err == nil {
+				continue
+			}
+			d := tc.v.result.err.(*diagnostic)
+			if d.code != CodeJSONSyntax || strings.HasPrefix(d.message, "unpaired UTF-16 surrogate at ") {
+				continue
+			}
+			if d.message != wantMessage || d.details["path"] != scan.Path || d.details["offset"] != wantOffset {
+				t.Fatalf("%s(%q): message=%q path=%q offset=%q; scanner message=%q path=%q offset=%d",
+					tc.name, raw, d.message, d.details["path"], d.details["offset"], scan.Message, scan.Path, scan.Offset)
+			}
+		}
 	}
 }

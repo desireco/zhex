@@ -317,6 +317,7 @@
 - Recursion stays host-only (a user record may hold a `Json` field), JSON depth and word-call depth are both 256 so a recursive word over a maximally deep tree sits exactly at the call-depth edge.
 - Arrays, resources, Results, non-Option choices, inline named records (at any nesting depth), and non-string-key maps are unsupported.
 - JSON errors include `json-syntax`, `json-type`, `json-field`, `json-range`, and `json-depth`.
+- JSON syntax messages, offsets, and paths come from Zhex's own scanner, so they stay the same on every target and Go version (the wording a Go 1.27 build gives).
 - `error.detail(error, "path")` is an RFC 6901 JSON Pointer, with root as empty string and `~`/`/` escaped as `~0`/`~1`.
 
 ## XML

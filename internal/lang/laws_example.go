@@ -66,7 +66,7 @@ func (p *Program) DecodeLawExample(law Law, raw []byte) (*LawExample, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	node, err := parseJSON(decoder, "", 0)
+	node, err := parseJSON(decoder, string(raw), "", 0)
 	if err != nil {
 		var failure *jsonFailure
 		if errors.As(err, &failure) && failure.path != "" {

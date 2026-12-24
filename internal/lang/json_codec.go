@@ -140,21 +140,42 @@ func (e *jsonFailure) Error() string { return e.message }
 func jsonPath(path, key string) string {
 	return path + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
 }
-func jsonSyntaxError(dec *json.Decoder, path string, err error) error {
+func jsonScanFailure(raw string) *jsonFailure {
+	if e := zhexrt.ScanJSON(raw); e != nil {
+		return &jsonFailure{path: e.Path, message: e.Message, code: CodeJSONSyntax, offset: e.Offset}
+	}
+	return nil
+}
+func jsonSyntaxError(dec *json.Decoder, raw, path string, err error) error {
+	if f := jsonScanFailure(raw); f != nil {
+		return f
+	}
 	offset := dec.InputOffset()
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		offset = syntax.Offset
 	}
-	return &jsonFailure{path: path, message: "invalid JSON: " + err.Error(), code: CodeJSONSyntax, offset: offset}
+	return &jsonFailure{path: path, message: "invalid JSON", code: CodeJSONSyntax, offset: offset}
 }
-func parseJSON(dec *json.Decoder, path string, depth int) (*jsonNode, error) {
+func jsonTokenFailure(dec *json.Decoder, raw, path string) *jsonFailure {
+	if f := jsonScanFailure(raw); f != nil {
+		return f
+	}
+	return &jsonFailure{path: path, message: "invalid JSON", code: CodeJSONSyntax, offset: dec.InputOffset()}
+}
+func jsonTrailingFailure(dec *json.Decoder, raw string) *jsonFailure {
+	if f := jsonScanFailure(raw); f != nil {
+		return f
+	}
+	return &jsonFailure{path: "", message: "invalid JSON", code: CodeJSONSyntax, offset: dec.InputOffset()}
+}
+func parseJSON(dec *json.Decoder, raw, path string, depth int) (*jsonNode, error) {
 	if depth > 256 {
 		return nil, &jsonFailure{path: path, message: "JSON nesting limit exceeded", code: CodeJSONDepth}
 	}
 	token, err := dec.Token()
 	if err != nil {
-		return nil, jsonSyntaxError(dec, path, err)
+		return nil, jsonSyntaxError(dec, raw, path, err)
 	}
 	switch v := token.(type) {
 	case nil:
@@ -169,14 +190,14 @@ func parseJSON(dec *json.Decoder, path string, depth int) (*jsonNode, error) {
 		if v == '[' {
 			n := &jsonNode{kind: "array"}
 			for dec.More() {
-				child, err := parseJSON(dec, fmt.Sprintf("%s/%d", path, len(n.array)), depth+1)
+				child, err := parseJSON(dec, raw, fmt.Sprintf("%s/%d", path, len(n.array)), depth+1)
 				if err != nil {
 					return nil, err
 				}
 				n.array = append(n.array, child)
 			}
 			if _, err := dec.Token(); err != nil {
-				return nil, jsonSyntaxError(dec, path, err)
+				return nil, jsonSyntaxError(dec, raw, path, err)
 			}
 			return n, nil
 		}
@@ -186,30 +207,30 @@ func parseJSON(dec *json.Decoder, path string, depth int) (*jsonNode, error) {
 			for dec.More() {
 				key, err := dec.Token()
 				if err != nil {
-					return nil, jsonSyntaxError(dec, path, err)
+					return nil, jsonSyntaxError(dec, raw, path, err)
 				}
 				name, ok := key.(string)
 				if !ok {
-					return nil, &jsonFailure{path: path, message: "invalid object key", code: CodeJSONSyntax, offset: dec.InputOffset()}
+					return nil, jsonTokenFailure(dec, raw, path)
 				}
 				p := jsonPath(path, name)
 				if seen[name] {
 					return nil, &jsonFailure{path: p, message: "duplicate object key", code: CodeJSONField, reason: "duplicate"}
 				}
 				seen[name] = true
-				child, err := parseJSON(dec, p, depth+1)
+				child, err := parseJSON(dec, raw, p, depth+1)
 				if err != nil {
 					return nil, err
 				}
 				n.object = append(n.object, jsonMember{name, child})
 			}
 			if _, err := dec.Token(); err != nil {
-				return nil, jsonSyntaxError(dec, path, err)
+				return nil, jsonSyntaxError(dec, raw, path, err)
 			}
 			return n, nil
 		}
 	}
-	return nil, &jsonFailure{path: path, message: "invalid JSON value", code: CodeJSONSyntax, offset: dec.InputOffset()}
+	return nil, jsonTokenFailure(dec, raw, path)
 }
 
 // exactJSONInt accepts only integer-form JSON tokens in the signed 128-bit range.
@@ -477,15 +498,12 @@ func parseJSONRoot(pos position, op, raw string) (*jsonNode, value, bool) {
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
-	node, err := parseJSON(dec, "", 0)
+	node, err := parseJSON(dec, raw, "", 0)
 	if err != nil {
 		return nil, jsonError(pos, op, err), false
 	}
 	if _, err = dec.Token(); err != io.EOF {
-		if err == nil {
-			err = fmt.Errorf("multiple JSON values")
-		}
-		return nil, jsonError(pos, op, &jsonFailure{message: err.Error(), code: CodeJSONSyntax, offset: dec.InputOffset()}), false
+		return nil, jsonError(pos, op, jsonTrailingFailure(dec, raw)), false
 	}
 	return node, value{}, true
 }
