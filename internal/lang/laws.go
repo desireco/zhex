@@ -594,6 +594,10 @@ func (e *leanLawEmitter) emitBuiltinCall(x *expression, pipedFirst string, env m
 	default:
 		return "", false, nil
 	}
+	// The Lean ZError model carries no details (#396).
+	if x.text == "error.new" && len(x.args) > arity {
+		return "", true, lawUnsupported(x.pos, "call to error.new with details")
+	}
 	if len(x.args) != arity {
 		return "", false, nil
 	}

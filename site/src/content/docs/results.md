@@ -117,7 +117,19 @@ word read-settings(path: String) -> String
         return err(error.wrap("settings-read", "could not read settings", problem))
 ```
 
-`error.wrap` creates a common `Error` and keeps the original error as its cause and source location. For a cause-less domain error, use `error.new(code, message)`. The checker infers this word's effective signature as `Result<String, Error>`; `return err(...)` exits with an explicit error while an ordinary successful `String` is wrapped once at the word boundary.
+`error.wrap` creates a common `Error` and keeps the original error as its cause and source location. For a cause-less domain error, use `error.new(code, message)`; both words also take [details](#details). The checker infers this word's effective signature as `Result<String, Error>`; `return err(...)` exits with an explicit error while an ordinary successful `String` is wrapped once at the word boundary.
+
+## Details
+
+`error.new(code, message, details)` and `error.wrap(code, message, cause, details)` take an optional `Map<String, String>` of named facts, so a caller reads them instead of matching the message text:
+
+```zhex
+let problem = error.new("stock-short", "not enough stock", {"item": "tea", "left": "2"})
+print(error.detail(problem, "item"))
+print(error.detail(problem, "left"))
+```
+
+The map is copied when the Error is created, so changing it afterwards does not change the Error. `error.detail` returns `""` for a name the Error does not have. A wrapped error has its own details, and the error `error.cause` returns keeps its own. No report prints details: not the diagnostic text, `--report=json`, or `--trace`, whose `error.new` and `error.wrap` events leave the argument out.
 
 ## Results must be handled immediately
 

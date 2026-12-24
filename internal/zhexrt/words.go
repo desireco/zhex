@@ -79,12 +79,25 @@ func EnvLoad(pos Pos, path string) Result[Unit] {
 // functions. A caught error flows as a value here; error.new and
 // error.wrap build fresh ones at the call site's position.
 
-func ErrorNew(pos Pos, code, message string) *Error {
-	return &Error{Pos: pos, Code: code, Message: message, Operation: "error.new", uncataloged: true}
+func ErrorNew(pos Pos, code, message string, details *Map[string, string]) *Error {
+	return &Error{Pos: pos, Code: code, Message: message, Operation: "error.new", Details: copyDetails(details), uncataloged: true}
 }
 
-func ErrorWrap(pos Pos, code, message string, cause *Error) *Error {
-	return &Error{Pos: cause.Pos, Code: code, Message: message, Operation: cause.Operation, Details: nil, Cause: cause, uncataloged: true}
+func ErrorWrap(pos Pos, code, message string, cause *Error, details *Map[string, string]) *Error {
+	return &Error{Pos: cause.Pos, Code: code, Message: message, Operation: cause.Operation, Details: copyDetails(details), Cause: cause, uncataloged: true}
+}
+
+// copyDetails snapshots the caller's map, so a later write does not reach the
+// Error. A nil map is the omitted default.
+func copyDetails(m *Map[string, string]) map[string]string {
+	if m == nil || len(m.Entries) == 0 {
+		return nil
+	}
+	details := make(map[string]string, len(m.Entries))
+	for _, entry := range m.Entries {
+		details[entry.Key] = entry.Value
+	}
+	return details
 }
 
 func ErrorHasCause(e *Error) bool { return e.Cause != nil }

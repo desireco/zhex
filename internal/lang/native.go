@@ -3119,10 +3119,18 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	// error words
 	case "error.new":
 		need(2)
-		return fmt.Sprintf("zhexrt.ErrorNew(%s, %s, %s)", pos, args[0], args[1])
+		details := "nil"
+		if len(args) > 2 {
+			details = args[2]
+		}
+		return fmt.Sprintf("zhexrt.ErrorNew(%s, %s, %s, %s)", pos, args[0], args[1], details)
 	case "error.wrap":
 		need(3)
-		return fmt.Sprintf("zhexrt.ErrorWrap(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+		details := "nil"
+		if len(args) > 3 {
+			details = args[3]
+		}
+		return fmt.Sprintf("zhexrt.ErrorWrap(%s, %s, %s, %s, %s)", pos, args[0], args[1], args[2], details)
 	case "error.has-cause":
 		need(1)
 		return fmt.Sprintf("zhexrt.ErrorHasCause(%s)", args[0])

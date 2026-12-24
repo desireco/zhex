@@ -25,7 +25,7 @@ func TestRenderDiagAppendsLearnLine(t *testing.T) {
 		t.Fatalf("builtin runtime code must learn: %q", builtin)
 	}
 	for _, uncataloged := range []*Error{
-		ErrorNew(At("f.zhex", 1, 1), "app-code", "boom"),
+		ErrorNew(At("f.zhex", 1, 1), "app-code", "boom", nil),
 		{Code: "native-internal", Message: "internal error: surprise", uncataloged: true},
 	} {
 		if rendered := uncataloged.render(); strings.Contains(rendered, "learn:") {

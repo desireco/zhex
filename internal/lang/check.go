@@ -114,6 +114,10 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"file.move":                {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.make-folder-private": {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}, kind: boolType},
+	// #396: the first collection default, an empty details map. The words
+	// copy the map they are given, so this one value is never written.
+	"error.new":  {arity: 3, values: []value{{mapping: &mapValue{keyType: stringType}}}, kind: errorDetailsType},
+	"error.wrap": {arity: 4, values: []value{{mapping: &mapValue{keyType: stringType}}}, kind: errorDetailsType},
 	// #335: the first Int defaults — file.read-bytes' 64 MiB bound and
 	// file.read-chunk's 64 KiB chunk.
 	"file.read-bytes":   {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.MaxBytes)}}, kind: intType},
@@ -138,6 +142,10 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	// both with the timeout first.
 	"net.read-line":  {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
 	"net.read-chunk": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(65536)}}, kind: intType}}
+
+// errorDetailsType is the type of the details argument of error.new and
+// error.wrap.
+const errorDetailsType = valueType("Map<String, String>")
 
 type builtinDefault struct {
 	arity  int
@@ -2062,6 +2070,9 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if (x.text == "net.respond" || x.text == "net.respond-stream") && i == 3 {
 				expected = netHeadersType // {} needs the header-map type
 			}
+			if x.text == "error.new" && i == 2 || x.text == "error.wrap" && i == 3 {
+				expected = errorDetailsType
+			}
 			if x.text == "bytes.from-list" && i == 0 {
 				expected = "List<Int>"
 			}
@@ -3055,10 +3066,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params = []valueType{errorType}
 			result = unitType
 		case "error.new":
-			params = []valueType{stringType, stringType}
+			params = []valueType{stringType, stringType, errorDetailsType}
 			result = errorType
 		case "error.wrap":
-			params = []valueType{stringType, stringType, errorType}
+			params = []valueType{stringType, stringType, errorType, errorDetailsType}
 			result = errorType
 		case "error.has-cause":
 			params = []valueType{errorType}
