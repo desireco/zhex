@@ -134,7 +134,7 @@ http.write-chunk(w, bytes.from-utf8("chunk-two")) try
 http.finish-response(w) try
 ```
 
-Streaming writes flush per chunk (chunked transfer encoding, `Connection: close`), so SSE and chunked consumers see each chunk as it is written; consumers on the client side read them back with `http.body-read-line` / `http.body-read-chunk`. [`std/sse`](sse.html) (#344) builds on this module; [`std/oauth`](oauth.html) (#339) has shipped; `std/mcp` (#354) is still to come.
+Streaming writes flush per chunk (chunked transfer encoding, `Connection: close`), so SSE and chunked consumers see each chunk as it is written; consumers on the client side read them back with `http.body-read-line` / `http.body-read-chunk`. [`std/sse`](sse.html) (#344) builds on this module, and so do [`std/oauth`](oauth.html) (#339) and [`std/mcp`](mcp.html) (#354).
 
 For a server and a client you can run side by side, see [`examples/sse/`](https://github.com/desireco/zhex/tree/main/examples/sse).
 
