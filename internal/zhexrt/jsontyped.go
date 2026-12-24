@@ -541,22 +541,3 @@ func JsonMember[R, T any](r *JsonRecord[R], name string, def *T, read JsonRead[T
 }
 
 // ---------------------------------------------------------------- partials
-
-// JsonAtInvoke marks the failure of a partially applied json.encode or
-// json.decode: its position is the call that invoked the partial.
-func JsonAtInvoke[T any](result Result[T]) Result[T] {
-	if result.Err != nil {
-		result.Err.atInvoke = true
-	}
-	return result
-}
-
-// Invoked gives such a failure the position of the invocation at.
-func Invoked[T any](at Pos, result Result[T]) Result[T] {
-	if result.Err != nil && result.Err.atInvoke {
-		moved := *result.Err
-		moved.Pos, moved.atInvoke = at, false
-		result.Err = &moved
-	}
-	return result
-}

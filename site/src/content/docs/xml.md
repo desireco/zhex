@@ -51,6 +51,8 @@ ingest
 
 The decoder checks every supplied value. It rejects unknown elements and attributes, missing required fields with no default, wrong types, and duplicate or colliding names; it never substitutes a default for an invalid supplied value. Mutable defaults are freshly copied for each decoded result, and present lists replace their defaults instead of merging — the same cloning rules as `json.decode`.
 
+Compiled WebAssembly reads documents with its own parser and accepts, refuses, and reports them as `zhex run` and native programs do, with two exceptions. `Int` is 64-bit there, so a larger number is out of range. And an element that declares the prefix it uses as empty (`<p:item xmlns:p=""/>`) is refused on every target, but compiled WebAssembly names the element and its path where the interpreter names the declaration; the parser does not track namespace declarations for a document it refuses either way.
+
 ## Supported values
 
 XML supports `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, and `Option<T>`, including nested combinations of those types. Direct `Option<Option<T>>` is rejected, as in JSON. Attributes can supply only scalar or `Option<T>` fields; structure comes from child elements. Lists and maps of records do not provide a per-item default record: each supplied record item must include every field.

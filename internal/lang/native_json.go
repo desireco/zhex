@@ -22,12 +22,6 @@ func (e *nativeEmitter) useJSON(x *expression) {
 		return
 	}
 	e.addCodec(x.jsonSchema, x.text == "json.decode")
-	if x.partial {
-		if e.jsonPartials == nil {
-			e.jsonPartials = map[valueType]bool{}
-		}
-		e.jsonPartials[x.typ] = true
-	}
 }
 
 // addCodec queues the record functions a schema reaches.
