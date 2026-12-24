@@ -42,9 +42,17 @@ func acpServerFixtureSource(t *testing.T) string {
 func acpExpectedClientOutput() string {
 	return "agent zhex-test-agent\n" +
 		"session sess-1\n" +
+		"config model model model-1 [model-1:Model 1,model-2:Model 2]\n" +
+		"config thought_level thought_level medium [low:Low,medium:Medium,high:High]\n" +
+		"set model model-2\n" +
+		"config model model model-2 [model-1:Model 1,model-2:Model 2]\n" +
+		"config thought_level thought_level high [low:Low,high:High]\n" +
 		"update agent_message_chunk: hello from zhex\n" +
 		"update agent_message_chunk: still working\n" +
+		"update config_option_update: \n" +
 		"stop end_turn\n" +
+		"config model model model-2 [model-1:Model 1,model-2:Model 2]\n" +
+		"config thought_level thought_level low [low:Low,high:High]\n" +
 		"update agent_message_chunk: hello from zhex\n" +
 		"update agent_message_chunk: still working\n" +
 		"update tool_call_update: chose allow-once\n" +
