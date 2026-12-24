@@ -39,13 +39,37 @@ func jsonPath(path, key string) string {
 	return path + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
 }
 
-func jsonSyntaxError(dec *json.Decoder, path string, err error) error {
+func jsonScanFailure(raw, path string) *jsonFailure {
+	if e := ScanJSON(raw); e != nil {
+		return &jsonFailure{path: path, message: e.Message, code: "json-syntax", offset: e.Offset}
+	}
+	return nil
+}
+
+func jsonSyntaxError(dec *json.Decoder, raw, path string, err error) error {
+	if f := jsonScanFailure(raw, path); f != nil {
+		return f
+	}
 	offset := dec.InputOffset()
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		offset = syntax.Offset
 	}
-	return &jsonFailure{path: path, message: "invalid JSON: " + err.Error(), code: "json-syntax", offset: offset}
+	return &jsonFailure{path: path, message: "invalid JSON", code: "json-syntax", offset: offset}
+}
+
+func jsonTokenFailure(dec *json.Decoder, raw, path string) *jsonFailure {
+	if f := jsonScanFailure(raw, path); f != nil {
+		return f
+	}
+	return &jsonFailure{path: path, message: "invalid JSON", code: "json-syntax", offset: dec.InputOffset()}
+}
+
+func jsonTrailingFailure(dec *json.Decoder, raw string) *jsonFailure {
+	if f := jsonScanFailure(raw, ""); f != nil {
+		return f
+	}
+	return &jsonFailure{path: "", message: "invalid JSON", code: "json-syntax", offset: dec.InputOffset()}
 }
 
 func jsonErr(pos Pos, op string, err error) *Error {
@@ -79,26 +103,23 @@ func JsonParse(pos Pos, raw string) Result[*Json] {
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
-	tree, err := parseJSONTree(dec, "", 0)
+	tree, err := parseJSONTree(dec, raw, "", 0)
 	if err != nil {
 		return Result[*Json]{Err: jsonErr(pos, "json.parse", err)}
 	}
 	if _, err = dec.Token(); err != io.EOF {
-		if err == nil {
-			err = fmt.Errorf("multiple JSON values")
-		}
-		return Result[*Json]{Err: jsonErr(pos, "json.parse", &jsonFailure{message: err.Error(), code: "json-syntax", offset: dec.InputOffset()})}
+		return Result[*Json]{Err: jsonErr(pos, "json.parse", jsonTrailingFailure(dec, raw))}
 	}
 	return Ok(tree)
 }
 
-func parseJSONTree(dec *json.Decoder, path string, depth int) (*Json, error) {
+func parseJSONTree(dec *json.Decoder, raw, path string, depth int) (*Json, error) {
 	if depth > 256 {
 		return nil, &jsonFailure{path: path, message: "JSON nesting limit exceeded", code: "json-depth"}
 	}
 	token, err := dec.Token()
 	if err != nil {
-		return nil, jsonSyntaxError(dec, path, err)
+		return nil, jsonSyntaxError(dec, raw, path, err)
 	}
 	switch v := token.(type) {
 	case nil:
@@ -116,14 +137,14 @@ func parseJSONTree(dec *json.Decoder, path string, depth int) (*Json, error) {
 				if len(n.List.Items) >= MaxElements {
 					return nil, &jsonFailure{path: path, message: "list exceeds element limit", code: "json-range", reason: "list-limit"}
 				}
-				child, err := parseJSONTree(dec, fmt.Sprintf("%s/%d", path, len(n.List.Items)), depth+1)
+				child, err := parseJSONTree(dec, raw, fmt.Sprintf("%s/%d", path, len(n.List.Items)), depth+1)
 				if err != nil {
 					return nil, err
 				}
 				n.List.Items = append(n.List.Items, child)
 			}
 			if _, err := dec.Token(); err != nil {
-				return nil, jsonSyntaxError(dec, path, err)
+				return nil, jsonSyntaxError(dec, raw, path, err)
 			}
 			return n, nil
 		}
@@ -136,30 +157,30 @@ func parseJSONTree(dec *json.Decoder, path string, depth int) (*Json, error) {
 				}
 				key, err := dec.Token()
 				if err != nil {
-					return nil, jsonSyntaxError(dec, path, err)
+					return nil, jsonSyntaxError(dec, raw, path, err)
 				}
 				name, ok := key.(string)
 				if !ok {
-					return nil, &jsonFailure{path: path, message: "invalid object key", code: "json-syntax", offset: dec.InputOffset()}
+					return nil, jsonTokenFailure(dec, raw, path)
 				}
 				p := jsonPath(path, name)
 				if seen[name] {
 					return nil, &jsonFailure{path: p, message: "duplicate object key", code: "json-field", reason: "duplicate"}
 				}
 				seen[name] = true
-				child, err := parseJSONTree(dec, p, depth+1)
+				child, err := parseJSONTree(dec, raw, p, depth+1)
 				if err != nil {
 					return nil, err
 				}
 				n.Object.put(name, child)
 			}
 			if _, err := dec.Token(); err != nil {
-				return nil, jsonSyntaxError(dec, path, err)
+				return nil, jsonSyntaxError(dec, raw, path, err)
 			}
 			return n, nil
 		}
 	}
-	return nil, &jsonFailure{path: path, message: "invalid JSON value", code: "json-syntax", offset: dec.InputOffset()}
+	return nil, jsonTokenFailure(dec, raw, path)
 }
 
 // JsonEncode is json.encode over a tree: compact, key order and number

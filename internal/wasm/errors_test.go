@@ -2,11 +2,10 @@ package wasm
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -94,10 +93,6 @@ func assertSameModuleErrors(t *testing.T, source, stdin string, resolve func(str
 	}
 	// The one place the targets differ by design: compiled Int is 64 bits.
 	want := strings.ReplaceAll(interpreted.String(), "signed 128-bit", "signed 64-bit")
-	compare := func(out string) string { return out }
-	if olderJSONDecoder() {
-		compare = withoutJSONSyntax
-	}
 
 	for skin, module := range modules {
 		var stdout, stderr string
@@ -110,33 +105,30 @@ func assertSameModuleErrors(t *testing.T, source, stdin string, resolve func(str
 		if code != 0 || stderr != "" {
 			t.Errorf("skin %v: code=%d stderr=%q", skin, code, stderr)
 		}
-		if compare(stdout) != compare(want) {
-			t.Errorf("skin %v differs:\n%s", skin, lineDiff(compare(want), compare(stdout)))
+		if stdout != want {
+			t.Errorf("skin %v differs:\n%s", skin, lineDiff(want, stdout))
 		}
 	}
 	return want
 }
 
-// olderJSONDecoder reports whether this toolchain's encoding/json predates the
-// Go 1.27 decoder, whose syntax messages and offsets the compiled parser
-// follows. The floor toolchain's interpreter words them differently.
-func olderJSONDecoder() bool {
-	decoder := json.NewDecoder(strings.NewReader("["))
-	if _, err := decoder.Token(); err != nil {
-		return false
+// loadJSONSyntaxCases reads the malformed JSON documents shared by the
+// interpreter, native, WASI, and browser differential tests.
+func loadJSONSyntaxCases(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "lang", "testdata", "json-syntax-cases.txt"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := decoder.Token()
-	return errors.Is(err, io.EOF)
-}
-
-func withoutJSONSyntax(out string) string {
-	var kept []string
-	for _, line := range strings.Split(out, "\n") {
-		if !strings.HasPrefix(line, "json-syntax | ") {
-			kept = append(kept, line)
+	var cases []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		raw, err := strconv.Unquote(line)
+		if err != nil {
+			t.Fatalf("case %q: %v", line, err)
 		}
+		cases = append(cases, raw)
 	}
-	return strings.Join(kept, "\n")
+	return cases
 }
 
 func lineDiff(want, got string) string {
@@ -492,29 +484,14 @@ xml-fleet("<f>t</f>")
 deep("<a>", "</a>", true)
 `
 
-// jsonSyntax are the malformed documents whose offsets and messages follow
-// Go 1.27's decoder.
-var jsonSyntax = []string{
-	``, `  `, `{`, `[`, `[1`, `[1,`, `[1,]`, `[,]`, `[1,,2]`, `[1}`, `[}`, `[01]`, `[1.5.]`, `{]`,
-	`{"a"`, `{"a" `, `{"a":`, `{"a": `, `{"a":1`, `{"a":1,`, `{"a":1,}`, `{a:1}`, `{"a" 1}`, `{"a"::1}`, `{"a":1]`, `{"a":1 "b":2}`,
-	`{,}`, `{1:2}`, `{true:1}`, `{tru`, `{"a":1,true}`, `{"a":1,1}`, `{"a":1,[`, `{[`, `{{`, `{x`, `{"a":1,x`, `{"`, `{"a":1,"b`,
-	`[1 2]`, `["é" é]`, `tru`, `trux`, `  nulx`, `[  nulx]`, `nul `, `[tru`, `[1,tru`, `{"a":tru`, `{"a":{"b":tru`, `[[],tru`,
-	`"abc`, `["abc`, `[1,"a`, `{"a":"x`, `"é`, `["é", "x\q"]`, `"\u12"`, `"\u12zz"`, `"\uzz`, `"\u`, `"\u1`, `["\u12`, `"a\`, "\"a\x01\"",
-	`01`, `-`, `-x`, `[-`, `1.`, `[1.`, `[1.]`, `{"é": 1.}`, `1.x`, `1e`, `1ex`, `x`, ` é`, `é`, `[x]`, `{"a":x}`, `]`, `}`, `,`, `:`,
-	`[1,x`, `[1,]x`, `[[`, `[{`, `[{},`, `{"a":{`, `{"a":[1,`, `{"a":[],`, `[ `, `{ `, `[1 ,`,
-	`1 2`, `-01`, `1 [1]`, `{} x`, `{}}`, `[] ]`, `1 x`, `[1]é`, `{} ,`, `{} :`, `{} "ab`, `{} tru`, `{} true`, `{} {`, `{} [x`, `[] -`, `[] -x`,
-	`{"a":}`, `{"a": }`, `{"a":]`, `{"a": ]`, `[{"a":}]`, `{"a":1,"b":}`, `{"a":,}`,
-	`{} 12.5`, `{} "é"`, `{} "a\q"`, `{} nulx`, `2 {}`, `"a" "`,
-	`"\ud800"`, `"é\udc00"`, `"\ud800x"`, `{"é":1,"é":2}`,
-}
-
 // TestDifferentialBuiltinErrors: every Error a built-in hands a compiled
 // program reads the same as the interpreter's, on both skins.
 func TestDifferentialBuiltinErrors(t *testing.T) {
 	var syntax strings.Builder
 	syntax.WriteString(builtinFailures)
-	for _, raw := range jsonSyntax {
-		syntax.WriteString("parse(" + zhexString(raw) + ")\n")
+	for _, raw := range loadJSONSyntaxCases(t) {
+		quoted := zhexString(raw)
+		syntax.WriteString("parse(" + quoted + ")\ndecode(" + quoted + ")\n")
 	}
 	out := assertSameErrors(t, syntax.String(), "caf\xe9\n")
 

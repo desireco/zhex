@@ -3,7 +3,6 @@ package zhexrt
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -235,11 +234,11 @@ func (e *jsonFailure) under(segment jsonSegment) *jsonFailure {
 	return e
 }
 
-func parseJSONNode(dec *json.Decoder, depth int) (*JsonNode, *jsonFailure) {
+func parseJSONNode(dec *json.Decoder, raw string, depth int) (*JsonNode, *jsonFailure) {
 	if depth > jsonDepthLimit {
 		return nil, &jsonFailure{message: "JSON nesting limit exceeded", code: "json-depth"}
 	}
-	syntax := func(err error) *jsonFailure { return jsonSyntaxError(dec, "", err).(*jsonFailure) }
+	syntax := func(err error) *jsonFailure { return jsonSyntaxError(dec, raw, "", err).(*jsonFailure) }
 	token, err := dec.Token()
 	if err != nil {
 		return nil, syntax(err)
@@ -257,7 +256,7 @@ func parseJSONNode(dec *json.Decoder, depth int) (*JsonNode, *jsonFailure) {
 		if v == '[' {
 			n := &JsonNode{kind: "array"}
 			for dec.More() {
-				child, failed := parseJSONNode(dec, depth+1)
+				child, failed := parseJSONNode(dec, raw, depth+1)
 				if failed != nil {
 					return nil, failed.under(jsonSegment{index: len(n.items), indexed: true})
 				}
@@ -277,13 +276,13 @@ func parseJSONNode(dec *json.Decoder, depth int) (*JsonNode, *jsonFailure) {
 				}
 				name, ok := key.(string)
 				if !ok {
-					return nil, &jsonFailure{message: "invalid object key", code: "json-syntax", offset: dec.InputOffset()}
+					return nil, jsonTokenFailure(dec, raw, "")
 				}
 				if n.member(name) != nil {
 					f := &jsonFailure{message: "duplicate object key", code: "json-field", reason: "duplicate"}
 					return nil, f.under(jsonSegment{key: name})
 				}
-				child, failed := parseJSONNode(dec, depth+1)
+				child, failed := parseJSONNode(dec, raw, depth+1)
 				if failed != nil {
 					return nil, failed.under(jsonSegment{key: name})
 				}
@@ -303,7 +302,7 @@ func parseJSONNode(dec *json.Decoder, depth int) (*JsonNode, *jsonFailure) {
 			return n, nil
 		}
 	}
-	return nil, &jsonFailure{message: "invalid JSON value", code: "json-syntax", offset: dec.InputOffset()}
+	return nil, jsonTokenFailure(dec, raw, "")
 }
 
 // parseJSONDocument is the whole text as one value: it is valid before any
@@ -317,15 +316,12 @@ func parseJSONDocument(raw string) (*JsonNode, error) {
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
-	node, failed := parseJSONNode(dec, 0)
+	node, failed := parseJSONNode(dec, raw, 0)
 	if failed != nil {
 		return nil, failed
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		if err == nil {
-			err = fmt.Errorf("multiple JSON values")
-		}
-		return nil, &jsonFailure{message: err.Error(), code: "json-syntax", offset: dec.InputOffset()}
+		return nil, jsonTrailingFailure(dec, raw)
 	}
 	return node, nil
 }

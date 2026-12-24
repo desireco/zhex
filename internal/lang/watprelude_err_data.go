@@ -2,7 +2,8 @@ package lang
 
 // watM3DataErrors builds the json.* failures, and the shape the xml.decode
 // ones share (#378). The offset of a syntax failure is the interpreter's: a
-// byte count in the input, as Go 1.27's decoder reports it.
+// byte count in the input, as the shared scanner reports it (Go 1.27's
+// decoder wording).
 const watM3DataErrors = `
 ;; where the parser last finished a token, and where it passed a colon
 (global $zjson_tok (mut i32) (i32.const 0))
@@ -74,20 +75,6 @@ const watM3DataErrors = `
 (func $zjson_no_value (param $s (ref $zhex_string)) (param $path (ref $zhex_string)) (param $ctx i32) (result (ref $zhex_result))
   (call $zjson_at (local.get $s) (call $mj_eof) (local.get $path)
     (select (global.get $zjson_colon) (i32.const 0) (i32.eq (local.get $ctx) (i32.const 2)))))
-
-;; a \u escape the input is too short for: a cut while what is there is hex,
-;; a bad escape otherwise
-(func $zjson_short_esc (param $s (ref $zhex_string)) (param $msg (ref $zhex_string)) (param $path (ref $zhex_string)) (param $at i32) (result (ref $zhex_result))
-  (local $i i32)
-  (local.set $i (local.get $at))
-  (block $bad
-    (loop $each
-      (if (i32.ge_u (local.get $i) (array.len (local.get $s)))
-        (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
-      (br_if $bad (i32.lt_s (call $mj_hex_val (array.get $zhex_string (local.get $s) (local.get $i))) (i32.const 0)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $each)))
-  (call $zjson_at (local.get $s) (local.get $msg) (local.get $path) (i32.add (local.get $at) (i32.const 4))))
 
 ;; something other than a string where an object key belongs. Go reads the
 ;; token first, so a broken one reports itself

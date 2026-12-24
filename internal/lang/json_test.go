@@ -3,6 +3,9 @@ package lang
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"zhex/internal/zhexrt"
@@ -204,5 +207,36 @@ func TestJSONOptionDoesNotConsumeWireNestingDepth(t *testing.T) {
 	decoded := decodeJSON(pos, encoded.result.value.text, v, schema)
 	if decoded.result.err != nil {
 		t.Fatalf("decode: %v", decoded.result.err)
+	}
+}
+
+// TestJSONSyntaxCases runs the malformed JSON documents shared by the
+// interpreter, native, WASI, and browser differentials through both
+// interpreter entry points: json.parse and typed json.decode.
+func TestJSONSyntaxCases(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "json-syntax-cases.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := position{file: "test.zhex", line: 1, column: 1}
+	schema := &jsonSchema{typ: intType, kind: "int"}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		raw, err := strconv.Unquote(line)
+		if err != nil {
+			t.Fatalf("case %q: %v", line, err)
+		}
+		for name, v := range map[string]value{
+			"parse":  parseJSONTree(pos, raw),
+			"decode": decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema),
+		} {
+			if v.result == nil || v.result.err == nil {
+				t.Errorf("%s(%q) parsed", name, raw)
+				continue
+			}
+			code := v.result.err.(*diagnostic).code
+			if code != CodeJSONSyntax && code != CodeJSONField {
+				t.Errorf("%s(%q) code = %s", name, raw, code)
+			}
+		}
 	}
 }
