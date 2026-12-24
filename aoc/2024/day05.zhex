@@ -31,20 +31,18 @@ word parse(text: String) -> Manual
 
 # Whether a rule demands second print before first.
 word _violates(rules: List<Rule>, first: Int, second: Int) -> Bool
-    var found = false
     for rule in rules
         if rule.after == first and rule.before == second
-            found = true
-    found
+            return true
+    false
 
 # Whether every pair of pages, earlier and later, follows the rules.
 word _valid(rules: List<Rule>, update: List<Int>) -> Bool
-    var ok = true
     for index, page in update
         for later in range(index + 1, list.length(update))
             if _violates(rules, page, update[later])
-                ok = false
-    ok
+                return false
+    true
 
 ## Sum the middle pages of the updates already in the correct order.
 word part-one(manual: Manual) -> Int
@@ -56,11 +54,10 @@ word part-one(manual: Manual) -> Int
 
 # Whether a rule demands first print before second.
 word _prints-before(rules: List<Rule>, first: Int, second: Int) -> Bool
-    var found = false
     for rule in rules
         if rule.before == first and rule.after == second
-            found = true
-    found
+            return true
+    false
 
 # A fresh list with value inserted at position at.
 word _insert(values: List<Int>, at: Int, value: Int) -> List<Int>

@@ -108,11 +108,10 @@ word part-one(bricks: List<Brick>) -> Int
 
 # Whether every supporter has fallen.
 word _all-fallen(supporters: List<Int>, fallen: List<Int>) -> Bool
-    var all = true
     for s in supporters
         if fallen[s] == 0
-            all = false
-    all
+            return false
+    true
 
 ## The sum over every brick of how many others fall when it
 ## disintegrates.

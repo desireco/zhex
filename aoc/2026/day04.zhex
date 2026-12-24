@@ -15,16 +15,15 @@ const _unknown = 63
 word _class-agrees(barcode: String, start: Int, period: Int) -> Bool
     var first = _unknown
     var i = start
-    var agrees = true
-    while agrees and i < text.length(barcode)
+    while i < text.length(barcode)
         let color = text.code-at(barcode, i)
         if color != _unknown
             if first == _unknown
                 first = color
             elif first != color
-                agrees = false
+                return false
         i = i + period
-    agrees
+    true
 
 ## Report whether repeating instructions of the given length reproduces every
 ## known color of the barcode.

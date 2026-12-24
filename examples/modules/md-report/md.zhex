@@ -367,7 +367,7 @@ word outline(doc: Doc) -> List<Section>
             case Block.Heading(level, text)
                 list.append(rows, Section(i, level, text))
             case _
-                let _skip = ""
+                pass
         i = i + 1
     rows
 
@@ -526,7 +526,7 @@ word stats(doc: Doc) -> Stats
             case Block.Table(_header, _rows)
                 tables = tables + 1
             case _
-                let _skip = ""
+                pass
         let body = _block-text(block)
         words = words + text.word-count(body)
         characters = characters + text.length(body)
@@ -680,7 +680,7 @@ word _section-end(doc: Doc, index: Int, level: Int) -> Int
                 if i != index and next <= level
                     open = false
             case _
-                let _skip = ""
+                pass
         if open
             i = i + 1
     i
@@ -740,7 +740,7 @@ word _render-plain(fragments: List<String>, block: Block) -> Unit
         case Block.Table(header, rows)
             list.append(fragments, _table-text(header, rows))
         case _
-            let _item-kind = ""
+            pass
 
 word _run-kind(block: Block) -> String
     match block
@@ -827,11 +827,10 @@ word _is-rule(line: String) -> Bool
         (first == "-" or first == "*" or first == "_") and _all(chars, first)
 
 word _all(chars: List<String>, ch: String) -> Bool
-    var same = true
     for c in chars
         if c != ch
-            same = false
-    same
+            return false
+    true
 
 word _heading-level(line: String) -> Int
     let chars = text.split(line, "")
@@ -868,11 +867,10 @@ word _table-at(lines: List<String>, i: Int) -> Bool
         list.length(dashes) > 0 and list.length(dashes) == list.length(head) and _all-dash-cells(dashes)
 
 word _all-dash-cells(cells: List<String>) -> Bool
-    var ok = true
     for cell in cells
         if not _is-dash-cell(cell)
-            ok = false
-    ok
+            return false
+    true
 
 word _is-dash-cell(cell: String) -> Bool
     var ok = text.length(cell) > 0
@@ -1017,7 +1015,7 @@ word _html-plain(fragments: List<String>, block: Block) -> Unit
         case Block.Table(header, rows)
             list.append(fragments, _table-html(header, rows))
         case _
-            let _skip = ""
+            pass
 
 # The class attribute from a code block's info string: entity escaping
 # keeps quotes safe inside the attribute.

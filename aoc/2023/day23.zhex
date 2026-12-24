@@ -68,13 +68,10 @@ word _nodes(grid: List<String>) -> List<Int>
 
 # A node key's position in the node list.
 word _index-of(nodes: List<Int>, key: Int) -> Int
-    var found = -1
-    var i = 0
-    while found < 0 and i < list.length(nodes)
+    for i in range(0, list.length(nodes))
         if nodes[i] == key
-            found = i
-        i = i + 1
-    found
+            return i
+    -1
 
 ## One corridor walk: the node a step in some direction from a node
 ## reaches, and how many steps it took; the node is -1 when a wall blocks

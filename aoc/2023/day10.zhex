@@ -101,18 +101,11 @@ word _step-dir(tile: String, moving: Int) -> Int
 
 # The start tile's position.
 word _start(grid: List<String>) -> Start
-    var found-x = 0
-    var found-y = 0
-    var found = false
-    var y = 0
-    while not found and y < list.length(grid)
+    for y in range(0, list.length(grid))
         let x = text.index-of(grid[y], "S")
         if x >= 0
-            found = true
-            found-x = x
-            found-y = y
-        y = y + 1
-    Start(found-x, found-y)
+            return Start(x, y)
+    Start(0, 0)
 
 # The two directions S connects over, in direction order 0..3 (N, E, S, W).
 word _s-dirs(grid: List<String>) -> List<Int>

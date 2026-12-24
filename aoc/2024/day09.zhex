@@ -76,19 +76,16 @@ word _file-span(blocks: List<Int>, id: Int) -> FileSpan
 # The start of the first run of free blocks at least size long and entirely
 # left of before, -1 when none fits.
 word _first-hole(blocks: List<Int>, size: Int, before: Int) -> Int
-    var found = -1
     var run-start = -1
-    var index = 0
-    while found < 0 and index < before
+    for index in range(0, before)
         if blocks[index] == -1
             if run-start < 0
                 run-start = index
             if index + 1 - run-start >= size
-                found = run-start
+                return run-start
         else
             run-start = -1
-        index = index + 1
-    found
+    -1
 
 ## The checksum after whole-file compaction: files move highest ID first,
 ## each left into the first hole that fits, never split.
