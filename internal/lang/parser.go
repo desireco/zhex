@@ -789,7 +789,7 @@ func (p *parser) parseStatement() *statement {
 			s.secondName = p.name().text
 		}
 		p.require("in")
-		// range and file.stream are loop-only keyword forms, but a binding
+		// range, file.stream, and console.lines are loop-only forms, but a binding
 		// spelled that way is a legal name, so the keyword form is taken
 		// only when the name is followed by `(` — one token of lookahead.
 		if s.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
@@ -804,6 +804,15 @@ func (p *parser) parseStatement() *statement {
 			s.kind = "for-lines"
 			p.require("(")
 			s.expr = p.expression(0)
+			p.require(")")
+		} else if s.secondName == "" && p.at("console.lines") && p.tokens[p.index+1].kind == "(" {
+			t := p.take()
+			s.kind = "for-console"
+			s.source = &expression{kind: "call", text: "console.lines", pos: t.pos}
+			p.require("(")
+			if !p.at(")") {
+				panic(errorAt(p.current().pos, CodeArgumentCount, "console.lines takes no arguments"))
+			}
 			p.require(")")
 		} else {
 			s.kind = "for-collection"
@@ -1293,6 +1302,9 @@ func (p *parser) parseForHeader() forHeader {
 		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
 	}
 	if h.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
+		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
+	}
+	if h.secondName == "" && p.at("console.lines") && p.tokens[p.index+1].kind == "(" {
 		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
 	}
 	h.expr = p.expression(0)

@@ -53,17 +53,9 @@ word part-two(ids: List<Int>) -> Int
 # Reads the price list from stdin until end of input, prints both answers.
 
 word main()
-    # shortcut: a range is always digits around a dash, so this sentinel cannot
-    # collide; it stands in for the end-of-file failure because error.detail is
-    # not compiled to wasm yet (#135)
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let ids = parse(buffer.to-text(input) try) try
     print(part-one(ids))
     print(part-two(ids))

@@ -937,20 +937,41 @@ const watM3Readline = `
 
 (func $zhex_read_line (param $prompt (ref $zhex_string)) (result (ref $zhex_result))
   (local $plen i32)
+  (local $r (ref $zhex_result))
+  (local.set $plen (call $zhex_stage_utf8_at (local.get $prompt) (i32.const 0)))
+  (call $zhex_host_print (i32.const 0) (local.get $plen))
+  (local.set $r (call $m3_stdin_line))
+  (if (i32.and (i32.eqz (struct.get $zhex_result $tag (local.get $r)))
+               (ref.is_null (struct.get $zhex_result $payload (local.get $r))))
+    (then
+      (return (struct.new $zhex_result (i32.const 1)
+        (call $zhex_errv_reason (i32.const 2) (call $m3_end_of_input) (call $m3_d_end_of_file))))))
+  (local.get $r))
+
+(func $zhex_console_line (result (ref null $zhex_string))
+  (local $r (ref $zhex_result))
+  (local.set $r (call $m3_stdin_line))
+  (if (i32.ne (struct.get $zhex_result $tag (local.get $r)) (i32.const 0))
+    (then
+      (call $zhex_fail_msg (i32.const 17)
+        (call $zhex_error_message (struct.get $zhex_result $payload (local.get $r))))))
+  (ref.cast (ref null $zhex_string) (struct.get $zhex_result $payload (local.get $r))))
+
+;; One line of standard input as an ok Result; ok-null is end of input.
+(func $m3_stdin_line (result (ref $zhex_result))
   (local $base i32)
   (local $k i32)
   (local $m i32)
   (local $got i32)
   (local $i i32)
   (local $fresh (ref null $zhex_arr_i32))
-  (local.set $plen (call $zhex_stage_utf8_at (local.get $prompt) (i32.const 0)))
-  (call $zhex_host_print (i32.const 0) (local.get $plen))
   (if (ref.is_null (global.get $zhex_stdin_buf))
     (then (global.set $zhex_stdin_buf
       (array.new_default $zhex_arr_i32 (global.get $zhex_stdin_cap)))))
   (block $delivered
+    ;; $k only moves forward, so a long line is scanned once across refills.
+    (local.set $k (global.get $zhex_stdin_bufpos))
     (loop $again
-      (local.set $k (global.get $zhex_stdin_bufpos))
       (block $miss
         (loop $cmp
           (br_if $miss (i32.ge_u (local.get $k) (global.get $zhex_stdin_buflen)))
@@ -966,6 +987,7 @@ const watM3Readline = `
             (ref.as_non_null (global.get $zhex_stdin_buf)) (global.get $zhex_stdin_bufpos)
             (i32.sub (global.get $zhex_stdin_buflen) (global.get $zhex_stdin_bufpos)))
           (global.set $zhex_stdin_buflen (i32.sub (global.get $zhex_stdin_buflen) (global.get $zhex_stdin_bufpos)))
+          (local.set $k (i32.sub (local.get $k) (global.get $zhex_stdin_bufpos)))
           (global.set $zhex_stdin_bufpos (i32.const 0))))
       (if (i32.ge_u (global.get $zhex_stdin_buflen) (global.get $zhex_stdin_cap))
         (then
@@ -985,8 +1007,7 @@ const watM3Readline = `
         (then
           (if (i32.eqz (global.get $zhex_stdin_buflen))
             (then
-              (return (struct.new $zhex_result (i32.const 1)
-                (call $zhex_errv_reason (i32.const 2) (call $m3_end_of_input) (call $m3_d_end_of_file))))))
+              (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
           (local.set $m (global.get $zhex_stdin_buflen))
           (global.set $zhex_stdin_buflen (i32.const 0))
           (return (call $m3_stdin_deliver (i32.const 0) (local.get $m)))))

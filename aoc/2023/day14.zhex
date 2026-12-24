@@ -130,17 +130,9 @@ word part-two(dish: Dish) -> Int
 # Reads the platform from stdin until end of input, prints both answers.
 
 word main()
-    # shortcut: the platform holds dots, hashes, and capital O rocks only, so
-    # this sentinel cannot collide; it stands in for the end-of-file failure
-    # because error.detail is not compiled to wasm yet
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let dish = parse(buffer.to-text(input) try)
     print(part-one(dish))
     print(part-two(dish))

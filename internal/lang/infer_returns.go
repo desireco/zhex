@@ -284,14 +284,19 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		s.equal(condition, namedType("Bool"), stmt.pos)
 		s.block(stmt.body, copyInferScope(env), false, false)
 		return namedType(string(unitType))
-	case "for", "for-lines", "for-collection":
-		first := s.expr(stmt.expr, env, false)
+	case "for", "for-lines", "for-collection", "for-console":
+		var first *typeConstraint
+		if stmt.kind != "for-console" {
+			first = s.expr(stmt.expr, env, false)
+		}
 		nested := copyInferScope(env)
 		switch stmt.kind {
 		case "for":
 			s.equal(first, namedType("Int"), stmt.pos)
 			s.equal(s.expr(stmt.end, env, false), namedType("Int"), stmt.pos)
 			nested[stmt.name] = namedType("Int")
+		case "for-console":
+			nested[stmt.name] = namedType("String")
 		case "for-lines":
 			s.equal(first, namedType("String"), stmt.pos)
 			nested[stmt.name] = namedType("String")

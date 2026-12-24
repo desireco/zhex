@@ -492,9 +492,9 @@ print(greet("you"))
         })();
       }
 
-      // The word read-line as a standalone name — hyphens join names, so
-      // read-line-helper is a different word and must not match.
-      const readsInput = source => /(?<![\w-])read-line(?![\w-])/.test(source);
+      // read-line or console.lines as a standalone name — hyphens join names,
+      // so read-line-helper is a different word and must not match.
+      const readsInput = source => /(?<![\w-])(?:read-line|console\.lines)(?![\w-])/.test(source);
 
       // The one-shot run's exhausted-stdin signature: the console-input
       // end-of-input report, raised only when a read finds no input left.

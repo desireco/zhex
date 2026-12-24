@@ -90,7 +90,7 @@ var hostWords = []string{
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
-	"console.arg", "console.args-count", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
+	"console.arg", "console.args-count", "console.lines", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
 	"net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
 	"net.read-line", "net.read-chunk", "net.used", "net.close",
@@ -232,7 +232,7 @@ func (c *checker) unknownNameHint(name string, names []string) string {
 		}
 		return fmt.Sprintf("call %s(%s)", name, args)
 	}
-	if HostWord(name) && name != "print" && name != "range" && name != "file.stream" {
+	if HostWord(name) && name != "print" && name != "range" && name != "file.stream" && name != "console.lines" {
 		args := "..."
 		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "env.all" || name == "instant.now" || name == "random.uuid" {
 			args = ""
@@ -1300,6 +1300,24 @@ func collectEntryHasDefer(entry *collectEntry) bool {
 	return false
 }
 
+// checkLineLoop checks the body of a loop whose source gives one String line
+// per pass: file.stream and console.lines.
+func (c *checker) checkLineLoop(s *statement, env *scope) (valueType, error) {
+	inner := newScope(env)
+	var err error
+	s.binding, err = c.define(inner, s.pos, s.name, stringType, false)
+	if err != nil {
+		return "", err
+	}
+	c.loopDepth++
+	bodyType, err := c.block(s.body, inner, false)
+	c.loopDepth--
+	if err == nil && isResult(bodyType) {
+		return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
+	}
+	return unitType, err
+}
+
 func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if s.annotation != "" {
 		typ, ok := c.normalizeType(s.annotation)
@@ -1343,6 +1361,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				"move it into the loop body, or drop it")
 		}
 		return neverType, nil
+	}
+	if s.kind == "for-console" {
+		return c.checkLineLoop(s, env)
 	}
 	typ, err := c.expressionExpected(s.expr, env, expected)
 	if err != nil {
@@ -1507,18 +1528,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if typ != stringType {
 			return "", errorAt(s.pos, CodeRangeType, "file.stream path must have type String")
 		}
-		inner := newScope(env)
-		s.binding, err = c.define(inner, s.pos, s.name, stringType, false)
-		if err != nil {
-			return "", err
-		}
-		c.loopDepth++
-		bodyType, err := c.block(s.body, inner, false)
-		c.loopDepth--
-		if err == nil && isResult(bodyType) {
-			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
-		}
-		return unitType, err
+		return c.checkLineLoop(s, env)
 	case "while":
 		if typ != boolType {
 			err := withHint(errorAt(s.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", typ), narrate(s.expr))), tryHint(typ))
@@ -3531,7 +3541,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "read-line":
 			params = []valueType{stringType}
 			result = stringResultType
-		case "range", "file.stream":
+		case "range", "file.stream", "console.lines":
 			return "", errorAt(x.pos, CodeRangeContext, "%s is only available in a for loop", x.text)
 		default:
 			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), c.unknownWordHint(x.text, env.has)), x)

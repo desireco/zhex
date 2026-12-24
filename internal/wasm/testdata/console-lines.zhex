@@ -1,0 +1,29 @@
+# console.lines: endings, blank lines, break, early return, read-line between
+# passes, nested loops, and a partial last line.
+word header() -> String
+    for line in console.lines()
+        return line
+    "none"
+
+word long() -> Int
+    for line in console.lines()
+        return text.length(line)
+    0
+
+print(header())
+print(int.to-string(long()))
+for line in console.lines()
+    if line == ""
+        break
+    print("first [" + line + "]")
+let next = read-line("") try
+print("read-line " + next)
+for outer in console.lines()
+    if outer == "skip"
+        continue
+    print("outer " + outer)
+    for inner in console.lines()
+        if inner == "up"
+            break
+        print("inner " + inner)
+print(header())

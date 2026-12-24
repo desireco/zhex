@@ -134,7 +134,7 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 		return "", true, withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), c.unknownWordHint(x.text, env.has)), x)
 	}
 	switch x.text {
-	case "range", "file.stream", "ok", "err", "console.exit", "console.fail",
+	case "range", "file.stream", "console.lines", "ok", "err", "console.exit", "console.fail",
 		"check.equal", "check.not-equal", "check.true", "check.false", "check.fail":
 		return "", true, errorAt(x.pos, CodeArgumentType, "%s cannot be partially applied", x.text)
 	}

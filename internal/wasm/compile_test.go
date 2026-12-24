@@ -1071,6 +1071,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "readline-blank", stdin: "Ada\n\nGrace\n"},
 		{name: "readline-detail", stdin: "Ada\n\nGrace\n"},
 		{name: "readline-long", stdin: strings.Repeat("a", 5000) + "\nshort\n"},
+		{name: "console-lines", stdin: "head\r\n" + strings.Repeat("é", 100000) + "\none\n\nrl\nskip\na\nb\nup\nc\r\ntail\r"},
 		{name: "grow-stream", stdin: "\r\n" + strings.Repeat("é", 5000) + "\r\npartial\r"},
 		{name: "buffers"},
 		{name: "buffer-bytes"},
@@ -1123,6 +1124,7 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "files-fail-dir", seeds: map[string]string{"folder/keep.txt": ""}},
 		{name: "stream-fail"},
 		{name: "readline-eof", stdin: ""},
+		{name: "console-lines-utf8", stdin: "ok\n\xff\nnever\n"},
 		{name: "buffer-fail"},
 		{name: "buffer-utf8-fail"},
 		{name: "buffer-limit-fail"},
@@ -1148,6 +1150,8 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: cannot open \"folder\": read folder: is a directory\n"
 	case "stream-fail":
 		return "runtime error: cannot open \"missing.txt\": open missing.txt: no such file or directory\n"
+	case "console-lines-utf8":
+		return "runtime error: console input is not valid UTF-8\n"
 	case "readline-eof":
 		return "runtime error: end of input\n"
 	case "buffer-fail":

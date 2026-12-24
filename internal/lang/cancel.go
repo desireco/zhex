@@ -1,6 +1,10 @@
 package lang
 
-import "zhex/internal/zhexrt"
+import (
+	"errors"
+
+	"zhex/internal/zhexrt"
+)
 
 // pumpSlot holds the session's shared line pump lazily: a runtime with a nil
 // cancel never creates one, keeping the ordinary blocking read-line path
@@ -37,6 +41,26 @@ func (r *runtime) currentPump() *zhexrt.LinePump {
 		return nil
 	}
 	return r.pump.pump
+}
+
+// readInput reads one raw line from the program's standard input, the one
+// reader read-line and console.lines share. A pump carries the read once one
+// exists or a cancellation is installed. cancelled reports a signal that
+// arrived before or during the read, which the caller consumes.
+func (r *runtime) readInput(wait *expression) (line string, err error, cancelled bool) {
+	if r.heartbeat != nil {
+		r.heartbeat.beginWait(wait)
+		defer r.heartbeat.endWait()
+	}
+	pump := r.currentPump()
+	if pump == nil && r.cancel != nil && !r.syncInput {
+		pump = r.ensurePump()
+	}
+	if pump != nil {
+		return pump.ReadLine(r.cancel)
+	}
+	line, err = r.input.ReadString('\n')
+	return line, err, errors.Is(err, zhexrt.ErrInputCancelled)
 }
 
 // cancelChan returns the active cancellation wait channel, or nil when no

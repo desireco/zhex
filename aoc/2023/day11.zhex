@@ -85,17 +85,9 @@ word part-two(universe: Universe) -> Int
 # Reads the image from stdin until end of input, prints both answers.
 
 word main()
-    # shortcut: the image holds dots and hashes only, so this sentinel cannot
-    # collide; it stands in for the end-of-file failure because error.detail
-    # is not compiled to wasm yet
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let universe = parse(buffer.to-text(input) try)
     print(part-one(universe))
     print(part-two(universe))

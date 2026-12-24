@@ -243,17 +243,9 @@ word part-two(farm: Farm) -> String
 # prints both answers.
 
 word main()
-    # shortcut: an input line is #/. grid rows or "WxH: counts", so this
-    # sentinel cannot collide; it stands in for the end-of-file failure
-    # because error.detail is not compiled to wasm yet (#135)
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let farm = parse(buffer.to-text(input) try) try
     print(part-one(farm))
     print(part-two(farm))

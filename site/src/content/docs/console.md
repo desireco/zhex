@@ -16,6 +16,27 @@ print("Hello, " + name + "!")
 
 The line keeps its spaces, and an empty line is valid. One final `LF`, and an immediately preceding `CR`, are removed. A final line without a newline is accepted. End of input before a line, invalid UTF-8, and input errors fail; they do not silently become an empty string. The end-of-input and read failures carry a `reason` detail — `end-of-file` for Ctrl-D or piped EOF, `read-failed` for a transport failure — readable with `error.detail`, so a `while` input loop can tell them apart.
 
+## Read every line
+
+`for line in console.lines()` runs its body once for each line of standard input and ends at the end of input:
+
+```zhex
+for line in console.lines()
+    print(text.upper(line))
+```
+
+```sh
+printf 'ada\ngrace\n' | zhex run upper.zhex
+```
+
+Each pass gets one line without its `LF` or `CRLF`. A blank line is a pass, a last line without a line ending counts, and empty input runs no passes. The loop reads a line when the pass starts, so it works on a live pipe and on input of any size. It writes no prompt; in a terminal, type lines and end with Ctrl-D.
+
+The loop and `read-line` read the same input in order. `break`, an early `return`, or `read-line` inside the body leave the remaining lines to whatever reads next, and a line that `read-line` took is gone.
+
+Use `console.lines` to process every line, and `read-line` to ask for one value or to decide what a failure means. `console.lines()` is only the source of a `for` loop, like `range` and `file.stream`: it takes no arguments, is not a value, and is not a `collect` or comprehension source.
+
+A failed read (`console-input`), a line that is not UTF-8 (`console-utf8`), and a cancellation (`cancelled`), each with operation `console.lines`, stop the program. A `for` loop has no `catch`, so these cannot be handled; active `defer` calls still run, except in compiled WebAssembly, where the failure is a trap. A program that must recover from them reads with `read-line`. Pressing Ctrl-C on a pipeline such as `producer | zhex run app.zhex` stops both sides, and the loop then reports the cancellation, so cut-off input is not taken for complete input.
+
 ## Write raw text without a newline
 
 `console.write(text) -> Unit` writes the exact text to standard output with no trailing newline and flushes a buffered output stream before returning, so a prompt is visible before `read-line` reads:
@@ -38,7 +59,7 @@ A failed or short write through `console.write` raises the hard `console-output`
 
 ## Interrupt a blocked read
 
-Under `zhex run` and while a REPL entry executes, a first `SIGINT` (Ctrl-C in a cooked terminal) or `SIGTERM` marks cooperative cancellation pending and wakes an interruptible blocking host word — `read-line`, and `duration.sleep`. A pending signal before `read-line` is consumed without writing its prompt or reading; a signal while `read-line` is blocked makes it fail with the cataloged `cancelled` code, operation `read-line`, and message `read-line was cancelled`:
+Under `zhex run` and while a REPL entry executes, a first `SIGINT` (Ctrl-C in a cooked terminal) or `SIGTERM` marks cooperative cancellation pending and wakes an interruptible blocking host word — `read-line`, and `duration.sleep`. A `console.lines()` loop is interrupted the same way, but cannot catch it: see [Read every line](#read-every-line). A pending signal before `read-line` is consumed without writing its prompt or reading; a signal while `read-line` is blocked makes it fail with the cataloged `cancelled` code, operation `read-line`, and message `read-line was cancelled`:
 
 ```zhex
 let line = read-line("wait> ") catch problem
@@ -64,7 +85,7 @@ A signal that arrived while the program was between blocking calls is consumed b
 
 A second `SIGINT` or `SIGTERM` while a cancellation is still pending — for example inside a pure-Zhex `while` loop that never reaches a blocking word, or a hung cleanup — force-exits immediately with default signal behavior: on Unix the default disposition is restored and the signal is re-delivered (a shell sees `130` for `SIGINT`, `143` for `SIGTERM`); on Windows only Ctrl-C (`os.Interrupt`) is delivered, `SIGTERM` is not, and a second Ctrl-C exits with status `130`. Force-exit does not unwind and runs no cleanup or `defer`.
 
-Signals are installed by `zhex run` and around each REPL entry only; `zhex test`, doctests, `zhex bench`, and the language server do not install this handler. In cooked terminal mode Ctrl-C delivers `SIGINT` to a blocked `read-line`; in raw terminal mode Ctrl-C arrives as the key byte `"\x03"` instead (program `read-line` in the interactive REPL editor keeps its existing key handling). Piped REPL sessions use the interruptible line pump for prompts and program reads; in an interactive terminal the editor owns the reader synchronously, so an external signal during a blocked program `read-line` marks cancellation pending without waking that read (the typed line still returns, and a second signal force-exits), while a `duration.sleep` still wakes — Ctrl-C reaches it as `SIGINT` because the terminal is back in cooked mode while the entry runs — and a signal arriving as a REPL entry finishes is cleared at the entry boundary. Compiled browser and WASI builds have no OS signal API: they install no handler and `read-line` stays blocking there (the browser playground's Stop ends the Worker; under WASI the host terminates the process on Ctrl-C). Local `file.*` reads and writes are not interruptible in v1.
+Signals are installed by `zhex run` and around each REPL entry only; `zhex test`, doctests, `zhex bench`, and the language server do not install this handler. In cooked terminal mode Ctrl-C delivers `SIGINT` to a blocked `read-line`; in raw terminal mode Ctrl-C arrives as the key byte `"\x03"` instead (program `read-line` in the interactive REPL editor keeps its existing key handling). Piped REPL sessions use the interruptible line pump for prompts and program reads; in an interactive terminal the editor owns the reader synchronously, so an external signal during a blocked program `read-line` marks cancellation pending without waking that read (the typed line still returns, and a second signal force-exits), while a `duration.sleep` still wakes — Ctrl-C reaches it as `SIGINT` because the terminal is back in cooked mode while the entry runs — and a signal arriving as a REPL entry finishes is cleared at the entry boundary. Compiled browser and WASI builds have no OS signal API: they install no handler and `read-line` and `console.lines` stay blocking there (the browser playground's Stop ends the Worker; under WASI the host terminates the process on Ctrl-C). Local `file.*` reads and writes are not interruptible in v1.
 
 ## Program arguments
 

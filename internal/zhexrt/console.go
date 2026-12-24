@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"time"
 	"unicode/utf8"
 )
 
@@ -109,17 +110,7 @@ func readLineCancel(pos Pos, prompt string, cancel *Cancel) Result[string] {
 	if prompt != "" {
 		write(pos, prompt)
 	}
-	if stdinPump == nil {
-		// The process's own stdin gets the poll-driven pump so an abandoned
-		// cancelled read-line returns to idle beside raw key reads; a
-		// synthetic stdin (tests, embedders) keeps blocking reads.
-		if stdin == processStdin {
-			stdinPump = NewStdinLinePump(stdin)
-		} else {
-			stdinPump = NewLinePump(stdin)
-		}
-	}
-	line, err, cancelled := stdinPump.ReadLine(cancel)
+	line, err, cancelled := inputPump().ReadLine(cancel)
 	if cancelled {
 		if cancel != nil {
 			cancel.Consume()
@@ -141,6 +132,85 @@ func finishReadLine(pos Pos, line string, err error) Result[string] {
 		return ErrAt[string](pos, "console-utf8", "console input is not valid UTF-8", nil)
 	}
 	return Ok(line)
+}
+
+// InputLine turns one raw read into a console.lines pass: the chomped line, or
+// ok false at end of input. A failed read and text that is not UTF-8 give the
+// diagnostics read-line gives, which the loop cannot catch.
+func InputLine(pos Pos, raw string, err error) (line string, ok bool, failed *Error) {
+	result := finishReadLine(pos, raw, err)
+	if result.Err == nil {
+		return result.Value, true, nil
+	}
+	if result.Err.Details["reason"] == "end-of-file" {
+		return "", false, nil
+	}
+	result.Err.Operation = "console.lines"
+	return "", false, result.Err
+}
+
+// inputEndGrace is how long the end of a pipe waits for a signal that ended it.
+const inputEndGrace = 5 * time.Millisecond
+
+// InputCutOff reports that a cancellation came with the end of input. Ctrl-C on
+// a pipeline stops the producer too, so its pipe can close just before this
+// program sees the signal; such input is cut off, not complete.
+func InputCutOff(cancel *Cancel) bool {
+	if cancel == nil {
+		return false
+	}
+	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeNamedPipe != 0 {
+		select {
+		case <-cancel.Wait():
+		case <-time.After(inputEndGrace):
+		}
+	}
+	return cancel.Pending()
+}
+
+// ConsoleLine is one pass of a console.lines loop. It reads from the input
+// ReadLine reads from, and a failure or a cancellation is a hard diagnostic.
+func ConsoleLine(pos Pos) (string, bool) {
+	var raw string
+	var err error
+	if activeCancel != nil || stdinPump != nil {
+		var cancelled bool
+		if activeCancel != nil && activeCancel.Pending() {
+			cancelled = true
+		} else {
+			raw, err, cancelled = inputPump().ReadLine(activeCancel)
+		}
+		if cancelled {
+			failed := ConsumeCancelledError(pos, "console.lines")
+			panic(failed)
+		}
+	} else {
+		raw, err = stdin.ReadString('\n')
+	}
+	line, ok, failed := InputLine(pos, raw, err)
+	if failed != nil {
+		panic(failed)
+	}
+	if !ok && InputCutOff(activeCancel) {
+		panic(ConsumeCancelledError(pos, "console.lines"))
+	}
+	return line, ok
+}
+
+// inputPump returns the shared standard input's line pump, creating it on the
+// first interruptible read.
+func inputPump() *LinePump {
+	if stdinPump == nil {
+		// The process's own stdin gets the poll-driven pump so an abandoned
+		// cancelled read returns to idle beside raw key reads; a synthetic
+		// stdin (tests, embedders) keeps blocking reads.
+		if stdin == processStdin {
+			stdinPump = NewStdinLinePump(stdin)
+		} else {
+			stdinPump = NewLinePump(stdin)
+		}
+	}
+	return stdinPump
 }
 
 // ToInt is text.to-int.
