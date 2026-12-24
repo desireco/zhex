@@ -64,6 +64,10 @@ func printed(err error) string {
 	return err.Error()
 }
 
+// loopKinds are the statement kinds that repeat their body. A loop form
+// added to the parser joins this list.
+var loopKinds = []string{"while", "for", "for-collection", "for-lines", "for-console"}
+
 func errorAt(pos position, code Code, format string, args ...any) error {
 	return &diagnostic{pos: pos, code: code, severity: "error", message: fmt.Sprintf(format, args...)}
 }

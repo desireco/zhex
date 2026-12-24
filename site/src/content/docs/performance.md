@@ -95,6 +95,8 @@ zhex run day03.zhex --cost < samples/day03.txt
 zhex run day03.zhex --cost --report=json < samples/day03.txt
 ```
 
+A loop is `while`, any `for` (over a range, a collection, `file.stream`, or `console.lines`), or a `for` clause of a `collect` block or comprehension. A `while` condition counts as inside its loop.
+
 It flags four patterns:
 - **Nested loops (`loop-depth`)**: loops nested 3 or more levels deep with calls in the innermost body.
 - **Linear scans in loops (`linear-in-loop`)**: `list.contains`, `list.find`, `list.any`, `list.all`, `text.index-of`, or `text.contains` inside a loop.

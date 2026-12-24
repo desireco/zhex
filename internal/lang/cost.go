@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"zhex/internal/zhexrt"
 )
 
@@ -113,19 +114,21 @@ func (a *costAnalyzer) walkStmt(s *statement, loopDepth int) {
 	if s == nil {
 		return
 	}
-	a.walkExpr(s.expr, loopDepth)
+	// A loop's header runs once, except a while condition.
+	headerDepth := loopDepth
+	if s.kind == "while" {
+		headerDepth++
+	}
+	a.walkExpr(s.expr, headerDepth)
 	a.walkExpr(s.end, loopDepth)
-	switch s.kind {
-	case "for", "for-each", "for-file", "while":
-		nextDepth := loopDepth + 1
-		if nextDepth >= 3 && blockHasCall(s.body) {
-			scope := a.word
-			if scope == "" {
-				scope = "top-level"
-			}
-			a.add("loop-depth", s.pos, fmt.Sprintf("loop-depth %d: %s — nested loops with calls in the innermost body", nextDepth, scope))
+	if slices.Contains(loopKinds, s.kind) {
+		if blockHasCall(s.body) {
+			a.noteDepth(s.pos, loopDepth+1)
 		}
-		a.walkBlock(s.body, nextDepth)
+		a.walkBlock(s.body, loopDepth+1)
+		return
+	}
+	switch s.kind {
 	case "if":
 		a.walkBlock(s.body, loopDepth)
 		a.walkBlock(s.otherwise, loopDepth)
@@ -137,6 +140,18 @@ func (a *costAnalyzer) walkStmt(s *statement, loopDepth int) {
 		a.walkBlock(s.body, loopDepth)
 		a.walkBlock(s.otherwise, loopDepth)
 	}
+}
+
+// noteDepth reports a loop with calls in its body three or more deep.
+func (a *costAnalyzer) noteDepth(pos position, depth int) {
+	if depth < 3 {
+		return
+	}
+	scope := a.word
+	if scope == "" {
+		scope = "top-level"
+	}
+	a.add("loop-depth", pos, fmt.Sprintf("loop-depth %d: %s — nested loops with calls in the innermost body", depth, scope))
 }
 
 func (a *costAnalyzer) walkExpr(x *expression, loopDepth int) {
@@ -188,6 +203,9 @@ func (a *costAnalyzer) walkCollectEntries(entries []*collectEntry, loopDepth int
 			a.walkCollectEntries(e.body, loopDepth)
 			a.walkCollectEntries(e.otherwise, loopDepth)
 		case "for":
+			if collectHasCall(e.body) {
+				a.noteDepth(e.pos, loopDepth+1)
+			}
 			a.walkCollectEntries(e.body, loopDepth+1)
 		}
 	}
