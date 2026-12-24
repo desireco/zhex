@@ -209,7 +209,6 @@ The runner of [#294](https://github.com/desireco/zhex/issues/294) lives in its o
 
 - **Changing a few fields of a record.** Record fields cannot be assigned, so recording a turn rebuilds the nine-field task by position. Two neighbouring fields of one type can be swapped and the checker cannot tell. Named construction avoids that and is longer.
 - **JSON for people to edit.** `json.encode` writes one line. The runner prints a task one field to a line itself.
-- **Unknown JSON fields.** `json.decode` ignores a field its record does not have, so a misspelled setting would be dropped when the file is saved. The runner compares the names itself.
 - **A temporary folder.** No word creates one. The runner's tests call `mktemp`, so they do not run on Windows.
 
 An unattended OpenCode turn needed no permission flag: OpenCode 2.6.7 wrote files in its work folder without asking. The runner therefore refuses to start in a main checkout, and answers any request it does receive with a refusal unless the task says otherwise.
