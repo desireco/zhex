@@ -118,12 +118,10 @@ word id-equal(a: Id, b: Id) -> Bool
                     false
 
 word _unknown-key(fields: Map<String, Json>, allowed: List<String>) -> Option<String>
-    var found: Option<String> = Option.None
     for key in map.keys(fields)
         if not list.contains(allowed, key)
-            found = Option.Some(key)
-            break
-    found
+            return Option.Some(key)
+    Option.None
 
 # A JSON number literal is an integer id/code exactly when it is digit-form
 # and text.to-int round-trips it (the catch fallback 0 is ambiguous only for

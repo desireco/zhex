@@ -123,7 +123,7 @@ word parse(lines: List<String>) -> List<Event>
                 case Option.Some(event)
                     list.append(out, event)
                 case Option.None
-                    0
+                    pass
             pending = _fresh()
         else
             pending = _apply(pending, _split(line))
@@ -131,7 +131,7 @@ word parse(lines: List<String>) -> List<Event>
         case Option.Some(event)
             list.append(out, event)
         case Option.None
-            0
+            pass
     out
 
 ## The wire frame of one event, ending in the blank line that dispatches it:

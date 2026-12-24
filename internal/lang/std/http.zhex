@@ -238,7 +238,7 @@ word body-close(body: Body) -> Unit
         case Body.Stream(stream)
             net.close(stream)
         case _
-            0
+            pass
 
 # `ok` is the built-in Result constructor and a host word, so the 2xx
 # predicate cannot be `http.ok`; `is-ok` keeps the settled semantics.
