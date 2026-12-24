@@ -1,0 +1,29 @@
+# Read an event stream one event at a time, as it arrives. The argument is the
+# URL; server.zhex beside this file serves one to try it on.
+
+use std/http
+use std/sse
+
+# Print events until the server says it is done, and count them.
+word show-events(body: http.Body) -> Int
+    var count = 0
+    while true
+        match sse.next(body) try
+            case Option.None
+                break
+            case Option.Some(event)
+                if event.data == "[DONE]"
+                    break
+                print(event.data)
+                count = count + 1
+    count
+
+word main()
+    let url = console.arg(0) try
+    let response = http.fetch(http.Request(url)) try
+    defer http.body-close(response.body)
+
+    if not http.is-ok(response)
+        console.fail("the server answered " + response.status)
+    let count = show-events(response.body) try
+    print("events: " + count)

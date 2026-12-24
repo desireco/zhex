@@ -34,14 +34,21 @@ type engineRow struct {
 }
 
 var engineTable = map[string]engineRow{
-	// boundary users: filesystem words and console.arg
-	"env-config.zhex": {boundary: true},
-	"file-work.zhex":  {boundary: true},
-	"file-write.zhex": {boundary: true},
-	"filter.zhex":     {boundary: true},
-	"text-stats.zhex": {boundary: true},
+	// boundary users: filesystem words, console.arg, and processes
+	"cleanup.zhex":     {boundary: true},
+	"mini-agent.zhex":  {boundary: true},
+	"run-command.zhex": {boundary: true},
+	"sse/client.zhex":  {boundary: true},
+	"sse/server.zhex":  {boundary: true},
+	"env-config.zhex":  {boundary: true},
+	"file-work.zhex":   {boundary: true},
+	"file-write.zhex":  {boundary: true},
+	"filter.zhex":      {boundary: true},
+	"text-stats.zhex":  {boundary: true},
 
 	// qualifying: output must be byte-identical to the interpreter
+	"bytes.zhex":                       {},
+	"event-stream.zhex":                {},
 	"calls.zhex":                       {},
 	"choices.zhex":                     {},
 	"collatz.zhex":                     {},

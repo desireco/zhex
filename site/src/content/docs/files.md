@@ -263,6 +263,8 @@ word rotate(path: String) -> Result<Unit, Error>
 
 Lock files remain on disk after unlock — advisory locks do not unlink files — and the operating system releases the lock when the process exits. Unix locks through `flock`, Windows through `LockFileEx` (the symlink pre-check is best-effort there). The interpreter and native target carry both words; compiled WebAssembly and the browser engine fence them with `not-available-in-build`.
 
+See the [cleanup example](../examples/cleanup.html), which reads a job list under a lock and lets `defer` release both.
+
 ## Lines and failures
 
 Line reading removes one trailing line feed (`LF`) and removes an immediately preceding carriage return (`CR`) with it. A bare final `CR` without `LF` is retained. A final nonempty line without a newline is still read. An empty file produces no lines in a loop.

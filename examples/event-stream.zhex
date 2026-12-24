@@ -1,0 +1,32 @@
+# Server-Sent Events are plain text, so both directions work without a
+# network: sse.format writes a frame and sse.parse reads frames back. The
+# pair in examples/sse/ sends events like these over HTTP with std/http.
+
+use std/sse
+
+word usage(tokens: Int) -> String
+    let report = Json.Object({"tokens": Json.Number(int.to-string(tokens))})
+    json.encode(report) try
+
+# A comment line, which readers skip, then four events.
+word wire() -> String
+    let frames = collect
+        ": keep-alive\n\n"
+        sse.format(sse.Event(data: "Hello"))
+        sse.format(sse.Event("usage", usage(7) try, "2"))
+        sse.format(sse.Event(data: "two\nlines"))
+        sse.format(sse.Event(data: "[DONE]"))
+    text.join(frames, "")
+
+word describe(event: sse.Event) -> String
+    event.event + ": " + text.replace(event.data, "\n", " / ")
+
+word main()
+    let stream = wire() try
+    console.write(stream)
+
+    print("--- read back ---")
+    for event in sse.parse(text.split(stream, "\n"))
+        if event.data == "[DONE]"
+            break
+        print(describe(event))

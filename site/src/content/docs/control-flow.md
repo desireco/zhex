@@ -135,6 +135,8 @@ The handler may bind the error and read enclosing bindings; their values are cap
 
 At the top level, `defer` runs at script exit, before an unhandled failure is reported; in the REPL it runs at the end of its entry and never leaks into the next entry. `zhex compile` supports `defer` on both targets — WebAssembly keeps a per-invocation defer stack. WebAssembly fences deferred calls that rely on omitted word-parameter defaults, and deferred built-ins outside the deferable subset (`file.close`, `file.write`, and the thunkable builtins — the text, `bytes.*`, and `buffer.*` words), reporting `not-available-in-build` naming the construct. One WebAssembly limitation applies: a wasm trap cannot unwind, so a runtime trap anywhere in a word with active defers — in the word body or inside a deferred call — aborts without running them; an unhandled top-level `Result` still drains top-level defers before its trap. The Laws exporter fences `defer` as outside its subset.
 
+See the [cleanup example](../examples/cleanup.html), which releases a lock and closes a job file with `defer`, and leaves or skips loop passes with `break` and `continue`.
+
 ## Repeat while a condition holds
 
 `while condition` repeats an indented body for as long as its condition holds. The condition must have type `Bool` and is evaluated before each pass, so a false condition runs no passes. A `var` updated in the body drives termination:

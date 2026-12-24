@@ -35,6 +35,12 @@ func TestExamples(t *testing.T) {
 		// env-config writes its own .env fixture into the base folder and
 		// removes it, so the output is deterministic.
 		{name: "env-config", args: []string{filepath.Join(t.TempDir(), "base")}, want: "title: Weekly status\nmode: set but empty\nlimit: not in the file\nreport configured\n"},
+		{name: "bytes", want: "length: 24\nfirst byte: 137\nsignature: 89504e470d0a1a0a\ntrue\nsize: 640 by 480\nsha256: e506e2cfd9f9c82f4698bf0a6cdf610c2d951c8db20f372bbd1c77b528948a64\nbase64: iVBORw0KGgoAAAANSUhEUgAAAoAAAAHg\ntrue\nrejected: base64 input contains an invalid character at offset 3\nusing 0 bytes instead\n"},
+		{name: "event-stream", want: ": keep-alive\n\ndata: Hello\n\nevent: usage\nid: 2\ndata: {\"tokens\":7}\n\ndata: two\ndata: lines\n\ndata: [DONE]\n\n--- read back ---\nmessage: Hello\nusage: {\"tokens\":7}\nmessage: two / lines\n"},
+		{name: "cleanup", args: []string{filepath.Join(t.TempDir(), "base")}, want: "running backup\nrunning report\njob file closed\nlock released\njobs done: 2\n"},
+		{name: "cleanup", wantErr: "argument-missing"},
+		{name: "run-command", want: "sort: exit code 0\n  apple\n  fig\n  pear\ngo frobnicate: exit code 2\n  go frobnicate: unknown command\nslow command: timed out\nzhex-no-such-program: did not run (process-run)\n"},
+		{name: "mini-agent", want: "user: Put these in order: pear, apple, fig\nI will sort them.\n[running sort]\nIn order: apple, fig, pear.\n"},
 		{name: "temporal", want: "2024-03-10T12:00:00-04:00[America/New_York]\n2024-03-10T13:00:00-04:00[America/New_York]\n"},
 		{name: "json-config", want: "3\ntrue\n{\"retries\":3,\"verbose\":true}\n"},
 		{name: "json-tree", want: "nodes: 12\nservice = ingest\nretries = 1.5e1\nendpoints = list of 4\nflags = object of 1\n{\"service\":\"ingest\",\"retries\":1.5e1,\"endpoints\":[\"primary\",443,null,{\"host\":\"db\",\"port\":5432}],\"flags\":{\"dry-run\":true}}\n"},

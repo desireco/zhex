@@ -118,6 +118,10 @@ For an event with a non-empty name, no `\r` in its data, no line break in its na
 sse.parse(text.split(sse.format(event), "\n"))    # [event]
 ```
 
+## Examples
+
+The [event-stream example](../examples/event-stream.html) formats and parses frames with no network, and the [mini-agent example](../examples/mini-agent.html) reads a scripted model reply as events. To stream over HTTP, run [`server.zhex`](https://github.com/desireco/zhex/blob/main/examples/sse/server.zhex) and [`client.zhex`](https://github.com/desireco/zhex/blob/main/examples/sse/client.zhex) from `examples/sse/`.
+
 ## Related
 
 - [HTTP](http.html) — `std/http`, the client and server this module runs over.

@@ -136,6 +136,8 @@ http.finish-response(w) try
 
 Streaming writes flush per chunk (chunked transfer encoding, `Connection: close`), so SSE and chunked consumers see each chunk as it is written; consumers on the client side read them back with `http.body-read-line` / `http.body-read-chunk`. [`std/sse`](sse.html) (#344) builds on this module; [`std/oauth`](oauth.html) (#339) has shipped; `std/mcp` (#354) is still to come.
 
+For a server and a client you can run side by side, see [`examples/sse/`](https://github.com/desireco/zhex/tree/main/examples/sse).
+
 ## Tests
 
 Headers vectors, defaults, `is-ok` boundaries, in-memory re-readability, and the in-memory rejection messages live in `internal/lang/std_http_test.go`; the same file pins fetch (2xx/3xx/4xx/5xx, text + >1 MB binary, multi-value headers, lossy text, timeout passthrough, streaming reads, consume-once/over-cap/mixed-reader) and the server wrappers over Go `httptest` and loopback servers, including the incremental chunk gate. The native target runs the same programs byte-for-byte in `internal/native/std_http_test.go` (pure rows plus its own server parity and streaming rows); `TestEngineHTTP` pins the browser engine (pure rows + catchable `net.*` fences); `TestHTTPWasmFence` in `internal/wasm/compile_test.go` pins the compiled-wasm ruling. The module's `##` docs and doctests run with the embedded standard-module suite.

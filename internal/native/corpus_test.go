@@ -31,6 +31,13 @@ var corpusTable = map[string]corpusRow{
 	// and record defaults, error.*, console.*, env.get, and the full
 	// temporal family (timezone.load, zoned.*, date.*, time.*, duration.*,
 	// instant.*) — because the Go runtime already implements them
+	"bytes.zhex":                       {in: true},
+	"cleanup.zhex":                     {in: true},
+	"event-stream.zhex":                {in: true},
+	"mini-agent.zhex":                  {in: true},
+	"run-command.zhex":                 {in: true},
+	"sse/client.zhex":                  {in: true},
+	"sse/server.zhex":                  {in: true},
 	"calls.zhex":                       {in: true},
 	"collatz.zhex":                     {in: true},
 	"collections.zhex":                 {in: true},
