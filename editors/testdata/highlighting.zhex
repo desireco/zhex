@@ -83,3 +83,9 @@ word leave-early(n: Int) -> Unit
 
 word succeed() -> Result<Unit, Error>
     ok()
+
+type Message = record
+    type: String
+    match: Int
+let reply = Message(type: "a", match: 1)
+print(reply.type)
