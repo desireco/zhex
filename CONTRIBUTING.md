@@ -33,11 +33,37 @@ No commit message format required. This repo uses `feat:`/`fix:`/`docs:` prefixe
 
 ## Repo map
 
-- `internal/lang/` — the interpreter (syntax, checker, eval) and its tests
-- `cmd/zhex/` — the CLI
-- `examples/` — validated example programs; the website runs them at build time
+- `internal/lang/` — the language implementation (`syntax.go`, `lexer.go`, `parser.go`, `check.go`, `eval.go`, `host.go`, `session.go`) and its tests. `std.go` embeds the pure-Zhex standard modules under `std/` with `go:embed`.
+- `internal/zhexrt/` — the runtime the interpreter shares with native binaries
+- `internal/native/`, `internal/wasm/` — the compiled targets and their differential tests
+- `internal/lsp/`, `internal/laws/` — the language server and the Laws proof checker
+- `cmd/zhex/` — the CLI; `cmd/zhex/engine/` is the browser engine
+- `examples/` — validated example programs; the website runs them at build time ([details](docs/website.md))
 - `docs/` — language contract, guides, and plans
-- `site/` — the website
+- `site/`, `tools/site-data/` — the website
+- `editors/` — editor support ([docs/editors.md](docs/editors.md))
+- `laws/`, `tools/laws/` — the Lean proof package and runner
+- `skills/` — installable agent skills
+- `aoc/<year>/` — Advent of Code, one folder per year ([below](#advent-of-code))
+- `performance/` — the [cross-language benchmarks](performance/README.md)
+
+## Advent of Code
+
+Each day is one file beside a `test.zhex` sibling module: the solution words plus a `word main` that reads standard input, so tests can `use dayNN`. Sample inputs live under `samples/`. From 2026 a shared `input.zhex` reads standard input (`input.load`) and splits it into trimmed non-blank lines (`input.lines`), so a day holds only puzzle logic. Solved days are published from the `aocSpecs` rows in `tools/site-data`. `just aoc` runs every year's suite, and `docs/aoc-<year>.md` is that year's findings log.
+
+## Toolchain, CI, and publishing
+
+- The toolchain floor is the `go` directive in `go.mod` (Go 1.26.0). CI installs exactly that version in one job and the newest Go in another.
+- `go vet` at that floor rejects a computed string passed as a printf format. The native emitter keeps plain lines (`e.line(text)`, written verbatim) apart from formatted ones (`e.linef(format, args...)`).
+- Generated native programs declare the same floor (`emittedGo` in `internal/native/compile.go`). A test pins it to `go.mod`, so raise both together.
+- The README badges show each workflow's newest run. The **Main health** workflow (`.github/workflows/main-health.yml`, twice a day) keeps one `ci-red` issue open, mentioning the owner, while any workflow's newest run on `main` has not passed. It comments only when the failing set changes and closes the issue itself. Fix forward or re-run; do not close that issue by hand.
+- `just publish` runs `go vet` and `just test` on a clean tree and pushes `main`. Every push to `main` deploys the website.
+- `just bench` measures the interpreter with allocation counts ([measurements](docs/measurements.md)); `just test-race` runs the race detector.
+- Code rules for the WebAssembly compiler are in [docs/wasm-plan.md](docs/wasm-plan.md#rules-for-changing-the-compiler).
+
+## Test seams in the Go API
+
+`Session.SetSynchronousInput` keeps a program's `read-line` synchronous, as the interactive REPL does. `zhexrt.SetNetTLSConfigForTest` adjusts TLS for tests only; production code never calls it, and there is no insecure opt-out in the language. `lang.RunDoctests` also runs the doctests of embedded standard modules.
 
 ## Setup
 

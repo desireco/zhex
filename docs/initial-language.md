@@ -75,7 +75,7 @@ For a user word or a supported built-in, put `_` in a standalone argument slot t
 
 ## Results, propagation, and recovery
 
-The built-in error families are `Error`, `Error`, `Error`, and `Error`; `Error` is a common family for application-created or explicitly converted errors. Built-in operations declare their Result families; user words can use an explicit `Result<Int, Error>` signature or infer one from escaping `try` expressions. There are no user-defined error types.
+There is one error family, `Error`, for built-in operations and application-created errors alike. Built-in operations declare their Result types; user words can use an explicit `Result<Int, Error>` signature or infer one from escaping `try` expressions. There are no user-defined error types.
 
 Postfix `try` unwraps a successful Result. A failure propagates to the caller; the checker includes the escaping family in a user word's effective signature, and every caller must use `try` or `catch`. Forward calls, recursion, and imported words contribute to inference. Runtime faults such as overflow and division by zero are not inferred as Result effects. At the program boundary, top-level `try` keeps the existing behavior: the unhandled error is reported as a source-located diagnostic and the run exits nonzero.
 

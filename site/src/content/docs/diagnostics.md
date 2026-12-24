@@ -33,6 +33,20 @@ Line and column are `0`: nothing was checked. `zhex doctests`, `zhex test`, and 
 
 The same catalog ships inside the binary: `zhex errors` lists every code with its one-line meaning, `zhex errors <code>` prints the full entry with its learn URL (an unknown code suggests the closest and exits nonzero), and `zhex errors --json` emits the whole catalog as `[{code, text, url}]`. The generated repair workflow is also available as an installable [agent skill](agent-skills.html).
 
+## Common mistakes the checker hints
+
+Each of these has a `hint:` line that names the fix. The first line of each message stays stable for scripts and agents.
+
+| First line | Fix |
+| --- | --- |
+| `unknown name "a-b"` | A hyphenated name is one name. Write `a - b` with spaces to subtract. |
+| `expected =, found "["` after `List`, `Array`, `Map`, `Option`, or `Result` | Types take angle brackets: `List<Int>`. |
+| `... does not support type Result<...>` | Handle the Result with postfix `try` or `catch`. |
+| `print does not support type Buffer` | Convert first: `buffer.to-text(b) try`. |
+| `branch result types must match: X and Y` | Give both arms one type, or put the block on an ordinary line to drop the values. |
+
+Unknown names that look like a visible name or word also get a did-you-mean suggestion.
+
 ## Errors from standard modules
 
 An error raised inside a standard module is positioned in the module's own file, such as `std/process.zhex`. The report then also shows the line of your code that called it:
