@@ -201,6 +201,19 @@ On 2026-12-11 the native target carries everything an agent's spine needs except
 
 **Update (2026-12-24):** #287 landed the typed JSON codec on the native target: `json.encode` of a record and `json.decode` into one compile with `--target=native`, with the interpreter's rules and diagnostics.
 
+**Update (2026-12-24):** a program can start another one: `proc.spawn` (#352), `std/process` (#345) and `std/acp` (#355) run on the interpreter and the native target. The other gaps listed above for the network, randomness, a forced save and telling a pipe from a terminal have words too: `net.*`, `random.*`, `file.sync` and `terminal.*`.
+
+### What the first runner needed (2026-12-24)
+
+The runner of [#294](https://github.com/desireco/zhex/issues/294) lives in its own private repository, `desireco/zhex-agents`. It reads a task file, takes one OpenCode turn over `std/acp`, and resumes the same session on the next run. It needed no new word, and it behaves the same under `zhex run` and as a native binary. No words are proposed from it. What cost effort, for the owner to review before any ticket is filed:
+
+- **Changing a few fields of a record.** Record fields cannot be assigned, so recording a turn rebuilds the nine-field task by position. Two neighbouring fields of one type can be swapped and the checker cannot tell. Named construction avoids that and is longer.
+- **JSON for people to edit.** `json.encode` writes one line. The runner prints a task one field to a line itself.
+- **Unknown JSON fields.** `json.decode` ignores a field its record does not have, so a misspelled setting would be dropped when the file is saved. The runner compares the names itself.
+- **A temporary folder.** No word creates one. The runner's tests call `mktemp`, so they do not run on Windows.
+
+An unattended OpenCode turn needed no permission flag: OpenCode 2.6.7 wrote files in its work folder without asking. The runner therefore refuses to start in a main checkout, and answers any request it does receive with a refusal unless the task says otherwise.
+
 ## What Zhex Agents takes
 
 **judgment** — a proposal for the owner's decision.
