@@ -15,8 +15,9 @@
 ## A tool that fails is data: `Ok` with a `ToolResult` whose `is-error` is
 ## true. A protocol failure is an `Err` with one of the application codes
 ## `mcp-protocol`, `mcp-rpc` (the peer answered with a JSON-RPC error; the
-## message starts `server error <code>: `, read it with `rpc-code`), and
-## `mcp-auth`. Host `net-*`, `process-*`, and `cancelled` errors pass through
+## JSON-RPC code is its `rpc-code` detail, read with `rpc-code`), and
+## `mcp-auth`. An `mcp-protocol` error for a deadline carries the `reason`
+## detail `timeout`, and one for a `max-bytes` cap carries `too-large`. Host `net-*`, `process-*`, and `cancelled` errors pass through
 ## unchanged.
 ##
 ## Not supported: earlier protocol revisions and their `initialize`
@@ -840,7 +841,7 @@ word _pages(client: Client, method: String, key: String) -> Result<List<Json>, E
                 0
         let left = _left(started, client.config.timeout-ms)
         if left < 0
-            return err(_protocol(method + " timed out"))
+            return err(_protocol-timeout(method + " timed out"))
         let result = _call(_bounded(client, left), method, params, ["complete"], Option.None) try
         let fields = _members(result)
         let page = _items(fields, key)
@@ -900,7 +901,7 @@ word _left(started: Instant, timeout-ms: Int) -> Int
 word _stdio-read(client: Client, child: Proc, started: Instant, timeout-ms: Int, method: String) -> Result<jsonrpc.Message, Error>
     let left = _left(started, timeout-ms)
     if left < 0
-        return err(_protocol(method + " timed out"))
+        return err(_protocol-timeout(method + " timed out"))
     let got = proc.read-line(child, left, client.config.max-bytes) try
     match got
         case Option.None
@@ -945,7 +946,7 @@ word _stdio-exchange(client: Client, child: Proc, id: Int, method: String, line:
     err(_protocol(method + " ended without a response"))
 
 word _abandoned(problem: Error) -> Bool
-    error.code(problem) == "cancelled" or error.detail(problem, "reason") == "timeout" or text.ends-with(error.message(problem), " timed out")
+    error.code(problem) == "cancelled" or error.detail(problem, "reason") == "timeout"
 
 word _progress-note(note: jsonrpc.Notification, id: Int, on-progress: Option<(Json) -> Unit>) -> Unit
     match on-progress
@@ -1151,14 +1152,14 @@ word _read-body(body: http.Body, started: Instant, timeout-ms: Int, max-bytes: I
     while true
         let left = _read-ms(started, timeout-ms)
         if left < 0
-            return err(_protocol("reading the body timed out"))
+            return err(_protocol-timeout("reading the body timed out"))
         let got = http.body-read-chunk(body, left, 65_536) try
         match got
             case Option.None
                 break
             case Option.Some(chunk)
                 if buffer.byte-length(collected) + bytes.length(chunk) > max-bytes
-                    return err(_protocol("the body exceeds max-bytes"))
+                    return err(_protocol-too-large("the body exceeds max-bytes"))
                 buffer.append-bytes(collected, chunk)
     ok(buffer.to-bytes(collected))
 
@@ -1224,7 +1225,7 @@ word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: I
         reader.cursor[0] = 0
         let left = _read-ms(started, timeout-ms)
         if left < 0
-            return err(_protocol(waiting + " timed out"))
+            return err(_protocol-timeout(waiting + " timed out"))
         let got = http.body-read-chunk(reader.body, left, 65_536) try
         match got
             case Option.None
@@ -1240,7 +1241,7 @@ word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: I
             case Option.Some(chunk)
                 _take-chunk(reader, chunk)
                 if buffer.byte-length(reader.partial) > max-bytes
-                    return err(_protocol("a message exceeds max-bytes"))
+                    return err(_protocol-too-large("a message exceeds max-bytes"))
     ok(Option.None)
 
 # The next JSON-RPC message of an event stream, or Option.None at its end.
@@ -1267,7 +1268,7 @@ word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes:
                 elif not text.starts-with(line, ":")
                     size = size + text.length(line) + 1
                     if size > max-bytes
-                        return err(_protocol("a message exceeds max-bytes"))
+                        return err(_protocol-too-large("a message exceeds max-bytes"))
                     if list.length(reader.pending) >= _max-lines
                         return err(_protocol("a message has too many lines"))
                     list.append(reader.pending, line)
@@ -2907,7 +2908,7 @@ word _serve-exchange(server: Server, hub: Hub, options: HttpOptions, exchange: h
     var cancelled-read = false
     let body = _request-body(options, exchange) catch problem
         cancelled-read = error.code(problem) == "cancelled"
-        if text.ends-with(error.message(problem), "exceeds max-bytes")
+        if error.detail(problem, "reason") == "too-large"
             refused = 413
         else
             refused = 408
@@ -3341,10 +3342,8 @@ word _argument(arguments: Json, path: List<String>) -> Option<String>
 
 ## The `code` of an `mcp-rpc` error, or Option.None for any other error.
 word rpc-code(problem: Error) -> Option<Int>
-    let message = error.message(problem)
-    let colon = text.index-of(message, ": ")
-    if error.code(problem) == "mcp-rpc" and colon > 13 and text.starts-with(message, "server error ")
-        _int-literal(text.slice(message, 13, colon))
+    if error.code(problem) == "mcp-rpc"
+        _int-literal(error.detail(problem, "rpc-code"))
     else
         Option.None
 
@@ -3531,7 +3530,7 @@ word _rpc(problem: jsonrpc.RpcError) -> Error
                 message = message + " (server supports " + text.join(supported, ", ") + ")"
             case Option.None
                 0
-    error.new("mcp-rpc", message)
+    error.new("mcp-rpc", message, {"rpc-code": int.to-string(problem.code)})
 
 # Peer text on one line: at most width characters, with controls, line
 # separators, and direction overrides replaced by spaces.
@@ -3546,6 +3545,12 @@ word _clean(value: String, width: Int) -> String
 
 word _protocol(message: String) -> Error
     error.new("mcp-protocol", message)
+
+word _protocol-timeout(message: String) -> Error
+    error.new("mcp-protocol", message, {"reason": "timeout"})
+
+word _protocol-too-large(message: String) -> Error
+    error.new("mcp-protocol", message, {"reason": "too-large"})
 
 word _auth(message: String) -> Error
     error.new("mcp-auth", message)

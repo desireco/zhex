@@ -30,8 +30,9 @@
 ## be closed. A turn that fails on a timeout, an oversized line, or a
 ## malformed message also sends `session/cancel`.
 ##
-## An `acp-error` message starts `agent error <code>: `, so a caller matches a
-## code with `text.starts-with(error.message(problem), "agent error -32000:")`.
+## An `acp-error` carries the agent's numeric error code in its `rpc-code`
+## detail, so a caller matches one with
+## `error.detail(problem, "rpc-code") == "-32000"`.
 ##
 ## The server is single-threaded: `session/cancel` is observed at the next
 ## blocking read (a reverse-request wait or the next serve iteration).
@@ -151,7 +152,7 @@ word _protocol-error(message: String) -> Error
     error.new("acp-protocol-error", message)
 
 word _agent-error(problem: jsonrpc.RpcError) -> Error
-    error.new("acp-error", "agent error " + int.to-string(problem.code) + ": " + problem.message)
+    error.new("acp-error", "agent error " + int.to-string(problem.code) + ": " + problem.message, {"rpc-code": int.to-string(problem.code)})
 
 word _next-id(ids: List<Int>) -> Int
     let id = list.length(ids)

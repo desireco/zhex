@@ -104,7 +104,7 @@ let tokens = oauth.refresh(provider, saved) catch problem
     console.exit(1)
 ```
 
-`needs-login` is true when the endpoint answers `invalid_grant`. `is-retryable` is true for a transport failure other than an invalid request or a TLS failure, a `408`, `429`, or `5xx` status, and `temporarily_unavailable`.
+`needs-login` is true when the endpoint answers `invalid_grant`. `is-retryable` is true for a transport failure other than an invalid request or a TLS failure, a `408`, `429`, or `5xx` status, and `temporarily_unavailable`. For an `oauth-token` error both words read its `reason` detail, `invalid-grant` or `retryable`; a refusal that is neither has none.
 
 Retrying needs care after a lost response. Never retry `exchange-code`: the code may be spent, and a code is good once. A retried `refresh` may send a token the server has already rotated; some providers treat that reuse as theft and revoke the whole grant, so prefer asking the user to sign in again when the provider does that. Both read the error as the module made it, so ask them before adding context with `error.wrap`.
 

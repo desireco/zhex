@@ -762,12 +762,18 @@ func TestOAuthTokenFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := newOAuthServer(t, func(url.Values) (int, string) { return tc.status, tc.body })
-			out := runOAuth(t, oauthProvider(server.URL)+oauthExchange)
+			source := strings.Replace(oauthExchange, "print(oauth.is-retryable(problem))", "print(oauth.is-retryable(problem))\n    print(error.detail(problem, \"reason\"))", 1)
+			out := runOAuth(t, oauthProvider(server.URL)+source)
 			lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-			if len(lines) != 4 {
+			if len(lines) != 5 {
 				t.Fatalf("output: %.300q", out)
 			}
-			want := []string{"oauth-token", lines[1], strconv.FormatBool(tc.needsLogin), strconv.FormatBool(tc.retryable)}
+			want := []string{"oauth-token", lines[1], strconv.FormatBool(tc.needsLogin), strconv.FormatBool(tc.retryable), ""}
+			if tc.needsLogin {
+				want[4] = "invalid-grant"
+			} else if tc.retryable {
+				want[4] = "retryable"
+			}
 			if !slices.Equal(lines, want) || strings.Contains(out, "SECRET") {
 				t.Fatalf("output: %.300q, want %q", out, want)
 			}

@@ -128,7 +128,7 @@ Discovery is careful about where the server sends it. A metadata URL named by th
 
 ## Errors
 
-A tool failure is data: `Ok` with `is-error` true. Protocol failures are application codes raised with `error.new`: `mcp-protocol` (a message or peer that breaks the protocol, including a server that exits), `mcp-rpc` (the peer answered with a JSON-RPC error; the message starts `server error <code>: `, and `mcp.rpc-code(problem)` reads the code, to compare with `mcp.header-mismatch`, `mcp.missing-capability`, or `mcp.unsupported-version`), and `mcp-auth`. Host `net-*`, `process-*`, and `cancelled` errors pass through unchanged, so a timeout may arrive as `process-io` or `net-read`.
+A tool failure is data: `Ok` with `is-error` true. Protocol failures are application codes raised with `error.new`: `mcp-protocol` (a message or peer that breaks the protocol, including a server that exits), `mcp-rpc` (the peer answered with a JSON-RPC error; the code is its `rpc-code` detail, and `mcp.rpc-code(problem)` reads it as an `Int`, to compare with `mcp.header-mismatch`, `mcp.missing-capability`, or `mcp.unsupported-version`), and `mcp-auth`. An `mcp-protocol` error for a deadline carries the `reason` detail `timeout`, and one for a `max-bytes` cap carries `too-large`. Host `net-*`, `process-*`, and `cancelled` errors pass through unchanged, so a timeout may arrive as `process-io` or `net-read`.
 
 ## Not supported
 

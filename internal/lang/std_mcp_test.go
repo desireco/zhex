@@ -95,9 +95,9 @@ func TestMCPRPCCode(t *testing.T) {
         case Option.None
             print("none")
 
+_show(error.new("mcp-rpc", "server error -32601: Method not found", {"rpc-code": "-32601"}))
 _show(error.new("mcp-rpc", "server error -32601: Method not found"))
-_show(error.new("mcp-rpc", "something else"))
-_show(error.new("mcp-auth", "server error -32601: x"))
+_show(error.new("mcp-auth", "x", {"rpc-code": "-32601"}))
 `)
 	wantOutput(t, got, "-32601\nnone\nnone\n")
 }
