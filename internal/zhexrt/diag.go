@@ -81,6 +81,7 @@ type Error struct {
 	// inside one of them came back to (#401). Line 0 means none.
 	Caller      Pos
 	uncataloged bool // the code owns no catalog section: no learn line
+	atInvoke    bool // a typed JSON partial failed: Invoked repositions it
 }
 
 func (e *Error) Error() string {

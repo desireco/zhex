@@ -199,6 +199,8 @@ On 2026-12-11 the native target carries everything an agent's spine needs except
 
 **Update (2026-12-21):** #288 landed native temporal support — the six temporal types and all 24 temporal words now compile with `--target=native` (including `instant.now`, which reads the wall clock, and named zones, whose fallback data links only when `timezone.load` is used), while WebAssembly still carries only `duration.new`, `duration.parse`, and `duration.to-string`. The 2026-12-11 statements above remain the snapshot of that day.
 
+**Update (2026-12-24):** #287 landed the typed JSON codec on the native target: `json.encode` of a record and `json.decode` into one compile with `--target=native`, with the interpreter's rules and diagnostics.
+
 ## What Zhex Agents takes
 
 **judgment** — a proposal for the owner's decision.
@@ -228,7 +230,7 @@ Before all of them, the owner's sketch of 2026-12-11 on #278: scenarios that age
 5. **Which model API comes first.**
 6. **Whether tools are Zhex words only, or also shell commands.**
 7. **Effects inside a step.** In the test programs a step writes its memory line itself, before the queue is saved, so a step that dies in between repeats that line. Harmless for a note. Jido's answer is to return effects as data and perform them after the commit, which is the upgrade when an effect is more than a note.
-8. **The format of saved state.** Plain text lines work on every target, which is what the test programs use. A record saved as JSON needs the typed codec, which the native target refuses in both directions ([#287](https://github.com/desireco/zhex/issues/287)). Jido stops when a checkpoint's code has changed; records with default fields would give a missing field a value instead.
+8. **The format of saved state.** Plain text lines work on every target, which is what the test programs use. A record saved as JSON needs the typed codec, which the native target has carried since [#287](https://github.com/desireco/zhex/issues/287) (WebAssembly still carries it only in part). Jido stops when a checkpoint's code has changed; records with default fields would give a missing field a value instead.
 
 ## Not checked
 

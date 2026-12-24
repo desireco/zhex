@@ -39,7 +39,6 @@ func TestNativeEmitsReadableGo(t *testing.T) {
 // the pinned not-available-in-build code and a diagnostic naming them.
 func TestNativeFenceNamesTheConstruct(t *testing.T) {
 	for _, tc := range []struct{ name, source, construct string }{
-		{"json.decode", "type C = record\n    n: Int\nlet c = json.decode(\"{\\\"n\\\": 1}\", C(0)) try\n", "json.decode"},
 		{"xml.decode", "type C = record\n    n: Int\nlet c = xml.decode(\"<c n=\\\"1\\\"/>\", C(0)) try\n", "xml.decode"},
 		{"free space", "let free = file.free-space(\".\") try\n", "file.free-space"},
 		{"generic choices", "type Maybe<T> = choice\n    None\n    Some(value: T)\nlet m = Maybe.Some(1)\n", "generic choice"},
@@ -53,6 +52,53 @@ func TestNativeFenceNamesTheConstruct(t *testing.T) {
 				t.Fatalf("fence mismatch: %v", err)
 			}
 		})
+	}
+}
+
+// TestNativeTypedJSONEmission (#287): each record type gets one write and one
+// read function, and a program without typed JSON gets none of it.
+func TestNativeTypedJSONEmission(t *testing.T) {
+	typed := `type Item = record
+    type: String
+
+type State = record
+    queue: List<Item>
+    notes: Map<String, Option<Int>>
+
+let state = State([], {})
+let text = json.encode(state) try
+let back = json.decode(text, state) try
+`
+	goSource, err := compileNative(t, typed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func jsonWrite_State(w *zhexrt.JsonWriter, v *State) {",
+		"func jsonWrite_Item(w *zhexrt.JsonWriter, v *Item) {",
+		"func jsonRead_State(d *zhexrt.JsonDecoder, n *zhexrt.JsonNode, def **State) *State {",
+		"func jsonRead_Item(d *zhexrt.JsonDecoder, n *zhexrt.JsonNode, def **Item) *Item {",
+		`zhexrt.JsonWriteMember(w, "type", v.type_, zhexrt.JsonWriteString)`,
+		`zhexrt.JsonReadList("List<Item>", jsonRead_Item)`,
+		`zhexrt.JsonReadMap("Map<String, Option<Int>>", zhexrt.JsonReadOption(zhexrt.JsonReadInt))`,
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("emitted Go misses %q:\n%s", want, goSource)
+		}
+	}
+	for _, source := range []string{
+		"type State = record\n    n: Int\nprint(State(1).n)\n",
+		"let tree = json.parse(\"[1]\") try\nprint(json.encode(tree) try)\n",
+	} {
+		goSource, err := compileNative(t, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, unwanted := range []string{"jsonWrite_", "jsonRead_", "JsonDecodeValue", "JsonEncodeValue"} {
+			if strings.Contains(goSource, unwanted) {
+				t.Fatalf("emitted Go has %q without typed JSON:\n%s", unwanted, goSource)
+			}
+		}
 	}
 }
 
