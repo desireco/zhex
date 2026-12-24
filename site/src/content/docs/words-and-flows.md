@@ -161,7 +161,7 @@ This prints `1` twice because each call gets a new empty list. The [word default
 
 ## Compose a flow
 
-A `flow` evaluates its seed expression, then passes the current value to each step on the next indented lines. A bare word step uses that value as its only argument. Each step's input type must match the preceding value; the flow result is the final step's result. A fallible step must be marked `try`, just like a direct call.
+A `flow` evaluates its seed expression, then passes the current value to each step on the next indented lines. A bare word step uses that value as its only argument. Each step's input type must match the preceding value; the flow result is the final step's result. A fallible step must be marked `try`, just like a direct call. After a step's bare literal argument, as in `json.object "message" try`, the `try` is the step's own.
 
 ```zhex
 word square(n: Int) -> Int

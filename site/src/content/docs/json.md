@@ -35,6 +35,8 @@ true
 | --- | --- | --- |
 | `json.decode(raw, defaults)` | `(String, T) -> Result<T, Error>` | Decode JSON using the defaults value to determine `T` and fill missing record fields. |
 | `json.parse(raw)` | `(String) -> Result<Json, Error>` | Parse any JSON document into a `Json` tree for documents whose shape is not known ahead of time. |
+| `json.text(value, name)` and `int`, `bool`, `list`, `object` | `(Json, String) -> Result<T, Error>` | Read one member of an object; see [Read one field](#read-one-field). |
+| `json.field(value, name)` | `(Json, String) -> Option<Json>` | The member, if any, whatever its kind. |
 | `json.encode(value)` | `(T) -> Result<String, Error>` | Encode a supported value or a `Json` tree as compact JSON. |
 
 The decoder checks every supplied value. It rejects unknown fields, duplicate JSON object keys, wrong types, and missing fields with no default; it never substitutes a default for an invalid supplied value. A JSON `null` is valid only for `Option<T>` and produces `Option.None`. An omitted `Option<T>` field uses the default value, so `null` and omission have different meanings. `Option.Some(record)` can provide a default record for a non-null Option value; `Option.None` cannot provide inner defaults. Lists and maps of records do not provide a per-item default record: each supplied record item must include every field, even fields with constructor defaults.
@@ -86,6 +88,51 @@ print(count-nodes(doc))
 This prints `3`. Numbers are preserved as literal text — Zhex has no floating-point type — so `json.encode(json.parse(raw))` keeps key order and number literals byte-for-byte (`1.50` stays `1.50`) and normalizes whitespace to compact form. Use `text.to-int(literal) try` when a number is wanted as an `Int`. A `Json.Number` built by hand is validated against the JSON number grammar when encoded; an invalid literal fails with `json-type` and a JSON Pointer path. A JSON `null` inside a document becomes `Json.Null`, so looking up a present-but-null key gives `Option.Some(Json.Null)` and a missing key gives `Option.None` — `Option` stays typed absence and is unrelated to `Json.Null`. Printing a `Json` value is rejected with a hint to encode it first.
 
 Recursion stays host-only: user types may not refer to themselves, but a user record may hold a `Json` field because the built-in declaration is never visited for user cycles. JSON depth and word-call depth are both 256, so a recursive word that visits every level of a maximally deep tree sits exactly at the call-depth edge — the deepest chain that still returns is 255 nested containers around a leaf value.
+
+## Read one field
+
+Five words read one member of a `Json` object by name, each `(value: Json, name: String)`: `json.text` returns `Result<String, Error>`, `json.int` `Result<Int, Error>`, `json.bool` `Result<Bool, Error>`, `json.list` `Result<List<Json>, Error>`, and `json.object` `Result<Json, Error>`. `json.field(value, name)` returns `Option<Json>`: `Option.None` when the value is not an object or has no such member, and `Option.Some(Json.Null)` for a present null. The typed words fail `json-field` with the details `field` (the name) and `reason`: `missing`, or `wrong-type` for a member of another kind (a null included) or a value that is not an object; the message names the member and the wanted and found kinds, never the value. `json.int` reads only integer-form numbers the target's `Int` holds, by the typed decoder's rule, and never rounds. `json.list` returns a new list, so appending to it or replacing its elements leaves the tree alone; the elements themselves are the tree's own values, so changing a map or list inside one changes the tree. `json.object` and `json.field` return the member itself, not a copy.
+
+A model's reply is a good case: read the fields you need and give the optional ones a fallback.
+
+```zhex
+let reply = json.parse("{\"message\":{\"content\":\"Sorted.\"},\"usage\":{\"tokens\":12},\"stop\":null}") try
+
+let content = flow reply
+    json.object "message" try
+    json.text "content" try
+print(content)
+print(json.int(json.object(reply, "usage") try, "tokens") try)
+let name = json.text(reply, "name") catch "unnamed"
+print(name)
+let problem = json.text(reply, "stop") catch trouble
+    error.message(trouble)
+print(problem)
+```
+
+Output:
+
+```text
+Sorted.
+12
+unnamed
+JSON field "stop" is null, not a string
+```
+
+In a flow step, the `try` after a bare literal argument is the step's own.
+
+Compiled WebAssembly carries these words with `error.message` and `error.detail`; `error.code` and `error.operation` are not compiled there, and `Int` is 64 bits.
+
+To decode a whole reply into a record instead, a field may be named by a keyword:
+
+```zhex
+type Message = record
+    type: String
+    content: String
+
+let message = json.decode("{\"type\":\"text\",\"content\":\"hi\"}", Message("", "")) try
+print(message.type)
+```
 
 ## Errors
 
