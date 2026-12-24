@@ -1,0 +1,6 @@
+# file.exists through a plain file is a hard stat failure, as on a real
+# file system: the browser runner must answer ENOTDIR where the
+# interpreter's stat does, not a plain miss.
+file.write("x\n", "ok.txt") try
+print("before")
+print(file.exists("ok.txt/../b"))

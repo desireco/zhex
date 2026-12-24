@@ -1,0 +1,62 @@
+# ".." in a file path resolves the way it does on a real file system: one
+# level up, stopping at the top of the tree, never through a missing folder
+# or a plain file. Every step prints its own label, so the interpreter, the
+# browser runner and the WASI skin must agree line for line.
+
+file.write("top\n", "top.txt") try
+file.make-folder("sub", true) try
+file.write("deep\n", "sub/deep.txt") try
+file.write("x\n", "ok.txt") try
+
+# read and write through ..
+print(file.read("sub/../top.txt") try)
+file.write("down\n", "sub/../down.txt") try
+print(file.read("down.txt") try)
+
+# exists and size: through a folder, at the top, through a missing folder
+print(file.exists("sub/../down.txt"))
+print(file.exists("sub/.."))
+print(file.exists("missing/../down.txt"))
+print(file.size("sub/../top.txt") try)
+print(file.size("sub/..") try)
+
+# make-folder without parents: .. in the middle resolves; a missing folder
+# or a plain file below the way is refused
+file.make-folder("sub/../made") try
+print(file.exists("made"))
+file.make-folder("gone/../nope") catch
+    print("make-folder through a missing folder: refused")
+file.make-folder("ok.txt/../nope") catch
+    print("make-folder through a plain file: refused")
+
+# make-folder with parents: os.MkdirAll walks the lexical path, so the
+# folder a ".." steps over is made too, and a plain file below the way is
+# refused by its own name
+file.make-folder("up/../pair", true) try
+print(file.exists("up"))
+print(file.exists("pair"))
+file.make-folder("ok.txt/../elsewhere", true) catch
+    print("parents through a plain file: refused")
+
+# list through .. to the top of the tree; below a plain file is refused
+print(text.join(file.list("sub/..") try, ","))
+word list-below-plain() -> Unit
+    let names = file.list("ok.txt/..") catch
+        print("list below a plain file: refused")
+        return
+    print(text.join(names, ","))
+list-below-plain()
+
+# move through ..; a source below a plain file is refused
+file.move("down.txt", "sub/../lifted.txt") try
+print(file.exists("lifted.txt"))
+file.move("ok.txt/../lifted.txt", "elsewhere.txt") catch
+    print("move from below a plain file: refused")
+
+# delete-tree below a plain file is refused; through a missing folder
+# there is nothing to remove
+file.delete-tree("ok.txt/under") catch
+    print("delete-tree below a plain file: refused")
+file.delete-tree("missing/../lifted.txt") try
+print("delete-tree through a missing folder: nothing to remove")
+print(file.exists("lifted.txt"))

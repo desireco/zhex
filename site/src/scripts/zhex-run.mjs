@@ -120,8 +120,9 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
   const envTable = env instanceof Map ? env : new Map(Object.entries(env));
 
   // The virtual FS: { kind: "dir", entries: Map<string, node> } or
-  // { kind: "file", data: Uint8Array }. Paths resolve verbatim against the
-  // root with "/" separators (DESIGN-M3 §2); no permissions are modeled.
+  // { kind: "file", data: Uint8Array }. Paths resolve against the root with
+  // "/" separators, "." and ".." as on a real file system (DESIGN-M3 §2); no
+  // permissions are modeled.
   const fsRoot = { kind: "dir", entries: new Map() };
   for (const [name, child] of Object.entries(fs)) fsRoot.entries.set(name, seedNode(child));
 
@@ -149,37 +150,54 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
 
   const scratchBytes = (data) => scratch(typeof data === "string" ? encodeText(data) : data);
 
-  // Path resolution: split on "/", drop empty and "." segments; ".." is never
-  // produced by the fixture discipline (DESIGN-M3 §2 portable paths) and is
-  // left to miss rather than resolved.
-  function segments(path) {
-    return path.split("/").filter((part) => part !== "" && part !== ".");
-  }
-  function lookup(path) {
-    let node = fsRoot;
-    for (const part of segments(path)) {
-      if (node.kind !== "dir") return null;
-      node = node.entries.get(part) ?? null;
-      if (node === null) return null;
+  // Path resolution: split on "/", drop empty and "." segments, and pop one
+  // level per "..", stopping at the root of the tree the way a real file
+  // system's top does. A walk through a missing segment misses (ENOENT) and
+  // a walk through a plain file is not a directory (ENOTDIR), as stat on the
+  // same path reports.
+  const notDir = Symbol("not a directory");
+  function resolvePath(path, resolveFinal = true) {
+    const parts = path.split("/");
+    let finalAt = -1; // the last segment that is not "" or "."
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (parts[i] !== "" && parts[i] !== ".") {
+        finalAt = i;
+        break;
+      }
     }
-    return node;
-  }
-  function parentOf(path) {
-    const parts = segments(path);
-    const name = parts.pop();
-    if (name === undefined) return null; // the root itself
+    const trail = []; // { dir, name } per descended segment, innermost last
     let node = fsRoot;
-    for (const part of parts) {
-      if (node.kind !== "dir") return null;
-      node = node.entries.get(part) ?? null;
-      if (node === null) return null;
+    for (let i = 0; i <= finalAt; i++) {
+      const part = parts[i];
+      if (part === "" || part === ".") continue;
+      if (part === "..") {
+        if (node.kind !== "dir") return notDir;
+        const up = trail.pop();
+        node = up === undefined ? fsRoot : up.dir;
+        continue;
+      }
+      if (node.kind !== "dir") return notDir;
+      if (i === finalAt && !resolveFinal) {
+        // The final segment is left unlooked-up so a caller can create it.
+        return { dir: node, name: part, node: null };
+      }
+      const child = node.entries.get(part) ?? null;
+      if (child === null) return null;
+      trail.push({ dir: node, name: part });
+      node = child;
     }
-    return { dir: node, name };
+    const last = trail[trail.length - 1];
+    return {
+      dir: last === undefined ? null : last.dir,
+      name: last === undefined ? "" : last.name,
+      node,
+    };
   }
   // A path that names the top of the filesystem has no parent to delete from,
   // and the interpreter refuses it before asking the operating system: an
   // empty path names nothing, "." is not a removable name, and the root
-  // directory is never removed.
+  // directory — spelled "/" or reached through enough ".." — is never
+  // removed.
   function rootErrno(path) {
     if (path === "") return ERRNO.ENOENT;
     return path === "." ? ERRNO.EINVAL : ERRNO.EPERM;
@@ -198,15 +216,20 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
       return n;
     },
     fs_read_file(pptr, plen) {
-      const node = lookup(readText(pptr, plen));
-      if (node === null) return ERRNO.ENOENT;
-      if (node.kind === "dir") return ERRNO.EISDIR; // the read stage fails, not open
-      scratch(node.data);
+      const spot = resolvePath(readText(pptr, plen));
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir) return ERRNO.ENOTDIR;
+      if (spot.node.kind === "dir") return ERRNO.EISDIR; // the read stage fails, not open
+      scratch(spot.node.data);
       return ERRNO.SUCCESS;
     },
     fs_write_file(pptr, plen, dptr, dlen, append) {
-      const spot = parentOf(readText(pptr, plen));
-      if (spot === null || spot.dir.kind !== "dir") return ERRNO.ENOENT;
+      const path = readText(pptr, plen);
+      if (path === "") return ERRNO.ENOENT;
+      const spot = resolvePath(path, false);
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir) return ERRNO.ENOTDIR;
+      if (spot.name === "") return ERRNO.EISDIR; // the target resolves to the top, a folder
       const existing = spot.dir.entries.get(spot.name);
       if (existing !== undefined && existing.kind === "dir") return ERRNO.EISDIR;
       const data = Uint8Array.from(readBytes(dptr, dlen));
@@ -221,9 +244,10 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
       return ERRNO.SUCCESS;
     },
     fs_open_read(pptr, plen) {
-      const node = lookup(readText(pptr, plen));
-      if (node === null) return -ERRNO.ENOENT;
-      handles[handleSeq] = { node, offset: 0 };
+      const spot = resolvePath(readText(pptr, plen));
+      if (spot === null) return -ERRNO.ENOENT;
+      if (spot === notDir) return -ERRNO.ENOTDIR;
+      handles[handleSeq] = { node: spot.node, offset: 0 };
       return handleSeq++;
     },
     fs_read_line(handle) {
@@ -243,19 +267,20 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
       return ERRNO.SUCCESS;
     },
     fs_stat(pptr, plen) {
-      const node = lookup(readText(pptr, plen));
-      if (node === null) return ERRNO.ENOENT;
+      const spot = resolvePath(readText(pptr, plen));
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir) return ERRNO.ENOTDIR;
       const payload = new Uint8Array(12);
-      new DataView(payload.buffer).setUint32(0, node.kind === "dir" ? 1 : 0, true);
-      new DataView(payload.buffer).setBigInt64(4, BigInt(node.kind === "file" ? node.data.length : 0), true);
+      new DataView(payload.buffer).setUint32(0, spot.node.kind === "dir" ? 1 : 0, true);
+      new DataView(payload.buffer).setBigInt64(4, BigInt(spot.node.kind === "file" ? spot.node.data.length : 0), true);
       scratch(payload);
       return ERRNO.SUCCESS;
     },
     fs_list(pptr, plen) {
-      const node = lookup(readText(pptr, plen));
-      if (node === null) return ERRNO.ENOENT;
-      if (node.kind !== "dir") return ERRNO.ENOTDIR;
-      const named = [...node.entries.keys()].map((name) => ({ name, bytes: encodeText(name) }));
+      const spot = resolvePath(readText(pptr, plen));
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir || spot.node.kind !== "dir") return ERRNO.ENOTDIR;
+      const named = [...spot.node.entries.keys()].map((name) => ({ name, bytes: encodeText(name) }));
       named.sort((a, b) => compareBytes(a.bytes, b.bytes)); // Buffer.compare byte order
       let payload = 4;
       const size = named.reduce((sum, entry) => sum + 4 + entry.bytes.length, 4);
@@ -275,75 +300,86 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
       if (path === "") return ERRNO.ENOENT;
       if (parents) {
         let node = fsRoot; // mkdir -p: create ancestors, tolerate existing
+        const trail = []; // folders to pop back through on ".."
         // The path one component at a time; through is the text up to it.
         let through = "";
         for (const part of path.split("/")) {
           through += part;
           if (part !== "" && part !== ".") {
-            let child = node.entries.get(part);
-            if (child === undefined) {
-              child = { kind: "dir", entries: new Map() };
-              node.entries.set(part, child);
-            } else if (child.kind !== "dir") {
-              // Name a failing ancestor by its length in code points, above
-              // the errno, as os.MkdirAll names it.
-              const ancestor = through.length < path.length && path.slice(through.length) !== "/";
-              return ancestor ? ERRNO.ENOTDIR | ([...through].length << 8) : ERRNO.ENOTDIR;
+            if (part === "..") {
+              // os.MkdirAll of ".." finds the level above already there;
+              // the walk below the ".." made it or failed naming it.
+              const up = trail.pop();
+              node = up === undefined ? fsRoot : up;
+            } else {
+              let child = node.entries.get(part);
+              if (child === undefined) {
+                child = { kind: "dir", entries: new Map() };
+                node.entries.set(part, child);
+              } else if (child.kind !== "dir") {
+                // Name a failing ancestor by its length in code points, above
+                // the errno, as os.MkdirAll names it.
+                const ancestor = through.length < path.length && path.slice(through.length) !== "/";
+                return ancestor ? ERRNO.ENOTDIR | ([...through].length << 8) : ERRNO.ENOTDIR;
+              }
+              trail.push(node);
+              node = child;
             }
-            node = child;
           }
           through += "/";
         }
         return ERRNO.SUCCESS;
       }
-      const parts = segments(path);
-      const name = parts.pop();
-      if (name === undefined) return ERRNO.EEXIST; // the root, or "."
-      let dir = fsRoot;
-      for (const part of parts) {
-        dir = dir.entries.get(part);
-        if (dir === undefined) return ERRNO.ENOENT;
-        if (dir.kind !== "dir") return ERRNO.ENOTDIR;
-      }
-      if (dir.entries.has(name)) return ERRNO.EEXIST;
-      dir.entries.set(name, { kind: "dir", entries: new Map() });
+      const spot = resolvePath(path, false);
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir) return ERRNO.ENOTDIR;
+      if (spot.name === "") return ERRNO.EEXIST; // the top of the tree is there
+      if (spot.dir.entries.has(spot.name)) return ERRNO.EEXIST;
+      spot.dir.entries.set(spot.name, { kind: "dir", entries: new Map() });
       return ERRNO.SUCCESS;
     },
     fs_delete(pptr, plen) {
       const path = readText(pptr, plen);
-      if (segments(path).length === 0) return rootErrno(path);
-      const node = lookup(path);
-      if (node === null) return ERRNO.ENOENT;
-      if (node.kind === "dir" && node.entries.size > 0) return ERRNO.ENOTEMPTY;
-      const spot = parentOf(path);
+      const spot = resolvePath(path);
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir) return ERRNO.ENOTDIR;
+      if (spot.name === "") return rootErrno(path); // the top is never a deletion target
+      if (spot.node.kind === "dir" && spot.node.entries.size > 0) return ERRNO.ENOTEMPTY;
       spot.dir.entries.delete(spot.name);
       return ERRNO.SUCCESS;
     },
     fs_delete_tree(pptr, plen) {
       const path = readText(pptr, plen);
-      if (segments(path).length === 0) {
+      const spot = resolvePath(path);
+      if (spot === null) {
+        // The interpreter's os.RemoveAll counts a missing path — one gone on
+        // the way up included — as nothing to remove.
+        return ERRNO.SUCCESS;
+      }
+      if (spot === notDir) return ERRNO.ENOTDIR; // below a plain file: refused, as unlinkat is
+      if (spot.name === "") {
         // RemoveAll of an empty path is a no-op; the root itself is never removed.
         return path === "" ? ERRNO.SUCCESS : rootErrno(path);
       }
-      // The interpreter's os.RemoveAll counts a missing path as nothing to remove.
-      if (lookup(path) === null) return ERRNO.SUCCESS;
-      const spot = parentOf(path);
       spot.dir.entries.delete(spot.name);
       return ERRNO.SUCCESS;
     },
     fs_move(sptr, slen, dptr, dlen, overwrite) {
       const source = readText(sptr, slen);
       const target = readText(dptr, dlen);
-      const srcSpot = parentOf(source);
-      const src = srcSpot === null ? null : (srcSpot.dir.entries.get(srcSpot.name) ?? null);
+      const src = resolvePath(source);
       if (src === null) return ERRNO.ENOENT;
-      const spot = parentOf(target);
-      if (spot === null || spot.dir.kind !== "dir") return ERRNO.ENOENT;
+      if (src === notDir) return ERRNO.ENOTDIR;
+      if (src.name === "") return ERRNO.ENOENT; // the top of the tree has no name to rename
+      const spot = resolvePath(target, false);
+      if (spot === null) return ERRNO.ENOENT;
+      if (spot === notDir) return ERRNO.ENOTDIR;
+      if (spot.name === "") return ERRNO.ENOENT;
       const existing = spot.dir.entries.get(spot.name);
       if (existing !== undefined && existing.kind === "dir") return ERRNO.EISDIR;
       if (existing !== undefined && !overwrite) return ERRNO.EEXIST; // module pre-checks reach this first
-      spot.dir.entries.set(spot.name, src);
-      srcSpot.dir.entries.delete(srcSpot.name);
+      spot.dir.entries.set(spot.name, src.node);
+      src.dir.entries.delete(src.name);
       return ERRNO.SUCCESS;
     },
     env_get(kptr, klen) {

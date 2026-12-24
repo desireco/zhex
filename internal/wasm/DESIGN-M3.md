@@ -68,8 +68,8 @@ numbering, 0 = success):
 | `fs_stat` | `(pptr, plen) -> errno` | scratch: `[u32 kind][i64 size]`, kind 0 file / 1 dir |
 | `fs_list` | `(pptr, plen) -> errno` | scratch: `[u32 count]` then per entry `[u32 len][bytes]`; sorted, dotfiles included, no `.`/`..` |
 | `fs_make_folder` | `(pptr, plen, parents) -> errno` | one level; `parents` creates ancestors, tolerates existing |
-| `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove) |
-| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds |
+| `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove); a path below a plain file → ENOTDIR |
+| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds, a path below a plain file → ENOTDIR |
 | `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only |
 | `env_get` | `(kptr, klen) -> i32` | `1` set (scratch `[u32 len][bytes]`), `0` unset, `<0` = `-errno` |
 | `env_environ` | `() -> errno` | scratch: `[u32 count]` then per pair `[u32 klen][key][u32 vlen][value]` |
@@ -117,23 +117,32 @@ open as many files as the host allows). Its `$zhex_fail`/`$zhex_fail_msg` follow
 ## 2. Virtual FS semantics (browser skin)
 
 In-memory tree the runner seeds from `--root`; starts empty otherwise (a real page can back it
-with anything later). Paths are used verbatim as given, resolved against the root; `/` is the
-separator on **all skins** — parity is with `zhex run` on the CI OS (Linux, where `filepath`
-uses `/`); Windows `zhex run` divergence is out of scope. Pinned semantics: `fs_write_file`
+with anything later). Paths are resolved against the root with `/` the separator on **all skins**
+(parity is with `zhex run` on the CI OS — Linux, where `filepath` uses `/`; Windows `zhex run`
+divergence is out of scope), and `.` and `..` resolve as on a real file system: `.` is skipped,
+`..` moves one level up and stops at the top of the tree, a walk through a missing folder misses
+(ENOENT) and a walk through a plain file is not a directory (ENOTDIR) — `missing/../b` and
+`ok.txt/../b` fail the way `stat` on the same path does, except where the word creates missing
+parents (`fs_make_folder` with `parents` follows os.MkdirAll's lexical walk and so makes the
+folder a `..` steps over too). Pinned semantics: `fs_write_file`
 truncates/creates (0644, unobservable); append creates missing files; `fs_make_folder` without
 `parents` fails EEXIST on any existing target, with `parents` tolerates one; `fs_delete` of a
 non-empty folder → ENOTEMPTY; the top of the tree is never a deletion target — both delete words
 answer EPERM for it before anything is removed, the interpreter's own refusal (`filesystemRoot` in
-`files.go`); an empty path is ENOENT, and `fs_delete_tree` of a missing path is
-a no-op, as `os.RemoveAll` is; `fs_list` returns bare names in byte-sorted order; `fs_read_line`
+`files.go`), and a path a `..` resolves to the top is refused the same way; an empty path is
+ENOENT, and `fs_delete_tree` of a missing path is a no-op, as `os.RemoveAll` is (one whose walk
+goes through a missing folder included); `fs_list` returns bare names in byte-sorted order;
+`fs_read_line`
 returns raw bytes through the next `"\n"` (partial final line included). No permissions are
 modeled (EACCES unreachable on this skin; WASI shares the fixture set). Open handles read live
 node contents; delete-then-read-into-an-open-handle is excluded by fixture discipline
 (documented limit). The prelude checks `file.list`'s 1,000,000-entry limit on `fs_list`'s count
 (Result, family 3, `file.list exceeds element limit`). **Portable-path discipline:** every file
-fixture uses relative `/`-separated paths only — no `..`, no absolute paths, no drive letters —
+fixture uses relative `/`-separated paths only — no absolute paths, no drive letters, and no
+`..` in the deletion words (a path resolving to the top is refused on the compiled skins while
+the interpreter's working directory has a real parent above the sandbox) —
 so all three runs (Linux interpreter, virtual FS, WASI preopen) see identical trees and
-byte-match.
+byte-match. `dotdot.zhex` pins the `..` resolution of every other file word across the three.
 
 ## 3. `file.*` mapping
 
@@ -338,6 +347,12 @@ is fenced, §8; the fixture renders with `duration.to-string`).
     open simultaneously (past the WASI skin's old 8-slot cap), read and closed. `stack-fail.zhex`
     (diagnostics) — `stack.pop` on an empty stack renders fail code 22's fixed text on both skins
     (`runtime error: stack index is out of range`; the WASI table had shipped without it).
+13. `dotdot.zhex` — `..` in every file word but the deletions (§2): read/write/exists/size/list/
+    move through it, make-folder with and without parents (os.MkdirAll's lexical walk makes the
+    folder a `..` steps over too), refusals through a missing folder and a plain file. The site's
+    `zhex-run.mjs` runs the same fixture through `TestSiteRunnerDotDot`, so both JavaScript hosts
+    of the in-memory file system are pinned. `dotdot-fail.zhex` (diagnostics) — `file.exists`
+    below a plain file is the hard `stat …: not a directory` failure on both skins.
 
 ## 10. Builder split (3-way, disjoint files; names first)
 

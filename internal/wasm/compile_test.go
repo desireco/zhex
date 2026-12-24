@@ -2,6 +2,8 @@ package wasm
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -168,6 +170,17 @@ const hostContractWat = `(module
   (data (i32.const 1180) "no.txt")
   (data (i32.const 1200) "/")
   (data (i32.const 1204) "gone")
+  (data (i32.const 1210) "dir/../a.txt")
+  (data (i32.const 1230) "nope.txt/../x")
+  (data (i32.const 1250) "nope.txt/x")
+  (data (i32.const 1266) "a.txt/../x")
+  (data (i32.const 1280) "dir/..")
+  (data (i32.const 1290) "nope.txt/under")
+  (data (i32.const 1310) "nope.txt/../gone")
+  (data (i32.const 1330) "a.txt/../b")
+  (data (i32.const 1344) "nope.txt/../b")
+  (data (i32.const 1360) "a.txt/x")
+  (data (i32.const 1368) "a.txt/under")
   (data (i32.const 2048) "one\ntwo\npartial")
   (data (i32.const 2080) "app")
   (data (i32.const 2096) "x\n")
@@ -263,6 +276,30 @@ const hostContractWat = `(module
     (call $report (i32.const 108) (call $fs_delete (i32.const 1204) (i32.const 4)))
     (call $report (i32.const 109) (call $fs_delete_tree (i32.const 1200) (i32.const 0)))
     (call $report (i32.const 35) (call $fs_delete (i32.const 1200) (i32.const 0)))
+    ;; ".." resolves one level up and stops at the top; through a missing
+    ;; folder it misses (ENOENT) and through a plain file it is not a
+    ;; directory (ENOTDIR), as stat reports for the same path
+    (call $report (i32.const 49) (call $fs_stat (i32.const 1280) (i32.const 6)))
+    (call $print_num (i32.load (i32.const 4)))
+    (call $print_num (i32.wrap_i64 (i64.load (i32.const 8))))
+    (i32.store8 (i32.const 4100) (i32.const 10))
+    (call $print (i32.const 4100) (i32.const 1))
+    (call $report (i32.const 50) (call $fs_stat (i32.const 1210) (i32.const 12)))
+    (call $print_num (i32.load (i32.const 4)))
+    (call $print_num (i32.wrap_i64 (i64.load (i32.const 8))))
+    (i32.store8 (i32.const 4100) (i32.const 10))
+    (call $print (i32.const 4100) (i32.const 1))
+    (call $report (i32.const 51) (call $fs_stat (i32.const 1230) (i32.const 13)))
+    (call $report (i32.const 52) (call $fs_stat (i32.const 1360) (i32.const 7)))
+    (call $report (i32.const 53) (call $fs_read_file (i32.const 1360) (i32.const 7)))
+    (call $report (i32.const 54) (call $fs_write_file (i32.const 1230) (i32.const 13) (i32.const 2080) (i32.const 3) (i32.const 0)))
+    (call $report (i32.const 55) (call $fs_write_file (i32.const 1266) (i32.const 10) (i32.const 2080) (i32.const 3) (i32.const 0)))
+    (call $report (i32.const 56) (call $fs_delete (i32.const 1280) (i32.const 6)))
+    (call $report (i32.const 57) (call $fs_delete_tree (i32.const 1280) (i32.const 6)))
+    (call $report (i32.const 48) (call $fs_delete_tree (i32.const 1368) (i32.const 11)))
+    (call $report (i32.const 97) (call $fs_delete_tree (i32.const 1310) (i32.const 16)))
+    (call $report (i32.const 98) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1330) (i32.const 10) (i32.const 0)))
+    (call $report (i32.const 100) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1344) (i32.const 13) (i32.const 0)))
     (call $report (i32.const 86) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 118) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 119) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 1)))
@@ -341,6 +378,19 @@ func TestRunnerM3HostContract(t *testing.T) {
 		"l+44\n" + // remove a missing folder without recursive: ENOENT
 		"m+00\n" + // remove an empty path recursively: a no-op
 		"#+44\n" + // remove an empty folder path without recursive: ENOENT
+		"1+00\n" + "+01+00\n" + // stat "dir/..": resolves to the top of the tree
+		"2+00\n" + "+00+15\n" + // stat "dir/../a.txt": through ".." to the file
+		"3+44\n" + // stat through a missing folder: ENOENT, as stat reports
+		"4+54\n" + // stat below a plain file: ENOTDIR
+		"5+54\n" + // read below a plain file: ENOTDIR
+		"6+44\n" + // write through a missing folder: ENOENT
+		"7+54\n" + // write below a plain file: ENOTDIR
+		"8+63\n" + // delete "dir/..": resolves to the top, never a target, EPERM
+		"9+63\n" + // remove the top through "..": EPERM
+		"0+54\n" + // remove below a plain file: ENOTDIR
+		"a+00\n" + // remove through a missing folder: nothing to remove
+		"b+54\n" + // move from below a plain file: ENOTDIR
+		"d+44\n" + // move through a missing folder: ENOENT
 		"V+00\n" + // move a file
 		"v+20\n" + // move onto an existing file without overwrite: EEXIST
 		"w+00\n" + // move with overwrite replaces
@@ -1090,6 +1140,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "files-many-open", seeds: openSeeds},
 		{name: "file-read-line-eof"},
 		{name: "delete-edge"},
+		{name: "dotdot"},
 		{name: "defer-files", seeds: map[string]string{"data.txt": "line\n"}},
 	}
 }
@@ -1114,6 +1165,47 @@ console.log(runZhex(readFileSync(process.argv[1])).error);`
 	}
 }
 
+// TestSiteRunnerDotDot runs the dotdot fixture through the site's
+// zhex-run.mjs — the second copy of the in-memory file system, used by the
+// browser engine — and compares it with the interpreter, so ".." resolution
+// is pinned in both JavaScript hosts.
+func TestSiteRunnerDotDot(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	requireTool(t, "node")
+	c := m3Case{name: "dotdot"}
+	root, _ := prepareM3Root(t, c)
+	wantOut, wantCode := interpretFixture(t, c, root)
+	if wantCode != 0 {
+		t.Fatalf("interpreter run of dotdot exited %d", wantCode)
+	}
+	outPath := compileFixture(t, "dotdot", lang.WatSkinBrowser)
+	script := `import { readFileSync } from "node:fs";
+import { runZhex } from "../../site/src/scripts/zhex-run.mjs";
+const r = runZhex(readFileSync(process.argv[1]));
+console.log(JSON.stringify({ error: r.error, stdout: Buffer.from(r.stdout).toString("base64") }));`
+	out, err := exec.Command("node", "--input-type=module", "-e", script, outPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("site runner: %v: %s", err, out)
+	}
+	var got struct {
+		Error  *string `json:"error"`
+		Stdout string  `json:"stdout"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("site runner output: %v: %s", err, out)
+	}
+	if got.Error != nil {
+		t.Fatalf("site runner failed: %s", *got.Error)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(got.Stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(decoded) != wantOut {
+		t.Fatalf("stdout mismatch:\ninterpreted: %q\nsite runner: %q", wantOut, string(decoded))
+	}
+}
+
 // m3DiagnosticsCases are the §9 failure fixtures: unhandled Results whose
 // staged message (codes 16-17) the runner decodes after the M1 convention —
 // `runtime error: ` plus the interpreter's first line minus its position.
@@ -1135,6 +1227,7 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "buffer-set-line-plain-fail"},
 		{name: "buffer-line-plain-utf8-fail"},
 		{name: "json-fail"},
+		{name: "dotdot-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
 	}
@@ -1177,6 +1270,8 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: buffer exceeds 64 MiB limit\n"
 	case "json-fail":
 		return "runtime error: invalid JSON: invalid character 'x' looking for beginning of value at \"\"\n"
+	case "dotdot-fail":
+		return "runtime error: cannot check \"ok.txt/../b\": stat ok.txt/../b: not a directory\n"
 	case "env-fail-parse":
 		return "runtime error: line 3 of \"bad.env\" is not a KEY=VALUE assignment: \"BAD LINE\"\n"
 	case "env-fail-missing":
