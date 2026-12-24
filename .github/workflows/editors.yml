@@ -6,6 +6,7 @@ on:
     paths:
       - "editors/**"
       - "examples/**"
+      - "**/*.zhex"
       - "tools/prepare-zed/**"
       - "internal/lang/editors_*_test.go"
       - "internal/lang/zed_pin_test.go"
@@ -16,6 +17,7 @@ on:
     paths:
       - "editors/**"
       - "examples/**"
+      - "**/*.zhex"
       - "tools/prepare-zed/**"
       - "internal/lang/editors_*_test.go"
       - "internal/lang/zed_pin_test.go"
@@ -68,7 +70,10 @@ jobs:
         working-directory: editors/tree-sitter-zhex
         run: |
           npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter test --config-path test/config.json
-          npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter parse --grammar-path . --config-path test/config.json --quiet '../../examples/*.zhex' '../../examples/modules/*.zhex' '../testdata/highlighting.zhex'
+          # Every tracked Zhex file, so a new grammar gap shows where the file changes.
+          git -C ../.. ls-files '*.zhex' | sed 's|^|../../|' > "$RUNNER_TEMP/zhex-files"
+          test -s "$RUNNER_TEMP/zhex-files"
+          npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter parse --grammar-path . --config-path test/config.json --quiet --paths "$RUNNER_TEMP/zhex-files"
           npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter query --grammar-path . --config-path test/config.json --quiet ../zed/languages/zhex/brackets.scm ../../examples/hello.zhex
           outline=$(npx --yes --package tree-sitter-cli@0.26.9 -- tree-sitter query --grammar-path . --config-path test/config.json ../zed/languages/zhex/outline.scm ../testdata/highlighting.zhex)
           for name in is-palindrome Customer Status Names; do

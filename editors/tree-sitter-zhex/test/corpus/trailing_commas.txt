@@ -1,0 +1,585 @@
+==================
+Trailing comma: list
+==================
+let a = [1, 2,]
+let b = [
+    1,
+    2,
+]
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (list_literal
+      (integer)
+      (integer)))
+  (binding
+    (identifier)
+    (list_literal
+      (integer)
+      (integer))))
+
+==================
+Trailing comma: map
+==================
+let a = {"x": 1, "y": 2,}
+let b = {
+    "x": 1,
+    "y": 2,  # last
+}
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (map_literal
+      (string)
+      (integer)
+      (string)
+      (integer)))
+  (binding
+    (identifier)
+    (map_literal
+      (string)
+      (integer)
+      (string)
+      (integer)
+      (comment))))
+
+==================
+Trailing comma: call arguments
+==================
+print(add(1, 2,))
+let f = add(
+    _,
+    2,
+)
+print(int.to-string(1,),)
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      (identifier)
+      (call_expression
+        (identifier)
+        (integer)
+        (integer))))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (identifier)
+      (integer)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (call_expression
+        (identifier)
+        (integer)))))
+
+==================
+Trailing comma: constructor and named arguments
+==================
+let p = P(1, 2,)
+let q = P(
+    x: 1,
+    y: 2,
+)
+let s = S.Box(1,)
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (integer)
+      (integer)))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (integer))))
+
+==================
+Trailing comma: flow and pipe step arguments
+==================
+flow [1]
+    list.append(2,)
+    list.append(
+        3,
+    ) |> list.length()
+let n = f(x |> add(1,),)
+
+---
+
+(source_file
+  (flow_header
+    (list_literal
+      (integer)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (integer)))
+  (inline_flow
+    (call_expression
+      (identifier)
+      (integer))
+    (call_expression
+      (identifier)))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (inline_flow
+        (identifier)
+        (call_expression
+          (identifier)
+          (integer))))))
+
+==================
+Trailing comma: word parameters
+==================
+word add(a: Int, b: Int,) -> Int
+    a + b
+word id(
+    a: Int,
+    b: Int = 3,
+)
+    print(a)
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type))
+    (parameter
+      (identifier)
+      (type))
+    (type))
+  (expression_statement
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type))
+    (parameter
+      (identifier)
+      (type)
+      (integer)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier))))
+
+==================
+Trailing comma: unparenthesized word parameters
+==================
+word add a: Int, b: Int,
+    print(a + b)
+word id a: Int,
+    a
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type))
+    (parameter
+      (identifier)
+      (type)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (identifier))))
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type)))
+  (expression_statement
+    (identifier)))
+
+==================
+Trailing comma: choice variant fields
+==================
+type S = choice
+    Box(w: Int, h: Int,)
+    Bar(
+        w: Int,
+    )
+
+---
+
+(source_file
+  (choice_definition
+    (identifier))
+  (variant_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type))
+    (parameter
+      (identifier)
+      (type)))
+  (variant_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type))))
+
+==================
+Trailing comma: generic type arguments
+==================
+let a: Map<String, Int,> = m
+type N = List<Option<Int,>,>
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (type
+      (type)
+      (type))
+    (identifier))
+  (alias_definition
+    (identifier)
+    (type
+      (type
+        (type)))))
+
+==================
+Trailing comma: callable type arguments
+==================
+word run(f: (Int, Int,) -> Int) -> Int
+    f(1, 2)
+word all(f: (
+    String,
+) -> Result<Int, Error,>,)
+    print(1)
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (function_type
+          (type)
+          (type)
+          (type))))
+    (type))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (integer)
+      (integer)))
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (function_type
+          (type)
+          (result_type
+            (type)
+            (error_type))))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (integer))))
+
+==================
+Trailing comma: inline record type and literal
+==================
+word f(s: (a: Int, b: Int,)) -> Int
+    s.a
+let s = (
+    a: 1,
+    b: 2,
+)
+let t: (
+    a: Int,
+    b: Int,
+) = (a: 1, b: 2,)
+
+---
+
+(source_file
+  (word_definition
+    (identifier)
+    (parameter
+      (identifier)
+      (type
+        (inline_record_type
+          (inline_record_type_field
+            (identifier)
+            (type))
+          (inline_record_type_field
+            (identifier)
+            (type)))))
+    (type))
+  (expression_statement
+    (identifier))
+  (binding
+    (identifier)
+    (inline_record_literal
+      (inline_record_literal_field
+        (identifier)
+        (integer))
+      (inline_record_literal_field
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (type
+      (inline_record_type
+        (inline_record_type_field
+          (identifier)
+          (type))
+        (inline_record_type_field
+          (identifier)
+          (type))))
+    (inline_record_literal
+      (inline_record_literal_field
+        (identifier)
+        (integer))
+      (inline_record_literal_field
+        (identifier)
+        (integer)))))
+
+==================
+Trailing comma: destructuring
+==================
+let (a, b,) = s
+let (
+    a,
+    b: c,
+) = s
+
+---
+
+(source_file
+  (binding
+    (destructure_pattern
+      (destructure_field
+        (identifier))
+      (destructure_field
+        (identifier)))
+    (identifier))
+  (binding
+    (destructure_pattern
+      (destructure_field
+        (identifier))
+      (destructure_field
+        (identifier)
+        (identifier)))
+    (identifier)))
+
+==================
+Rejected: a comma alone in a list
+:error
+==================
+let a = [,]
+
+---
+
+
+
+==================
+Rejected: a double comma in a list
+:error
+==================
+let a = [1,,]
+
+---
+
+
+
+==================
+Rejected: a comma alone in a map
+:error
+==================
+let a = {,}
+
+---
+
+
+
+==================
+Rejected: a double comma in a map
+:error
+==================
+let a = {1: 2,,}
+
+---
+
+
+
+==================
+Rejected: a comma alone in a call
+:error
+==================
+print(,)
+
+---
+
+
+
+==================
+Rejected: a double comma in a call
+:error
+==================
+print(add(1, 2,,))
+
+---
+
+
+
+==================
+Rejected: a comma alone in word parameters
+:error
+==================
+word f(,)
+    print(1)
+
+---
+
+
+
+==================
+Rejected: a double comma in word parameters
+:error
+==================
+word f(a: Int,,)
+    print(a)
+
+---
+
+
+
+==================
+Rejected: a comma before the arrow of an unparenthesized word
+:error
+==================
+word f a: Int, -> Int
+    a
+
+---
+
+
+
+==================
+Rejected: a comma alone in variant fields
+:error
+==================
+type S = choice
+    A(,)
+
+---
+
+
+
+==================
+Rejected: a double comma in type arguments
+:error
+==================
+let a: List<Int,,> = b
+
+---
+
+
+
+==================
+Rejected: a comma after a word Result type
+:error
+==================
+word f() -> Result<Int, Error,>
+    ok(1)
+
+---
+
+
+
+==================
+Rejected: a double comma in an inline record
+:error
+==================
+let s = (a: 1, b: 2,,)
+
+---
+
+
+
+==================
+Rejected: a double comma in destructuring
+:error
+==================
+let (a, b,,) = s
+
+---
+
+
+
+==================
+Rejected: a trailing comma in an index
+:error
+==================
+print(a[0,])
+
+---
+
+
+
+==================
+Rejected: a trailing comma in match bindings
+:error
+==================
+match s
+    case S.A(x,)
+        print(x)
+
+---
+
+
+
+==================
+Rejected: a trailing comma in range
+:error
+==================
+for i in range(0, 2,)
+    print(i)
+
+---
+
+

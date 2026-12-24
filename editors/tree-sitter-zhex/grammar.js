@@ -1,6 +1,13 @@
 // The interpreter validates block indentation; newlines inside delimiters are soft.
 const soft = $ => repeat($._newline);
-const group = ($, left, right, item) => seq(left, soft($), optional(seq(item, repeat(seq(soft($), ',', soft($), item)), soft($))), right);
+const separated = ($, item) => seq(item, repeat(seq(soft($), ',', soft($), item)));
+// Zhex allows one trailing comma before the closer of a comma-separated list
+// (#311), so every list goes through `commas`. `strictGroup` is for the two
+// places the parser allows none: indexes and match-arm bindings.
+const commas = ($, item) => seq(separated($, item), optional(seq(soft($), ',')));
+const delimited = ($, left, right, items) => seq(left, soft($), optional(seq(items, soft($))), right);
+const group = ($, left, right, item) => delimited($, left, right, commas($, item));
+const strictGroup = ($, left, right, item) => delimited($, left, right, separated($, item));
 module.exports = grammar({
   name: 'zhex',
   extras: $ => [/[ \t\r]/, $.comment],
@@ -13,7 +20,16 @@ module.exports = grammar({
       $.word_definition, $.record_definition, $.choice_definition, $.alias_definition, $.variant_definition, $.field_definition, $.use_statement, $.binding, $.indexed_assignment, $.assignment, $.if_header, $.elif_header,
       $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.break_statement, $.continue_statement, $.defer_statement, $.expression_statement, $.inline_flow,
     ),
-    word_definition: $ => seq('word', field('name', $.identifier), choice(group($, '(', ')', alias($.word_parameter, $.parameter)), optional(seq(alias($.word_parameter, $.parameter), repeat(seq(',', alias($.word_parameter, $.parameter)))))), optional(seq('->', field('result', choice($.type, $.result_type))))),
+    // The unparenthesized form takes a trailing comma only before the newline,
+    // never before `->`.
+    word_definition: $ => seq('word', field('name', $.identifier), choice(
+      seq(group($, '(', ')', alias($.word_parameter, $.parameter)), optional($._word_result)),
+      optional(choice(
+        $._word_result,
+        seq(alias($.word_parameter, $.parameter), repeat(seq(',', alias($.word_parameter, $.parameter))), optional(choice(',', $._word_result))),
+      )),
+    )),
+    _word_result: $ => seq('->', field('result', choice($.type, $.result_type))),
     record_definition: $ => seq('type', field('name', $.identifier), '=', 'record'),
     alias_definition: $ => seq('type', field('name', $.identifier), '=', field('target', $.type)),
     choice_definition: $ => seq('type', field('name', $.identifier), optional(seq('<', $.identifier, '>')), '=', 'choice'),
@@ -22,17 +38,21 @@ module.exports = grammar({
     use_statement: $ => seq('use', field('name', $.identifier), optional(seq('/', field('module', $.identifier)))),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $.type)),
     word_parameter: $ => seq(field('name', $.identifier), optional(seq(':', field('type', $.type))), optional(seq('=', field('default', $._expression)))),
-    type: $ => choice('Int', 'Bool', 'String', 'Unit', 'Buffer', 'File', 'Error', $.identifier, $.inline_record_type, $.function_type, seq(choice('List', 'Array', 'Map', 'Option', $.identifier), '<', $.type, repeat(seq(',', $.type)), '>')),
-    inline_record_type: $ => seq('(', soft($), $.inline_record_type_field, repeat(seq(soft($), ',', soft($), $.inline_record_type_field)), optional(seq(soft($), ',')), soft($), ')'),
+    type: $ => choice('Int', 'Bool', 'String', 'Unit', 'Buffer', 'File', 'Error', $.identifier, $.inline_record_type, $.function_type, seq(choice('List', 'Array', 'Map', 'Option', $.identifier), '<', $.type, repeat(seq(',', $.type)), optional(','), '>')),
+    inline_record_type: $ => seq('(', soft($), commas($, $.inline_record_type_field), soft($), ')'),
     inline_record_type_field: $ => seq(field('name', $.identifier), ':', field('type', $.type)),
     function_type: $ => choice(
-      seq(group($, '(', ')', $.type), '->', choice($.type, $.result_type)),
-      seq($.inline_record_type, '->', choice($.type, $.result_type)),
+      seq(group($, '(', ')', $.type), '->', $._function_result),
+      seq($.inline_record_type, '->', $._function_result),
     ),
+    _function_result: $ => choice($.type, alias($._function_result_type, $.result_type)),
+    // A callable's Result is a generic type to the parser, so it takes the
+    // trailing comma that a word's own `-> Result<T, Error>` does not.
+    _function_result_type: $ => seq('Result', '<', $.type, ',', $.error_type, optional(','), '>'),
     error_type: _ => choice('InputError', 'ParseError', 'FileError', 'BufferError', 'Error'),
     result_type: $ => seq('Result', '<', $.type, ',', $.error_type, '>'),
     binding: $ => seq(choice('let', 'var', 'const'), choice(field('name', $.identifier), field('pattern', $.destructure_pattern)), optional(seq(':', $.type)), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
-    destructure_pattern: $ => seq('(', soft($), $.destructure_field, repeat(seq(soft($), ',', soft($), $.destructure_field)), optional(seq(soft($), ',')), soft($), ')'),
+    destructure_pattern: $ => seq('(', soft($), commas($, $.destructure_field), soft($), ')'),
     destructure_field: $ => seq(field('name', $.identifier), optional(seq(':', field('binding', $.identifier)))),
     indexed_assignment: $ => seq($.index_expression, '=', $._expression),
     assignment: $ => seq(field('name', $.identifier), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
@@ -45,7 +65,8 @@ module.exports = grammar({
       $._expression,
     )),
     while_header: $ => seq('while', $._expression),
-    case_header: $ => seq('case', choice($.identifier, $.call_expression)),
+    case_header: $ => seq('case', choice($.identifier, alias($._case_pattern, $.call_expression))),
+    _case_pattern: $ => seq(field('function', $.identifier), strictGroup($, '(', ')', $._expression)),
     match_expression: $ => prec.right(-1, seq('match', $._expression)),
     flow_header: $ => seq('flow', $._statement_value),
     inline_flow: $ => seq(optional($._statement_value), repeat1(seq(optional($._newline), '|>', $._statement_value))),
@@ -68,17 +89,17 @@ module.exports = grammar({
       '[', soft($),
       optional(choice(
         seq($._expression, repeat1(seq(soft($), $.comprehension_for, repeat(seq(soft($), $.comprehension_if)))), soft($)),
-        seq($._expression, repeat(seq(soft($), ',', soft($), $._expression)), optional(seq(soft($), ',')), soft($)),
+        seq(commas($, $._expression), soft($)),
       )),
       ']',
     ),
     comprehension_for: $ => seq('for', field('name', $.identifier), optional(seq(',', field('value', $.identifier))), 'in', $._expression),
     comprehension_if: $ => seq('if', $._expression),
-    index_expression: $ => prec.left(9, seq($._expression, group($, '[', ']', $._expression))),
+    index_expression: $ => prec.left(9, seq($._expression, strictGroup($, '[', ']', $._expression))),
     slice_expression: $ => prec.left(9, seq($._expression, '[', soft($), optional(field('start', $._expression)), soft($), ':', soft($), optional(field('end', $._expression)), soft($), ']')),
     field_expression: $ => prec.left(9, seq($._expression, '.', field('field', $.identifier))),
     index_assignment: $ => seq('(', soft($), $.index_expression, soft($), '=', soft($), $._expression, soft($), ')'),
-    inline_record_literal: $ => seq('(', soft($), $.inline_record_literal_field, repeat(seq(soft($), ',', soft($), $.inline_record_literal_field)), optional(seq(soft($), ',')), soft($), ')'),
+    inline_record_literal: $ => seq('(', soft($), commas($, $.inline_record_literal_field), soft($), ')'),
     inline_record_literal_field: $ => seq(field('name', $.identifier), ':', soft($), field('value', $._expression)),
     parenthesized_expression: $ => seq('(', soft($), choice($._expression, alias($._expression_flow, $.inline_flow)), soft($), ')'),
     call_expression: $ => prec(9, seq(field('function', $.identifier), group($, '(', ')', choice($.named_argument, $._expression, alias($._arg_flow, $.inline_flow))))),
