@@ -9,6 +9,8 @@ import (
 // returnInference collects constraints on fresh terms, leaving the checked AST
 // untouched until all omitted signatures have concrete solutions.
 type returnInference struct {
+	// callScope is the scope of the call being typed, for its hint.
+	callScope     inferScope
 	checker       *checker
 	results       map[*word]*typeConstraint
 	params        map[*word][]*typeConstraint
@@ -387,6 +389,10 @@ func (s *returnInference) infer(words []*word) error {
 			}
 			// A Unit word's body value drops, so it never constrains the
 			// declared Unit (#226).
+			if typ, ok := constraintType(value); ok && s.err == nil && isSuccessOf(typ, w.result) {
+				s.err = withHint(errorAt(w.pos, CodeWordResult, "incompatible inferred types"),
+					fmt.Sprintf("word %q declares %s but ends with %s; %s", w.name, w.result, typ, successValueHint(typ)))
+			}
 			s.equal(s.results[w], value, w.pos)
 		}
 	}
@@ -1128,6 +1134,7 @@ func (s *returnInference) match(x *expression, env inferScope) *typeConstraint {
 // termCall carries callable terms through inference without creating a runtime
 // Result: a partial's Result, if any, is its future invocation contract.
 func (s *returnInference) termCall(x *expression, args []*typeConstraint, env inferScope, checked bool, offset int) *typeConstraint {
+	s.callScope = env
 	var holes []*typeConstraint
 	for i, arg := range x.args {
 		if arg.kind == "hole" && i+offset < len(args) {
@@ -1929,7 +1936,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		return namedType("Result", namedType("Json"), namedType("Error"))
 	}
 	if s.err == nil {
-		s.err = withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), suggestWordHint(x.text, s.checker.wordNames())), x)
+		s.err = withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), s.checker.unknownWordHint(x.text, func(name string) bool { return s.callScope[name] != nil })), x)
 	}
 	return freshType()
 }

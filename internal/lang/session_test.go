@@ -553,14 +553,14 @@ func TestSessionDottedWordReplacesAdoptedWithNote(t *testing.T) {
 
 func TestSessionUseMissingNamesWorkingDirectory(t *testing.T) {
 	session := NewSession(strings.NewReader(""), &strings.Builder{}, nil, mapResolver(nil))
-	_, err := session.Enter("use math\n")
+	_, err := session.Enter("use geometry\n")
 	if err == nil {
 		t.Fatal("expected use-missing")
 	}
-	if !strings.HasPrefix(err.Error(), `repl:1:1: module "math" not found; searched math.zhex`) {
+	if !strings.HasPrefix(err.Error(), `repl:1:1: module "geometry" not found; searched geometry.zhex`) {
 		t.Fatalf("first line changed: %q", err.Error())
 	}
-	if !strings.Contains(err.Error(), "hint: create math.zhex in the working directory, or fix the module name") {
+	if !strings.Contains(err.Error(), "hint: create geometry.zhex in the working directory, or fix the module name") {
 		t.Fatalf("missing hint: %q", err.Error())
 	}
 	if len(session.Words()) != 0 {

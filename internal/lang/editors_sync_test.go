@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -366,6 +367,47 @@ func TestIndentationRulesMirrorZedAndVSCode(t *testing.T) {
 		}
 		if got := decrease.MatchString(test.line); got != test.decrease {
 			t.Errorf("decrease rule on %q: want %v, got %v", test.line, test.decrease, got)
+		}
+	}
+}
+
+// checkerTypeNames is every built-in type a program can write: the parser's
+// predeclared names and the unparameterized types the checker resolves.
+func checkerTypeNames() []string {
+	var names []string
+	for name := range builtinTypeNames {
+		names = append(names, name)
+	}
+	for _, typ := range builtinScalarTypes {
+		if !builtinTypeNames[string(typ)] {
+			names = append(names, string(typ))
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TestEditorTypesCoverCheckerTypes fails when an editor's built-in type list
+// misses a type. The tree-sitter and Zed queries highlight types by syntax
+// node, so they carry no list to compare.
+func TestEditorTypesCoverCheckerTypes(t *testing.T) {
+	for _, surface := range []struct{ path, pattern string }{
+		{editorFiles.vim, `(?m)^syntax keyword zhexType (.*)$`},
+		{editorFiles.vscode, `"match": "\(\?<!\[A-Za-z0-9_\.-\]\)\(\?:(Int\|[A-Za-z|]+)\)`},
+	} {
+		source, err := os.ReadFile(surface.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := regexp.MustCompile(surface.pattern).FindSubmatch(source)
+		if list == nil {
+			t.Fatalf("no built-in type list in %s", surface.path)
+		}
+		listed := strings.FieldsFunc(string(list[1]), func(r rune) bool { return r == ' ' || r == '|' })
+		for _, name := range checkerTypeNames() {
+			if !slices.Contains(listed, name) {
+				t.Errorf("%s: built-in type %s is missing", surface.path, name)
+			}
 		}
 	}
 }

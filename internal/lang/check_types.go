@@ -2,6 +2,8 @@ package lang
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -103,7 +105,25 @@ func (c *checker) typeError(pos position, typ valueType) error {
 		}
 		return errorAt(pos, CodeUnknownType, "a Set takes exactly one element type, found %s", typ)
 	}
-	return errorAt(pos, CodeUnknownType, "unknown type %q", typ)
+	err := errorAt(pos, CodeUnknownType, "unknown type %q", typ)
+	for _, name := range dottedName.FindAllString(string(typ), -1) {
+		if hint := c.stdUseHint(name, nil); hint != "" {
+			return withHint(err, hint)
+		}
+	}
+	return err
+}
+
+// dottedName finds the dotted names inside a written type.
+var dottedName = regexp.MustCompile(`[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+
+// builtinScalarTypes are the built-in types that take no type argument and
+// resolve to themselves.
+var builtinScalarTypes = []valueType{
+	intType, boolType, stringType, bytesType, unitType, errorType,
+	bufferType, fileType, lockType, procType,
+	netResponseType, netStreamType, netListenerType, netRequestType, netResponseWriterType,
+	dateType, timeType, durationType, instantType, timezoneType, zonedType,
 }
 
 func (c *checker) normalizeType(typ valueType) (valueType, bool) {
@@ -200,9 +220,7 @@ func (c *checker) normalizeTypeSeen(typ valueType, seen map[*recordType]bool) (v
 		}
 		return valueType("Result<" + string(normalized) + ", " + resultFamily(typ) + ">"), true
 	}
-	switch typ {
-	case intType, boolType, stringType, bytesType, unitType, bufferType, fileType, lockType, procType, netResponseType, netStreamType, errorType, dateType, timeType, durationType, instantType, timezoneType, zonedType,
-		netListenerType, netRequestType, netResponseWriterType:
+	if slices.Contains(builtinScalarTypes, typ) {
 		return typ, true
 	}
 	if record := c.types.visible[string(typ)]; record != nil && record.typeParam == "" {

@@ -606,7 +606,7 @@ func missingInWorkingDirectory(u use, _ string) error {
 		return missingStdModule(u)
 	}
 	return withSpanRange(withHint(errorAt(u.pos, CodeUseMissing, "module %q not found; searched %s", u.name, u.name+".zhex"),
-		fmt.Sprintf("create %s in the working directory, or fix the module name", u.name+".zhex")), u.pos, u.end)
+		missingModuleHint(u.name, fmt.Sprintf("create %s in the working directory, or fix the module name", u.name+".zhex"))), u.pos, u.end)
 }
 
 // Words lists the session's word signatures, sorted by name; a module's
