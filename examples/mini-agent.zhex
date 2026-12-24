@@ -6,8 +6,9 @@
 use std/process
 use std/sse
 
-word message(role: String, content: String) -> Json
-    Json.Object({"role": Json.Text(role), "content": Json.Text(content)})
+type Message = record
+    role: String
+    content: String
 
 # The scripted model: its events, in the wire form a server would send.
 
@@ -24,20 +25,19 @@ word ask-for(tool: String, input: String) -> String
         "input": Json.Text(input)
     })) try
 
-word scripted-model(history: List<Json>) -> String
+word scripted-model(history: List<Message>) -> String
     let last = history[-1]
-    if (json.text(last, "role") catch "") == "user"
+    if last.role == "user"
         say("I will ") try + say("sort them.") try + ask-for("sort", "pear\napple\nfig\n") try
     else
-        let output = json.text(last, "content") catch ""
-        let names = text.replace(text.trim(output), "\n", ", ")
+        let names = text.replace(text.trim(last.content), "\n", ", ")
         say("In order: ") try + say(names + ".") try
 
 # The agent.
 
 # Show one reply as it is read, add it to the history, and hand back the tool
 # call it made, if it made one.
-word take-turn(history: List<Json>) -> Option<Json>
+word take-turn(history: List<Message>) -> Option<Json>
     let stream = scripted-model(history) try
     let reply = buffer.new()
     var call: Option<Json> = Option.None
@@ -50,7 +50,7 @@ word take-turn(history: List<Json>) -> Option<Json>
             console.write(words)
             buffer.append(reply, words)
     console.write("\n")
-    list.append(history, message("assistant", buffer.to-text(reply) try))
+    list.append(history, Message("assistant", buffer.to-text(reply) try))
     call
 
 # The model picks a tool by name and never writes a command line.
@@ -65,7 +65,7 @@ word run-tool(name: String, input: String) -> String
 word main()
     let question = "Put these in order: pear, apple, fig"
     print("user: " + question)
-    let history: List<Json> = [message("user", question)]
+    let history = [Message("user", question)]
 
     # A limit, so a model that keeps asking for tools cannot run forever.
     for turn in range(0, 5)
@@ -77,4 +77,4 @@ word main()
                 print("[running " + name + "]")
                 let input = json.text(call, "input") catch ""
                 let output = run-tool(name, input) try
-                list.append(history, message("tool", output))
+                list.append(history, Message("tool", output))
