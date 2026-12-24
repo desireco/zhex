@@ -94,7 +94,7 @@ is the full first-line message *without* position: `<quote(t)> is not a signed
 **shortcut: every non-ASCII code point is treated as printable and emitted
 literally, upgrade when a fixture quotes non-printable non-ASCII input** (Go
 would say `\u00a0` for NBSP). The `err()` builtin keeps its M1 shape (payload =
-whatever was passed; unconstructible while `error.new` is fenced).
+whatever was passed; unconstructible while `error.new` was fenced; #378 compiles it).
 
 **(c) New fail codes** (append to the M1 §6a table; `watnames_m2.go` owns them):
 

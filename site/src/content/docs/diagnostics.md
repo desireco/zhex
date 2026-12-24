@@ -72,7 +72,7 @@ learn: https://desireco.github.io/zhex/errors.html#process-open-url
 
 The `called from` line is the nearest call that is not in a standard module. Your own modules count as your files, and when modules call each other you still see your line. It is the same however the failure comes back: a runtime diagnostic, a `Result` you handle much later, a function value, or a `defer`. An Error you catch and store keeps it, and so does one built from it with `error.wrap`. With `--report=json` the same three facts are `caller_file`, `caller_line`, and `caller_column`.
 
-Only the report changes. `error.file`, `error.line`, and `error.column` still give the position inside the module, and traces are the same. Programs run by `zhex run`, native binaries, and the playground agree. Compiled WebAssembly reports errors without any position.
+Only the report changes. `error.file`, `error.line`, and `error.column` still give the position inside the module, and traces are the same. Programs run by `zhex run`, native binaries, and the playground agree. A compiled WebAssembly program reads the same `error.file`, `error.line`, and `error.column`, but its report of an unhandled failure carries no position.
 
 ## Trace a run
 

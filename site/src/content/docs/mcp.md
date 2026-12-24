@@ -136,4 +136,4 @@ Earlier protocol revisions and their `initialize` handshake; the legacy HTTP+SSE
 
 ## Targets
 
-The interpreter and the native target carry the module. The browser engine carries the stdio server and stops both client transports at their host seams with a catchable `not-available-in-build`. Compiled WebAssembly compiles the pure helpers (the content and elicitation builders); clients fence at the `proc.*` and `net.*` seams and servers at the `error.new` fence.
+The interpreter and the native target carry the module. The browser engine carries the stdio server and stops both client transports at their host seams with a catchable `not-available-in-build`. Compiled WebAssembly compiles the pure helpers (the content and elicitation builders); clients fence at the `proc.*` and `net.*` seams and servers at the `NetStream` type that `std/http` declares.

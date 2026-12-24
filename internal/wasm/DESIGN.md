@@ -295,7 +295,7 @@ suffix differs). No other flags in M1 (no `--report`).
   construction (fixed 2026-11-15: a shared id collided across differently-typed constructions
   in one word, feeding a value to a local of the wrong type).
 - Result = one `{tag, eqref}` struct; `try`-on-err traps fail 11 (defensive — `err()` is
-  unconstructible in the M1 subset because `error.new` is fenced); `try/catch` on collection
+  unconstructible in the M1 subset, where `error.new` was fenced until #378); `try/catch` on collection
   ops (checked form) fenced.
 - Records included (positional + named construction, field reads); record *defaults* fenced.
 - `int.to-string` included (falls out of print's int formatting).
