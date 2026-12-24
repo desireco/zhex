@@ -9,21 +9,20 @@ import (
 // ends it, and the session goes on to read the next entry, more than once.
 func TestInteractiveReplConsoleLinesEndsAtCtrlD(t *testing.T) {
 	s := startSignalsPTY(t)
+	s.send(t, "word echo() -> Unit\rprint(\"ready\")\rfor line in console.lines()\rprint(\"got:\" + line)\r\r")
+	s.until(t, "zhex> ")
 	for _, word := range []string{"console.lines", "read-line"} {
+		// A program's read enables bracketed paste once the terminal is raw,
+		// so what is sent after that reaches the read.
 		if word == "console.lines" {
-			s.send(t, "for line in console.lines()\rprint(\"got:\" + line)\r\r")
-		} else {
-			s.send(t, "let x = read-line(\"wait> \") catch \"ended\"\r")
-		}
-		// The program's read enters bracketed-paste mode on an empty prompt.
-		if word == "console.lines" {
-			s.until(t, "\x1b[?2004h")
-			s.until(t, "\x1b[?2004l")
+			s.send(t, "echo()\r")
+			s.until(t, "ready\r\n")
 			s.until(t, "\x1b[?2004h")
 			s.send(t, "typed\r")
 			s.until(t, "got:typed\r\n")
 			s.until(t, "\x1b[?2004h")
 		} else {
+			s.send(t, "let x = read-line(\"wait> \") catch \"ended\"\r")
 			s.until(t, "wait> \x1b[?2004h")
 		}
 		s.send(t, "\x04")
