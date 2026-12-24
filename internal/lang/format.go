@@ -385,7 +385,8 @@ func matchTypeAngle(toks []fmtToken, start int) (int, bool) {
 		case ",", ":", "->", "eol-open":
 			// valid inside type syntax (inline named record fields use `name: Type`)
 		case "name":
-			if Reserved(t.text) {
+			// A keyword is type syntax only as a field name (#397).
+			if Reserved(t.text) && (j+1 >= len(toks) || toks[j+1].kind != ":") {
 				return 0, false
 			}
 		default:

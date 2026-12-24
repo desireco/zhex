@@ -225,6 +225,12 @@ func (p *parser) name() token {
 	return t
 }
 
+// fieldName reads a record field's name. A keyword is a fine field name
+// (#397): after a dot or before a colon it cannot be read as anything else.
+func (p *parser) fieldName() token {
+	return p.require("name")
+}
+
 // parseUse reads a top-level import: use math for a sibling module, or
 // use std/math for an embedded standard module. Module names are simple —
 // the dot belongs to qualified calls, not to use.
@@ -291,7 +297,7 @@ func (p *parser) atInlineRecordField() bool {
 }
 
 func (p *parser) inlineRecordFieldName() token {
-	t := p.name()
+	t := p.fieldName()
 	if strings.Contains(t.text, ".") {
 		panic(errorAt(t.pos, CodeExpectedName, "field name %q cannot contain dots", t.text))
 	}
@@ -515,7 +521,12 @@ func (p *parser) parseRecord() *recordType {
 	p.require("indent")
 	result := &recordType{name: name.text, pos: name.pos, choice: choice, typeParam: param}
 	for !p.at("dedent") && !p.at("eof") {
-		field := p.name()
+		var field token
+		if choice {
+			field = p.name()
+		} else {
+			field = p.fieldName()
+		}
 		if choice {
 			variant := choiceVariant{name: field.text, pos: field.pos}
 			if p.accept("(") {
@@ -684,6 +695,11 @@ func (p *parser) parseStatement() *statement {
 			for {
 				fieldTok := p.inlineRecordFieldName()
 				bindingTok := fieldTok
+				if Reserved(fieldTok.text) && !p.at(":") {
+					panic(withHint(
+						errorAt(fieldTok.pos, CodeExpectedName, "expected a name, found keyword %q", fieldTok.text),
+						fmt.Sprintf("bind the field to another name, as in let (%s: newName, ...) = value", fieldTok.text)))
+				}
 				if p.accept(":") {
 					bindingTok = p.name()
 					if builtinTypeNames[bindingTok.text] {
@@ -1738,7 +1754,7 @@ func (p *parser) callArguments(x *expression) {
 		for {
 			name := ""
 			if p.current().kind == "name" && p.tokens[p.index+1].kind == ":" {
-				name = p.name().text
+				name = p.fieldName().text
 				p.require(":")
 				anyNamed = true
 			}
