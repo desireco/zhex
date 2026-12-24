@@ -1,0 +1,5 @@
+# A plain buffer.line outside the lines stops with buffer-range (#323).
+let b = buffer.new()
+buffer.add-line(b, "first")
+buffer.add-line(b, "second")
+print(buffer.line(b, 5))

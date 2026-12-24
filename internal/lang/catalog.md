@@ -12,7 +12,7 @@ The list index is outside `-length .. length - 1`, an insert index is outside `0
 A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements. Reduce its size.
 
 ## bytes-limit
-A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit. `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and `buffer.set-line` fails inside its `Result`). Work in chunks or use a smaller input.
+A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit. `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and a `try` or `catch` on `buffer.set-line` selects the checked `Result`). Work in chunks or use a smaller input.
 
 ## bytes-range
 A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length .. length - 1` (negative indexes count from the end, and the details carry `index` and `length`). Validate the byte or check `bytes.length` first.
@@ -21,7 +21,7 @@ A byte value or byte index is out of range: `bytes.from-list` received an elemen
 `bytes.to-utf8` received bytes that are not valid UTF-8. Use `bytes.to-utf8-lossy` for the pinned maximal-subpart replacement decoding, or encode valid UTF-8 with `bytes.from-utf8`.
 
 ## buffer-utf8
-A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text. This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
+A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text. This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime, so do a plain `buffer.line` or `buffer.set-line`, and `buffer.to-text` and a `try` or `catch` on the line words fail inside a `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
 
 ## encoding-decode
 

@@ -1,0 +1,33 @@
+# buffer.line and buffer.set-line read and write plainly; try and catch
+# select the checked form (#323).
+word last(b: Buffer)
+    buffer.line(b, buffer.line-count(b) - 1)
+
+word tidy(b: Buffer) -> Unit
+    defer buffer.set-line(b, 0, "deferred")
+    print(buffer.line(b, 0))
+
+let b = buffer.new()
+buffer.add-line(b, "one")
+buffer.add-line(b, "two")
+print(buffer.line(b, 0))
+print(last(b))
+let same = buffer.set-line(b, 0, "first")
+buffer.add-line(same, "three")
+flow b
+    buffer.set-line(1, "second")
+    buffer.line(2)
+    print
+flow b
+    buffer.set-line(2, "THIRD") try
+    buffer.line(2) try
+    print
+let view = buffer.line(b, _)
+print(view(0))
+let put = buffer.set-line(b, _, _)
+print(buffer.line(put(1, "put"), 1))
+print(buffer.line(b, 9) catch "missing")
+print(buffer.line(buffer.set-line(b, 9, "x") catch b, 0))
+tidy(b)
+print(buffer.to-text(b) try)
+print(buffer.line(b, 0) try)

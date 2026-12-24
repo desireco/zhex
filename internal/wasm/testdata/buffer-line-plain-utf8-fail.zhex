@@ -1,0 +1,4 @@
+# A plain buffer.line over invalid UTF-8 stops with buffer-utf8 (#323).
+let b = buffer.new()
+buffer.append-bytes(b, bytes.from-list([255]) try)
+print(buffer.line(b, 0))

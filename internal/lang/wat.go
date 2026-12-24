@@ -2675,9 +2675,19 @@ func (e *watEmitter) unaryExpr(x *expression) {
 	}
 }
 
+// watCarriesChecked lists the checked collection operations compiled
+// WebAssembly emits in both forms; the others fence their try/catch form.
+func watCarriesChecked(name string) bool {
+	switch name {
+	case "bytes.at", "bytes.concat", "buffer.line", "buffer.set-line":
+		return true
+	}
+	return false
+}
+
 func (e *watEmitter) call(x *expression) {
 	e.pos = x.pos
-	if x.checkedCollection && x.text != "bytes.at" && x.text != "bytes.concat" {
+	if x.checkedCollection && !watCarriesChecked(x.text) {
 		watFence(x.pos, "checked "+x.text)
 	}
 	if x.partial {
@@ -3055,9 +3065,17 @@ func (e *watEmitter) builtinCore(x *expression) {
 	case "buffer.line-count":
 		e.line("call " + watBufferLineCount)
 	case "buffer.line":
-		e.line("call " + watBufferLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferLine)
+		} else {
+			e.line("call " + watBufferLinePlain)
+		}
 	case "buffer.set-line":
-		e.line("call " + watBufferSetLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferSetLine)
+		} else {
+			e.line("call " + watBufferSetLinePlain)
+		}
 	case "buffer.to-text":
 		e.line("call " + watBufferToText)
 	case "buffer.to-bytes":
@@ -3365,12 +3383,20 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "buffer.line":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
-		e.line("call " + watBufferLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferLine)
+		} else {
+			e.line("call " + watBufferLinePlain)
+		}
 	case "buffer.set-line":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.expr(x.args[2])
-		e.line("call " + watBufferSetLine)
+		if x.checkedCollection {
+			e.line("call " + watBufferSetLine)
+		} else {
+			e.line("call " + watBufferSetLinePlain)
+		}
 	case "buffer.append":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
@@ -4357,7 +4383,7 @@ func (e *watEmitter) flowStatement(s *statement) {
 		e.line("local.set " + cur)
 	}
 	for idx, step := range s.steps {
-		if step.checkedCollection && step.text != "bytes.at" && step.text != "bytes.concat" {
+		if step.checkedCollection && !watCarriesChecked(step.text) {
 			watFence(step.pos, "checked "+step.text)
 		}
 		e.flowCursor, e.flowCursorType = cur, curType

@@ -113,6 +113,6 @@ Use `error.detail` for structured fields such as a failed file path and normaliz
 
 ## Handled and unhandled failures
 
-A buffer that accumulated bytes which are not valid UTF-8 fails the text words with `buffer-utf8` — inside the `Result` for `buffer.line`, `buffer.set-line`, and `buffer.to-text`, and as a runtime diagnostic for the plain `buffer.line-count` — while `buffer.to-bytes` and `buffer.to-text-lossy` still succeed (see [buffers](buffers.html)); growing a buffer past 64 MiB fails `bytes-limit` without changing it.
+A buffer that accumulated bytes which are not valid UTF-8 fails the text words with `buffer-utf8` — inside the `Result` for `buffer.to-text` and for a `try` or `catch` on `buffer.line` or `buffer.set-line`, and as a runtime diagnostic for the plain `buffer.line`, `buffer.set-line`, and `buffer.line-count` — while `buffer.to-bytes` and `buffer.to-text-lossy` still succeed (see [buffers](buffers.html)); growing a buffer past 64 MiB fails `bytes-limit` without changing it.
 
 A failure that escapes the program prints its diagnostic and exits nonzero. A failure the program handled in a `catch` body is the application's to log — `console.err` writes one line to standard error without ending the run, and `error.wrap(code, message, problem)` builds a fresh error that preserves the cause when a handled failure needs re-raising with context.

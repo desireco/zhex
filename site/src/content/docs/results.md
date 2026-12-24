@@ -22,7 +22,7 @@ This prints `12`. The body infers the success type `Int`; `text.to-int try` can 
 
 The one built-in error type is `Error`. Every failed built-in carries a diagnostic code and the operation that failed (`error.code`, `error.operation`), with the specifics in `error.detail`. User-defined error types are not part of the language. Input and parsing built-ins keep their explicit `Result<T, E>` signatures; selected collection operations offer checked forms.
 
-The built-ins that return results include `read-line`, `text.to-int`, `console.arg`, file operations, the buffer operations `buffer.line`, `buffer.set-line`, and the strict `buffer.to-text`, `net.fetch`, `error.cause`, and checked list/array operations. See [console](console.html), [files](files.html), [buffers](buffers.html), [network](net.html), and [lists and arrays](collections.html) for their success types and failure cases.
+The built-ins that return results include `read-line`, `text.to-int`, `console.arg`, file operations, the strict `buffer.to-text`, `net.fetch`, and checked list, array, and buffer-line operations. See [console](console.html), [files](files.html), [buffers](buffers.html), [network](net.html), and [lists and arrays](collections.html) for their success types and failure cases.
 
 ## Propagate with `try`
 
@@ -187,11 +187,11 @@ These built-in operations return a `Result` directly:
 | `net.respond-stream(request, status, status-text, headers)` | `Result<NetResponseWriter, Error>` | The same `net-respond` reasons as `net.respond`, minus the body argument. |
 | `net.write-chunk(writer, data)` | `Result<Unit, Error>` | Finished writer (`net-respond` `closed`), peer disconnect (`write-failed`), or cancellation (`cancelled`). |
 | `net.finish-response(writer)` | `Result<Unit, Error>` | Terminal-flush write failure (`net-respond` `write-failed`); a finished writer is a no-op success. |
-| `buffer.line(buffer, i)` | `Result<String, Error>` | Index is outside the buffer's `\n`-delimited lines (`buffer-range`), or the buffer holds bytes that are not valid UTF-8 (`buffer-utf8`). |
-| `buffer.set-line(buffer, i, line)` | `Result<Buffer, Error>` | Index is outside the buffer's lines (`buffer-range`), the bytes are not valid UTF-8 (`buffer-utf8`), or the replacement would pass the 64 MiB cap (`bytes-limit`); success returns the buffer. |
 | `buffer.to-text(buffer)` | `Result<String, Error>` | The buffer holds bytes that are not valid UTF-8 (`buffer-utf8`); use `buffer.to-text-lossy` for the replacement decoding. |
 
 `buffer.line-count` stays a plain `Int`: over bytes that are not valid UTF-8 it raises the runtime `buffer-utf8` diagnostic instead of returning a `Result`, and `buffer.to-bytes` and `buffer.to-text-lossy` never fail. The growing words (`buffer.append`, `buffer.append-bytes`, `buffer.add-line`) fail with the runtime `bytes-limit` diagnostic past the cap and leave the buffer unchanged.
+| `buffer.line(buffer, i)` | `Result<String, Error>` | Index is outside the buffer's `\n`-delimited lines (`buffer-range`), or the buffer holds bytes that are not valid UTF-8 (`buffer-utf8`). |
+| `buffer.set-line(buffer, i, line)` | `Result<Buffer, Error>` | Index is outside the buffer's lines (`buffer-range`), the bytes are not valid UTF-8 (`buffer-utf8`), or the replacement would pass the 64 MiB cap (`bytes-limit`); success returns the buffer. |
 | `list.try-map(list, transform)` | `Result<List<U>, Error>` | The `(T) -> Result<U, Error>` transform failed; that callback's own error is preserved unchanged, later callbacks are not called, and no partial list is exposed. |
 
 List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type:

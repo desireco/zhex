@@ -1077,6 +1077,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "buffer-bytes"},
 		{name: "buffer-lines"},
 		{name: "buffer-grow"},
+		{name: "buffer-plain"},
 		{name: "duration"},
 		{name: "json"},
 		{name: "env", env: [][2]string{{"ZHEX_TEST_INJECTED", "from-runner"}}},
@@ -1128,6 +1129,9 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "buffer-fail"},
 		{name: "buffer-utf8-fail"},
 		{name: "buffer-limit-fail"},
+		{name: "buffer-line-plain-fail"},
+		{name: "buffer-set-line-plain-fail"},
+		{name: "buffer-line-plain-utf8-fail"},
 		{name: "json-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
@@ -1156,6 +1160,13 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: end of input\n"
 	case "buffer-fail":
 		return "runtime error: buffer index 5 is outside 0..2\n"
+	case "buffer-line-plain-fail":
+		// staged fail code 28
+		return "runtime error: buffer index 5 is outside 0..1\n"
+	case "buffer-set-line-plain-fail":
+		return "runtime error: buffer index -1 is outside 0..1\n"
+	case "buffer-line-plain-utf8-fail":
+		return "runtime error: buffer content is not valid UTF-8\n"
 	case "buffer-utf8-fail":
 		// fixed fail code 26
 		return "runtime error: buffer content is not valid UTF-8\n"

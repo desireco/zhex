@@ -2147,9 +2147,9 @@ print(lossy(b))
 let strict = buffer.to-text _
 print(strict(b) try)
 let view = buffer.line(b, _)
-print(view(1) try)
+print(view(1))
 let replace = buffer.set-line(b, _, _)
-print(buffer.byte-length(replace(1, "C") try))
+print(buffer.byte-length(replace(1, "C")))
 let wipe = buffer.clear(_)
 print(buffer.byte-length(wipe(b)))
 let grow = buffer.append _, "x"
@@ -2165,7 +2165,7 @@ print(count(b))
 	for _, want := range []string{
 		"call " + watBufferAppend, "call " + watBufferAppendBytes, "call " + watBufferAddLine,
 		"call " + watBufferByteLength, "call " + watBufferToBytes, "call " + watBufferToTextLossy,
-		"call " + watBufferToText, "call " + watBufferLine, "call " + watBufferSetLine,
+		"call " + watBufferToText, "call " + watBufferLinePlain, "call " + watBufferSetLinePlain,
 		"call " + watBufferClear, "call " + watBufferLineCount,
 	} {
 		if strings.Count(wat, want) < 1 {

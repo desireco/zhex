@@ -12,18 +12,20 @@ const (
 
 	// buffer.*: pure runtime, no imports, no element limit. Mutation words
 	// return their receiver; the line views and to-text fail UTF-8 first.
-	watBufferNew         = "$zhex_buffer_new"
-	watBufferAddLine     = "$zhex_buffer_add_line"      // (b, s) -> Buffer
-	watBufferLineCount   = "$zhex_buffer_line_count"    // (b) -> i64, traps 26 on invalid UTF-8
-	watBufferLine        = "$zhex_buffer_line"          // (b, i) -> Result<String, Error>
-	watBufferSetLine     = "$zhex_buffer_set_line"      // (b, i, s) -> Result<Buffer, Error>
-	watBufferToText      = "$zhex_buffer_to_text"       // (b) -> Result<String, Error>
-	watBufferAppend      = "$zhex_buffer_append"        // (b, s) -> Buffer
-	watBufferAppendBytes = "$zhex_buffer_append_bytes"  // (b, bytes) -> Buffer
-	watBufferClear       = "$zhex_buffer_clear"         // (b) -> Buffer
-	watBufferByteLength  = "$zhex_buffer_byte_length"   // (b) -> i64
-	watBufferToBytes     = "$zhex_buffer_to_bytes"      // (b) -> Bytes (fresh exact copy)
-	watBufferToTextLossy = "$zhex_buffer_to_text_lossy" // (b) -> String
+	watBufferNew          = "$zhex_buffer_new"
+	watBufferAddLine      = "$zhex_buffer_add_line"       // (b, s) -> Buffer
+	watBufferLineCount    = "$zhex_buffer_line_count"     // (b) -> i64, traps 26 on invalid UTF-8
+	watBufferLine         = "$zhex_buffer_line"           // (b, i) -> Result<String, Error>
+	watBufferSetLine      = "$zhex_buffer_set_line"       // (b, i, s) -> Result<Buffer, Error>
+	watBufferLinePlain    = "$zhex_buffer_line_plain"     // (b, i) -> String, traps 28
+	watBufferSetLinePlain = "$zhex_buffer_set_line_plain" // (b, i, s) -> Buffer, traps 28
+	watBufferToText       = "$zhex_buffer_to_text"        // (b) -> Result<String, Error>
+	watBufferAppend       = "$zhex_buffer_append"         // (b, s) -> Buffer
+	watBufferAppendBytes  = "$zhex_buffer_append_bytes"   // (b, bytes) -> Buffer
+	watBufferClear        = "$zhex_buffer_clear"          // (b) -> Buffer
+	watBufferByteLength   = "$zhex_buffer_byte_length"    // (b) -> i64
+	watBufferToBytes      = "$zhex_buffer_to_bytes"       // (b) -> Bytes (fresh exact copy)
+	watBufferToTextLossy  = "$zhex_buffer_to_text_lossy"  // (b) -> String
 
 	// prelude-private growth and line-view helpers.
 	watBufferReserve       = "$zhex_buffer_reserve"        // (b, need) -> i32 (0 = past the cap)
@@ -42,4 +44,5 @@ const (
 const (
 	watFailBufferUTF8  = 26 // buffer-utf8: buffer content is not valid UTF-8
 	watFailBufferLimit = 27 // bytes-limit: buffer exceeds 64 MiB limit (staged)
+	watFailBufferLine  = 28 // plain buffer.line/set-line: buffer-range, buffer-utf8, bytes-limit (staged)
 )

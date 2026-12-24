@@ -1,6 +1,7 @@
 package native
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -195,4 +196,17 @@ print(digest)
 	if !strings.HasPrefix(out, "2400000\n1\n2400000\n2400000\n") {
 		t.Fatalf("digest drifted: %q", out)
 	}
+}
+
+// buffer.line and buffer.set-line plain and checked (#323), success and
+// failure, match the interpreter.
+func TestNativeBufferPlainLines(t *testing.T) {
+	source, err := os.ReadFile("../wasm/testdata/buffer-plain.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffCase(t, "buffer-plain", string(source), "")
+	const head = "let b = buffer.new()\nbuffer.add-line(b, \"one\")\n"
+	diffCase(t, "buffer-line-range", head+"print(buffer.line(b, 5))\n", "")
+	diffCase(t, "buffer-set-line-range", head+"buffer.set-line(b, -1, \"x\")\n", "")
 }

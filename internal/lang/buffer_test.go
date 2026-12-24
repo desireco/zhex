@@ -759,3 +759,39 @@ func TestBufferToTextCallersHandleTheResult(t *testing.T) {
 		}
 	}
 }
+
+// buffer.line and buffer.set-line follow the list convention (#323): the
+// plain form gives the value or stops the program, and a direct try or catch
+// selects the checked Result.
+func TestBufferLineAndSetLinePlainAndChecked(t *testing.T) {
+	source, err := os.ReadFile("../wasm/testdata/buffer-plain.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Run("test.zhex", string(source), strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "one\ntwo\nthree\nTHIRD\nfirst\nput\nmissing\nfirst\nfirst\ndeferred\nput\nTHIRD\ndeferred\n"
+	if out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+}
+
+func TestBufferLinePlainFailures(t *testing.T) {
+	const head = "let b = buffer.new()\nbuffer.add-line(b, \"one\")\n"
+	for _, tc := range []struct{ source, code, message string }{
+		{head + "print(buffer.line(b, 5))\n", "buffer-range", "buffer index 5 is outside 0..0"},
+		{head + "buffer.set-line(b, -1, \"x\")\n", "buffer-range", "buffer index -1 is outside 0..0"},
+		{head + "let view = buffer.line(b, _)\nprint(view(2))\n", "buffer-range", "buffer index 2 is outside 0..0"},
+		{"let b = buffer.new()\nbuffer.append-bytes(b, bytes.from-list([255]) try)\nprint(buffer.line(b, 0))\n", "buffer-utf8", "buffer content is not valid UTF-8"},
+	} {
+		_, err := runFile(t, tc.source)
+		if err == nil {
+			t.Fatalf("no failure for %q", tc.source)
+		}
+		if code, message := codeOf(t, err); code != tc.code || message != tc.message {
+			t.Errorf("source %q: %s %q, want %s %q", tc.source, code, message, tc.code, tc.message)
+		}
+	}
+}

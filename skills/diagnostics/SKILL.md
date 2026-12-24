@@ -110,7 +110,7 @@ Learn: https://desireco.github.io/zhex/errors.html#buffer-range
 
 A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text.
 
-Fix: This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime and the other three fail inside their `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
+Fix: This follows `buffer.append-bytes` with non-UTF-8 data: `buffer.line-count` raises it at runtime, so do a plain `buffer.line` or `buffer.set-line`, and `buffer.to-text` and a `try` or `catch` on the line words fail inside a `Result`. Decode with `buffer.to-text-lossy` for the pinned maximal-subpart replacement, keep the data as `Bytes` through `buffer.to-bytes`, or fix the bytes before using the line views.
 
 Learn: https://desireco.github.io/zhex/errors.html#buffer-utf8
 
@@ -118,7 +118,7 @@ Learn: https://desireco.github.io/zhex/errors.html#buffer-utf8
 
 A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit.
 
-Fix: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and `buffer.set-line` fails inside its `Result`). Work in chunks or use a smaller input.
+Fix: `bytes.from-utf8` and `bytes.concat` (plain or checked) check the size before allocating, a `const` bytes constructor folds the same cap at check time, and `buffer.append`, `buffer.append-bytes`, `buffer.add-line`, and `buffer.set-line` check the resulting byte length before growing a buffer (message `buffer exceeds 64 MiB limit`; the buffer stays unchanged, and a `try` or `catch` on `buffer.set-line` selects the checked `Result`). Work in chunks or use a smaller input.
 
 Learn: https://desireco.github.io/zhex/errors.html#bytes-limit
 

@@ -1387,7 +1387,7 @@ var inferenceArities = map[string][2]int{
 	"print":       {1, 1},
 	"list.append": {2, 2}, "list.length": {1, 1},
 	"list.concat": {1, 1}, "list.append-all": {2, 2}, "list.reverse": {1, 1},
-	"list.remove-at": {2, 2}, "list.unique": {1, 1},
+	"list.remove-at": {2, 2}, "buffer.line": {2, 2}, "buffer.set-line": {3, 3}, "list.unique": {1, 1},
 	"list.map": {2, 2}, "list.filter": {2, 2}, "list.find": {2, 2},
 	"list.any": {2, 2}, "list.all": {2, 2}, "list.fold": {3, 3},
 	"list.map-indexed": {2, 2}, "list.zip-with": {3, 3}, "list.sort-with": {2, 2},
@@ -1461,8 +1461,6 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("buffer.new", bufferType)
 	add("buffer.add-line", bufferType, bufferType, stringType)
 	add("buffer.line-count", intType, bufferType)
-	add("buffer.line", stringBufferResultType, bufferType, intType)
-	add("buffer.set-line", bufferBufferResultType, bufferType, intType, stringType)
 	add("buffer.to-text", stringBufferResultType, bufferType)
 	add("buffer.append", bufferType, bufferType, stringType)
 	add("buffer.append-bytes", bufferType, bufferType, bytesType)
@@ -1778,6 +1776,24 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Result", list, namedType("Error"))
 		}
 		return list
+	case "buffer.line", "buffer.set-line":
+		if len(args) > 0 {
+			s.equal(args[0], namedType(string(bufferType)), x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(args[1], namedType("Int"), x.pos)
+		}
+		result := namedType("String")
+		if x.text == "buffer.set-line" {
+			if len(args) > 2 {
+				s.equal(args[2], namedType("String"), x.pos)
+			}
+			result = namedType(string(bufferType))
+		}
+		if checked {
+			return namedType("Result", result, namedType("Error"))
+		}
+		return result
 	case "list.unique":
 		element := freshType()
 		if len(args) > 0 {
