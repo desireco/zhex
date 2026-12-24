@@ -76,7 +76,7 @@ var hostWords = []string{
 	"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
 	"map.length", "map.contains", "map.remove", "map.put", "map.into", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
-	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.has-cause", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
@@ -3102,12 +3102,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "error.wrap":
 			params = []valueType{stringType, stringType, errorType, errorDetailsType}
 			result = errorType
-		case "error.has-cause":
-			params = []valueType{errorType}
-			result = boolType
 		case "error.cause":
 			params = []valueType{errorType}
-			result = valueType("Result<Error, Error>")
+			result = valueType("Option<Error>")
 		case "error.code", "error.message", "error.operation", "error.file":
 			params = []valueType{errorType}
 			result = stringType

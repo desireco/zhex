@@ -380,9 +380,11 @@ func TestACPWriteToGoneAgentIsAgentExit(t *testing.T) {
 	t.Setenv("ZHEX_ACP_SCRIPT", "exit")
 	r := acpStart(acpSource(t, "script", `word _report(problem: Error)
     print(error.code(problem))
-    if error.has-cause(problem)
-        let cause = error.cause(problem) try
-        print(error.code(cause))
+    match error.cause(problem)
+        case Option.Some(cause)
+            print(error.code(cause))
+        case Option.None
+            pass
 
 word _handshake(client: acp.Client)
     let info = acp.initialize(client, acp.client-capabilities()) try
@@ -392,7 +394,7 @@ let client = acp.spawn(acp-argv, ".", "discard") try
 defer acp.close(client)
 let status = proc.wait(client.child, 60000) try
 _handshake(client) catch problem
-    _report(problem) try
+    _report(problem)
 `))
 	if err := r.wait(t); err != nil {
 		t.Fatalf("%v\n%s", err, r.out.String())

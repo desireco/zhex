@@ -1530,8 +1530,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	}
 	add("error.new", errorType, stringType, stringType, errorDetailsType)
 	add("error.wrap", errorType, stringType, stringType, errorType, errorDetailsType)
-	add("error.has-cause", boolType, errorType)
-	add("error.cause", "Result<Error, Error>", errorType)
+	add("error.cause", "Option<Error>", errorType)
 	add("error.code error.message error.operation error.file", stringType, errorType)
 	add("error.line error.column", intType, errorType)
 	add("error.detail", stringType, errorType, stringType)

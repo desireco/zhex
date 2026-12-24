@@ -544,14 +544,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		d.operation, d.cause, d.caller = cause.operation, cause, cause.caller
 		d.details = copyDetails(args[3].mapping)
 		return value{fault: d}, nil
-	case "error.has-cause":
-		return value{boolean: args[0].fault.(*diagnostic).cause != nil}, nil
 	case "error.cause":
 		cause := args[0].fault.(*diagnostic).cause
 		if cause == nil {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeErrorNoCause, "error has no cause")}}, nil
+			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
 		}
-		return value{result: &inputResult{value: value{fault: cause}}}, nil
+		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{fault: cause}}}}, nil
 	case "error.code":
 		return value{text: string(args[0].fault.(*diagnostic).code)}, nil
 	case "error.message":

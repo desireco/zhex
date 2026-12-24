@@ -1417,8 +1417,11 @@ print(error.detail(made, "reason"))
 print("[" + error.detail(error.new("app-bad", "bad"), "reason") + "]")
 let wrapped = error.wrap("app-outer", "outer", made, {"reason": "outer"})
 print(error.detail(wrapped, "reason"))
-let cause = error.cause(wrapped) try
-print(error.detail(cause, "reason"))
+match error.cause(wrapped)
+    case Option.Some(cause)
+        print(error.detail(cause, "reason"))
+    case Option.None
+        print("no cause")
 `
 	result := runProbe(t, source, "")
 	want := "used\n[]\nouter\nused\n"

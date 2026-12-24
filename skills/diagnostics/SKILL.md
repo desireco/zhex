@@ -392,14 +392,6 @@ Fix: The message names the path and the operating system's reason; the failure l
 
 Learn: https://desireco.github.io/zhex/errors.html#env-read
 
-## error-no-cause
-
-`error.cause` was called for an Error without a cause.
-
-Fix: Check `error.has-cause` first or handle the Result.
-
-Learn: https://desireco.github.io/zhex/errors.html#error-no-cause
-
 ## expected-expression
 
 A token cannot start an expression where one is required.

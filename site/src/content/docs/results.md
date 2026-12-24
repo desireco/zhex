@@ -193,7 +193,6 @@ These built-in operations return a `Result` directly:
 
 `buffer.line-count` stays a plain `Int`: over bytes that are not valid UTF-8 it raises the runtime `buffer-utf8` diagnostic instead of returning a `Result`, and `buffer.to-bytes` and `buffer.to-text-lossy` never fail. The growing words (`buffer.append`, `buffer.append-bytes`, `buffer.add-line`) fail with the runtime `bytes-limit` diagnostic past the cap and leave the buffer unchanged.
 | `list.try-map(list, transform)` | `Result<List<U>, Error>` | The `(T) -> Result<U, Error>` transform failed; that callback's own error is preserved unchanged, later callbacks are not called, and no partial list is exposed. |
-| `error.cause(error)` | `Result<Error, Error>` | The error has no cause (`error-no-cause`). |
 
 List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type:
 

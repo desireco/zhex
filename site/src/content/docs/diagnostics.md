@@ -95,8 +95,7 @@ An error bound by `catch` is an `Error` value for inspection. The built-in acces
 | `error.file(Error)` | Origin source filename. |
 | `error.line(Error)` / `error.column(Error)` | Origin line and column as `Int`s. |
 | `error.detail(Error, key)` | Documented detail value as a `String`, or `""` if absent. |
-| `error.has-cause(Error)` | Whether a wrapped cause exists. |
-| `error.cause(Error)` | A result containing the cause, or `error-no-cause`. |
+| `error.cause(Error)` | An `Option<Error>`: `Option.Some` with the wrapped cause, or `Option.None`. |
 
 For example, a handler can branch on the stable code rather than message wording:
 

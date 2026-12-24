@@ -29,8 +29,11 @@ print("[" + error.detail(error.new("app-bad", "bad", {}), "reason") + "]")
 let wrapped = error.wrap("app-outer", "outer", made, {"reason": "outer-reason"})
 print(error.detail(wrapped, "reason"))
 print("[" + error.detail(wrapped, "path") + "]")
-let cause = error.cause(wrapped) try
-print(error.detail(cause, "reason"))
+match error.cause(wrapped)
+    case Option.Some(cause)
+        print(error.detail(cause, "reason"))
+    case Option.None
+        print("no cause")
 print("[" + error.detail(error.wrap("app-outer", "outer", made), "reason") + "]")
 show(error.new("app-bad", _))
 show(error.new("app-bad", _, {"reason": "captured"}))

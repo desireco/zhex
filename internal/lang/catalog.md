@@ -40,9 +40,6 @@ An active iteration prevents mutation of the traversed collection. Mutate a diff
 ## unhandled-result
 Handle or propagate each Result with `catch` or `try`. A binding cannot hold a Result: add `try` or `catch` to the right side of `let` or `var`. A `Result` cannot be stored in a record, collection, choice payload, or inline named record field.
 
-## error-no-cause
-`error.cause` was called for an Error without a cause. Check `error.has-cause` first or handle the Result.
-
 ## source-utf8
 The file is not valid UTF-8. Re-save it as UTF-8; Zhex source has no other encoding.
 
