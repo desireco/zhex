@@ -34,6 +34,7 @@ var watPreludeM3 = strings.Join([]string{
 	watM3Duration,
 	watM3Env,
 	watM3JsonTypes,
+	watM3DataErrors,
 	watM3JsonParse,
 	watM3JsonEncode,
 	watM3JsonDecode,
@@ -93,6 +94,7 @@ func watM3Literals() string {
 		"$mj_after_arr_b": " after array element",
 		"$mj_after_key_b": " after object key",
 		"$mj_after_pair":  " after object key:value pair",
+		"$mj_no_value":    "invalid JSON: missing value after object key",
 		"$mj_in_str_b":    " in string",
 		"$mj_esc_pre":     "invalid JSON: invalid escape sequence `",
 		"$mj_esc_suf":     "` in string",
@@ -207,15 +209,6 @@ const watM3Types = `
 ;; duration formatting scratch (fmtFrac/fmtInt communicate through these)
 (global $zhex_dw (mut i32) (i32.const 0))
 (global $zhex_dv (mut i64) (i64.const 0))
-
-(func $zhex_errv (param $family i32) (param $msg (ref $zhex_string)) (result (ref null eq))
-  (struct.new $zhex_err (local.get $family) (local.get $msg) (ref.null $zhex_arr_str)))
-
-;; #135: an err value whose details carry one reason pair (the key literal
-;; rides the value; further keys grow the entry array at the call sites)
-(func $zhex_errv_reason (param $family i32) (param $msg (ref $zhex_string)) (param $reason (ref $zhex_string)) (result (ref null eq))
-  (struct.new $zhex_err (local.get $family) (local.get $msg)
-    (array.new_fixed $zhex_arr_str 2 (call $m3_d_reason) (local.get $reason))))
 `
 
 // watM3Errno renders the WASI-errno text table (§1b): the full 1-76 mapping
@@ -930,7 +923,7 @@ const watM3Readline = `
   (if (i32.eqz (call $zhex_bytes_utf8_ok (i32.const 65536) (local.get $len)))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 2) (call $m3_input_utf8))))))
+        (call $zhex_errv (call $ec_console_utf8) (call $m3_input_utf8))))))
   (struct.new $zhex_result (i32.const 0)
     (call $zhex_bytes_to_string (i32.const 65536) (local.get $len))))
 
@@ -944,7 +937,7 @@ const watM3Readline = `
                (ref.is_null (struct.get $zhex_result $payload (local.get $r))))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv_reason (i32.const 2) (call $m3_end_of_input) (call $m3_d_end_of_file))))))
+        (call $zhex_errv_pair (call $ec_console_input) (call $m3_end_of_input) (call $m3_d_reason) (call $m3_d_end_of_file))))))
   (local.get $r))
 
 (func $zhex_console_line (result (ref null $zhex_string))
@@ -1001,7 +994,7 @@ const watM3Readline = `
       (if (i32.eq (local.get $got) (i32.const -1))
         (then
           (return (struct.new $zhex_result (i32.const 1)
-            (call $zhex_errv_reason (i32.const 2) (call $m3_input_failed) (call $m3_d_read_failed))))))
+            (call $zhex_errv_pair (call $ec_console_input) (call $m3_input_failed) (call $m3_d_reason) (call $m3_d_read_failed))))))
       (if (i32.eqz (local.get $got))
         (then
           (if (i32.eqz (global.get $zhex_stdin_buflen))
@@ -1039,9 +1032,6 @@ const watM3Readline = `
 // plain eq reference the way catch binds it; in-subset errors are always
 // $zhex_err structs, so the direct cast is total.
 const watM3ErrorInspect = `
-(func $zhex_error_message (param $e (ref null eq)) (result (ref $zhex_string))
-  (ref.as_non_null (struct.get $zhex_err $message (ref.cast (ref $zhex_err) (local.get $e)))))
-
 (func $zhex_error_detail (param $e (ref null eq)) (param $key (ref $zhex_string)) (result (ref $zhex_string))
   (local $d (ref null $zhex_arr_str))
   (local $i i32)
@@ -1073,20 +1063,20 @@ const watM3File = `
       (if (i32.eqz (call $zhex_bytes_utf8_ok (i32.const 4) (local.get $n)))
         (then
           (return (struct.new $zhex_result (i32.const 1)
-            (call $zhex_errv (i32.const 3)
-              (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_utf8_b)))))))
+            (call $zhex_errv_path (call $ec_file_utf8)
+              (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_utf8_b)) (local.get $path) (call $ev_invalid_utf8))))))
       (return (struct.new $zhex_result (i32.const 0)
         (call $zhex_bytes_to_string (i32.const 4) (local.get $n))))))
   (if (i32.eq (local.get $e) (i32.const 31))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3)
+        (call $zhex_errv_path (call $ec_file_open)
           (call $zhex_cat4 (call $m3_cannot_open) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-            (call $zhex_os_err (call $m3_v_read) (local.get $path) (local.get $e))))))))
+            (call $zhex_os_err (call $m3_v_read) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_path (call $ec_file_open)
       (call $zhex_cat4 (call $m3_cannot_open) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_open (param $path (ref $zhex_string)) (result (ref $zhex_result))
   (local $len i32) (local $h i32)
@@ -1095,9 +1085,9 @@ const watM3File = `
   (if (i32.lt_s (local.get $h) (i32.const 0))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3)
+        (call $zhex_errv_path (call $ec_file_open)
           (call $zhex_cat4 (call $m3_cannot_open) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-            (call $zhex_os_err (call $m3_v_open) (local.get $path) (i32.sub (i32.const 0) (local.get $h)))))))))
+            (call $zhex_os_err (call $m3_v_open) (local.get $path) (i32.sub (i32.const 0) (local.get $h)))) (local.get $path) (call $zhex_os_reason (i32.sub (i32.const 0) (local.get $h))))))))
   (struct.new $zhex_result (i32.const 0)
     (struct.new $zhex_file (local.get $path) (local.get $h) (i32.const 0) (i32.const 0))))
 
@@ -1107,8 +1097,8 @@ const watM3File = `
   (if (i32.ne (struct.get $zhex_file $closed (local.get $f)) (i32.const 0))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3)
-          (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_closed_b)))))))
+        (call $zhex_errv_path (call $ec_file_read)
+          (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_closed_b)) (local.get $path) (call $ev_closed))))))
   ;; end of file is Option.None and stays so, even if the file grows
   (if (i32.ne (struct.get $zhex_file $eof (local.get $f)) (i32.const 0))
     (then (return (struct.new $zhex_result (i32.const 0) (struct.new $zhex_none)))))
@@ -1120,9 +1110,9 @@ const watM3File = `
   (if (i32.lt_s (local.get $r) (i32.const 0))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3)
+        (call $zhex_errv_path (call $ec_file_read)
           (call $zhex_cat4 (call $m3_reading) (call $zhex_quote (local.get $path)) (call $m3_failed)
-            (call $zhex_os_err (call $m3_v_read) (local.get $path) (i32.sub (i32.const 0) (local.get $r)))))))))
+            (call $zhex_os_err (call $m3_v_read) (local.get $path) (i32.sub (i32.const 0) (local.get $r)))) (local.get $path) (call $ev_read_failed))))))
   (local.set $n (call $zhex_scratch_len))
   (if (i32.and (i32.gt_u (local.get $n) (i32.const 0))
                (i32.eq (i32.load8_u (i32.add (i32.const 3) (local.get $n))) (i32.const 10)))
@@ -1134,8 +1124,8 @@ const watM3File = `
   (if (i32.eqz (call $zhex_bytes_utf8_ok (i32.const 4) (local.get $n)))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3)
-          (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_utf8_b)))))))
+        (call $zhex_errv_path (call $ec_file_utf8)
+          (call $zhex_cat3 (call $m3_file_word) (call $zhex_quote (local.get $path)) (call $m3_is_utf8_b)) (local.get $path) (call $ev_invalid_utf8))))))
   (struct.new $zhex_result (i32.const 0)
     (struct.new $zhex_some_ref (call $zhex_bytes_to_string (i32.const 4) (local.get $n)))))
 
@@ -1153,9 +1143,9 @@ const watM3File = `
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_write (call $ec_file_write)
       (call $zhex_cat5 (call $m3_cannot_open) (call $zhex_quote (local.get $path)) (call $m3_for_writing) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_list (param $path (ref $zhex_string)) (result (ref $zhex_result))
   (local $len i32) (local $e i32) (local $n i32) (local $count i32) (local $cursor i32) (local $elen i32)
@@ -1169,7 +1159,7 @@ const watM3File = `
       (if (i32.gt_u (local.get $count) (i32.const 1000000))
         (then
           (return (struct.new $zhex_result (i32.const 1)
-            (call $zhex_errv (i32.const 3) (call $m3_list_limit))))))
+            (call $zhex_errv (call $ec_collection_limit) (call $m3_list_limit))))))
       (local.set $list (call $zhex_list_new_ref))
       (local.set $cursor (i32.const 8))
       (block $listed
@@ -1182,9 +1172,9 @@ const watM3File = `
           (br $entry)))
       (return (struct.new $zhex_result (i32.const 0) (local.get $list)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_path (call $ec_file_list)
       (call $zhex_cat4 (call $m3_cannot_list) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_exists (param $path (ref $zhex_string)) (result i32)
   (local $len i32) (local $e i32)
@@ -1207,9 +1197,9 @@ const watM3File = `
         (then (return (struct.new $zhex_result (i32.const 0) (struct.new $zhex_some_i64 (i64.const 0))))))
       (return (struct.new $zhex_result (i32.const 0) (struct.new $zhex_some_i64 (i64.load (i32.const 8)))))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_path (call $ec_file_size)
       (call $zhex_cat4 (call $m3_cannot_size) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_stat) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_stat) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_make_folder (param $path (ref $zhex_string)) (param $parents i32) (result (ref $zhex_result))
   (local $len i32) (local $e i32) (local $n i32) (local $failed (ref null $zhex_string))
@@ -1226,9 +1216,9 @@ const watM3File = `
       (array.copy $zhex_string $zhex_string (local.get $failed) (i32.const 0) (local.get $path) (i32.const 0) (local.get $n))
       (local.set $e (i32.and (local.get $e) (i32.const 255)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_path (call $ec_file_make_folder)
       (call $zhex_cat4 (call $m3_cannot_folder) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_mkdir) (ref.as_non_null (local.get $failed)) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_mkdir) (ref.as_non_null (local.get $failed)) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_delete (param $path (ref $zhex_string)) (result (ref $zhex_result))
   (local $len i32) (local $e i32)
@@ -1237,9 +1227,9 @@ const watM3File = `
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_path (call $ec_file_delete)
       (call $zhex_cat4 (call $m3_cannot_del) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_delete_tree (param $path (ref $zhex_string)) (result (ref $zhex_result))
   (local $len i32) (local $e i32)
@@ -1248,9 +1238,9 @@ const watM3File = `
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_path (call $ec_file_delete)
       (call $zhex_cat4 (call $m3_cannot_del) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 
 (func $zhex_file_move (param $src (ref $zhex_string)) (param $dst (ref $zhex_string)) (param $overwrite i32) (result (ref $zhex_result))
   (local $ls i32) (local $ld i32) (local $e i32) (local $e2 i32)
@@ -1262,30 +1252,30 @@ const watM3File = `
       (if (i32.eq (i32.load (i32.const 4)) (i32.const 1))
         (then
           (return (struct.new $zhex_result (i32.const 1)
-            (call $zhex_errv (i32.const 3)
+            (call $zhex_errv_move (call $ec_file_move)
               (call $zhex_cat5 (call $m3_cannot_move) (call $zhex_quote (local.get $src)) (call $m3_to)
-                (call $zhex_quote (local.get $dst)) (call $m3_target_folder)))))))
+                (call $zhex_quote (local.get $dst)) (call $m3_target_folder)) (local.get $src) (local.get $dst) (call $ev_other))))))
       (if (i32.eqz (local.get $overwrite))
         (then
           (return (struct.new $zhex_result (i32.const 1)
-            (call $zhex_errv (i32.const 3)
+            (call $zhex_errv_move (call $ec_file_move)
               (call $zhex_cat5 (call $m3_cannot_move) (call $zhex_quote (local.get $src)) (call $m3_to)
-                (call $zhex_quote (local.get $dst)) (call $m3_target_exists)))))))))
+                (call $zhex_quote (local.get $dst)) (call $m3_target_exists)) (local.get $src) (local.get $dst) (call $ev_other))))))))
   (if (i32.and (i32.ne (local.get $e) (i32.const 0)) (i32.ne (local.get $e) (i32.const 44)))
     (then
       (return (struct.new $zhex_result (i32.const 1)
-        (call $zhex_errv (i32.const 3)
+        (call $zhex_errv_move (call $ec_file_move)
           (call $zhex_cat5 (call $m3_cannot_move) (call $zhex_quote (local.get $src)) (call $m3_to)
             (call $zhex_quote (local.get $dst))
             (call $zhex_str_concat (call $m3_colon_sp)
-              (call $zhex_os_err (call $m3_v_stat) (local.get $dst) (local.get $e)))))))))
+              (call $zhex_os_err (call $m3_v_stat) (local.get $dst) (local.get $e)))) (local.get $src) (local.get $dst) (call $zhex_os_reason (local.get $e)))))))
   (local.set $ls (call $zhex_stage_utf8_at (local.get $src) (i32.const 0)))
   (local.set $ld (call $zhex_stage_utf8_at (local.get $dst) (i32.const 65536)))
   (local.set $e2 (call $zhex_host_fs_move (i32.const 0) (local.get $ls) (i32.const 65536) (local.get $ld) (local.get $overwrite)))
   (if (i32.eqz (local.get $e2))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_move (call $ec_file_move)
       (call $zhex_cat5 (call $m3_cannot_move) (call $zhex_quote (local.get $src)) (call $m3_to)
         (call $zhex_quote (local.get $dst))
         (call $zhex_str_concat (call $m3_colon_sp)
@@ -1293,7 +1283,7 @@ const watM3File = `
             (call $zhex_str_concat
               (call $zhex_str_concat (call $zhex_str_concat (call $m3_v_rename) (call $zhex_space)) (local.get $src))
               (call $zhex_str_concat (call $zhex_space) (local.get $dst)))
-            (call $zhex_str_concat (call $m3_colon_sp) (call $zhex_errno_text (local.get $e2)))))))))
+            (call $zhex_str_concat (call $m3_colon_sp) (call $zhex_errno_text (local.get $e2)))))) (local.get $src) (local.get $dst) (call $zhex_os_reason (local.get $e)))))
 
 ;; ---- file.stream (§3): open/read/UTF-8 failures are hard code-17 errors --
 
@@ -1359,7 +1349,7 @@ const watM3File = `
 // reimplements Go 1.27's time.ParseDuration (unsigned arithmetic, read from
 // the toolchain source, including the leadingInt/leadingFraction overflow
 // rules and the float64 fraction step) with every failure collapsed to
-// "invalid duration" in the common Error family; duration.to-string
+// "invalid duration" as a common Error; duration.to-string
 // reimplements time.Duration.format (fmtFrac trailing-zero trimming,
 // µ = U+00B5); duration.from-milliseconds (#334) range-checks before it
 // multiplies and fails with the fixed code 25.
@@ -1367,7 +1357,7 @@ const watM3Duration = `
 (func $zhex_duration_parse (param $s (ref $zhex_string)) (result (ref $zhex_result))
   ;; Go 1.27 time.ParseDuration, unsigned arithmetic read from the
   ;; toolchain source; every failure collapses to "invalid duration"
-  ;; (family 5). Guards nest because WAT and/or do not short-circuit.
+  ;; (duration-parse). Guards nest because WAT and/or do not short-circuit.
   (local $n i32)
   (local $i i32)
   (local $neg i32)
@@ -1386,7 +1376,7 @@ const watM3Duration = `
   (local.set $n (array.len (local.get $s)))
   (if (i32.eqz (local.get $n))
     (then
-      (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+      (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
     )
   )
   (local.set $c (array.get $zhex_string (local.get $s) (i32.const 0)))
@@ -1408,7 +1398,7 @@ const watM3Duration = `
   )
   (if (i32.ge_u (local.get $i) (local.get $n))
     (then
-      (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+      (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
     )
   )
   (block $segments
@@ -1417,7 +1407,7 @@ const watM3Duration = `
       (local.set $c (array.get $zhex_string (local.get $s) (local.get $i)))
       (if (i32.eqz (i32.or (i32.eq (local.get $c) (i32.const 46)) (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57)))))
         (then
-          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
         )
       )
       ;; leadingInt: uint64 accumulate; overflow when x > (1<<63-1)/10 or
@@ -1435,13 +1425,13 @@ const watM3Duration = `
           )
           (if (i64.gt_u (local.get $v) (i64.const 922337203685477580))
             (then
-              (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+              (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
             )
           )
           (local.set $v (i64.add (i64.mul (local.get $v) (i64.const 10)) (i64.extend_i32_u (i32.sub (local.get $c) (i32.const 48)))))
           (if (i64.gt_u (local.get $v) (i64.const 9223372036854775808))
             (then
-              (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+              (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
             )
           )
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
@@ -1499,7 +1489,7 @@ const watM3Duration = `
       )
       (if (i32.eqz (i32.or (local.get $pre) (local.get $post)))
         (then
-          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
         )
       )
       ;; the unit run: everything up to the next digit or dot
@@ -1532,7 +1522,7 @@ const watM3Duration = `
       )
       (if (i32.eqz (local.get $ulen))
         (then
-          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
         )
       )
       ;; unit table: ns=1, us/u00b5s/u03bcs=1e3, ms=1e6, s=1e9, m=60e9, h=3600e9
@@ -1587,12 +1577,12 @@ const watM3Duration = `
       )
       (if (i64.lt_s (local.get $unit) (i64.const 0))
         (then
-          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
         )
       )
       (if (i64.gt_u (local.get $v) (i64.div_u (i64.const 9223372036854775808) (local.get $unit)))
         (then
-          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
         )
       )
       (local.set $v (i64.mul (local.get $v) (local.get $unit)))
@@ -1601,7 +1591,7 @@ const watM3Duration = `
           (local.set $v (i64.add (local.get $v) (i64.trunc_f64_u (f64.mul (f64.convert_i64_u (local.get $f)) (f64.div (f64.convert_i64_u (local.get $unit)) (local.get $scale))))))
           (if (i64.gt_u (local.get $v) (i64.const 9223372036854775808))
             (then
-              (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+              (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
             )
           )
           (local.set $f (i64.const 0))
@@ -1610,7 +1600,7 @@ const watM3Duration = `
       (local.set $d (i64.add (local.get $d) (local.get $v)))
       (if (i64.gt_u (local.get $d) (i64.const 9223372036854775808))
         (then
-          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+          (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
         )
       )
       (br $segment)
@@ -1623,7 +1613,7 @@ const watM3Duration = `
   )
   (if (i64.gt_u (local.get $d) (i64.const 9223372036854775807))
     (then
-      (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (i32.const 5) (call $m3_bad_duration))))
+      (return (struct.new $zhex_result (i32.const 1) (call $zhex_errv (call $ec_duration_parse) (call $m3_bad_duration))))
     )
   )
   (struct.new $zhex_result (i32.const 0) (struct.new $zhex_some_i64 (local.get $d)))
@@ -1843,18 +1833,18 @@ const watM3Env = `
     (then
       (return
         (struct.new $zhex_result (i32.const 1)
-          (call $zhex_errv (i32.const 5)
+          (call $zhex_errv_path (call $ec_env_read)
             (call $zhex_cat4 (call $m3_cannot_read) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-              (call $zhex_os_err (call $m3_v_read) (local.get $path) (local.get $e))))))
+              (call $zhex_os_err (call $m3_v_read) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
     )
   )
   (if (i32.ne (local.get $e) (i32.const 0))
     (then
       (return
         (struct.new $zhex_result (i32.const 1)
-          (call $zhex_errv (i32.const 5)
+          (call $zhex_errv_path (call $ec_env_read)
             (call $zhex_cat4 (call $m3_cannot_read) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
-              (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))))))
+              (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
     )
   )
   (local.set $m (ref.as_non_null (global.get $zhex_env)))
@@ -1992,8 +1982,8 @@ const watM3Env = `
           (then
             (return
               (struct.new $zhex_result (i32.const 1)
-                (call $zhex_errv (i32.const 5)
-                  (call $zhex_str_concat (call $zhex_cat5 (call $m3_line_word) (call $zhex_int_to_string (local.get $lineno)) (call $m3_line_of) (call $zhex_quote (local.get $path)) (call $m3_not_kv)) (call $zhex_quote (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $a)) (i32.sub (local.get $b) (local.get $a))))))))
+                (call $zhex_errv_pairs (call $ec_env_parse)
+                  (call $zhex_str_concat (call $zhex_cat5 (call $m3_line_word) (call $zhex_int_to_string (local.get $lineno)) (call $m3_line_of) (call $zhex_quote (local.get $path)) (call $m3_not_kv)) (call $zhex_quote (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $a)) (i32.sub (local.get $b) (local.get $a))))) (call $ek_path) (local.get $path) (call $ek_line) (call $zhex_int_to_string (local.get $lineno)))))
           )
         )
       )
@@ -2052,11 +2042,6 @@ const watM3JsonParse = `
       (call $zjson_step)
       (br $next))))
 
-(func $zjson_fail (param $msg (ref $zhex_string)) (param $path (ref $zhex_string)) (result (ref $zhex_result))
-  (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 5)
-      (call $zhex_cat3 (local.get $msg) (call $mj_at) (call $zhex_quote (local.get $path))))))
-
 ;; Go's single-rune %q: printable ASCII as-is (with \' \\ \" escapes), the
 ;; C escapes for \t \n \r, \xHH lowercase for the remaining controls
 (func $mj_char_q (param $c i32) (result (ref $zhex_string))
@@ -2076,6 +2061,14 @@ const watM3JsonParse = `
           (select (i32.const 110) (i32.const 114) (i32.eq (local.get $c) (i32.const 10)))
           (i32.eq (local.get $c) (i32.const 9)))
         (i32.const 39)))))
+;; past ASCII, a printable rune shows as itself
+  (if (i32.ge_u (local.get $c) (i32.const 128))
+    (then
+      (local.set $r (call $zhex_quote (array.new_fixed $zhex_string 1 (local.get $c))))
+      (array.set $zhex_string (ref.as_non_null (local.get $r)) (i32.const 0) (i32.const 39))
+      (array.set $zhex_string (ref.as_non_null (local.get $r))
+        (i32.sub (array.len (ref.as_non_null (local.get $r))) (i32.const 1)) (i32.const 39))
+      (return (ref.as_non_null (local.get $r)))))
   (call $zhex_str_concat
     (call $zhex_str_concat
       (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 92) (i32.const 120))
@@ -2113,7 +2106,7 @@ const watM3JsonParse = `
 ;; the strictness preamble (validateJSONSurrogates verbatim): scans string
 ;; literals only; \u with non-hex breaks the scan as "ok" (the parser then
 ;; reports the invalid escape); an unpaired surrogate fails at ""
-(func $zhex_json_surrogates_ok (param $s (ref $zhex_string)) (result i32)
+(func $zhex_json_lone_surrogate (param $s (ref $zhex_string)) (result i32)
   (local $n i32) (local $i i32) (local $in i32) (local $c i32) (local $h1 i32) (local $h2 i32)
   (local.set $n (array.len (local.get $s)))
   (block $done
@@ -2134,32 +2127,32 @@ const watM3JsonParse = `
         (then
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
           (br $scan)))
-      (if (i32.ge_u (i32.add (local.get $i) (i32.const 1)) (local.get $n)) (then (return (i32.const 1))))
+      (if (i32.ge_u (i32.add (local.get $i) (i32.const 1)) (local.get $n)) (then (return (i32.const -1))))
       (if (i32.ne (array.get $zhex_string (local.get $s) (i32.add (local.get $i) (i32.const 1))) (i32.const 117))
         (then
           (local.set $i (i32.add (local.get $i) (i32.const 2)))
           (br $scan)))
-      (if (i32.gt_u (i32.add (local.get $i) (i32.const 6)) (local.get $n)) (then (return (i32.const 1))))
+      (if (i32.gt_u (i32.add (local.get $i) (i32.const 6)) (local.get $n)) (then (return (i32.const -1))))
       (local.set $h1 (call $mj_hex4 (local.get $s) (i32.add (local.get $i) (i32.const 2))))
-      (if (i32.lt_s (local.get $h1) (i32.const 0)) (then (return (i32.const 1))))
+      (if (i32.lt_s (local.get $h1) (i32.const 0)) (then (return (i32.const -1))))
       (if (i32.and (i32.ge_u (local.get $h1) (i32.const 56320)) (i32.le_u (local.get $h1) (i32.const 57343)))
-        (then (return (i32.const 0))))
+        (then (return (local.get $i))))
       (if (i32.and (i32.ge_u (local.get $h1) (i32.const 55296)) (i32.le_u (local.get $h1) (i32.const 56319)))
         (then
-          (if (i32.gt_u (i32.add (local.get $i) (i32.const 12)) (local.get $n)) (then (return (i32.const 0))))
+          (if (i32.gt_u (i32.add (local.get $i) (i32.const 12)) (local.get $n)) (then (return (local.get $i))))
           (if (i32.ne (array.get $zhex_string (local.get $s) (i32.add (local.get $i) (i32.const 6))) (i32.const 92))
-            (then (return (i32.const 0))))
+            (then (return (local.get $i))))
           (if (i32.ne (array.get $zhex_string (local.get $s) (i32.add (local.get $i) (i32.const 7))) (i32.const 117))
-            (then (return (i32.const 0))))
+            (then (return (local.get $i))))
           (local.set $h2 (call $mj_hex4 (local.get $s) (i32.add (local.get $i) (i32.const 8))))
-          (if (i32.lt_s (local.get $h2) (i32.const 0)) (then (return (i32.const 0))))
+          (if (i32.lt_s (local.get $h2) (i32.const 0)) (then (return (local.get $i))))
           (if (i32.or (i32.lt_u (local.get $h2) (i32.const 56320)) (i32.gt_u (local.get $h2) (i32.const 57343)))
-            (then (return (i32.const 0))))
+            (then (return (local.get $i))))
           (local.set $i (i32.add (local.get $i) (i32.const 12)))
           (br $scan)))
       (local.set $i (i32.add (local.get $i) (i32.const 6)))
       (br $scan)))
-  (i32.const 1))
+  (i32.const -1))
 
 ;; path pieces (jsonPath): /<index> and /<key> with ~0/~1 escaping
 (func $zjson_path_index (param $path (ref $zhex_string)) (param $i i32) (result (ref $zhex_string))
@@ -2293,29 +2286,25 @@ const watM3JsonParse = `
   (block $passed
     (loop $p1
       (if (i32.ge_u (local.get $i) (local.get $n))
-        (then (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path)))))
+        (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
       (local.set $c (array.get $zhex_string (local.get $s) (local.get $i)))
       (if (i32.eq (local.get $c) (i32.const 34))
         (then (br $passed)))
       (if (i32.eq (local.get $c) (i32.const 92))
         (then
           (if (i32.ge_u (i32.add (local.get $i) (i32.const 1)) (local.get $n))
-            (then (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path)))))
+            (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
           (local.set $e (array.get $zhex_string (local.get $s) (i32.add (local.get $i) (i32.const 1))))
           (if (i32.eq (local.get $e) (i32.const 117))
             (then
               (if (i32.gt_u (i32.add (local.get $i) (i32.const 6)) (local.get $n))
                 (then
-                  (return (call $zjson_fail
-                    (call $mj_esc_seq (local.get $s) (i32.add (local.get $i) (i32.const 2))
-                      (i32.sub (local.get $n) (i32.add (local.get $i) (i32.const 2))))
-                    (local.get $path)))))
+                  (return (call $zjson_short_esc (local.get $s) (call $mj_esc_seq (local.get $s) (i32.add (local.get $i) (i32.const 2))
+                      (i32.sub (local.get $n) (i32.add (local.get $i) (i32.const 2)))) (local.get $path) (i32.add (local.get $i) (i32.const 2))))))
               (local.set $h1 (call $mj_hex4 (local.get $s) (i32.add (local.get $i) (i32.const 2))))
               (if (i32.lt_s (local.get $h1) (i32.const 0))
                 (then
-                  (return (call $zjson_fail
-                    (call $mj_esc_seq (local.get $s) (i32.add (local.get $i) (i32.const 2)) (i32.const 4))
-                    (local.get $path)))))
+                  (return (call $zjson_at (local.get $s) (call $mj_esc_seq (local.get $s) (i32.add (local.get $i) (i32.const 2)) (i32.const 4)) (local.get $path) (i32.add (local.get $i) (i32.const 6))))))
               (if (i32.and (i32.ge_u (local.get $h1) (i32.const 55296)) (i32.le_u (local.get $h1) (i32.const 56319)))
                 (then
                   ;; a high surrogate is paired (the preamble rejected lone
@@ -2332,21 +2321,17 @@ const watM3JsonParse = `
               (local.set $i (i32.add (local.get $i) (i32.const 2)))
               (local.set $count (i32.add (local.get $count) (i32.const 1)))
               (br $p1)))
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_esc_pre) (array.new_fixed $zhex_string 2 (i32.const 92) (local.get $e)) (call $mj_esc_suf))
-            (local.get $path))))
+          (return (call $zjson_at (local.get $s) (call $zhex_cat3 (call $mj_esc_pre) (array.new_fixed $zhex_string 2 (i32.const 92) (local.get $e)) (call $mj_esc_suf)) (local.get $path) (i32.add (local.get $i) (i32.const 2)))))
         (else
           (if (i32.lt_u (local.get $c) (i32.const 32))
             (then
-              (return (call $zjson_fail
-                (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_in_str_b))
-                (local.get $path)))))
+              (return (call $zjson_at (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_in_str_b)) (local.get $path) (i32.add (local.get $i) (i32.const 1))))))
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
           (local.set $count (i32.add (local.get $count) (i32.const 1)))
           (br $p1)))
       (br $p1))
     ;; ran off the end without a closing quote
-    (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path))))
+    (return (call $zjson_cut (local.get $s) (local.get $path))))
   (local.set $r (array.new_default $zhex_string (local.get $count)))
   (local.set $i (global.get $zjson_i))
   (local.set $w (i32.const 0))
@@ -2393,7 +2378,7 @@ const watM3JsonParse = `
   (if (i32.eq (call $zjson_peek (local.get $s)) (i32.const 45)) (then (call $zjson_step)))
   (local.set $c (call $zjson_peek (local.get $s)))
   (if (i32.eq (local.get $c) (i32.const -1))
-    (then (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path)))))
+    (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
   (if (i32.eq (local.get $c) (i32.const 48))
     (then (call $zjson_step))
     (else
@@ -2406,20 +2391,16 @@ const watM3JsonParse = `
               (br_if $digits (i32.or (i32.lt_u (local.get $c) (i32.const 48)) (i32.gt_u (local.get $c) (i32.const 57))))
               (br $dl))))
         (else
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_numeric_b))
-            (local.get $path)))))))
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_numeric_b)) (local.get $path)))))))
   (if (i32.eq (call $zjson_peek (local.get $s)) (i32.const 46))
     (then
       (call $zjson_step)
       (local.set $c (call $zjson_peek (local.get $s)))
       (if (i32.eq (local.get $c) (i32.const -1))
-        (then (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path)))))
+        (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
       (if (i32.or (i32.lt_u (local.get $c) (i32.const 48)) (i32.gt_u (local.get $c) (i32.const 57)))
         (then
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_numeric_b))
-            (local.get $path)))))
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_numeric_b)) (local.get $path)))))
       (block $fd
         (loop $fl
           (call $zjson_step)
@@ -2435,12 +2416,10 @@ const watM3JsonParse = `
         (then (call $zjson_step)))
       (local.set $c (call $zjson_peek (local.get $s)))
       (if (i32.eq (local.get $c) (i32.const -1))
-        (then (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path)))))
+        (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
       (if (i32.or (i32.lt_u (local.get $c) (i32.const 48)) (i32.gt_u (local.get $c) (i32.const 57)))
         (then
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_numeric_b))
-            (local.get $path)))))
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_numeric_b)) (local.get $path)))))
       (block $ed
         (loop $el
           (call $zjson_step)
@@ -2479,16 +2458,14 @@ const watM3JsonParse = `
         (then (br $done)))
       (local.set $c (call $zjson_peek (local.get $s)))
       (if (i32.eq (local.get $c) (i32.const -1))
-        (then (return (call $zjson_fail (call $mj_unexp_eof) (local.get $path)))))
+        (then (return (call $zjson_cut (local.get $s) (local.get $path)))))
       (if (i32.ne (local.get $c) (local.get $e))
         (then
-          (return (call $zjson_fail
-            (call $zhex_cat3
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3
               (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_in_lit))
               (local.get $word)
               (call $zhex_cat3 (call $mj_expecting) (call $mj_char_q (local.get $e))
-                (array.new_fixed $zhex_string 1 (i32.const 41))))
-            (local.get $path)))))
+                (array.new_fixed $zhex_string 1 (i32.const 41)))) (local.get $path)))))
       (call $zjson_step)
       (local.set $k (i32.add (local.get $k) (i32.const 1)))
       (br $next)))
@@ -2505,21 +2482,23 @@ const watM3JsonParse = `
   (local $c i32)
   (local $r (ref $zhex_result))
   (if (i32.gt_u (local.get $depth) (i32.const 256))
-    (then (return (call $zjson_fail (call $mj_nesting) (local.get $path)))))
+    (then (return (call $zjson_depth (call $mj_nesting) (local.get $path)))))
   (call $zjson_skip_ws (local.get $s))
   (local.set $c (call $zjson_peek (local.get $s)))
   (if (i32.eq (local.get $c) (i32.const -1))
     (then
       (if (i32.eq (local.get $ctx) (i32.const 1))
-        (then (return (call $zjson_fail (call $mj_unexp_end) (local.get $path)))))
-      (return (call $zjson_fail (call $mj_eof) (local.get $path)))))
+        (then (return (call $zjson_endq (local.get $s) (local.get $path)))))
+      (return (call $zjson_no_value (local.get $s) (local.get $path) (local.get $ctx)))))
   (if (i32.eq (local.get $c) (i32.const 123))
     (then
       (call $zjson_step)
+      (global.set $zjson_tok (global.get $zjson_i))
       (return (call $zjson_parse_object (local.get $s) (local.get $path) (i32.add (local.get $depth) (i32.const 1))))))
   (if (i32.eq (local.get $c) (i32.const 91))
     (then
       (call $zjson_step)
+      (global.set $zjson_tok (global.get $zjson_i))
       (return (call $zjson_parse_array (local.get $s) (local.get $path) (i32.add (local.get $depth) (i32.const 1))))))
   (if (i32.eq (local.get $c) (i32.const 34))
     (then
@@ -2549,18 +2528,11 @@ const watM3JsonParse = `
   (if (i32.or (i32.eq (local.get $c) (i32.const 45))
               (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57))))
     (then (return (call $zjson_parse_number (local.get $s) (local.get $path)))))
-  (if (i32.eq (local.get $ctx) (i32.const 2))
-    (then
-      (return (call $zjson_fail
-        (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_key_b))
-        (local.get $path)))))
-  (call $zjson_fail
-    (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_looking_b))
-    (local.get $path)))
+  (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_looking_b)) (local.get $path)))
 
 ;; ---- array: cursor sits just after '[' --------------------------------------
 (func $zjson_parse_array (param $s (ref $zhex_string)) (param $path (ref $zhex_string)) (param $depth i32) (result (ref $zhex_result))
-  (local $c i32) (local $first i32) (local $count i32)
+  (local $c i32) (local $first i32) (local $count i32) (local $comma i32)
   (local $items (ref null $zhex_refvec))
   (local $r (ref $zhex_result))
   (local.set $first (i32.const 1))
@@ -2576,26 +2548,23 @@ const watM3JsonParse = `
               (br $done)))
           (if (i32.eq (local.get $c) (i32.const 125))
             (then
-              (return (call $zjson_fail
-                (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 125) (i32.const 39)) (call $mj_looking_b))
-                (local.get $path)))))
+              (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 125) (i32.const 39)) (call $mj_looking_b)) (local.get $path)))))
           (if (i32.eq (local.get $c) (i32.const -1))
             (then
-              (return (call $zjson_fail (call $mj_unexp_end) (call $zjson_path_index (local.get $path) (local.get $count)))))))
+              (return (call $zjson_endq (local.get $s) (call $zjson_path_index (local.get $path) (local.get $count)))))))
         (else
           (if (i32.eq (local.get $c) (i32.const 44))
             (then
+              (local.set $comma (global.get $zjson_i))
               (call $zjson_step)
               (call $zjson_skip_ws (local.get $s))
               (local.set $c (call $zjson_peek (local.get $s)))
               (if (i32.or (i32.eq (local.get $c) (i32.const 93)) (i32.eq (local.get $c) (i32.const 125)))
                 (then
-                  (return (call $zjson_fail
-                    (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b))
-                    (call $zjson_path_index (local.get $path) (local.get $count))))))
+                  (return (call $zjson_at (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b)) (call $zjson_path_index (local.get $path) (local.get $count)) (i32.add (local.get $comma) (i32.const 1))))))
               (if (i32.eq (local.get $c) (i32.const -1))
                 (then
-                  (return (call $zjson_fail (call $mj_unexp_end) (call $zjson_path_index (local.get $path) (local.get $count)))))))
+                  (return (call $zjson_endq (local.get $s) (call $zjson_path_index (local.get $path) (local.get $count)))))))
             (else
               (if (i32.eq (local.get $c) (i32.const 93))
                 (then
@@ -2603,15 +2572,17 @@ const watM3JsonParse = `
                   (br $done)))
               (if (i32.eq (local.get $c) (i32.const -1))
                 (then
-                  (return (call $zjson_fail (call $mj_unexp_end) (call $zjson_path_index (local.get $path) (local.get $count))))))
-              (return (call $zjson_fail
-                (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_arr_b))
-                (call $zjson_path_index (local.get $path) (local.get $count))))))))
+                  (return (call $zjson_endq (local.get $s) (call $zjson_path_index (local.get $path) (local.get $count))))))
+              (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_arr_b))
+                (if (result (ref $zhex_string)) (i32.eq (local.get $c) (i32.const 125))
+                  (then (local.get $path))
+                  (else (call $zjson_path_index (local.get $path) (local.get $count))))))))))
       (local.set $r (call $zjson_parse_value (local.get $s)
         (call $zjson_path_index (local.get $path) (local.get $count))
         (local.get $depth) (i32.const 1)))
       (if (i32.ne (struct.get $zhex_result $tag (local.get $r)) (i32.const 0))
         (then (return (local.get $r))))
+      (global.set $zjson_tok (global.get $zjson_i))
       (local.set $items (call $zjson_vec_push (local.get $items) (struct.get $zhex_result $payload (local.get $r))))
       (local.set $first (i32.const 0))
       (local.set $count (i32.add (local.get $count) (i32.const 1)))
@@ -2627,7 +2598,7 @@ const watM3JsonParse = `
       (array.get $zhex_arr_ref (ref.as_non_null (struct.get $zhex_refvec $items (local.get $members))) (local.get $i)))))
 
 (func $zjson_parse_object (param $s (ref $zhex_string)) (param $path (ref $zhex_string)) (param $depth i32) (result (ref $zhex_result))
-  (local $c i32) (local $first i32) (local $count i32) (local $i i32)
+  (local $c i32) (local $first i32) (local $count i32) (local $i i32) (local $comma i32)
   (local $key (ref null $zhex_string))
   (local $members (ref null $zhex_refvec))
   (local $seen (ref null $zhex_map_str_ref))
@@ -2643,12 +2614,10 @@ const watM3JsonParse = `
             (then
               (call $zjson_step)
               (br $done)))
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b))
-            (local.get $path)))))
+          (return (call $zjson_at (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b)) (local.get $path) (i32.add (local.get $comma) (i32.const 1))))))
       (if (i32.eq (local.get $c) (i32.const -1))
         (then
-          (return (call $zjson_fail (call $mj_unexp_end) (local.get $path)))))
+          (return (call $zjson_endq (local.get $s) (local.get $path)))))
       (if (i32.eq (local.get $c) (i32.const 34))
         (then
           (call $zjson_step)
@@ -2659,10 +2628,9 @@ const watM3JsonParse = `
         (else
           (if (i32.eq (local.get $c) (i32.const 44))
             (then
-              (return (call $zjson_fail
-                (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b))
-                (local.get $path)))))
-          (return (call $zjson_fail (call $mj_member_name) (local.get $path)))))
+              (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b)) (local.get $path)))))
+          (return (call $zjson_key_fail (local.get $s) (local.get $path)))))
+      (global.set $zjson_tok (global.get $zjson_i))
       ;; duplicate key check: a scan of the members so far while the object
       ;; is small, and from 16 keys on a hash of them — one scan per member
       ;; is quadratic over a large object (#282)
@@ -2676,8 +2644,7 @@ const watM3JsonParse = `
                     (call $zjson_member_key (ref.as_non_null (local.get $members)) (local.get $i))
                     (ref.as_non_null (local.get $key)))
                 (then
-                  (return (call $zjson_fail (call $mj_dup_key)
-                    (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+                  (return (call $zjson_field_err (call $mj_dup_key) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key))) (call $ev_duplicate)))))
               (local.set $i (i32.add (local.get $i) (i32.const 1)))
               (br $ul)))
           (if (i32.ge_u (local.get $count) (i32.const 16))
@@ -2695,26 +2662,35 @@ const watM3JsonParse = `
         (else
           (if (call $zhex_map_contains_str_ref (ref.as_non_null (local.get $seen)) (ref.as_non_null (local.get $key)))
             (then
-              (return (call $zjson_fail (call $mj_dup_key)
-                (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))))
+              (return (call $zjson_field_err (call $mj_dup_key) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key))) (call $ev_duplicate)))))))
       ;; the colon
       (call $zjson_skip_ws (local.get $s))
       (local.set $c (call $zjson_peek (local.get $s)))
       (if (i32.eq (local.get $c) (i32.const -1))
         (then
-          (return (call $zjson_fail (call $mj_eof) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+          (return (call $zjson_at (local.get $s) (call $mj_eof) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key))) (global.get $zjson_tok)))))
       (if (i32.ne (local.get $c) (i32.const 58))
         (then
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_key_b))
-            (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_key_b)) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
       (call $zjson_step)
+      (global.set $zjson_colon (global.get $zjson_i))
+      ;; a closing bracket where the value belongs has its own message
+      (call $zjson_skip_ws (local.get $s))
+      (local.set $c (call $zjson_peek (local.get $s)))
+      (if (i32.eq (local.get $c) (i32.const 125))
+        (then
+          (return (call $zjson_bad (local.get $s) (call $mj_no_value) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+      (if (i32.eq (local.get $c) (i32.const 93))
+        (then
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_pair)) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+      (global.set $zjson_i (global.get $zjson_colon))
       ;; the value
       (local.set $r (call $zjson_parse_value (local.get $s)
         (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))
         (local.get $depth) (i32.const 2)))
       (if (i32.ne (struct.get $zhex_result $tag (local.get $r)) (i32.const 0))
         (then (return (local.get $r))))
+      (global.set $zjson_tok (global.get $zjson_i))
       (local.set $members (call $zjson_vec_push (local.get $members)
         (struct.new $zjson_member (ref.as_non_null (local.get $key))
           (ref.cast (ref null $zjson_node) (struct.get $zhex_result $payload (local.get $r))))))
@@ -2732,29 +2708,24 @@ const watM3JsonParse = `
           (br $done)))
       (if (i32.eq (local.get $c) (i32.const -1))
         (then
-          (return (call $zjson_fail (call $mj_unexp_end) (local.get $path)))))
+          (return (call $zjson_endq (local.get $s) (local.get $path)))))
       (if (i32.ne (local.get $c) (i32.const 44))
         (then
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_pair))
-            (local.get $path)))))
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_pair)) (local.get $path)))))
+      (local.set $comma (global.get $zjson_i))
       (call $zjson_step)
       ;; key position after a comma
       (call $zjson_skip_ws (local.get $s))
       (local.set $c (call $zjson_peek (local.get $s)))
       (if (i32.eq (local.get $c) (i32.const -1))
         (then
-          (return (call $zjson_fail (call $mj_unexp_end) (local.get $path)))))
+          (return (call $zjson_endq (local.get $s) (local.get $path)))))
       (if (i32.ne (local.get $c) (i32.const 34))
         (then
           (if (i32.eq (local.get $c) (i32.const 125))
             (then
-              (return (call $zjson_fail
-                (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b))
-                (local.get $path)))))
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_looking_b))
-            (local.get $path)))))
+              (return (call $zjson_at (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (array.new_fixed $zhex_string 3 (i32.const 39) (i32.const 44) (i32.const 39)) (call $mj_looking_b)) (local.get $path) (i32.add (local.get $comma) (i32.const 1))))))
+          (return (call $zjson_key_fail (local.get $s) (local.get $path)))))
       (br $next)))
   (struct.new $zhex_result (i32.const 0)
     (struct.new $zjson_node (i32.const 5) (i32.const 0) (ref.null $zhex_string)
@@ -2785,7 +2756,7 @@ const watM3JsonParse = `
       (local.set $items (ref.as_non_null (struct.get $zjson_node $items (local.get $n))))
       (local.set $n2 (array.len (ref.as_non_null (local.get $items))))
       (if (i32.gt_u (local.get $n2) (i32.const 1000000))
-        (then (return (call $zjson_fail (call $mj_list_limit) (local.get $path)))))
+        (then (return (call $zjson_range (call $mj_list_limit) (local.get $path) (call $ev_list_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
       (block $built
         (loop $bl
           (br_if $built (i32.ge_u (local.get $i) (local.get $n2)))
@@ -2804,7 +2775,7 @@ const watM3JsonParse = `
   (local.set $items (ref.as_non_null (struct.get $zjson_node $members (local.get $n))))
   (local.set $n2 (array.len (ref.as_non_null (local.get $items))))
   (if (i32.gt_u (local.get $n2) (i32.const 1000000))
-    (then (return (call $zjson_fail (call $mj_map_limit) (local.get $path)))))
+    (then (return (call $zjson_range (call $mj_map_limit) (local.get $path) (call $ev_map_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
   (block $built
     (loop $bl
       (br_if $built (i32.ge_u (local.get $i) (local.get $n2)))
@@ -2826,28 +2797,24 @@ const watM3JsonParse = `
 
 ;; json.parse: preamble, one value, the trailing check, tree conversion
 (func $zhex_json_parse (param $raw (ref $zhex_string)) (result (ref $zhex_result))
-  (local $c i32)
+  (local $c i32) (local $lone i32) (local $end i32)
   (local $r (ref $zhex_result))
-  (if (i32.eqz (call $zhex_json_surrogates_ok (local.get $raw)))
-    (then (return (call $zjson_fail (call $mj_surrogate) (array.new_fixed $zhex_string 0)))))
+  (local.set $lone (call $zhex_json_lone_surrogate (local.get $raw)))
+  (if (i32.ge_s (local.get $lone) (i32.const 0))
+    (then (return (call $zjson_at (local.get $raw) (call $mj_surrogate) (array.new_fixed $zhex_string 0) (i32.add (local.get $lone) (i32.const 1))))))
   (global.set $zjson_i (i32.const 0))
+  (global.set $zjson_tok (i32.const 0))
   (local.set $r (call $zjson_parse_value (local.get $raw) (array.new_fixed $zhex_string 0) (i32.const 0) (i32.const 0)))
   (if (i32.ne (struct.get $zhex_result $tag (local.get $r)) (i32.const 0))
     (then (return (local.get $r))))
+  (local.set $end (global.get $zjson_i))
   (call $zjson_skip_ws (local.get $raw))
   (local.set $c (call $zjson_peek (local.get $raw)))
   (if (i32.eq (local.get $c) (i32.const -1))
     (then
       (return (call $zjson_to_tree (ref.cast (ref $zjson_node) (struct.get $zhex_result $payload (local.get $r)))
         (array.new_fixed $zhex_string 0)))))
-  (if (i32.or (i32.or (i32.or (i32.eq (local.get $c) (i32.const 123)) (i32.eq (local.get $c) (i32.const 91))) (i32.eq (local.get $c) (i32.const 34)))
-              (i32.or (i32.or (i32.eq (local.get $c) (i32.const 116)) (i32.eq (local.get $c) (i32.const 102)))
-                      (i32.or (i32.or (i32.eq (local.get $c) (i32.const 110)) (i32.eq (local.get $c) (i32.const 45)))
-                              (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57))))))
-    (then (return (call $zjson_fail (call $mj_multiple) (array.new_fixed $zhex_string 0)))))
-  (call $zjson_fail
-    (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_looking_b))
-    (array.new_fixed $zhex_string 0)))
+  (call $zjson_trailing (local.get $raw) (local.get $end)))
 `
 
 // watM3JsonEncode: compact separators, json.Marshal string escaping (the
@@ -3056,7 +3023,7 @@ const watM3JsonEncode = `
   (local $acc (ref null $zhex_refvec))
   (local $r (ref $zhex_result))
   (if (i32.gt_u (local.get $depth) (i32.const 256))
-    (then (return (call $zjson_fail (call $mj_nesting) (local.get $path)))))
+    (then (return (call $zjson_depth (call $mj_nesting) (local.get $path)))))
   (if (ref.test (ref $zt_Json_Null) (local.get $v))
     (then (return (struct.new $zhex_result (i32.const 0) (call $mj_null)))))
   (if (ref.test (ref $zt_Json_Bool) (local.get $v))
@@ -3074,11 +3041,9 @@ const watM3JsonEncode = `
     (then
       (if (i32.eqz (call $zjson_lit_ok (struct.get $zt_Json_Number $f0 (ref.cast (ref $zt_Json_Number) (local.get $v)))))
         (then
-          (return (call $zjson_fail
-            (call $zhex_cat3 (call $mj_num_lit_pre)
+          (return (call $zjson_type (call $zhex_cat3 (call $mj_num_lit_pre)
               (call $zhex_quote (struct.get $zt_Json_Number $f0 (ref.cast (ref $zt_Json_Number) (local.get $v))))
-              (call $mj_not_valid))
-            (local.get $path)))))
+              (call $mj_not_valid)) (local.get $path) (call $ev_number) (ref.as_non_null (struct.get $zt_Json_Number $f0 (ref.cast (ref $zt_Json_Number) (local.get $v))))))))
       (return (struct.new $zhex_result (i32.const 0)
         (struct.get $zt_Json_Number $f0 (ref.cast (ref $zt_Json_Number) (local.get $v)))))))
   (if (ref.test (ref $zt_Json_List) (local.get $v))
@@ -3149,7 +3114,7 @@ const watM3JsonEncode = `
   (local $i64s (ref null $zhex_arr_i64)) (local $i32s (ref null $zhex_arr_i32))
   (local $i64v (ref $zhex_map_str_i64)) (local $i32v (ref $zhex_map_str_i32)) (local $map (ref $zhex_map_str_ref))
   (if (i32.gt_u (local.get $depth) (i32.const 256))
-    (then (return (call $zjson_fail (call $mj_nesting) (local.get $path)))))
+    (then (return (call $zjson_depth (call $mj_nesting) (local.get $path)))))
   (local.set $kind (struct.get $zjson_schema $kind (local.get $s)))
   (if (i32.eq (local.get $kind) (i32.const 0))
     (then
@@ -3627,32 +3592,32 @@ const watM3JsonDecode = `
   (if (i32.eq (local.get $kind) (i32.const 0))
     (then
       (if (i32.ne (local.get $nkind) (i32.const 3))
-        (then (return (call $zjson_fail (call $mj_exp_int) (local.get $path)))))
+        (then (return (call $zjson_mismatch (call $mj_exp_int) (local.get $path) (local.get $s) (local.get $nkind)))))
       (local.set $r (struct.new $zhex_result (i32.const 0)
         (call $zjson_exact_int (ref.as_non_null (struct.get $zjson_node $text (local.get $n))))))
       (if (i32.eqz (ref.is_null (struct.get $zhex_result $payload (local.get $r))))
         (then (return (local.get $r))))
-      (return (call $zjson_fail (call $mj_exp_intform) (local.get $path)))))
+      (return (call $zjson_range (call $mj_exp_intform) (local.get $path) (ref.null $zhex_string) (call $ev_int_type) (call $ev_number)))))
   (if (i32.eq (local.get $kind) (i32.const 1))
     (then
       (if (i32.ne (local.get $nkind) (i32.const 1))
-        (then (return (call $zjson_fail (call $mj_exp_bool) (local.get $path)))))
+        (then (return (call $zjson_mismatch (call $mj_exp_bool) (local.get $path) (local.get $s) (local.get $nkind)))))
       (return (struct.new $zhex_result (i32.const 0)
         (ref.i31 (struct.get $zjson_node $bool (local.get $n)))))))
   (if (i32.eq (local.get $kind) (i32.const 2))
     (then
       (if (i32.ne (local.get $nkind) (i32.const 2))
-        (then (return (call $zjson_fail (call $mj_exp_str) (local.get $path)))))
+        (then (return (call $zjson_mismatch (call $mj_exp_str) (local.get $path) (local.get $s) (local.get $nkind)))))
       (return (struct.new $zhex_result (i32.const 0)
         (ref.as_non_null (struct.get $zjson_node $text (local.get $n)))))))
   (if (i32.eq (local.get $kind) (i32.const 4))
     (then
       (if (i32.ne (local.get $nkind) (i32.const 4))
-        (then (return (call $zjson_fail (call $mj_exp_arr) (local.get $path)))))
+        (then (return (call $zjson_mismatch (call $mj_exp_arr) (local.get $path) (local.get $s) (local.get $nkind)))))
       (local.set $items (ref.as_non_null (struct.get $zjson_node $items (local.get $n))))
       (local.set $count (array.len (ref.as_non_null (local.get $items))))
       (if (i32.gt_u (local.get $count) (i32.const 1000000))
-        (then (return (call $zjson_fail (call $mj_list_limit) (local.get $path)))))
+        (then (return (call $zjson_range (call $mj_list_limit) (local.get $path) (call $ev_list_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
       (if (i32.eq (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))) (i32.const 0))
         (then
           (local.set $i64s (array.new_default $zhex_arr_i64 (local.get $count)))
@@ -3714,11 +3679,11 @@ const watM3JsonDecode = `
   (if (i32.eq (local.get $kind) (i32.const 5))
     (then
       (if (i32.ne (local.get $nkind) (i32.const 5))
-        (then (return (call $zjson_fail (call $mj_exp_obj) (local.get $path)))))
+        (then (return (call $zjson_mismatch (call $mj_exp_obj) (local.get $path) (local.get $s) (local.get $nkind)))))
       (local.set $members (ref.as_non_null (struct.get $zjson_node $members (local.get $n))))
       (local.set $count (array.len (ref.as_non_null (local.get $members))))
       (if (i32.gt_u (local.get $count) (i32.const 1000000))
-        (then (return (call $zjson_fail (call $mj_map_limit) (local.get $path)))))
+        (then (return (call $zjson_range (call $mj_map_limit) (local.get $path) (call $ev_map_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
       (if (i32.eq (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))) (i32.const 0))
         (then
           (local.set $i64v (call $zhex_map_new_str_i64))
@@ -3785,7 +3750,7 @@ const watM3JsonDecode = `
               (return (struct.new $zhex_result (i32.const 0) (local.get $map)))))))))
   ;; record
   (if (i32.ne (local.get $nkind) (i32.const 5))
-    (then (return (call $zjson_fail (call $mj_exp_obj) (local.get $path)))))
+    (then (return (call $zjson_mismatch (call $mj_exp_obj) (local.get $path) (local.get $s) (local.get $nkind)))))
   (local.set $members (ref.as_non_null (struct.get $zjson_node $members (local.get $n))))
   (local.set $mcount (array.len (ref.as_non_null (local.get $members))))
   (local.set $fields (ref.as_non_null (struct.get $zjson_schema $fields (local.get $s))))
@@ -3815,7 +3780,7 @@ const watM3JsonDecode = `
           (br $sl)))
       (if (i32.eqz (local.get $found))
         (then
-          (return (call $zjson_fail (call $mj_unknown) (call $zjson_path_key (local.get $path) (local.get $key))))))
+          (return (call $zjson_field_err (call $mj_unknown) (call $zjson_path_key (local.get $path) (local.get $key)) (call $ev_unknown)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $ck)))
   ;; fields: present member decodes, absent falls back to the cloned default
@@ -3847,7 +3812,7 @@ const watM3JsonDecode = `
                     (ref.cast (ref $zjson_field) (array.get $zhex_arr_ref (ref.as_non_null (local.get $fields)) (local.get $i)))))
                   (local.get $m))))
             (else
-              (return (call $zjson_fail (call $mj_missing) (call $zjson_path_key (local.get $path) (local.get $key)))))))
+              (return (call $zjson_field_err (call $mj_missing) (call $zjson_path_key (local.get $path) (local.get $key)) (call $ev_missing))))))
         (else
           (local.set $r (call $zjson_decode_value
             (ref.as_non_null (struct.get $zjson_member $val
@@ -3872,14 +3837,17 @@ const watM3JsonDecode = `
 
 ;; json.decode: preamble + parse + trailing check, then the schema walk
 (func $zhex_json_decode (param $raw (ref $zhex_string)) (param $defaults (ref null eq)) (param $s (ref $zjson_schema)) (result (ref $zhex_result))
-  (local $c i32)
+  (local $c i32) (local $lone i32) (local $end i32)
   (local $r (ref $zhex_result))
-  (if (i32.eqz (call $zhex_json_surrogates_ok (local.get $raw)))
-    (then (return (call $zjson_fail (call $mj_surrogate) (array.new_fixed $zhex_string 0)))))
+  (local.set $lone (call $zhex_json_lone_surrogate (local.get $raw)))
+  (if (i32.ge_s (local.get $lone) (i32.const 0))
+    (then (return (call $zjson_at (local.get $raw) (call $mj_surrogate) (array.new_fixed $zhex_string 0) (i32.add (local.get $lone) (i32.const 1))))))
   (global.set $zjson_i (i32.const 0))
+  (global.set $zjson_tok (i32.const 0))
   (local.set $r (call $zjson_parse_value (local.get $raw) (array.new_fixed $zhex_string 0) (i32.const 0) (i32.const 0)))
   (if (i32.ne (struct.get $zhex_result $tag (local.get $r)) (i32.const 0))
     (then (return (local.get $r))))
+  (local.set $end (global.get $zjson_i))
   (call $zjson_skip_ws (local.get $raw))
   (local.set $c (call $zjson_peek (local.get $raw)))
   (if (i32.eq (local.get $c) (i32.const -1))
@@ -3888,14 +3856,7 @@ const watM3JsonDecode = `
         (local.get $s) (local.get $defaults)
         (struct.new $zjson_memo (ref.null $zhex_refvec) (ref.null $zhex_refvec))
         (array.new_fixed $zhex_string 0)))))
-  (if (i32.or (i32.or (i32.or (i32.eq (local.get $c) (i32.const 123)) (i32.eq (local.get $c) (i32.const 91))) (i32.eq (local.get $c) (i32.const 34)))
-              (i32.or (i32.or (i32.eq (local.get $c) (i32.const 116)) (i32.eq (local.get $c) (i32.const 102)))
-                      (i32.or (i32.or (i32.eq (local.get $c) (i32.const 110)) (i32.eq (local.get $c) (i32.const 45)))
-                              (i32.and (i32.ge_u (local.get $c) (i32.const 48)) (i32.le_u (local.get $c) (i32.const 57))))))
-    (then (return (call $zjson_fail (call $mj_multiple) (array.new_fixed $zhex_string 0)))))
-  (call $zjson_fail
-    (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_looking_b))
-    (array.new_fixed $zhex_string 0)))
+  (call $zjson_trailing (local.get $raw) (local.get $end)))
 `
 
 // watM3JsonFields: the json.* field words (#397) over the Json tree, ordinals
@@ -3956,10 +3917,9 @@ const watM3JsonFields = `
             (call $mj_kind_name (call $mj_kind (local.get $member)))
             (call $zhex_str_concat (call $mj_f_not) (local.get $want))))))))
   (struct.new $zhex_result (i32.const 1)
-    (struct.new $zhex_err (i32.const 5) (local.get $msg)
-      (array.new_fixed $zhex_arr_str 4
-        (call $mj_f_field) (local.get $name)
-        (call $m3_d_reason) (ref.as_non_null (local.get $reason))))))
+    (call $zhex_errv_pairs (call $ec_json_field) (ref.as_non_null (local.get $msg))
+      (call $mj_f_field) (local.get $name)
+      (call $m3_d_reason) (ref.as_non_null (local.get $reason)))))
 
 (func $zhex_json_text (param $v (ref null eq)) (param $name (ref $zhex_string)) (result (ref $zhex_result))
   (local $m (ref null eq))

@@ -123,7 +123,7 @@ JSON field "stop" is null, not a string
 
 In a flow step, the `try` after a bare literal argument is the step's own.
 
-Compiled WebAssembly carries these words with `error.message` and `error.detail`; `error.code` and `error.operation` are not compiled there, and `Int` is 64 bits.
+Compiled WebAssembly carries these words and their errors; `Int` is 64 bits there.
 
 To decode a whole reply into a record instead, a field may be named by a keyword:
 

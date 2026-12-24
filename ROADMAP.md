@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- WebAssembly: compiled programs build and inspect errors as the interpreter does (#378) — `error.new`, `error.wrap`, `error.cause`, and every reader compile for browser and WASI, built-in failures carry their code, details, operation, and position, and the `html` module compiles; compiled `json.parse` messages that differed from the interpreter are corrected
 - WebAssembly: compiled `xml.decode` reads documents as the interpreter does (#413) — `]]>` in text, `--` in a comment, `<` in an attribute, the XML version and encoding, processing instructions without a target, non-ASCII names, and the syntax messages now match.
 - WebAssembly: a string or list literal past 10,000 characters or elements loads (#412) — long strings come from a data segment and long lists are filled slot by slot, where one `array.new_fixed` made a module the engine refused.
 - Performance: `--cost` sees every loop (#424) — `for` over a collection, `file.stream`, or `console.lines`, a `while` condition, and `collect` and comprehension clauses now count toward loop depth and the in-loop notes.

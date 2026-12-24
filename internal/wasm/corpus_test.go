@@ -40,6 +40,7 @@ var corpusTable = map[string]corpusRow{
 	"demos/gun.zhex":              {in: true},
 	"edit-distance.zhex":          {in: true},
 	"factorial.zhex":              {in: true, stdin: "5\n"},
+	"file-write.zhex":             {in: true},
 	"fibonacci.zhex":              {in: true, stdin: "10\n"},
 	"fizzbuzz.zhex":               {in: true, stdin: "15\n"},
 	"gcd.zhex":                    {in: true, stdin: "48\n18\n"},
@@ -50,6 +51,8 @@ var corpusTable = map[string]corpusRow{
 	"maps.zhex":                   {in: true},
 	"modules/main.zhex":           {in: true, stdin: "48\n18\n"},
 	"modules/math.zhex":           {in: true},
+	"modules/html-page/html.zhex": {in: true},
+	"modules/html-page/main.zhex": {in: true},
 	"modules/md-report/main.zhex": {in: true},
 	"modules/md-report/md.zhex":   {in: true},
 	"palindrome.zhex":             {in: true, stdin: "racecar\n"},
@@ -66,7 +69,7 @@ var corpusTable = map[string]corpusRow{
 	// must name one of the row's blockers — emission order picks which
 	"calls.zhex":                     {blockers: []string{"word parameter defaults"}},
 	"choices.zhex":                   {blockers: []string{"generic choice"}},
-	"collections.zhex":               {blockers: []string{"checked list.append", "error.code", "array.shape", "array.resize"}},
+	"collections.zhex":               {blockers: []string{"checked list.append", "array.shape", "array.resize"}},
 	"env-config.zhex":                {blockers: []string{"console.arg"}},
 	"bytes.zhex":                     {blockers: []string{"hash.sha256"}},
 	"cleanup.zhex":                   {blockers: []string{"file.unlock"}},
@@ -75,17 +78,14 @@ var corpusTable = map[string]corpusRow{
 	"run-command.zhex":               {blockers: []string{"word parameter defaults"}},
 	"sse/client.zhex":                {blockers: []string{"NetStream"}},
 	"sse/server.zhex":                {blockers: []string{"NetStream"}},
-	"exit-status.zhex":               {blockers: []string{"error.code", "console.exit"}},
+	"exit-status.zhex":               {blockers: []string{"console.exit"}},
 	"file-work.zhex":                 {blockers: []string{"console.arg", "file.free-space"}},
-	"file-write.zhex":                {blockers: []string{"error.code"}},
 	"filter.zhex":                    {blockers: []string{"console.args-count", "console.fail", "console.arg"}},
 	"json-config.zhex":               {blockers: []string{"record field defaults"}},
-	"partials.zhex":                  {blockers: []string{"word parameter defaults", "error.code"}},
+	"partials.zhex":                  {blockers: []string{"word parameter defaults"}},
 	"temporal.zhex":                  {blockers: []string{"timezone.load", "zoned.", "date.new", "time.new"}},
 	"text-stats.zhex":                {blockers: []string{"console.arg", "console.args-count"}},
 	"word-defaults.zhex":             {blockers: []string{"word parameter defaults"}},
-	"modules/html-page/html.zhex":    {blockers: []string{"error.new"}},
-	"modules/html-page/main.zhex":    {blockers: []string{"error.new"}},
 	"modules/math.test.zhex":         {blockers: []string{"check.equal"}},
 	"modules/md-report/md.test.zhex": {blockers: []string{"check.equal"}},
 	// the epub-book modules now use Bytes and bytes.* (compiled), but their
@@ -96,14 +96,14 @@ var corpusTable = map[string]corpusRow{
 	"modules/epub-book/epub.test.zhex": {blockers: []string{"console.fail", "check.equal"}},
 	"modules/epub-book/zip.zhex":       {blockers: []string{"console.fail", "check.equal"}},
 	"modules/epub-book/zip.test.zhex":  {blockers: []string{"console.fail", "check.equal"}},
-	"modules/pdf-doc/main.zhex":        {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap"}},
-	"modules/pdf-doc/pdf.zhex":         {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap"}},
-	"modules/pdf-doc/pdf.test.zhex":    {blockers: []string{"text.to-code-points", "text.from-code-points", "error.new", "text.wrap", "check.equal"}},
-	// the diff module's checked apply channel needs error.new, outside
-	// the compiled subset; the test files add check.equal
-	"modules/text-diff/main.zhex":      {blockers: []string{"error.new"}},
+	"modules/pdf-doc/main.zhex":        {blockers: []string{"text.to-code-points", "text.from-code-points", "text.wrap"}},
+	"modules/pdf-doc/pdf.zhex":         {blockers: []string{"text.to-code-points", "text.from-code-points", "text.wrap"}},
+	"modules/pdf-doc/pdf.test.zhex":    {blockers: []string{"text.to-code-points", "text.from-code-points", "text.wrap", "check.equal"}},
+	// the diff module builds its result with list.insert, outside the
+	// compiled subset; the test files add check.equal
+	"modules/text-diff/main.zhex":      {blockers: []string{"list.insert"}},
 	"modules/text-diff/diff.zhex":      {blockers: []string{"list.insert"}},
-	"modules/text-diff/diff.test.zhex": {blockers: []string{"error.new", "check.equal"}},
+	"modules/text-diff/diff.test.zhex": {blockers: []string{"list.insert", "check.equal"}},
 	// the showcase's sentence pass needs text.sentences, still outside
 	// the compiled host subset; the test files add check.equal; the
 	// co-located md copy stays in-subset like its md-report twin

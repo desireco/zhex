@@ -34,7 +34,7 @@ const (
 	watBufferLineCountRaw  = "$zhex_buffer_line_count_raw" // (b) -> i32 (no UTF-8 check)
 	watBufferLineSpan      = "$zhex_buffer_line_span"      // (b, i) -> i64 start | end << 32
 	watBufferRangeError    = "$zhex_buffer_range_error"    // (i, count) -> Error value
-	watBufferLineUTF8Error = "$zhex_buffer_utf8_error"     // () -> Error value (family 4)
+	watBufferLineUTF8Error = "$zhex_buffer_utf8_error"     // () -> Error value (buffer-utf8)
 )
 
 // M8 fail codes (DESIGN-M3 §8 numbering continues after #334's fixed

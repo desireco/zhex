@@ -3,7 +3,7 @@ package lang
 // Milestone-4 names shared between the WAT emitter (wat.go), the M4 runtime
 // prelude (watprelude_m4.go), and the corpus/fuzz gate (internal/wasm),
 // pinned in internal/wasm/DESIGN-M4.md §2 (xml.decode: pure computation,
-// family-5 failures through the existing err struct, no new fail codes), §3
+// failures through the existing err struct, no new fail codes), §3
 // (the fenced trio: void closure grid rows, re-partial env-slot-N targets,
 // closure-valued flow steps), and §4 (the checked List index read). The
 // prelude defines these symbols in WAT; the emitter references them by these
@@ -30,12 +30,12 @@ const (
 
 // xml.decode (DESIGN-M4 §2): one prelude entry point mirroring json.decode's
 // emitter case — raw text, boxed defaults, and the M3 $zjson_schema<N>
-// builder value; every failure is $zjson_fail's family-5
+// builder value; every failure is $zjson_fail's json-shaped
 // "<message> at \"<path>\"" envelope.
 const watXmlDecode = "$zhex_xml_decode"
 
 // The checked List index read (DESIGN-M4 §4): in bounds → tag 0 + M1 boxing;
-// out of bounds → tag 1 + $zhex_err{5, "list index is out of range"}
+// out of bounds → tag 1 + $zhex_err{list-range, "list index is out of range"}
 // (interpreter listRead: code list-range, operation list.index; the
 // index/length details stay interpreter-envelope-only). Checked Array reads
 // and all checked writes stay fenced.

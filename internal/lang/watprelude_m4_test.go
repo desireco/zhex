@@ -17,7 +17,6 @@ func TestWatNamesM4PinnedNames(t *testing.T) {
 	pinned := []string{
 		"(rec\n  (type " + watTypeXmlElem,
 		"(type " + watTypeXmlAttr + " (struct (field $name (ref $zhex_string)) (field $value (ref $zhex_string))))",
-		"(global " + watXmlNames + " (mut (ref null $zhex_arr_ref))",
 		"(func " + watXmlDecode + " (param $raw (ref $zhex_string))",
 	}
 	for _, p := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
@@ -28,6 +27,9 @@ func TestWatNamesM4PinnedNames(t *testing.T) {
 		for _, p2 := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
 			pinned = append(pinned, "(type "+watCloType([]watSpec{p, p2}, watCloVoid)+" ")
 		}
+	}
+	if want := "(global " + watXmlNames + " (mut (ref null $zhex_arr_ref))"; !strings.Contains(watPreludeM3, want) {
+		t.Errorf("M3 prelude is missing pinned name: %q", want)
 	}
 	for _, want := range pinned {
 		if !strings.Contains(watPreludeM4, want) {
@@ -287,10 +289,10 @@ const watPreludeM4TestExports = `
         (ref.cast (ref $zhex_err)
           (struct.get $zhex_result $payload (call $zhex_list_get_checked_i64 (call $t_l12) (local.get $i))))))
     (i32.const 0)))
-(func (export "t_ck_i64_family") (param $i i64) (result i32)
-  (struct.get $zhex_err $family
+(func (export "t_ck_i64_code_len") (param $i i64) (result i32)
+  (array.len (struct.get $zhex_err $code
     (ref.cast (ref $zhex_err)
-      (struct.get $zhex_result $payload (call $zhex_list_get_checked_i64 (call $t_l12) (local.get $i))))))
+      (struct.get $zhex_result $payload (call $zhex_list_get_checked_i64 (call $t_l12) (local.get $i)))))))
 (func $t_l12 (result (ref $zhex_list_i64))
   (local $l (ref $zhex_list_i64))
   (local.set $l (call $zhex_list_new_i64))
@@ -496,7 +498,7 @@ t('xml builders finalize exact text, attrs and children', () => {
 });
 
 // ---- checked List reads (DESIGN-M4 4) -------------------------------
-t('checked read in bounds and out, family 5', () => {
+t('checked read in bounds and out, list-range', () => {
   fresh();
   eq(exports.t_ck_i64_tag(0n), 0, 'in tag');
   eq(exports.t_ck_i64_val(0n), 1n, 'val 0');
@@ -507,7 +509,7 @@ t('checked read in bounds and out, family 5', () => {
   eq(exports.t_ck_i64_val(-2n), 1n, 'val -2');
   eq(exports.t_ck_i64_tag(-3n), 1, 'negative oob tag');
   eq(outStr(exports.t_ck_i64_msg(2n)), 'list index is out of range', 'msg');
-  eq(exports.t_ck_i64_family(2n), 5, 'family');
+  eq(exports.t_ck_i64_code_len(2n), 'list-range'.length, 'code');
 });
 
 // ---- void closure through the grid's _r_v row (DESIGN-M4 3a) --------

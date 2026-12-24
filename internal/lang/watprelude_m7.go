@@ -94,13 +94,14 @@ const watM7CoreOps = `
     (array.get_u $zhex_bytes (local.get $b) (i32.wrap_i64 (local.get $index)))))
 
 (func $zhex_bytes_at_checked (param $b (ref $zhex_bytes)) (param $index i64) (result (ref $zhex_result))
-  (local $n i64)
+  (local $n i64) (local $given i64)
+  (local.set $given (local.get $index))
   (local.set $n (i64.extend_i32_u (array.len (local.get $b))))
   (if (i64.lt_s (local.get $index) (i64.const 0))
     (then (local.set $index (i64.add (local.get $index) (local.get $n)))))
   (if (i64.ge_u (local.get $index) (local.get $n))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 5) (call $m7_byte_oob))))))
+      (call $zhex_errv_pairs (call $ec_bytes_range) (call $m7_byte_oob) (call $ek_index) (call $zhex_int_to_string (local.get $given)) (call $ek_length) (call $zhex_int_to_string (local.get $n)))))))
   (struct.new $zhex_result (i32.const 0)
     (struct.new $zhex_some_i64
       (i64.extend_i32_u
@@ -149,7 +150,7 @@ const watM7List = `
   (local.set $items (struct.get $zhex_list_i64 $items (local.get $values)))
   (if (i32.gt_u (local.get $n) (i32.const 67108864))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 5) (call $m7_bytes_limit))))))
+      (call $zhex_errv (call $ec_bytes_limit) (call $m7_bytes_limit))))))
   (block $validated
     (loop $check
       (br_if $validated (i32.ge_u (local.get $i) (local.get $n)))
@@ -157,7 +158,7 @@ const watM7List = `
       (if (i32.or (i64.lt_s (local.get $v) (i64.const 0)) (i64.gt_s (local.get $v) (i64.const 255)))
         (then
           (return (struct.new $zhex_result (i32.const 1)
-            (call $zhex_errv (i32.const 5)
+            (call $zhex_errv (call $ec_bytes_range)
               (call $zhex_cat3 (call $m7_from_list_pre)
                 (call $zhex_int_to_string (local.get $v))
                 (call $m7_from_list_suf)))))))
@@ -206,7 +207,7 @@ const watM7Concat = `
         (i64.extend_i32_u (array.len (local.get $chunk)))))
       (if (i64.gt_s (local.get $total) (i64.const 67108864))
         (then (return (struct.new $zhex_result (i32.const 1)
-          (call $zhex_errv (i32.const 5) (call $m7_bytes_limit))))))
+          (call $zhex_errv (call $ec_bytes_limit) (call $m7_bytes_limit))))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $sum)))
   (local.set $out (array.new_default $zhex_bytes (i32.wrap_i64 (local.get $total))))
@@ -513,7 +514,7 @@ const watM7UTF8Lossy = `
 (func $zhex_bytes_to_utf8 (param $b (ref $zhex_bytes)) (result (ref $zhex_result))
   (if (i32.eqz (call $zhex_bytes_utf8_valid (local.get $b)))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 5) (call $m7_utf8_invalid))))))
+      (call $zhex_errv (call $ec_bytes_utf8) (call $m7_utf8_invalid))))))
   (struct.new $zhex_result (i32.const 0)
     (call $zhex_utf8_lossy (local.get $b) (i32.const 0) (array.len (local.get $b)))))
 
@@ -547,7 +548,7 @@ const watM7File = `
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)
-    (call $zhex_errv (i32.const 3)
+    (call $zhex_errv_write (call $ec_file_write)
       (call $zhex_cat5 (call $m3_cannot_open) (call $zhex_quote (local.get $path)) (call $m3_for_writing) (call $m3_colon_sp)
-        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))))))
+        (call $zhex_os_err (call $m3_v_open) (local.get $path) (local.get $e))) (local.get $path) (call $zhex_os_reason (local.get $e)))))
 `

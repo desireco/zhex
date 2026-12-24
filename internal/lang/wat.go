@@ -86,6 +86,13 @@ type watEmitter struct {
 	byID       map[string]*recordType
 	allRecords map[string]*recordType
 
+	// #378: whether the program can read an error's operation or position
+	// (only then are call sites stamped), and whether it makes a partial
+	// whose failure reports where it is invoked
+	readsPlace     bool
+	placedPartials bool
+	partialThunk   bool // emitting a partial's thunk body
+
 	// per-function state
 	locals         []string
 	localCount     int
@@ -268,6 +275,7 @@ func (e *watEmitter) walkExpr(x *expression) {
 	if x == nil {
 		return
 	}
+	e.noteErrorUse(x)
 	e.addWord(x.word)
 	e.addRecord(x.record)
 	if typeContainsInlineRecord(x.typ) {
@@ -2064,6 +2072,7 @@ func (e *watEmitter) appendDeferThunk(name string, s *statement, call *expressio
 			cloSpec = watCloVoid
 		}
 		cloName := watCloType(specs, cloSpec)
+		e.markInvocation(call.pos)
 		e.line("local.get " + tgt)
 		e.line("ref.as_non_null")
 		e.line("struct.get " + watTypeClosure + " $fn")
@@ -2085,6 +2094,9 @@ func (e *watEmitter) appendDeferThunk(name string, s *statement, call *expressio
 			e.envGet(i, arg.typ)
 		}
 		e.builtinCore(call)
+		if isResult(call.typ) {
+			e.stamp(call.text, call.pos)
+		}
 		handleResult(call.typ)
 	}
 	e.thunks = append(e.thunks, e.funcText(name, params, ""))
@@ -2745,6 +2757,9 @@ func (e *watEmitter) call(x *expression) {
 		return
 	}
 	e.builtinCall(x)
+	if isResult(x.typ) || x.checkedCollection {
+		e.stamp(x.text, x.pos)
+	}
 }
 
 // watReprType is the WAT type of one element repr in a closure signature:
@@ -2940,7 +2955,12 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 			e.castFromEqref(targetResult)
 		}
 	} else {
+		e.partialThunk = true
 		e.builtinCore(x)
+		if isResult(fnResult) {
+			e.stamp(x.text, x.pos)
+		}
+		e.partialThunk = false
 	}
 	e.thunks = append(e.thunks, e.funcText(name, params, result))
 	e.thunkNames = append(e.thunkNames, name)
@@ -2971,6 +2991,7 @@ func (e *watEmitter) closureInvoke(x *expression) {
 			e.line("ref.null eq") // Unit has no value; the eq param carries null
 		}
 	}
+	e.markInvocation(x.pos)
 	e.line("local.get " + clo)
 	e.line("struct.get " + watTypeClosure + " $fn")
 	e.line("ref.cast (ref " + cloName + ")")
@@ -2995,7 +3016,9 @@ func watThunkableBuiltin(text string) bool {
 		"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
 		"buffer.add-line", "buffer.append", "buffer.append-bytes", "buffer.clear",
 		"buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
-		"buffer.to-bytes", "buffer.to-text-lossy", "buffer.byte-length":
+		"buffer.to-bytes", "buffer.to-text-lossy", "buffer.byte-length",
+		"error.new", "error.wrap", "error.cause", "error.code", "error.message",
+		"error.detail", "error.operation", "error.file", "error.line", "error.column":
 		return true
 	}
 	return false
@@ -3007,6 +3030,9 @@ func (e *watEmitter) builtinCore(x *expression) {
 	switch x.text {
 	case "json.field", "json.text", "json.int", "json.bool", "json.list", "json.object":
 		e.line("call " + watJsonFieldWords[x.text])
+	case "error.new", "error.wrap", "error.cause", "error.code", "error.message",
+		"error.detail", "error.operation", "error.file", "error.line", "error.column":
+		e.errorWord(x)
 	case "text.reverse":
 		e.line("call " + watTextReverse)
 	case "text.length":
@@ -3273,13 +3299,12 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "read-line":
 		e.expr(x.args[0])
 		e.line("call " + watReadLine)
-	case "error.message":
-		e.expr(x.args[0]) // the caught payload is a plain eq reference
-		e.line("call " + watErrorMessage)
-	case "error.detail":
-		e.expr(x.args[0])
-		e.expr(x.args[1])
-		e.line("call " + watErrorDetail)
+	case "error.new", "error.wrap", "error.cause", "error.code", "error.message",
+		"error.detail", "error.operation", "error.file", "error.line", "error.column":
+		for _, a := range x.args {
+			e.expr(a)
+		}
+		e.errorWord(x)
 	case "file.join":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
@@ -3684,6 +3709,7 @@ func (e *watEmitter) builtinCall(x *expression) {
 		_, out, _ := collectionInner(x.typ)
 		e.expr(x.args[0])
 		e.expr(x.args[1])
+		e.markInvocation(x.pos)
 		e.line("call " + watListMap(watSpecOf(in), watSpecOf(out)))
 	case "list.filter":
 		_, in, _ := collectionInner(x.inputType)
@@ -3698,6 +3724,7 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.expr(x.args[2])
+		e.markInvocation(x.pos)
 		e.line("call " + watListFold(watSpecOf(in), watSpecOf(x.args[1].typ)))
 		e.castFromEqref(x.args[1].typ) // the fold helper returns (ref null eq)
 	case "list.find":
@@ -3755,6 +3782,7 @@ func (e *watEmitter) builtinCall(x *expression) {
 		_, out, _ := collectionInner(x.typ)
 		e.expr(x.args[0])
 		e.expr(x.args[1])
+		e.markInvocation(x.pos)
 		e.line("call " + watListMapIndexed(watSpecOf(in), watSpecOf(out)))
 	case "list.zip-with":
 		if _, cbResult, _ := functionTypeParts(x.args[2].typ); isUnitValue(cbResult) {
@@ -3766,6 +3794,7 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.expr(x.args[2])
+		e.markInvocation(x.pos)
 		e.line("call " + watListZipWith(watSpecOf(inA), watSpecOf(inB), watSpecOf(out)))
 	case "list.sort-with":
 		_, in, _ := collectionInner(x.inputType)
@@ -3778,6 +3807,7 @@ func (e *watEmitter) builtinCall(x *expression) {
 		_, out, _ := collectionInner(innerResult)
 		e.expr(x.args[0])
 		e.expr(x.args[1])
+		e.markInvocation(x.pos)
 		e.line("call " + watListTryMap(watSpecOf(in), watSpecOf(out)))
 	case "array.select":
 		_, in, _ := collectionInner(x.inputType)
@@ -4098,6 +4128,7 @@ func (e *watEmitter) indexExpr(x *expression) {
 		e.expr(x.args[0])
 		if x.checkedIndex {
 			e.line("call " + watBytesAtChecked)
+			e.stamp("bytes.at", x.pos)
 		} else {
 			e.line("call " + watBytesAtPlain)
 		}
@@ -4113,7 +4144,8 @@ func (e *watEmitter) indexExpr(x *expression) {
 		}
 		e.expr(x.left)
 		e.expr(x.args[0])
-		e.line("call " + watListGetChecked(watSpecOf(inner))) // Result<T, Error>, family 5
+		e.line("call " + watListGetChecked(watSpecOf(inner)))
+		e.stamp("list.index", x.pos)
 		return
 	}
 	if keyType, valType, isMap := mapTypes(x.left.typ); isMap {

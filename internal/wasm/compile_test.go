@@ -1373,13 +1373,11 @@ func TestM3Fences(t *testing.T) {
 }
 
 // TestJSONRPCWasmFence pins #353's compiled-wasm ruling: the embedded
-// std/jsonrpc module is pure Zhex but builds application-coded Error values
-// with error.new, which compiled WebAssembly does not compile (the same
-// pre-existing fence that keeps the html, pdf-doc, and text-diff modules out
-// of the wasm subset). The program typechecks — a deliberately mistyped
-// variant fails with a type error before any fence — and the well-typed
-// program fails emission with the cataloged not-available-in-build
-// diagnostic naming error.new, in both skins.
+// std/jsonrpc module is pure Zhex but walks a parsed object with map.keys,
+// which compiled WebAssembly does not compile. The program typechecks — a
+// deliberately mistyped variant fails with a type error before any fence —
+// and the well-typed program fails emission with the cataloged
+// not-available-in-build diagnostic naming map.keys, in both skins.
 func TestJSONRPCWasmFence(t *testing.T) {
 	source := "use std/jsonrpc\n" + `let m = jsonrpc.parse("[]") catch problem
     print(error.code(problem))
@@ -1396,8 +1394,8 @@ print("done")
 		if err == nil {
 			t.Fatalf("std/jsonrpc compiled without a fence")
 		}
-		if !strings.Contains(err.Error(), "error.new is not available in this build") {
-			t.Fatalf("fence does not name error.new: %v", err)
+		if !strings.Contains(err.Error(), "map.keys is not available in this build") {
+			t.Fatalf("fence does not name map.keys: %v", err)
 		}
 		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
 			t.Fatalf("fence hint missing: %v", err)

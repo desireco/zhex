@@ -24,8 +24,8 @@ func TestWatM2CodeNamesPinned(t *testing.T) {
 		"(call $zhex_fail (i32.const " + strconv.Itoa(watFailReplaceEmpty) + "))",
 		"(call $zhex_fail (i32.const " + strconv.Itoa(watFailSplitLimit) + "))",
 		"(call $zhex_fail_msg (i32.const " + strconv.Itoa(watFailArraySelect) + ")",
-		// The err value mints the Error family.
-		"(struct.new " + watTypeErr + " (i32.const " + strconv.Itoa(watErrFamilyParse) + ")",
+		// The err value carries its catalog code.
+		"(call $zhex_errv (call " + watErrorCodeFunc(CodeTextToInt) + ")",
 		// The message-length accessor uses the prelude name and its export.
 		"(func " + watMsgLenGet + " (export \"" + watMsgLenExport + "\")",
 	} {
