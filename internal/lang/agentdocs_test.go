@@ -23,6 +23,7 @@ func TestCatalogEntryFirstSentenceFlattensAndSkipsCodeDots(t *testing.T) {
 	}{
 		{"wrapped prose joins one line", "The list index is negative\nor outside its length. Use a valid\nzero-based index.", "The list index is negative or outside its length.", "Use a valid zero-based index."},
 		{"a dotted name before the boundary stays in the sentence", "`file.read` fails when the path is missing. Handle the Result with try or catch.", "`file.read` fails when the path is missing.", "Handle the Result with try or catch."},
+		{"range notation inside backticks does not end the sentence", "A coordinate is outside `-extent .. extent - 1` for its axis. Count from the end.", "A coordinate is outside `-extent .. extent - 1` for its axis.", "Count from the end."},
 		{"the remainder after the first sentence is the fix", "One operand of `+` is not a supported type. Check both operand types.", "One operand of `+` is not a supported type.", "Check both operand types."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

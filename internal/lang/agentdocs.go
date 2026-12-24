@@ -34,10 +34,26 @@ func (e CatalogEntry) FirstSentence() string {
 // durable analog of the diagnostic's dynamic hint.
 func (e CatalogEntry) splitMeaningFix() (meaning, fix string) {
 	flat := strings.Join(strings.Fields(e.Text), " ")
-	if i := strings.Index(flat, ". "); i >= 0 {
+	if i := sentenceEnd(flat); i >= 0 {
 		return flat[:i+1], flat[i+2:]
 	}
 	return flat, ""
+}
+
+// sentenceEnd finds the period that ends the first sentence, or -1. A period
+// inside backticks is code, such as the range `-extent .. extent - 1`, and
+// does not end a sentence.
+func sentenceEnd(flat string) int {
+	inCode := false
+	for i := 0; i+1 < len(flat); i++ {
+		switch {
+		case flat[i] == '`':
+			inCode = !inCode
+		case !inCode && flat[i] == '.' && flat[i+1] == ' ':
+			return i
+		}
+	}
+	return -1
 }
 
 // LLMSErrorCodes renders the llms.txt error-codes list — one line per

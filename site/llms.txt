@@ -79,7 +79,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [argument-missing](https://desireco.github.io/zhex/errors.html#argument-missing): `console.arg` received an index outside the program's command-line arguments.
 - [argument-type](https://desireco.github.io/zhex/errors.html#argument-type): An argument's type does not match the parameter, an inline named record literal or destructuring pattern has a missing or unknown field, or a codec does not support the value type.
 - [arithmetic-type](https://desireco.github.io/zhex/errors.html#arithmetic-type): `- * / %` need `Int` operands.
-- [array-range](https://desireco.github.io/zhex/errors.html#array-range): An array coordinate is outside `-extent ..
+- [array-range](https://desireco.github.io/zhex/errors.html#array-range): An array coordinate is outside `-extent .. extent - 1` for its axis.
 - [array-rank](https://desireco.github.io/zhex/errors.html#array-rank): An array shape or index has the wrong rank.
 - [array-shape](https://desireco.github.io/zhex/errors.html#array-shape): An array extent is negative.
 - [assignment-type](https://desireco.github.io/zhex/errors.html#assignment-type): A binding annotation must match its value's type.
@@ -88,7 +88,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [buffer-range](https://desireco.github.io/zhex/errors.html#buffer-range): `buffer.line` or `buffer.set-line` received an index outside the buffer's `\n`-delimited lines.
 - [buffer-utf8](https://desireco.github.io/zhex/errors.html#buffer-utf8): A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.line`, `buffer.set-line`, or `buffer.line-count` cannot read it as text.
 - [bytes-limit](https://desireco.github.io/zhex/errors.html#bytes-limit): A `Bytes` allocation or a `Buffer` growth would exceed the 64 MiB limit.
-- [bytes-range](https://desireco.github.io/zhex/errors.html#bytes-range): A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length ..
+- [bytes-range](https://desireco.github.io/zhex/errors.html#bytes-range): A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length .. length - 1` (negative indexes count from the end, and the details carry `index` and `length`).
 - [bytes-utf8](https://desireco.github.io/zhex/errors.html#bytes-utf8): `bytes.to-utf8` received bytes that are not valid UTF-8.
 - [cancelled](https://desireco.github.io/zhex/errors.html#cancelled): A blocking host operation was interrupted by SIGINT or SIGTERM.
 - [check-equal](https://desireco.github.io/zhex/errors.html#check-equal): `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.
@@ -156,7 +156,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [json-range](https://desireco.github.io/zhex/errors.html#json-range): A JSON integer or collection exceeds the supported range.
 - [json-syntax](https://desireco.github.io/zhex/errors.html#json-syntax): JSON text is invalid or contains more than one value.
 - [json-type](https://desireco.github.io/zhex/errors.html#json-type): A JSON value does not match the expected Zhex type.
-- [list-range](https://desireco.github.io/zhex/errors.html#list-range): The list index is outside `-length ..
+- [list-range](https://desireco.github.io/zhex/errors.html#list-range): The list index is outside `-length .. length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element.
 - [loop-control](https://desireco.github.io/zhex/errors.html#loop-control): `break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop.
 - [main-parameters](https://desireco.github.io/zhex/errors.html#main-parameters): A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments.
 - [module-body](https://desireco.github.io/zhex/errors.html#module-body): An imported file contains top-level statements.
@@ -192,7 +192,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [text-code-point](https://desireco.github.io/zhex/errors.html#text-code-point): `text.from-code-points` received a code point that is not valid Unicode: negative, above U+10FFFF, or a surrogate half (U+D800..U+DFFF).
 - [text-pad-fill](https://desireco.github.io/zhex/errors.html#text-pad-fill): `text.pad-left` or `text.pad-right` received a fill that is not exactly one code point.
 - [text-pad-width](https://desireco.github.io/zhex/errors.html#text-pad-width): `text.pad-left` or `text.pad-right` received a negative width.
-- [text-range](https://desireco.github.io/zhex/errors.html#text-range): `text.insert` received an insert index outside `0 ..
+- [text-range](https://desireco.github.io/zhex/errors.html#text-range): `text.insert` received an insert index outside `0 .. length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`.
 - [text-repeat-count](https://desireco.github.io/zhex/errors.html#text-repeat-count): `text.repeat` received a negative count.
 - [text-to-int](https://desireco.github.io/zhex/errors.html#text-to-int): The text given to `text.to-int` is not a signed 128-bit decimal integer.
 - [time-parse](https://desireco.github.io/zhex/errors.html#time-parse): A time string is invalid.
@@ -203,7 +203,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [unexpected-character](https://desireco.github.io/zhex/errors.html#unexpected-character): A character cannot start any token.
 - [unhandled-result](https://desireco.github.io/zhex/errors.html#unhandled-result): Handle or propagate each Result with `catch` or `try`.
 - [unknown-name](https://desireco.github.io/zhex/errors.html#unknown-name): No binding, word, or record field has this name.
-- [unknown-type](https://desireco.github.io/zhex/errors.html#unknown-type): A type name is not one of `Int`, `Bool`, `String`, `Bytes`, `Unit`, `Buffer`, or `File`, a known record, choice, or alias, or a valid collection/Result type.
+- [unknown-type](https://desireco.github.io/zhex/errors.html#unknown-type): A written type is not valid: an unknown name, a recursive or generic definition where that is not supported, or a `Set` without exactly one element type of `Int`, `String`, or `Bool`.
 - [unknown-word](https://desireco.github.io/zhex/errors.html#unknown-word): No word with this name exists.
 - [unsupported-code](https://desireco.github.io/zhex/errors.html#unsupported-code): An internal invariant failed: the checker approved something the evaluator cannot run.
 - [unterminated-string](https://desireco.github.io/zhex/errors.html#unterminated-string): A string literal has no closing quote before the end of the line.

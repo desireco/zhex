@@ -56,9 +56,9 @@ Learn: https://desireco.github.io/zhex/errors.html#arithmetic-type
 
 ## array-range
 
-An array coordinate is outside `-extent ..
+An array coordinate is outside `-extent .. extent - 1` for its axis.
 
-Fix: extent - 1` for its axis. Negative coordinates count from the end (`-1` is the last index on that axis).
+Fix: Negative coordinates count from the end (`-1` is the last index on that axis).
 
 Learn: https://desireco.github.io/zhex/errors.html#array-range
 
@@ -124,9 +124,9 @@ Learn: https://desireco.github.io/zhex/errors.html#bytes-limit
 
 ## bytes-range
 
-A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length ..
+A byte value or byte index is out of range: `bytes.from-list` received an element outside 0 through 255 (the message names the first offending value before anything is allocated), or `bytes.at` / bracket indexing received an index outside `-length .. length - 1` (negative indexes count from the end, and the details carry `index` and `length`).
 
-Fix: length - 1` (negative indexes count from the end, and the details carry `index` and `length`). Validate the byte or check `bytes.length` first.
+Fix: Validate the byte or check `bytes.length` first.
 
 Learn: https://desireco.github.io/zhex/errors.html#bytes-range
 
@@ -664,9 +664,9 @@ Learn: https://desireco.github.io/zhex/errors.html#json-type
 
 ## list-range
 
-The list index is outside `-length ..
+The list index is outside `-length .. length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element.
 
-Fix: length - 1`, an insert index is outside `0 .. length`, or the list is empty where `list.first` or `list.last` needs an element. Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
+Fix: Negative indexes count from the end (`-1` is the last element); check `list.length` first or handle the failure with `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#list-range
 
@@ -948,9 +948,9 @@ Learn: https://desireco.github.io/zhex/errors.html#text-pad-width
 
 ## text-range
 
-`text.insert` received an insert index outside `0 ..
+`text.insert` received an insert index outside `0 .. length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`.
 
-Fix: length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`. Check `text.length` first. `text.slice` and `text.remove` clamp their bounds and never raise it.
+Fix: Check `text.length` first. `text.slice` and `text.remove` clamp their bounds and never raise it.
 
 Learn: https://desireco.github.io/zhex/errors.html#text-range
 
@@ -1034,9 +1034,9 @@ Learn: https://desireco.github.io/zhex/errors.html#unknown-name
 
 ## unknown-type
 
-A type name is not one of `Int`, `Bool`, `String`, `Bytes`, `Unit`, `Buffer`, or `File`, a known record, choice, or alias, or a valid collection/Result type.
+A written type is not valid: an unknown name, a recursive or generic definition where that is not supported, or a `Set` without exactly one element type of `Int`, `String`, or `Bool`.
 
-Fix: Check the spelling.
+Fix: Check the spelling against the built-in types and your records, choices, and aliases, and use `List<T>` when the elements cannot be Set elements.
 
 Learn: https://desireco.github.io/zhex/errors.html#unknown-type
 
