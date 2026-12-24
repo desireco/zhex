@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"zhex/internal/lang"
 )
 
 func runZhexDoc(t *testing.T, args ...string) (int, string, string) {
@@ -240,5 +243,39 @@ func TestDocCommandReadsStdModules(t *testing.T) {
 	code, out, diagnostics = runZhexDoc(t, bad)
 	if code != 1 || out != "" || !strings.Contains(diagnostics, "expected a module name") || !strings.Contains(diagnostics, "expected-name") {
 		t.Fatalf("bad path: code %d stdout %q stderr %q", code, out, diagnostics)
+	}
+}
+
+// std/<name> documents the embedded module, with no file on disk.
+func TestDocCommandRendersShippedStdModules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, name := range lang.StdModuleNames() {
+		code, out, diagnostics := runZhexDoc(t, "std/"+name)
+		if code != 0 || !strings.HasPrefix(out, "# "+name+"\n") || !strings.Contains(out, "\n## `") {
+			t.Fatalf("std/%s: code %d, stdout %q stderr %q", name, code, out, diagnostics)
+		}
+	}
+}
+
+func TestDocCommandSuggestsShippedStdModule(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code, out, diagnostics := runZhexDoc(t, "std/htp")
+	want := "standard module \"std/htp\" is not a shipped standard module\nhint: did you mean \"std/http\"?\n"
+	if code != 1 || out != "" || diagnostics != want {
+		t.Fatalf("code %d, stdout %q stderr %q", code, out, diagnostics)
+	}
+}
+
+// A file that is really at std/<something> on disk is still read.
+func TestDocCommandReadsFileUnderStdFolder(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("std", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeZhex(t, dir, "std/mine", "## One.\nword one() -> Int\n    1\n")
+	code, out, diagnostics := runZhexDoc(t, "std/mine")
+	if code != 0 || !strings.Contains(out, "mine.one() -> Int") {
+		t.Fatalf("code %d, stdout %q stderr %q", code, out, diagnostics)
 	}
 }

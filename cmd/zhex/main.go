@@ -32,7 +32,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -389,7 +389,8 @@ func doctests(args []string, input io.Reader, output, diagnostics io.Writer) int
 	return 0
 }
 
-// docCmd renders a file's public words and consts as Markdown on stdout.
+// docCmd renders the public words and consts of a file, or of a shipped
+// std/<name> module, as Markdown on stdout.
 // Undocumented public declarations are advisory report lines on stderr; the
 // command still exits 0. Read and compile errors exit 1, bad usage exits 2.
 func docCmd(args []string, output, diagnostics io.Writer) int {
@@ -397,14 +398,12 @@ func docCmd(args []string, output, diagnostics io.Writer) int {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
-	file := args[0]
-	source, err := os.ReadFile(file)
-	if err != nil {
-		fmt.Fprintln(diagnostics, err)
+	file, source, ok := docSource(args[0], diagnostics)
+	if !ok {
 		return 1
 	}
 	dir := filepath.Dir(file)
-	markdown, gaps, err := lang.DocMarkdown(file, string(source), func(name string) (lang.ModuleSource, bool) {
+	markdown, gaps, err := lang.DocMarkdown(file, source, func(name string) (lang.ModuleSource, bool) {
 		return readModule(dir, name)
 	})
 	if err != nil {
@@ -416,6 +415,30 @@ func docCmd(args []string, output, diagnostics io.Writer) int {
 		fmt.Fprintf(diagnostics, "%s: %s %s has no doc\n", file, gap.Kind, gap.Name)
 	}
 	return 0
+}
+
+// docSource loads what zhex doc was asked for. std/<name> is the embedded
+// module, as in use std/<name>; anything else is a file. A failure is
+// reported on diagnostics.
+func docSource(arg string, diagnostics io.Writer) (path, source string, ok bool) {
+	name, std := strings.CutPrefix(arg, "std/")
+	std = std && !strings.HasSuffix(name, ".zhex")
+	if std {
+		if module, shipped := lang.StdModule(name); shipped {
+			return module.Path, module.Source, true
+		}
+	}
+	data, err := os.ReadFile(arg)
+	switch {
+	case err == nil:
+		return arg, string(data), true
+	case std && errors.Is(err, fs.ErrNotExist):
+		message, hint := lang.StdModuleMissing(name)
+		fmt.Fprintf(diagnostics, "%s\nhint: %s\n", message, hint)
+	default:
+		fmt.Fprintln(diagnostics, err)
+	}
+	return "", "", false
 }
 
 // errorDoc is one catalog entry in `zhex errors --json` output.

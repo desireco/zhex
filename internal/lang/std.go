@@ -95,12 +95,19 @@ func missingModuleHint(name, create string) string {
 // missingStdModule reports a use std/<name> that names no shipped standard
 // module, suggesting the closest shipped name or listing the shipped names.
 func missingStdModule(u use) error {
+	message, hint := StdModuleMissing(u.name)
+	return withSpanRange(withHint(errorAt(u.pos, CodeUseMissing, "%s", message), hint), u.pos, u.end)
+}
+
+// StdModuleMissing is the message and hint for a std/<name> that names no
+// shipped standard module.
+func StdModuleMissing(name string) (message, hint string) {
 	shipped := StdModuleNames()
 	candidates := make([]string, len(shipped))
 	for i, name := range shipped {
 		candidates[i] = "std/" + name
 	}
-	hint := suggestHint("std/"+u.name, candidates)
+	hint = suggestHint("std/"+name, candidates)
 	if hint == "" {
 		if len(candidates) == 0 {
 			hint = "no standard modules are shipped"
@@ -108,6 +115,5 @@ func missingStdModule(u use) error {
 			hint = "shipped standard modules: " + strings.Join(candidates, ", ")
 		}
 	}
-	return withSpanRange(withHint(errorAt(u.pos, CodeUseMissing,
-		"standard module %q is not a shipped standard module", "std/"+u.name), hint), u.pos, u.end)
+	return fmt.Sprintf("standard module %q is not a shipped standard module", "std/"+name), hint
 }
