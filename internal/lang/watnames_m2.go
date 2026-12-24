@@ -16,12 +16,10 @@ const (
 	watFailArraySelect  = 15 // array-rank (array.select), message staged
 )
 
-// The err value (DESIGN-M2 §2b): $zhex_err{family, message}. Family 1 is
+// The err value (DESIGN-M2 §2b, grown in #378): see watprelude_err.go.
 // Error — the only family M2 mints (constants grow later milestones).
 const (
 	watTypeErr         = "$zhex_err"
-	watErrFamilyParse  = 1
-	watErrFieldFamily  = "$family"
 	watErrFieldMessage = "$message"
 )
 

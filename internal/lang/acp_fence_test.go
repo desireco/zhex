@@ -66,12 +66,11 @@ print(int.to-string(acp.auth-required))
 		}
 	})
 
-	t.Run("serve fences at the error.new seam", func(t *testing.T) {
+	t.Run("serve fences at a record default", func(t *testing.T) {
 		// The server half is pure Zhex over read-line and console.write, but
-		// it composes std/jsonrpc and the module's application codes through
-		// error.new, which compiled WebAssembly has never carried (the
-		// pre-existing #353 fence). This row pins that fence honestly: no
-		// acp.serve program compiles to WebAssembly in this build.
+		// it composes std/jsonrpc records with their field defaults, which
+		// compiled WebAssembly does not fill. No acp.serve program compiles
+		// to WebAssembly in this build.
 		source := `use std/acp
 
 word _on-new(conn: acp.Conn, params: Json) -> acp.Reply
@@ -102,11 +101,14 @@ acp.serve(agent) try
 			t.Run(skin.name, func(t *testing.T) {
 				_, err := CompileWat("main.zhex", source, nil, skin.skin)
 				if err == nil {
-					t.Fatal("acp.serve compiled to WebAssembly; the error.new fence is gone")
+					t.Fatal("acp.serve compiled to WebAssembly; update this row and the ACP docs")
 				}
 				report, ok := Report(err)
 				if !ok || !strings.Contains(report, `"code":"not-available-in-build"`) {
 					t.Fatalf("fence code missing: %s", report)
+				}
+				if !strings.Contains(report, "record field defaults") {
+					t.Fatalf("the fence must name what is missing: %s", report)
 				}
 			})
 		}

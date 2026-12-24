@@ -177,7 +177,7 @@ const watM8Words = `
   (ref.as_non_null (local.get $out)))
 
 (func $zhex_buffer_utf8_error (result (ref null eq))
-  (call $zhex_errv (i32.const 4) (call $m8_utf8_invalid)))
+  (call $zhex_errv (call $ec_buffer_utf8) (call $m8_utf8_invalid)))
 
 (func $zhex_buffer_to_text (param $b (ref $zhex_buffer)) (result (ref $zhex_result))
   (if (i32.eqz (call $zhex_buffer_utf8_valid (local.get $b)))
@@ -222,13 +222,12 @@ const watM8LineViews = `
 ;; range_error builds the buffer-range Error: the fixed message plus the
 ;; index and line-count detail pairs
 (func $zhex_buffer_range_error (param $index i64) (param $count i32) (result (ref null eq))
-  (struct.new $zhex_err (i32.const 4)
+  (call $zhex_errv_pairs (call $ec_buffer_range)
     (call $zhex_cat3 (call $m3_buffer_index)
       (call $zhex_str_concat (call $zhex_int_to_string (local.get $index)) (call $m8_outside))
       (call $zhex_int_to_string (i64.sub (i64.extend_i32_u (local.get $count)) (i64.const 1))))
-    (array.new_fixed $zhex_arr_str 4
-      (call $m8_d_index) (call $zhex_int_to_string (local.get $index))
-      (call $m8_d_line_count) (call $zhex_int_to_string (i64.extend_i32_u (local.get $count))))))
+    (call $m8_d_index) (call $zhex_int_to_string (local.get $index))
+    (call $m8_d_line_count) (call $zhex_int_to_string (i64.extend_i32_u (local.get $count)))))
 
 ;; line_span returns the byte offsets of the index-th \n-delimited segment
 ;; as start | end << 32 (the trailing empty segment included)
@@ -288,7 +287,7 @@ const watM8LineViews = `
                          (i64.extend_i32_u (local.get $need)))
                 (i64.const 67108864))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 4) (call $m8_buffer_limit))))))
+      (call $zhex_errv (call $ec_bytes_limit) (call $m8_buffer_limit))))))
   (local.set $delta (i32.sub (local.get $need) (local.get $seg)))
   (local.set $newlen (i32.add (local.get $n) (local.get $delta)))
   (if (i32.gt_s (local.get $delta) (i32.const 0))

@@ -28,7 +28,8 @@ var watPreludeM2 = watM2Types +
 	watM2ClosureTypes +
 	watM2Callbacks +
 	watPreludeM5 +
-	watPreludeM6
+	watPreludeM6 +
+	watPreludeErrors()
 
 // watM2Types: the §2b err value, §3 map structs (key repr × value repr,
 // plus the per-entry $next chain array a chained hash needs), §4 closure
@@ -40,7 +41,7 @@ const watM2Types = `
 (type $zhex_arr_str (array (mut (ref $zhex_string))))
 ;; $details (amended 2026-11-18, #135): alternating key/value string pairs;
 ;; null = the error carries no details (the interpreter's empty map read)
-(type $zhex_err (struct (field $family i32) (field $message (ref null $zhex_string)) (field $details (ref null $zhex_arr_str))))
+(type $zhex_err (struct (field $code (ref $zhex_string)) (field $message (ref null $zhex_string)) (field $details (ref null $zhex_arr_str)) (field $operation (mut (ref null $zhex_string))) (field $file (mut (ref null $zhex_string))) (field $line (mut i32)) (field $column (mut i32)) (field $cause (ref null eq))))
 (type $zhex_map_i64_i64
   (struct (field $buckets (mut (ref null $zhex_arr_i32)))
           (field $next (mut (ref null $zhex_arr_i32)))
@@ -959,9 +960,8 @@ const watM2Text = `
             (then (br $invalid)))))
       (br $ok))
     (return (struct.new $zhex_result (i32.const 1)
-      (struct.new $zhex_err (i32.const 1)
-        (call $zhex_str_concat (call $zhex_quote (local.get $t)) (call $zhex_to_int_suffix))
-        (ref.null $zhex_arr_str)))))
+      (call $zhex_errv (call $ec_text_to_int)
+        (call $zhex_str_concat (call $zhex_quote (local.get $t)) (call $zhex_to_int_suffix))))))
   (struct.new $zhex_result (i32.const 0)
     (struct.new $zhex_some_i64
       (select (local.get $acc) (i64.sub (i64.const 0) (local.get $acc)) (local.get $neg)))))

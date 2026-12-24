@@ -105,12 +105,6 @@ const (
 // Fail codes 16-18 (DESIGN-M3 §8). Each stages its message via
 // $zhex_fail_msg; 16 retires M2's code-12 reuse for top-level unhandled
 // Results. Never renumber.
-//
-// The Result payload $zhex_err (DESIGN-M3 §8) carries a family number the
-// prelude writes as a literal: 2 Error (read-line), 3 Error
-// (file.*), 4 Error (buffer.line/set-line/to-text and the prelude's
-// buffer-range/utf8/limit failures, written by M8), 5 the common Error
-// (json.*, env.load, duration.parse); 1 is M2's (watnames_m2.go).
 const (
 	watFailUnhandledResult = 16 // unhandled-result, message staged (§8)
 	watFailStreamFile      = 17 // file-open/file-read/file-utf8 in file.stream
@@ -187,8 +181,8 @@ const (
 	watConsoleLine = "$zhex_console_line" // () -> (ref null String)
 )
 
-// error.* inspection (#135): readers over the M2 err value, taking the
-// payload the way catch binds it (a plain eq reference).
+// error.detail: the reader over the err value, taking the payload the way
+// catch binds it (a plain eq reference).
 const (
 	watErrorMessage = "$zhex_error_message" // (err) -> String
 	watErrorDetail  = "$zhex_error_detail"  // (err, key) -> String
@@ -219,7 +213,7 @@ const (
 // duration.* (§5): Duration is unboxed i64 nanoseconds. duration.parse
 // reimplements Go's time.ParseDuration (go1.27.3 unsigned arithmetic read
 // from the toolchain source) with every failure collapsed to "invalid
-// duration" in the common Error family; to-string reimplements
+// duration" as a common Error; to-string reimplements
 // time.Duration.format (µ = U+00B5); from-milliseconds (#334) range-checks
 // the count against the signed 64-bit nanosecond bounds before multiplying.
 // duration.to-milliseconds needs no helper: it is i64.div_s by 1_000_000,
@@ -240,7 +234,7 @@ const watFailTemporalRange = 25
 // json.* (§6). parse returns the Json tree; encode takes the schema ref
 // (null schema = Json tree path); decode parses once then schema-walks
 // with the defaults ref and a linear ref.eq memo for aliasing-preserving
-// default fills. All failures are family 5 with ` at "<path>"` suffixes.
+// default fills. All failures carry a catalog code and ` at "<path>"` suffixes.
 const (
 	watJsonParse       = "$zhex_json_parse"         // (raw) -> Result<Json, Error>
 	watJsonEncode      = "$zhex_json_encode"        // (v, schema|null) -> Result<String, Error>

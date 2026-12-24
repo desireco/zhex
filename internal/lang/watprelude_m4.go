@@ -11,7 +11,7 @@ import (
 // (§4), and the xml.decode runtime (§2) — a pure-computation element-tree
 // parser plus a schema-directed decode that reuses the M3 json schema,
 // clone-memo, and failure-envelope machinery verbatim. Every xml failure is
-// family 5 through $zjson_fail's "<message> at \"<path>\"" shape; unhandled
+// Results through $zjson_fail_d's "<message> at \"<path>\"" shape; unhandled
 // top-level failures stage via the M3 code-16 path (runners unchanged).
 var watPreludeM4 = strings.Join([]string{
 	watM4Types,
@@ -21,6 +21,7 @@ var watPreludeM4 = strings.Join([]string{
 	watM4XmlHelpers,
 	watM4XmlParse,
 	watM4XmlDecode,
+	watM4DataErrors,
 }, "")
 
 // watM4Types: the xml element tree (§2a) — one rec group; attrs are
@@ -46,9 +47,9 @@ const watM4Types = `
 (global $zxml_name (mut (ref null $zhex_string)) (ref.null $zhex_string))
 (global $zxml_err (mut (ref null $zhex_result)) (ref.null $zhex_result))
 (global $zxml_line (mut i32) (i32.const 1))
+(global $zxml_src (mut (ref null $zhex_string)) (ref.null $zhex_string))
 (global $zxml_ent (mut (ref null $zhex_string)) (ref.null $zhex_string))
 (global $zxml_int_val (mut i64) (i64.const 0))
-(global $zxml_names (mut (ref null $zhex_arr_ref)) (ref.null $zhex_arr_ref))
 `
 
 // watM4CloVoidRows: the `v` result marker of the closure functype grid
@@ -70,41 +71,44 @@ const watM4CloVoidRows = `
 `
 
 // watM4CheckedReads: the checked List index read (§4) — in bounds wraps the
-// element with M1 boxing, out of bounds is family 5 with the interpreter
-// listRead message (details stay interpreter-envelope-only).
+// element with M1 boxing, out of bounds is list-range with the interpreter
+// listRead message
 const watM4CheckedReads = `
 (func $zhex_list_get_checked_i64 (param $list (ref $zhex_list_i64)) (param $index i64) (result (ref $zhex_result))
-  (local $n i64)
+  (local $n i64) (local $given i64)
+  (local.set $given (local.get $index))
   (local.set $n (i64.extend_i32_u (struct.get $zhex_list_i64 $len (local.get $list))))
   (if (i64.lt_s (local.get $index) (i64.const 0))
     (then (local.set $index (i64.add (local.get $index) (local.get $n)))))
   (if (i64.ge_u (local.get $index) (local.get $n))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 5) (call $mx_list_range))))))
+      (call $zhex_errv_pairs (call $ec_list_range) (call $mx_list_range) (call $ek_index) (call $zhex_int_to_string (local.get $given)) (call $ek_length) (call $zhex_int_to_string (local.get $n)))))))
   (struct.new $zhex_result (i32.const 0)
     (struct.new $zhex_some_i64
       (array.get $zhex_arr_i64 (struct.get $zhex_list_i64 $items (local.get $list)) (i32.wrap_i64 (local.get $index))))))
 
 (func $zhex_list_get_checked_i32 (param $list (ref $zhex_list_i32)) (param $index i64) (result (ref $zhex_result))
-  (local $n i64)
+  (local $n i64) (local $given i64)
+  (local.set $given (local.get $index))
   (local.set $n (i64.extend_i32_u (struct.get $zhex_list_i32 $len (local.get $list))))
   (if (i64.lt_s (local.get $index) (i64.const 0))
     (then (local.set $index (i64.add (local.get $index) (local.get $n)))))
   (if (i64.ge_u (local.get $index) (local.get $n))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 5) (call $mx_list_range))))))
+      (call $zhex_errv_pairs (call $ec_list_range) (call $mx_list_range) (call $ek_index) (call $zhex_int_to_string (local.get $given)) (call $ek_length) (call $zhex_int_to_string (local.get $n)))))))
   (struct.new $zhex_result (i32.const 0)
     (ref.i31
       (array.get $zhex_arr_i32 (struct.get $zhex_list_i32 $items (local.get $list)) (i32.wrap_i64 (local.get $index))))))
 
 (func $zhex_list_get_checked_ref (param $list (ref $zhex_list_ref)) (param $index i64) (result (ref $zhex_result))
-  (local $n i64)
+  (local $n i64) (local $given i64)
+  (local.set $given (local.get $index))
   (local.set $n (i64.extend_i32_u (struct.get $zhex_list_ref $len (local.get $list))))
   (if (i64.lt_s (local.get $index) (i64.const 0))
     (then (local.set $index (i64.add (local.get $index) (local.get $n)))))
   (if (i64.ge_u (local.get $index) (local.get $n))
     (then (return (struct.new $zhex_result (i32.const 1)
-      (call $zhex_errv (i32.const 5) (call $mx_list_range))))))
+      (call $zhex_errv_pairs (call $ec_list_range) (call $mx_list_range) (call $ek_index) (call $zhex_int_to_string (local.get $given)) (call $ek_length) (call $zhex_int_to_string (local.get $n)))))))
   (struct.new $zhex_result (i32.const 0)
     (array.get $zhex_arr_ref (struct.get $zhex_list_ref $items (local.get $list)) (i32.wrap_i64 (local.get $index)))))
 `
@@ -423,24 +427,6 @@ const watM4XmlHelpers = `
 
 ;; $zxml_names holds [schema node, type name] pairs filled by the emitter's
 ;; schema builders; a miss is unreachable (every node registers when built)
-(func $zxml_node_name (param $s (ref $zjson_schema)) (result (ref $zhex_string))
-  (local $tab (ref null $zhex_arr_ref))
-  (local $n i32)
-  (local $i i32)
-  (local.set $tab (global.get $zxml_names))
-  (if (ref.is_null (local.get $tab))
-    (then (return (array.new_fixed $zhex_string 0))))
-  (local.set $n (array.len (ref.as_non_null (local.get $tab))))
-  (block $done
-    (loop $scan
-      (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-      (if (ref.eq (array.get $zhex_arr_ref (ref.as_non_null (local.get $tab)) (local.get $i)) (local.get $s))
-        (then
-          (return (ref.cast (ref $zhex_string)
-            (array.get $zhex_arr_ref (ref.as_non_null (local.get $tab)) (i32.add (local.get $i) (i32.const 1)))))))
-      (local.set $i (i32.add (local.get $i) (i32.const 2)))
-      (br $scan)))
-  (array.new_fixed $zhex_string 0))
 `
 
 // watM4XmlParse follows encoding/xml's decoder read by read, so a failure
@@ -453,11 +439,9 @@ const watM4XmlHelpers = `
 // read advances the cursor, so parsing stays linear.
 const watM4XmlParse = `
 (func $zxml_syntax_err (param $detail (ref $zhex_string)) (result (ref $zhex_result))
-  (call $zjson_fail
-    (call $zhex_cat4 (call $mx_inv_pre)
+  (call $zxml_syn (call $zhex_cat4 (call $mx_inv_pre)
       (call $zhex_int_to_string (i64.extend_i32_s (global.get $zxml_line)))
-      (call $mx_colon) (local.get $detail))
-    (array.new_fixed $zhex_string 0)))
+      (call $mx_colon) (local.get $detail)) (array.new_fixed $zhex_string 0)))
 
 ;; a failed name read, as a syntax error: missing is the message when no
 ;; name starts there
@@ -650,15 +634,11 @@ const watM4XmlParse = `
   (local.set $value (call $zxml_proc_param (local.get $content) (call $mx_version_eq)))
   (if (i32.and (i32.ne (array.len (local.get $value)) (i32.const 0))
                (i32.eqz (call $zhex_str_eq (local.get $value) (call $mx_version_1))))
-    (then (return (call $zjson_fail
-      (call $zhex_cat3 (call $mx_version_pre) (call $zhex_quote (local.get $value)) (call $mx_version_suf))
-      (array.new_fixed $zhex_string 0)))))
+    (then (return (call $zxml_syn (call $zhex_cat3 (call $mx_version_pre) (call $zhex_quote (local.get $value)) (call $mx_version_suf)) (array.new_fixed $zhex_string 0)))))
   (local.set $value (call $zxml_proc_param (local.get $content) (call $mx_encoding_eq)))
   (if (i32.and (i32.ne (array.len (local.get $value)) (i32.const 0))
                (i32.eqz (call $zxml_is_utf8 (local.get $value))))
-    (then (return (call $zjson_fail
-      (call $zhex_cat3 (call $mx_enc_pre) (call $zhex_quote (local.get $value)) (call $mx_enc_suf))
-      (array.new_fixed $zhex_string 0)))))
+    (then (return (call $zxml_syn (call $zhex_cat3 (call $mx_enc_pre) (call $zhex_quote (local.get $value)) (call $mx_enc_suf)) (array.new_fixed $zhex_string 0)))))
   (ref.null $zhex_result))
 
 ;; "<!--", the cursor just past "<!-"; null when it reads
@@ -741,7 +721,7 @@ const watM4XmlParse = `
             (local.set $b1 (local.get $c))
             (br $comment))))
       (br $l)))
-  (call $zjson_fail (call $mx_dtd) (array.new_fixed $zhex_string 0)))
+  (call $zxml_syn (call $mx_dtd) (array.new_fixed $zhex_string 0)))
 
 ;; decode one entity; the cursor sits just past '&', at start. Result >= 0
 ;; is the code point; -1 an invalid entity, its text left in $zxml_ent; -2
@@ -855,9 +835,7 @@ const watM4XmlParse = `
     (call $zhex_str_concat (call $mx_slash) (call $zhex_int_to_string (i64.extend_i32_u (local.get $i))))))
 
 (func $zxml_ns_fail (param $local (ref $zhex_string)) (param $path (ref $zhex_string)) (result (ref $zhex_result))
-  (call $zjson_fail
-    (call $zhex_cat3 (call $mx_ns_mid) (call $zhex_quote (local.get $local)) (call $mx_ns_suf))
-    (local.get $path)))
+  (call $zxml_field_err (call $zhex_cat3 (call $mx_ns_mid) (call $zhex_quote (local.get $local)) (call $mx_ns_suf)) (local.get $path) (call $ev_prefixed)))
 
 (func $zxml_attr_name (param $a (ref null eq)) (result (ref $zhex_string))
   (struct.get $zxml_attr $name (ref.cast (ref $zxml_attr) (local.get $a))))
@@ -982,7 +960,7 @@ const watM4XmlParse = `
           (if (i32.eqz (ref.is_null (local.get $fail)))
             (then (return (ref.as_non_null (local.get $fail)))))
           (if (i32.or (i32.gt_u (local.get $depth) (i32.const 0)) (local.get $seen))
-            (then (return (call $zjson_fail (call $mx_pi) (array.new_fixed $zhex_string 0)))))
+            (then (return (call $zxml_syn (call $mx_pi) (array.new_fixed $zhex_string 0)))))
           (br $main)))
       ;; ---- comment / CDATA / directive ----
       (if (i32.eq (local.get $c) (i32.const 33))
@@ -1094,12 +1072,12 @@ const watM4XmlParse = `
           (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
       ;; 2. multiple roots  3. element count  4. nesting depth
       (if (i32.and (local.get $seen) (i32.eqz (local.get $depth)))
-        (then (return (call $zjson_fail (call $mx_multiple) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
+        (then (return (call $zxml_syn (call $mx_multiple) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
       (local.set $count (i32.add (local.get $count) (i32.const 1)))
       (if (i32.gt_u (local.get $count) (i32.const 1000000))
-        (then (return (call $zjson_fail (call $mx_doc_limit) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
+        (then (return (call $zxml_range (call $mx_doc_limit) (call $zxml_stack_path (local.get $stack) (local.get $depth)) (call $ev_element_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
       (if (i32.ge_u (local.get $depth) (i32.const 256))
-        (then (return (call $zjson_fail (call $mx_nest_limit) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
+        (then (return (call $zxml_depth (call $mx_nest_limit) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
       ;; 5. prefixed attributes, left to right
       (local.set $j (i32.const 0))
       (block $yd
@@ -1135,7 +1113,7 @@ const watM4XmlParse = `
   (if (i32.gt_u (local.get $depth) (i32.const 0))
     (then (return (call $zxml_syntax_err (call $mx_unexp_eof)))))
   (if (i32.eqz (local.get $seen))
-    (then (return (call $zjson_fail (call $mx_no_root) (array.new_fixed $zhex_string 0)))))
+    (then (return (call $zxml_syn (call $mx_no_root) (array.new_fixed $zhex_string 0)))))
   (struct.new $zhex_result (i32.const 0) (ref.as_non_null (local.get $root))))
 
 (func $zxml_lit_xmlns (result (ref $zhex_string)) (array.new_fixed $zhex_string 5 (i32.const 120) (i32.const 109) (i32.const 108) (i32.const 110) (i32.const 115)))
@@ -1202,10 +1180,8 @@ const watM4XmlDecode = `
     (if (result i64) (local.get $neg) (then (local.get $acc)) (else (i64.sub (i64.const 0) (local.get $acc)))))
   (i32.const 0))
 
-(func $zxml_expected_fail (param $s (ref $zjson_schema)) (param $path (ref $zhex_string)) (result (ref $zhex_result))
-  (call $zjson_fail
-    (call $zhex_str_concat (call $mx_expected) (call $zxml_node_name (local.get $s)))
-    (local.get $path)))
+(func $zxml_expected_fail (param $s (ref $zjson_schema)) (param $path (ref $zhex_string)) (param $actual (ref $zhex_string)) (result (ref $zhex_result))
+  (call $zxml_type (call $zhex_str_concat (call $mx_expected) (call $zxml_node_name (local.get $s))) (local.get $path) (call $zxml_node_name (local.get $s)) (local.get $actual)))
 
 ;; Option wrap by the inner schema's repr: Int payloads already are the
 ;; $zhex_some_i64 Option repr, Bool re-boxes the i31, refs wrap some_ref
@@ -1243,8 +1219,8 @@ const watM4XmlDecode = `
       (if (i32.eq (local.get $code) (i32.const 0))
         (then (return (struct.new $zhex_result (i32.const 0) (struct.new $zhex_some_i64 (global.get $zxml_int_val))))))
       (if (i32.eq (local.get $code) (i32.const 1))
-        (then (return (call $zjson_fail (call $mj_exp_intform) (local.get $path)))))
-      (return (call $zjson_fail (call $mj_exp_int) (local.get $path)))))
+        (then (return (call $zxml_range (call $mj_exp_intform) (local.get $path) (ref.null $zhex_string) (call $ev_int_type) (call $zhex_text_trim (local.get $t))))))
+      (return (call $zxml_type (call $mj_exp_int) (local.get $path) (call $ev_int_type) (call $ev_text)))))
   (if (i32.eq (local.get $kind) (i32.const 1))
     (then
       (local.set $t (call $zhex_text_trim (local.get $t)))
@@ -1252,10 +1228,10 @@ const watM4XmlDecode = `
         (then (return (struct.new $zhex_result (i32.const 0) (ref.i31 (i32.const 1))))))
       (if (call $zhex_str_eq (local.get $t) (call $mx_false))
         (then (return (struct.new $zhex_result (i32.const 0) (ref.i31 (i32.const 0))))))
-      (return (call $zjson_fail (call $mj_exp_bool) (local.get $path)))))
+      (return (call $zxml_type (call $mj_exp_bool) (local.get $path) (call $ev_bool_type) (call $ev_text)))))
   (if (i32.eq (local.get $kind) (i32.const 2))
     (then (return (struct.new $zhex_result (i32.const 0) (local.get $t)))))
-  (call $zxml_expected_fail (local.get $s) (local.get $path)))
+  (call $zxml_expected_fail (local.get $s) (local.get $path) (call $ev_text)))
 
 ;; decodeXMLValue: the element-tree walk. Records map attributes and child
 ;; elements onto fields verbatim by name (unknown/collision/duplicate rules
@@ -1319,19 +1295,19 @@ const watM4XmlDecode = `
   (if (i32.lt_u (local.get $kind) (i32.const 3))
     (then
       (if (i32.gt_u (local.get $ac) (i32.const 0))
-        (then (return (call $zxml_expected_fail (local.get $s) (local.get $path)))))
+        (then (return (call $zxml_expected_fail (local.get $s) (local.get $path) (call $ev_attribute)))))
       (if (i32.gt_u (local.get $cc) (i32.const 0))
-        (then (return (call $zxml_expected_fail (local.get $s) (local.get $path)))))
+        (then (return (call $zxml_expected_fail (local.get $s) (local.get $path) (call $ev_element)))))
       (return (call $zxml_decode_text (call $zxml_text (local.get $n)) (local.get $s) (ref.null eq) (local.get $m) (local.get $path)))))
   ;; list and map share the preamble
   (if (i32.or (i32.eq (local.get $kind) (i32.const 4)) (i32.eq (local.get $kind) (i32.const 5)))
     (then
       (if (i32.gt_u (local.get $ac) (i32.const 0))
-        (then (return (call $zxml_expected_fail (local.get $s) (local.get $path)))))
+        (then (return (call $zxml_expected_fail (local.get $s) (local.get $path) (call $ev_attribute)))))
       (if (i32.gt_u (array.len (call $zhex_text_trim (call $zxml_text (local.get $n)))) (i32.const 0))
-        (then (return (call $zjson_fail (call $mx_mixed) (local.get $path)))))
+        (then (return (call $zxml_type (call $mx_mixed) (local.get $path) (call $zxml_node_name (local.get $s)) (call $ev_text)))))
       (if (i32.gt_u (local.get $cc) (i32.const 1000000))
-        (then (return (call $zjson_fail (call $mj_list_limit) (local.get $path)))))))
+        (then (return (call $zxml_range (call $mj_list_limit) (local.get $path) (call $ev_list_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))))
   (if (i32.eq (local.get $kind) (i32.const 4))
     (then
       (local.set $elkind (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))))
@@ -1391,8 +1367,7 @@ const watM4XmlDecode = `
         (br_if $kd (i32.ge_u (local.get $j) (local.get $cc)))
         (local.set $child (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j)))
         (if (call $zhex_map_contains_str_i32 (ref.as_non_null (local.get $mi32)) (struct.get $zxml_elem $name (local.get $child)))
-          (then (return (call $zjson_fail (call $mx_dup_key)
-            (call $zxml_field_path (local.get $path) (struct.get $zxml_elem $name (local.get $child)))))))
+          (then (return (call $zxml_field_err (call $mx_dup_key) (call $zxml_field_path (local.get $path) (struct.get $zxml_elem $name (local.get $child))) (call $ev_duplicate)))))
         (drop (call $zhex_map_put_str_i32 (ref.as_non_null (local.get $mi32)) (struct.get $zxml_elem $name (local.get $child)) (i32.const 1)))
         (local.set $j (i32.add (local.get $j) (i32.const 1)))
         (br $kl)))
@@ -1460,9 +1435,7 @@ const watM4XmlDecode = `
       (local.set $j (i32.add (local.get $j) (i32.const 1)))
       (br $fl)))
     (if (i32.eqz (local.get $found))
-      (then (return (call $zjson_fail
-        (call $zhex_str_concat (call $mx_unknown_attr) (call $zhex_quote (local.get $cname)))
-        (call $zxml_field_path (local.get $path) (local.get $cname))))))
+      (then (return (call $zxml_field_err (call $zhex_str_concat (call $mx_unknown_attr) (call $zhex_quote (local.get $cname))) (call $zxml_field_path (local.get $path) (local.get $cname)) (call $ev_unknown)))))
     (local.set $i (i32.add (local.get $i) (i32.const 1)))
     (br $al)))
   ;; unknown / colliding / duplicate child elements, in scan order
@@ -1480,17 +1453,13 @@ const watM4XmlDecode = `
       (local.set $j (i32.add (local.get $j) (i32.const 1)))
       (br $fl)))
     (if (i32.lt_s (local.get $found) (i32.const 0))
-      (then (return (call $zjson_fail
-        (call $zhex_str_concat (call $mx_unknown_elem) (call $zhex_quote (local.get $cname)))
-        (call $zxml_field_path (local.get $path) (local.get $cname))))))
+      (then (return (call $zxml_field_err (call $zhex_str_concat (call $mx_unknown_elem) (call $zhex_quote (local.get $cname))) (call $zxml_field_path (local.get $path) (local.get $cname)) (call $ev_unknown)))))
     ;; collision: the name is also an attribute of this element
     (local.set $j (i32.const 0))
     (block $xa (loop $xl
       (br_if $xa (i32.ge_u (local.get $j) (local.get $ac)))
       (if (call $zhex_str_eq (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $j))) (local.get $cname))
-        (then (return (call $zjson_fail
-          (call $zhex_cat3 (call $mx_elem_word) (call $zhex_quote (local.get $cname)) (call $mx_coll_elem))
-          (call $zxml_field_path (local.get $path) (local.get $cname))))))
+        (then (return (call $zxml_field_err (call $zhex_cat3 (call $mx_elem_word) (call $zhex_quote (local.get $cname)) (call $mx_coll_elem)) (call $zxml_field_path (local.get $path) (local.get $cname)) (call $ev_collision)))))
       (local.set $j (i32.add (local.get $j) (i32.const 1)))
       (br $xl)))
     ;; duplicate: a non-list field seen before
@@ -1501,16 +1470,14 @@ const watM4XmlDecode = `
         (block $dc (loop $dl
           (br_if $dc (i32.ge_u (local.get $j) (local.get $i)))
           (if (call $zhex_str_eq (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j))) (local.get $cname))
-            (then (return (call $zjson_fail
-              (call $zhex_str_concat (call $mx_dup_elem) (call $zhex_quote (local.get $cname)))
-              (call $zxml_field_path (local.get $path) (local.get $cname))))))
+            (then (return (call $zxml_field_err (call $zhex_str_concat (call $mx_dup_elem) (call $zhex_quote (local.get $cname))) (call $zxml_field_path (local.get $path) (local.get $cname)) (call $ev_duplicate)))))
           (local.set $j (i32.add (local.get $j) (i32.const 1)))
           (br $dl)))))
     (local.set $i (i32.add (local.get $i) (i32.const 1)))
     (br $cl)))
   ;; non-whitespace text among children
   (if (i32.gt_u (array.len (call $zhex_text_trim (call $zxml_text (local.get $n)))) (i32.const 0))
-    (then (return (call $zjson_fail (call $mx_mixed) (local.get $path)))))
+    (then (return (call $zxml_type (call $mx_mixed) (local.get $path) (call $zxml_node_name (local.get $s)) (call $ev_text)))))
   ;; the defaults' boxed fields, when a defaults value was supplied
   (if (i32.eqz (ref.is_null (local.get $def)))
     (then
@@ -1640,9 +1607,7 @@ const watM4XmlDecode = `
           (else
             ;; neither: the cloned default, or the missing-field failure
             (if (ref.is_null (local.get $v))
-              (then (return (call $zjson_fail
-                (call $zhex_str_concat (call $mx_missing) (call $zhex_quote (local.get $fname)))
-                (call $zxml_field_path (local.get $path) (local.get $fname))))))
+              (then (return (call $zxml_field_err (call $zhex_str_concat (call $mx_missing) (call $zhex_quote (local.get $fname))) (call $zxml_field_path (local.get $path) (local.get $fname)) (call $ev_missing)))))
             (array.set $zhex_arr_ref (ref.as_non_null (local.get $fresh)) (local.get $i)
               (call $zjson_clone (local.get $v) (local.get $fs) (local.get $m)))))))
     (local.set $i (i32.add (local.get $i) (i32.const 1)))
@@ -1655,8 +1620,10 @@ const watM4XmlDecode = `
 ;; surrogate cannot UTF-8-encode), parse, then the schema walk
 (func $zhex_xml_decode (param $raw (ref $zhex_string)) (param $defaults (ref null eq)) (param $s (ref $zjson_schema)) (result (ref $zhex_result))
   (local $r (ref $zhex_result))
+  (global.set $zxml_src (local.get $raw))
+  (global.set $zxml_i (i32.const 0))
   (if (i32.eqz (call $zxml_utf8_ok (local.get $raw)))
-    (then (return (call $zjson_fail (call $mx_not_utf8) (array.new_fixed $zhex_string 0)))))
+    (then (return (call $zxml_syn (call $mx_not_utf8) (array.new_fixed $zhex_string 0)))))
   (local.set $r (call $zxml_parse (local.get $raw)))
   (if (i32.ne (struct.get $zhex_result $tag (local.get $r)) (i32.const 0))
     (then (return (local.get $r))))

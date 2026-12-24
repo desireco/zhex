@@ -21,7 +21,7 @@ import (
 func TestWatPreludeM2PinnedNames(t *testing.T) {
 	pinned := []string{
 		// $details amended by #135 (alternating key/value pairs, null = none)
-		"(type $zhex_err (struct (field $family i32) (field $message (ref null $zhex_string)) (field $details (ref null $zhex_arr_str))))",
+		"(type $zhex_err (struct (field $code (ref $zhex_string)) (field $message (ref null $zhex_string)) (field $details (ref null $zhex_arr_str)) (field $operation (mut (ref null $zhex_string))) (field $file (mut (ref null $zhex_string))) (field $line (mut i32)) (field $column (mut i32)) (field $cause (ref null eq))))",
 		"(type $zhex_arr_str (array (mut (ref $zhex_string))))",
 		"(type $zhex_closure (struct (field $fn (ref func)) (field $env (ref null $zhex_arr_ref))))",
 		`(func $zhex_get_msg_len (export "zhex_msg_len") (result i32)`,
@@ -438,10 +438,10 @@ const watPreludeM2TestExports = `
       (struct.get $zhex_err $message
         (ref.cast (ref $zhex_err)
           (struct.get $zhex_result $payload (call $zhex_text_to_int (call $t_from_utf8_at (i32.const 0) (local.get $len)))))))))
-(func (export "t_err_family") (param $len i32) (result i32)
-  (struct.get $zhex_err $family
+(func (export "t_err_code_len") (param $len i32) (result i32)
+  (array.len (struct.get $zhex_err $code
     (ref.cast (ref $zhex_err)
-      (struct.get $zhex_result $payload (call $zhex_text_to_int (call $t_from_utf8_at (i32.const 0) (local.get $len)))))))
+      (struct.get $zhex_result $payload (call $zhex_text_to_int (call $t_from_utf8_at (i32.const 0) (local.get $len))))))))
 (func (export "t_upper_cp") (param $cp i32) (result i32)
   (call $zhex_case_apply (local.get $cp) (global.get $zhex_case_upper)))
 (func (export "t_lower_cp") (param $cp i32) (result i32)
@@ -1390,7 +1390,7 @@ for (const [s, msg] of [
     const len = enc.encode(s).length;
     put(0, s);
     eq(exports.t_to_int_tag(len), 1, 'tag');
-    eq(exports.t_err_family(len), 1, 'Error family');
+    eq(exports.t_err_code_len(len), 'text-to-int'.length, 'text-to-int code');
     eq(outStr(exports.t_to_int_msg(len)), msg, 'message');
   });
 }
