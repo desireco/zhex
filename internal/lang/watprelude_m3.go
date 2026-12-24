@@ -94,6 +94,7 @@ func watM3Literals() string {
 		"$mj_after_arr_b": " after array element",
 		"$mj_after_key_b": " after object key",
 		"$mj_after_pair":  " after object key:value pair",
+		"$mj_no_value":    "invalid JSON: missing value after object key",
 		"$mj_in_str_b":    " in string",
 		"$mj_esc_pre":     "invalid JSON: invalid escape sequence `",
 		"$mj_esc_suf":     "` in string",
@@ -2673,6 +2674,16 @@ const watM3JsonParse = `
           (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_key_b)) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
       (call $zjson_step)
       (global.set $zjson_colon (global.get $zjson_i))
+      ;; a closing bracket where the value belongs has its own message
+      (call $zjson_skip_ws (local.get $s))
+      (local.set $c (call $zjson_peek (local.get $s)))
+      (if (i32.eq (local.get $c) (i32.const 125))
+        (then
+          (return (call $zjson_bad (local.get $s) (call $mj_no_value) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+      (if (i32.eq (local.get $c) (i32.const 93))
+        (then
+          (return (call $zjson_bad (local.get $s) (call $zhex_cat3 (call $mj_inv_char) (call $mj_char_q (local.get $c)) (call $mj_after_pair)) (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))))))
+      (global.set $zjson_i (global.get $zjson_colon))
       ;; the value
       (local.set $r (call $zjson_parse_value (local.get $s)
         (call $zjson_path_key (local.get $path) (ref.as_non_null (local.get $key)))
