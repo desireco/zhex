@@ -117,21 +117,15 @@ type ConfigValue = record
     value: String
     name: String
 
-# Another name for one allowed config value.
-type ConfigOptionValue = ConfigValue
-
 # One session configuration option offered by the agent: its id, display
 # name, optional category ("" when absent), present value, and allowed values
-# in order with select groups flattened. `value` and `options` mirror
-# `current-value` and `values`.
+# in order with select groups flattened.
 type ConfigOption = record
     id: String
     name: String
     category: String
     current-value: String
     values: List<ConfigValue>
-    value: String = ""
-    options: List<ConfigValue> = []
 
 # A reverse request the agent sent to the client (`fs/*`, `terminal/*`, or
 # `session/request_permission` during load): method and raw params.
@@ -480,7 +474,7 @@ word _decode-config-select(fields: Map<String, Json>, id: String, name: String) 
                         case Option.None
                             ""
                     let values = _decode-config-values(items)
-                    Option.Some(ConfigOption(id, name, category, current, values, current, values))
+                    Option.Some(ConfigOption(id, name, category, current, values))
 
 word _decode-config-option-fields(fields: Map<String, Json>) -> Option<ConfigOption>
     match _string-field(fields, "id")

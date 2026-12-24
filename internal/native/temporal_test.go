@@ -178,13 +178,17 @@ flow zonedDay
 `, "")
 }
 
+// nativeProgramDeps turns VCS stamping off: a stray .git folder above the test's
+// folder, such as an empty /tmp/.git, makes go list fail (#460).
 func nativeProgramDeps(t *testing.T, binary string) map[string]bool {
 	t.Helper()
 	cmd := exec.Command("go", "list", "-buildvcs=false", "-deps", ".")
 	cmd.Dir = filepath.Dir(binary)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("go list -deps: %v", err)
+		t.Fatalf("go list -deps: %v\n%s", err, stderr.String())
 	}
 	deps := map[string]bool{}
 	for _, dep := range strings.Fields(string(out)) {
