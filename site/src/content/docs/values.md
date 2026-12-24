@@ -65,7 +65,7 @@ Constant initializers are checked and folded at compile time from pure constant 
 
 ## Operators
 
-`+` adds two integers or concatenates two strings; when exactly one operand is `Int` and the other is `String` — the string-context Int exception — the result is `String` and the `Int` renders as `int.to-string` does, with chains associating left to right (`1 + 2` still adds numerically). `-`, `*`, `/`, and `%` operate on integers. Ordering operators require integers. Equality compares matching `Int`, `Bool`, `String`, or `Bytes` values, or inline named records whose fields are recursively equality-capable; a non-comparable field fails `compare-type` with a hint naming the field type. `check.equal` compares inline records deeply inside containers and reports `.field` diff paths. `and`, `or`, and `not` operate on booleans.
+`+` adds two integers or concatenates two strings; when exactly one operand is `Int` and the other is `String` — the string-context Int exception — the result is `String` and the `Int` renders as `int.to-string` does, with chains associating left to right (`1 + 2` still adds numerically). `-`, `*`, `/`, and `%` operate on integers. Ordering operators require integers. Equality compares matching `Int`, `Bool`, `String`, or `Bytes` values, or inline named records and [`Option` values](choices.html) built recursively from them; a part that cannot be compared fails `compare-type` with a hint naming it. `check.equal` compares inline records deeply inside containers and reports `.field` diff paths. `and`, `or`, and `not` operate on booleans.
 
 ```zhex
 let total = 7 + 5

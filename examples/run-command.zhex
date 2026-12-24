@@ -6,11 +6,7 @@
 use std/process
 
 word on-windows() -> Bool
-    match env.get("OS")
-        case Option.Some(name)
-            name == "Windows_NT"
-        case Option.None
-            false
+    env.get("OS") == Option.Some("Windows_NT")
 
 # A command that takes a few seconds. Windows has no sleep, so it pings itself.
 word slow-command() -> List<String>

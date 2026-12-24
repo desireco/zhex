@@ -26,6 +26,11 @@ type Option[T any] struct {
 func Some[T any](v T) Option[T] { return Option[T]{Some: true, Value: v} }
 func None[T any]() Option[T]    { return Option[T]{} }
 
+// OptionEqual is == on Option<T>: two Nones, or two Somes with equal values.
+func OptionEqual[T any](a, b Option[T], equal func(T, T) bool) bool {
+	return a.Some == b.Some && (!a.Some || equal(a.Value, b.Value))
+}
+
 // Map is Zhex Map<K, V>: insertion-ordered entries plus an index. Active
 // guards traversal.
 type Map[K comparable, V any] struct {

@@ -27,9 +27,12 @@ func needsExpectedType(x *expression) bool {
 		}
 		return false
 	case "name":
-		return x.text == "none" || x.text == "Option.None"
+		return x.text == "Option.None"
 	case "call":
-		return x.text == "list.new" || x.text == "set.new"
+		if x.text == "Option.Some" && len(x.args) == 1 {
+			return needsExpectedType(x.args[0])
+		}
+		return x.text == "list.new" || x.text == "set.new" || x.text == "Option.None"
 	}
 	return false
 }

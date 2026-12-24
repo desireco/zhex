@@ -102,7 +102,7 @@ type watEmitter struct {
 
 	inlineTypes    map[string]valueType // canonical inline type -> type
 	inlineOrder    []valueType          // deterministic type emission order
-	inlineEqTypes  map[string]valueType // inline types needing an equality helper
+	inlineEqTypes  map[string]valueType // inline records and Options needing an equality helper
 	inlineEqOrder  []valueType
 	inlinePrint    map[string]valueType // inline types needing a print helper
 	inlinePrintOrd []valueType
@@ -270,8 +270,9 @@ func (e *watEmitter) walkExpr(x *expression) {
 	if x.constDecl != nil {
 		e.addType(x.constDecl.typ)
 	}
-	if x.kind == "binary" && (x.text == "==" || x.text == "!=") && isInlineRecordType(x.left.typ) {
-		e.markInlineEqType(x.left.typ)
+	if x.kind == "binary" && (x.text == "==" || x.text == "!=") && hasEqualityHelper(x.left.typ) {
+		e.addType(x.left.typ)
+		e.markEqType(x.left.typ)
 	}
 	if x.kind == "call" && x.text == "print" {
 		typ := x.inputType
@@ -331,9 +332,9 @@ func (e *watEmitter) emit() string {
 		e.emitProgramTypesTopo(&out)
 	}
 	if len(e.inlineEqOrder) > 0 || len(e.inlinePrintOrd) > 0 {
-		out.WriteString("\n;; inline record helpers\n")
+		out.WriteString("\n;; equality and inline record print helpers\n")
 		for _, t := range e.inlineEqOrder {
-			e.emitInlineEqHelper(&out, t)
+			e.emitEqHelper(&out, t)
 		}
 		for _, t := range e.inlinePrintOrd {
 			e.emitInlinePrintHelper(&out, t)
@@ -475,29 +476,40 @@ func watInlineName(t valueType) string {
 	return "$zt_inline_" + watTypeKey(string(t))
 }
 
-func watInlineEqName(t valueType) string {
-	return "$zf_inline_eq_" + watTypeKey(string(t))
+// hasEqualityHelper reports the types == compares through a generated
+// function: inline named records and Options.
+func hasEqualityHelper(t valueType) bool {
+	_, option := optionInner(t)
+	return option || isInlineRecordType(t)
+}
+
+func watEqName(t valueType) string {
+	if isInlineRecordType(t) {
+		return "$zf_inline_eq_" + watTypeKey(string(t))
+	}
+	return "$zf_option_eq_" + watTypeKey(string(t))
 }
 
 func watInlinePrintName(t valueType) string {
 	return "$zf_inline_print_" + watTypeKey(string(t))
 }
 
-func (e *watEmitter) markInlineEqType(t valueType) {
-	if !isInlineRecordType(t) {
+func (e *watEmitter) markEqType(t valueType) {
+	if !hasEqualityHelper(t) {
 		return
 	}
-	e.addType(t)
 	if _, seen := e.inlineEqTypes[string(t)]; seen {
 		return
 	}
 	e.inlineEqTypes[string(t)] = t
 	e.inlineEqOrder = append(e.inlineEqOrder, t)
+	if inner, ok := optionInner(t); ok {
+		e.markEqType(inner)
+		return
+	}
 	fields, _ := inlineRecordFields(t)
 	for _, field := range fields {
-		if isInlineRecordType(field.typ) {
-			e.markInlineEqType(field.typ)
-		}
+		e.markEqType(field.typ)
 	}
 }
 
@@ -533,30 +545,38 @@ func (e *watEmitter) emitInlineType(out *strings.Builder, t valueType) {
 	out.WriteString("))\n")
 }
 
-func (e *watEmitter) watInlineEqExpr(t valueType, a, b string) string {
+// watEqExpr compares two values of an equality-capable type, each in its
+// storage form (a local or a field read).
+func (e *watEmitter) watEqExpr(t valueType, a, b string) string {
+	switch t {
+	case intType:
+		return "(i64.eq " + a + " " + b + ")"
+	case boolType:
+		return "(i32.eq " + a + " " + b + ")"
+	case stringType:
+		return "(call " + watStrEq + " (ref.as_non_null " + a + ") (ref.as_non_null " + b + "))"
+	case bytesType:
+		return "(call " + watBytesEq + " (ref.as_non_null " + a + ") (ref.as_non_null " + b + "))"
+	}
+	if isInlineRecordType(t) {
+		return "(call " + watEqName(t) + " (ref.as_non_null " + a + ") (ref.as_non_null " + b + "))"
+	}
+	if _, ok := optionInner(t); ok {
+		return "(call " + watEqName(t) + " " + a + " " + b + ")"
+	}
+	watFence(e.pos, "equality on "+string(t))
+	return ""
+}
+
+func (e *watEmitter) watRecordEqExpr(t valueType) string {
 	fields, _ := inlineRecordFields(t)
 	name := watInlineName(t)
 	var expr string
 	for i, field := range fields {
-		getA := fmt.Sprintf("(struct.get %s $f%d %s)", name, i, a)
-		getB := fmt.Sprintf("(struct.get %s $f%d %s)", name, i, b)
-		var part string
-		switch field.typ {
-		case intType:
-			part = "(i64.eq " + getA + " " + getB + ")"
-		case boolType:
-			part = "(i32.eq " + getA + " " + getB + ")"
-		case stringType:
-			part = "(call " + watStrEq + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
-		case bytesType:
-			part = "(call " + watBytesEq + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
-		default:
-			if isInlineRecordType(field.typ) {
-				part = "(call " + watInlineEqName(field.typ) + " (ref.as_non_null " + getA + ") (ref.as_non_null " + getB + "))"
-			} else {
-				watFence(e.pos, "equality on "+string(field.typ))
-			}
+		get := func(side string) string {
+			return fmt.Sprintf("(struct.get %s $f%d (local.get %s))", name, i, side)
 		}
+		part := e.watEqExpr(field.typ, get("$a"), get("$b"))
 		if expr == "" {
 			expr = part
 		} else {
@@ -569,10 +589,33 @@ func (e *watEmitter) watInlineEqExpr(t valueType, a, b string) string {
 	return expr
 }
 
-func (e *watEmitter) emitInlineEqHelper(out *strings.Builder, t valueType) {
-	name := watInlineName(t)
-	fmt.Fprintf(out, "(func %s (param $a (ref %s)) (param $b (ref %s)) (result i32)\n  %s)\n",
-		watInlineEqName(t), name, name, e.watInlineEqExpr(t, "(local.get $a)", "(local.get $b)"))
+// emitEqHelper writes the == function of one record or Option type. Option
+// values are eq references: the shared None struct, or the Some struct of
+// the payload's representation, whose eqref payload is cast back.
+func (e *watEmitter) emitEqHelper(out *strings.Builder, t valueType) {
+	inner, option := optionInner(t)
+	if !option {
+		name := watInlineName(t)
+		fmt.Fprintf(out, "(func %s (param $a (ref %s)) (param $b (ref %s)) (result i32)\n  %s)\n",
+			watEqName(t), name, name, e.watRecordEqExpr(t))
+		return
+	}
+	some := watSomeType(watSpecOf(inner))
+	get := func(side string) string {
+		value := "(struct.get " + some + " $value (ref.cast (ref " + some + ") (local.get " + side + ")))"
+		if target := e.refTarget(inner); watSpecOf(inner) == watSpecRef && target != "" {
+			value = "(ref.cast " + target + " " + value + ")"
+		}
+		return value
+	}
+	fmt.Fprintf(out, `(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)
+  (if (result i32) (ref.test (ref %s) (local.get $a))
+    (then (ref.test (ref %s) (local.get $b)))
+    (else
+      (if (result i32) (ref.test (ref %s) (local.get $b))
+        (then (i32.const 0))
+        (else %s)))))
+`, watEqName(t), watTypeNone, watTypeNone, watTypeNone, e.watEqExpr(inner, get("$a"), get("$b")))
 }
 
 func watStringExpr(text string) string {
@@ -2490,8 +2533,8 @@ func (e *watEmitter) binaryExpr(x *expression) {
 	case "==", "!=":
 		e.expr(x.left)
 		e.expr(x.right)
-		if isInlineRecordType(x.left.typ) {
-			e.line("call " + watInlineEqName(x.left.typ))
+		if hasEqualityHelper(x.left.typ) {
+			e.line("call " + watEqName(x.left.typ))
 			if x.text == "!=" {
 				e.line("i32.eqz")
 			}

@@ -1,0 +1,83 @@
+# == and != on Option<T> (#408): every payload kind, nesting, and both
+# operand orders.
+const WANTED: Option<Int> = Option.Some(7)
+const UNSET: Option<String> = Option.None
+const MATCHES: Bool = WANTED == Option.Some(7) and Option.None == UNSET
+
+word is-unset(found) -> Bool
+    found == Option.None
+
+word is(found, wanted: Int)
+    Option.Some(wanted) == found
+
+word mark(n: Int) -> Option<Int>
+    print(n)
+    Option.Some(n)
+
+print(MATCHES)
+print(WANTED != Option.None)
+print(WANTED == Option.Some(8))
+
+let none: Option<Int> = Option.None
+let one = Option.Some(1)
+print(none == Option.None)
+print(Option.None == none)
+print(none == one)
+print(none != one)
+print(one == Option.Some(1))
+print(Option.Some(2) == one)
+print(Option.Some(1) != one)
+
+print(Option.Some("a") == Option.Some("a"))
+print(Option.Some("a") != Option.Some("b"))
+print(Option.Some(true) == Option.Some(false))
+print(Option.Some(bytes.from-utf8("hi")) == Option.Some(bytes.from-utf8("hi")))
+print(Option.Some(bytes.from-utf8("hi")) == Option.Some(bytes.empty()))
+
+let size: Option<(cols: Int, name: String)> = Option.Some((cols: 80, name: "tty"))
+print(size == Option.Some((name: "tty", cols: 80)))
+print(Option.Some((cols: 81, name: "tty")) == size)
+print(size == Option.None)
+
+let cell = (at: Option.Some(3), tag: none)
+print(cell == (at: Option.Some(3), tag: Option.None))
+print((at: Option.None, tag: Option.None) == cell)
+print(cell != (at: Option.Some(3), tag: one))
+
+let nested: Option<Option<Int>> = Option.Some(Option.None)
+print(nested == Option.Some(Option.None))
+print(Option.Some(Option.None) == nested)
+print(nested == Option.None)
+print(nested == Option.Some(one))
+print(Option.Some(one) != Option.Some(none))
+
+let deep = Option.Some((inner: Option.Some("x"), n: 1))
+print(deep == Option.Some((inner: Option.Some("x"), n: 1)))
+print(deep == Option.Some((inner: Option.None, n: 1)))
+
+print(is-unset(none))
+print(is-unset(one))
+print(is(one, 1))
+print(mark(1) == mark(2))
+print(one == Option.None and mark(3) == Option.None)
+print(one == Option.None or mark(4) != Option.None)
+
+let items = [Option.Some(1), none, Option.Some(3)]
+print(list.length(list.filter(items, is-unset(_))))
+print(list.length(list.filter(items, is(_, 3))))
+let kept = [item == Option.None for item in items]
+print(kept[1])
+
+var cursor = Option.Some(0)
+var turns = 0
+while cursor != Option.None
+    turns = turns + 1
+    if cursor == Option.Some(2)
+        cursor = Option.None
+    else
+        cursor = Option.Some(turns)
+print(turns)
+
+let ages = {"Ada": 36}
+print(ages["Ada"] == Option.Some(36))
+print(ages["Bob"] == Option.None)

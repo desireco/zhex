@@ -21,7 +21,7 @@ let empty: Map<String, Int> = {}
 
 ## Look up and update
 
-Using `scores` from the first example, lookup returns the built-in `Option<V>`: a present key gives `Option.Some(value)` and a missing key gives `Option.None`. Match both outcomes. `Option.Some(value)` infers its type from the payload; a standalone `Option.None` needs an expected `Option<T>` type. `Option` is reserved for built-in lookup values.
+Using `scores` from the first example, lookup returns the built-in `Option<V>`: a present key gives `Option.Some(value)` and a missing key gives `Option.None`. Match both outcomes, or compare with `==` when the question is only whether the key holds a known value (`scores["Ada"] == Option.Some(11)`; see [comparing options](choices.html)). `Option.Some(value)` infers its type from the payload; a standalone `Option.None` needs an expected `Option<T>` type. `Option` is reserved for built-in lookup values.
 
 ```zhex
 match scores["Ada"]

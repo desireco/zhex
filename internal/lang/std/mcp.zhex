@@ -3068,11 +3068,7 @@ word _whole(value: String) -> String
         value
 
 word _is-int(value: String) -> Bool
-    match _int-literal(value)
-        case Option.Some(_)
-            true
-        case Option.None
-            false
+    _int-literal(value) != Option.None
 
 word _param-fault(server: Server, exchange: http.ServerExchange, params: Map<String, Json>) -> String
     var fault = ""
@@ -3658,11 +3654,7 @@ word _int(fields: Map<String, Json>, key: String) -> Option<Int>
             Option.None
 
 word _is(found: Option<Int>, id: Int) -> Bool
-    match found
-        case Option.Some(value)
-            value == id
-        case Option.None
-            false
+    found == Option.Some(id)
 
 word _int-literal(literal: String) -> Option<Int>
     let n = text.to-int(literal) catch 0

@@ -101,6 +101,22 @@ func (s *returnInference) equal(a, b *typeConstraint, pos position) {
 	}
 }
 
+// optionAgainstPlain reports Option.None compared with a value that is not
+// an Option, where the Option side has no full type to name yet.
+func (s *returnInference) optionAgainstPlain(x *expression, left, right *typeConstraint) {
+	a, b := left.root().name, right.root().name
+	if s.err != nil || a == "" || b == "" || (a == "Option") == (b == "Option") || a == string(neverType) || b == string(neverType) {
+		return
+	}
+	name := func(t *typeConstraint) string {
+		if typ, ok := constraintType(t); ok {
+			return string(typ)
+		}
+		return t.root().name
+	}
+	s.err = valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, name(left), name(right)), "", x.left, x.right)
+}
+
 // equalAnswer joins a branch whose value a reader consumes. When the
 // branch is the word's own answer — the word has no declared result and
 // its last line is an if or match with arms of different types — the hint
@@ -707,8 +723,11 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 				if isResult(rightType) && !isResult(leftType) {
 					nLeft, nRight = nRight, nLeft
 				}
-				s.err = valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, leftType, rightType), tryHint(leftType, rightType), nLeft, nRight)
+				s.err = valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, leftType, rightType), operandHint(x.text, leftType, rightType), nLeft, nRight)
 			}
+		}
+		if x.text == "==" || x.text == "!=" {
+			s.optionAgainstPlain(x, left, right)
 		}
 		s.equal(left, right, x.pos)
 		switch x.text {

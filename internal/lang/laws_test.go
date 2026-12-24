@@ -817,3 +817,19 @@ word expects(n: Int, result: Int) -> Bool
 		})
 	}
 }
+
+func TestExportLeanLawOptionEquality(t *testing.T) {
+	p, err := Compile("law.zhex", "word same(a: Int, value: Option<Int>) -> Bool\n    Option.Some(a) == value or value != Option.None\nword yes(a: Int, value: Option<Int>) -> Bool\n    true\nword holds(a: Int, value: Option<Int>, result: Bool) -> Bool\n    result\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.ExportLeanLaw(Law{Word: "same", Requires: "yes", Expects: "holds"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"decide (v", "(Option.none : (Option Int))", "Option.some"} {
+		if !strings.Contains(out, part) {
+			t.Errorf("missing %q in export:\n%s", part, out)
+		}
+	}
+}

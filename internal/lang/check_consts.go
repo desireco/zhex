@@ -247,17 +247,29 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 		x.typ = intType
 		return value{number: n}, intType, nil
 	case "binary":
-		lv, left, err := c.evalConstExpr(x.left, "", depth+1)
-		if err != nil {
-			return value{}, "", err
+		var lv, rv value
+		var left, right valueType
+		var err error
+		operand := func(o *expression, expected valueType) (valueType, error) {
+			v, typ, err := c.evalConstExpr(o, expected, depth+1)
+			if o == x.left {
+				lv = v
+			} else {
+				rv = v
+			}
+			return typ, err
 		}
-		rv, right, err := c.evalConstExpr(x.right, "", depth+1)
+		if x.text == "==" || x.text == "!=" {
+			left, right, err = equalityOperands(x, operand)
+		} else if left, err = operand(x.left, ""); err == nil {
+			right, err = operand(x.right, "")
+		}
 		if err != nil {
 			return value{}, "", err
 		}
 		mixedConcat := x.text == "+" && left != right && (left == intType || left == stringType) && (right == intType || right == stringType)
 		if left != right && !mixedConcat {
-			return value{}, "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), tryHint(left, right), x.left, x.right)
+			return value{}, "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), operandHint(x.text, left, right), x.left, x.right)
 		}
 		typ := left
 		if mixedConcat {
@@ -274,15 +286,8 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			}
 			return value{boolean: lv.boolean || rv.boolean}, boolType, nil
 		case "==", "!=":
-			if left != intType && left != stringType && left != boolType && left != bytesType {
-				if isInlineRecordType(left) {
-					if path, bad, ok := c.equalityCapable(left, ""); !ok {
-						hint := fmt.Sprintf("field %q has type %s, which is not equality-capable", path, bad)
-						return value{}, "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), hint, x.left, x.right)
-					}
-				} else {
-					return value{}, "", valueError(x.pos, x, CodeCompareType, fmt.Sprintf("cannot compare type %s", left), tryHint(left), x.left, x.right)
-				}
+			if err := c.checkEqualityType(x, left); err != nil {
+				return value{}, "", err
 			}
 			typ = boolType
 		case "<", "<=", ">", ">=":
