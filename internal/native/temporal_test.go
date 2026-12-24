@@ -180,7 +180,7 @@ flow zonedDay
 
 func nativeProgramDeps(t *testing.T, binary string) map[string]bool {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-deps", ".")
+	cmd := exec.Command("go", "list", "-buildvcs=false", "-deps", ".")
 	cmd.Dir = filepath.Dir(binary)
 	out, err := cmd.Output()
 	if err != nil {
