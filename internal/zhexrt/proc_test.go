@@ -80,7 +80,6 @@ func runProcHelper(mode string) int {
 		// and an unterminated final partial — all in one burst.
 		out := "a\u2028b\nc\u2029d\n\r\n\nx\rY\nz\r"
 		os.Stdout.Write([]byte(out))
-		time.Sleep(2 * time.Second)
 		return 0
 	case "bytes-stdout":
 		raw, err := decodeHexRows(os.Getenv("ZHEX_PROC_HEX"))
@@ -88,7 +87,6 @@ func runProcHelper(mode string) int {
 			return 3
 		}
 		os.Stdout.Write(raw)
-		time.Sleep(2 * time.Second)
 		return 0
 	case "slow-line":
 		os.Stdout.Write([]byte("part"))
@@ -123,7 +121,6 @@ func runProcHelper(mode string) int {
 		os.Stderr.Write([]byte(strings.Repeat("e", 200<<10)))
 		time.Sleep(100 * time.Millisecond)
 		os.Stdout.Write([]byte("ok\n"))
-		time.Sleep(2 * time.Second)
 		return 0
 	case "exit-fast":
 		code := 0

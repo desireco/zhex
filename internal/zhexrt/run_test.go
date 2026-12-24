@@ -44,7 +44,8 @@ func TestRunRendersStrayPanics(t *testing.T) {
 	}
 	cmd := os.Args[0]
 	env := append(os.Environ(), "ZHEXRT_PANIC_CHILD=1")
-	proc, err := os.StartProcess(cmd, []string{cmd}, &os.ProcAttr{Env: env, Files: []*os.File{nil, nil, os.Stderr}})
+	// Without a name the child runs every test before this one.
+	proc, err := os.StartProcess(cmd, []string{cmd, "-test.run=^TestRunRendersStrayPanics$"}, &os.ProcAttr{Env: env, Files: []*os.File{nil, nil, os.Stderr}})
 	if err != nil {
 		t.Skip("cannot re-exec:", err)
 	}
