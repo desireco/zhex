@@ -228,8 +228,12 @@ func (n *JsonNode) member(name string) *JsonNode {
 	return nil
 }
 
-// under prefixes a failure's path with the step that led to it.
+// under prefixes a failure's path with the step that led to it. A scanner
+// failure already carries its complete path from the root.
 func (e *jsonFailure) under(segment jsonSegment) *jsonFailure {
+	if e.pathComplete {
+		return e
+	}
 	e.path = jsonTrail{segment}.String() + e.path
 	return e
 }

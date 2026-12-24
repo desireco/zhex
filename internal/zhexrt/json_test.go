@@ -196,11 +196,10 @@ func jsonTestValue(r *rand.Rand, depth int) string {
 	}
 }
 
-// TestJSONScannerMatchesGo compares the runtime's JSON scanner with Go's
-// decoder on shared cases and generated texts, valid and broken. Acceptance
-// matches on every Go version; where Go 1.27 words the syntax error, the
-// scanner's message, offset, and path match it exactly.
-func TestJSONScannerMatchesGo(t *testing.T) {
+// jsonScannerTestTexts is the shared malformed cases plus generated valid
+// and broken JSON documents.
+func jsonScannerTestTexts(t *testing.T) []string {
+	t.Helper()
 	alphabet := []rune("{}[],:\"\\/bfnrtu0123456789.-+eE \t\n\r\x01é😀")
 	r := rand.New(rand.NewSource(438))
 	texts := loadJSONSyntaxCases(t)
@@ -236,7 +235,15 @@ func TestJSONScannerMatchesGo(t *testing.T) {
 		}
 		texts = append(texts, string(runes))
 	}
+	return texts
+}
 
+// TestJSONScannerMatchesGo compares the runtime's JSON scanner with Go's
+// decoder on shared cases and generated texts, valid and broken. Acceptance
+// matches on every Go version; where Go 1.27 words the syntax error, the
+// scanner's message, offset, and path match it exactly.
+func TestJSONScannerMatchesGo(t *testing.T) {
+	texts := jsonScannerTestTexts(t)
 	wording := go127Wording()
 	for _, raw := range texts {
 		if !utf8.ValidString(raw) {
@@ -251,6 +258,39 @@ func TestJSONScannerMatchesGo(t *testing.T) {
 			if got.Path != want.path || got.Message != want.message || got.Offset != want.offset {
 				t.Fatalf("%q: scanner path=%q message=%q offset=%d; Go path=%q message=%q offset=%d",
 					raw, got.Path, got.Message, got.Offset, want.path, want.message, want.offset)
+			}
+		}
+	}
+}
+
+// TestJSONRuntimeMatchesScanner: JsonParse and the typed decoder report the
+// scanner's message, path, and offset on every Go version. Duplicate keys,
+// depth, size, and surrogate failures may answer first.
+func TestJSONRuntimeMatchesScanner(t *testing.T) {
+	pos := At("f.zhex", 1, 1)
+	for _, raw := range jsonScannerTestTexts(t) {
+		scan := ScanJSON(raw)
+		if scan == nil {
+			continue
+		}
+		wantMessage := fmt.Sprintf("%s at %q", scan.Message, scan.Path)
+		wantOffset := strconv.FormatInt(scan.Offset, 10)
+		if res := JsonParse(pos, raw); res.Err != nil && res.Err.Code == "json-syntax" && !strings.HasPrefix(res.Err.Message, "unpaired UTF-16 surrogate at ") {
+			if res.Err.Message != wantMessage || res.Err.Details["path"] != scan.Path || res.Err.Details["offset"] != wantOffset {
+				t.Fatalf("JsonParse(%q): message=%q path=%q offset=%q; scanner message=%q path=%q offset=%d",
+					raw, res.Err.Message, res.Err.Details["path"], res.Err.Details["offset"], scan.Message, scan.Path, scan.Offset)
+			}
+		}
+		if _, err := parseJSONDocument(raw); err != nil {
+			f, ok := err.(*jsonFailure)
+			if !ok {
+				t.Fatalf("parseJSONDocument(%q): error type %T", raw, err)
+			}
+			if f.code == "json-syntax" && f.message != "unpaired UTF-16 surrogate" {
+				if f.message != scan.Message || f.path != scan.Path || f.offset != scan.Offset {
+					t.Fatalf("parseJSONDocument(%q): message=%q path=%q offset=%d; scanner message=%q path=%q offset=%d",
+						raw, f.message, f.path, f.offset, scan.Message, scan.Path, scan.Offset)
+				}
 			}
 		}
 	}

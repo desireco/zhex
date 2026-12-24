@@ -140,14 +140,14 @@ func (e *jsonFailure) Error() string { return e.message }
 func jsonPath(path, key string) string {
 	return path + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
 }
-func jsonScanFailure(raw, path string) *jsonFailure {
+func jsonScanFailure(raw string) *jsonFailure {
 	if e := zhexrt.ScanJSON(raw); e != nil {
-		return &jsonFailure{path: path, message: e.Message, code: CodeJSONSyntax, offset: e.Offset}
+		return &jsonFailure{path: e.Path, message: e.Message, code: CodeJSONSyntax, offset: e.Offset}
 	}
 	return nil
 }
 func jsonSyntaxError(dec *json.Decoder, raw, path string, err error) error {
-	if f := jsonScanFailure(raw, path); f != nil {
+	if f := jsonScanFailure(raw); f != nil {
 		return f
 	}
 	offset := dec.InputOffset()
@@ -158,13 +158,13 @@ func jsonSyntaxError(dec *json.Decoder, raw, path string, err error) error {
 	return &jsonFailure{path: path, message: "invalid JSON", code: CodeJSONSyntax, offset: offset}
 }
 func jsonTokenFailure(dec *json.Decoder, raw, path string) *jsonFailure {
-	if f := jsonScanFailure(raw, path); f != nil {
+	if f := jsonScanFailure(raw); f != nil {
 		return f
 	}
 	return &jsonFailure{path: path, message: "invalid JSON", code: CodeJSONSyntax, offset: dec.InputOffset()}
 }
 func jsonTrailingFailure(dec *json.Decoder, raw string) *jsonFailure {
-	if f := jsonScanFailure(raw, ""); f != nil {
+	if f := jsonScanFailure(raw); f != nil {
 		return f
 	}
 	return &jsonFailure{path: "", message: "invalid JSON", code: CodeJSONSyntax, offset: dec.InputOffset()}
