@@ -173,3 +173,20 @@ print(content(Json.Null) catch "none")
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A boolean is a fallback, not an error binding's name: json.bool's usual
+// default reads as written.
+func TestCatchABooleanFallback(t *testing.T) {
+	source := `word flag(doc: Json) -> Bool
+    json.bool(doc, "on") catch false
+
+let doc = json.parse("{}") try
+print(flag(doc))
+let on = json.bool(doc, "on") catch true
+print(on)
+print((json.bool(doc, "on") catch true) and on)
+`
+	if got := runTree(t, source); got != "false\ntrue\ntrue\n" {
+		t.Fatalf("got %q", got)
+	}
+}

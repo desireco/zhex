@@ -1048,13 +1048,20 @@ func (p *parser) oneLineCatch(x *expression) *expression {
 	}
 	saved := p.index
 	t := p.take()
-	if p.current().kind == "newline" || p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+	if p.current().kind == "newline" || p.atErrorBinding() {
 		p.index = saved
 		return x
 	}
 	fallback := p.expression(0)
 	return &expression{kind: "catch", pos: t.pos, end: t.end, left: x,
 		handler: []*statement{{kind: "expression", pos: fallback.pos, expr: fallback}}}
+}
+
+// atErrorBinding reports the block form's `catch name` before its newline.
+// true and false are never names, so `catch false` is a fallback (#397).
+func (p *parser) atErrorBinding() bool {
+	t := p.current()
+	return t.kind == "name" && t.text != "true" && t.text != "false" && p.tokens[p.index+1].kind == "newline"
 }
 
 func (p *parser) argument() *expression {
@@ -1134,7 +1141,7 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		name := ""
 		// A lone name before the newline stays the block form's error binding;
 		// any other same-line content is a one-line fallback expression.
-		if p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+		if p.atErrorBinding() {
 			name = p.name().text
 		} else if p.current().kind != "newline" {
 			fallback := p.expression(0)
@@ -1362,7 +1369,7 @@ func (p *parser) parseCollectValue() (*expression, bool) {
 	if p.at("catch") {
 		t := p.take()
 		name := ""
-		if p.current().kind == "name" && p.tokens[p.index+1].kind == "newline" {
+		if p.atErrorBinding() {
 			name = p.name().text
 		} else if p.current().kind != "newline" && p.current().kind != "dedent" && p.current().kind != "eof" {
 			fallback := p.expression(0)
