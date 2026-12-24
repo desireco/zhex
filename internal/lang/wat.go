@@ -1,6 +1,7 @@
 package lang
 
 import (
+	encodingbinary "encoding/binary"
 	"fmt"
 	"strings"
 )
@@ -55,9 +56,13 @@ type watLoopLabel struct {
 	streamMark  int
 }
 
+// watMaxNewFixed is V8's element cap on array.new_fixed. A literal past it is
+// built another way (#412).
+const watMaxNewFixed = 10_000
+
 // watBytesSeg is one deduplicated passive data segment holding a const Bytes
-// payload, materialized via array.new_data so large constants never exceed
-// V8's array.new_fixed element cap.
+// payload or a long string's code points, materialized via array.new_data so
+// large constants never exceed V8's array.new_fixed element cap.
 type watBytesSeg struct {
 	name string
 	data []byte
@@ -2293,6 +2298,18 @@ func (e *watEmitter) collectEntries(entries []*collectEntry, b string, inner val
 
 func (e *watEmitter) stringConst(text string) {
 	runes := []rune(text)
+	if len(runes) > watMaxNewFixed {
+		// a passive segment of little-endian code points
+		data := make([]byte, 0, 4*len(runes))
+		for _, r := range runes {
+			data = encodingbinary.LittleEndian.AppendUint32(data, uint32(r))
+		}
+		seg := e.addBytesData(data)
+		e.line("i32.const 0")
+		e.linef("i32.const %d", len(runes))
+		e.linef("array.new_data %s %s", watTypeString, seg)
+		return
+	}
 	for _, r := range runes {
 		e.linef("i32.const %d", r)
 	}
@@ -2491,13 +2508,34 @@ func (e *watEmitter) variantPadding(i int) {
 func (e *watEmitter) listLiteral(x *expression) {
 	_, inner, _ := collectionInner(x.typ)
 	unit := isUnitValue(inner)
-	for _, a := range x.args {
+	element := func(a *expression) {
 		e.expr(a)
 		if unit {
 			e.line("ref.null eq")
 		}
 	}
-	e.linef("array.new_fixed %s %d", watArrType(watSpecOf(inner)), len(x.args))
+	array := watArrType(watSpecOf(inner))
+	if len(x.args) > watMaxNewFixed {
+		// Too many to hold on the stack for array.new_fixed: fill one
+		// slot at a time. Every element spec is defaultable.
+		items := e.temp("list"+e.nextID(), "(ref null "+array+")")
+		e.linef("i32.const %d", len(x.args))
+		e.linef("array.new_default %s", array)
+		e.line("local.set " + items)
+		for i, a := range x.args {
+			e.line("local.get " + items)
+			e.linef("i32.const %d", i)
+			element(a)
+			e.linef("array.set %s", array)
+		}
+		e.line("local.get " + items)
+		e.line("ref.as_non_null")
+	} else {
+		for _, a := range x.args {
+			element(a)
+		}
+		e.linef("array.new_fixed %s %d", array, len(x.args))
+	}
 	e.linef("i32.const %d", len(x.args))
 	e.line("i32.const 0")
 	e.line("struct.new " + watListType(watSpecOf(inner)))
