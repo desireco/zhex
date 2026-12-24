@@ -47,7 +47,9 @@ JSON supports `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, and
 
 Integers must use an integer-form JSON number within the signed 128-bit range. Fractions and exponent notation are rejected, even when their mathematical value is an integer; there is no rounding or floating-point conversion.
 
-The current codec does not support `Unit`, `Bytes`, Results, buffers, files, arrays, choices other than `Option`, inline named records (at any nesting depth), or maps with non-string keys. `Bytes` is rejected at check time (`argument-type`); encode it explicitly first (for example base64 or hex). These unsupported types are rejected by the checker before execution. JSON nesting is limited to 256 levels, and a decoded list or object is limited to 1,000,000 elements.
+The current codec does not support `Unit`, `Bytes`, Results, buffers, files, arrays, choices other than `Option`, inline named records (at any nesting depth), or maps with non-string keys. `Bytes` is rejected at check time (`argument-type`); encode it explicitly first (for example base64 or hex). These unsupported types are rejected by the checker before execution.
+
+The native target (`zhex compile --target=native`) carries `json.encode` and `json.decode` with the same rules, results, and errors. JSON nesting is limited to 256 levels, and a decoded list or object is limited to 1,000,000 elements.
 
 ## Json trees
 
