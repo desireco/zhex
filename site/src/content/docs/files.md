@@ -118,13 +118,13 @@ A missing path fails `file-open`; a read failure after the open fails `file-read
 | Signature | Result and behavior |
 | --- | --- |
 | `file.write(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the contents are written to the path. The optional third argument appends instead of truncating. |
-| `file.write-bytes(Bytes, String) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. |
+| `file.write-bytes(Bytes, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. The optional third argument appends instead of truncating. |
 
 `file.write(contents, path, append)` takes the contents first, then the path. Omitting `append` (or passing `false`) creates the file or truncates an existing one; `append = true` appends and creates the file if it is missing. The trailing `append` argument is a built-in constant default: calls may omit it, and a partial such as `file.write(_, "out.txt")` keeps it deferred, like a user-word default.
 
 No parent directory is created, and the write is not atomic — a failure can leave a partial or truncated file. The open, write, and close happen inside the operation, so no writable file resource escapes. A created file uses mode 0644 subject to the process umask, and the write follows symlinks.
 
-`file.write-bytes(data, path)` is the binary counterpart: an immutable `Bytes` value first, then the path, as in `file.write`. This order is a breaking change: the old `file.write-bytes(path, data)` is now a type error that names the new order. It always creates or truncates — there is no append mode — and it shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, WebAssembly targets, and browser engine all carry `file.write-bytes`. See [Bytes](bytes.html).
+`file.write-bytes(data, path, append)` is the binary counterpart: an immutable `Bytes` value first, then the path, as in `file.write`. This order is a breaking change: the old `file.write-bytes(path, data)` is now a type error that names the new order. `append` means what it does on `file.write`, including the deferred default in a partial, and the word shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, and WebAssembly targets carry `file.write-bytes`; the browser engine fences it with the other file words. See [Bytes](bytes.html).
 
 ```zhex
 let saved = file.write-bytes(bytes.from-utf8("application/epub+zip"), "/tmp/mimetype") catch problem
@@ -135,6 +135,26 @@ let saved = file.write-bytes(bytes.from-utf8("application/epub+zip"), "/tmp/mime
 let saved = file.write(report, "/") catch problem
     print("Save failed: " + error.code(problem))
 ```
+
+### Copying in pieces
+
+One `Bytes` value stops at 64 MiB, but a file need not: read it a chunk at a time and append each chunk. The first write creates or empties the target, `defer` closes the source however the word exits, and the target must be a different file from the source.
+
+```zhex
+word copy(source: String, target: String)
+    let input = file.open-bytes(source) try
+    defer file.close(input)
+    file.write-bytes(bytes.empty(), target) try
+    var more = true
+    while more
+        match file.read-chunk(input) try
+            case Option.Some(chunk)
+                file.write-bytes(chunk, target, true) try
+            case Option.None
+                more = false
+```
+
+Each write opens and closes the target, and a failure part way leaves a partial copy. `file.read-chunk` runs on the interpreter and the native target.
 
 ## Inspecting paths
 

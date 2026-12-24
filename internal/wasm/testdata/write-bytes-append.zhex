@@ -1,0 +1,41 @@
+# file.write-bytes with append (#400): the same meaning as file.write's.
+word deferred(data: Bytes)
+    defer file.write-bytes(data, "deferred.bin", true) catch p
+        print(error.message(p))
+    defer file.write-bytes(data, "replaced.bin") catch p
+        print(error.message(p))
+    print("body")
+
+word size(path: String)
+    print(int.to-string(file.size(path) try))
+
+let odd = bytes.from-list([0, 255, 128]) try
+file.write-bytes(bytes.from-utf8("ab"), "log.bin", true) try
+size("log.bin") try
+file.write-bytes(odd, "log.bin", true) try
+size("log.bin") try
+file.write-bytes(bytes.empty(), "log.bin", true) try
+size("log.bin") try
+file.write-bytes(bytes.from-utf8("xy\n"), "log.bin", false) try
+print(file.read("log.bin") try)
+file.write-bytes(bytes.empty(), "empty.bin", true) try
+size("empty.bin") try
+file.write-bytes(bytes.from-utf8("cd"), "empty.bin", true) try
+print(file.read("empty.bin") try)
+let add = file.write-bytes _, "partial.bin", true
+add(bytes.from-utf8("one ")) try
+add(odd) try
+size("partial.bin") try
+let replace = file.write-bytes _, "partial.bin"
+replace(bytes.from-utf8("two")) try
+print(file.read("partial.bin") try)
+let choose = file.write-bytes bytes.from-utf8("!"), "partial.bin", _
+choose(true) try
+print(file.read("partial.bin") try)
+file.write-bytes(odd, "deferred.bin") try
+deferred(odd)
+size("deferred.bin") try
+size("replaced.bin") try
+file.write-bytes(odd, "raw.bin") try
+file.write-bytes(odd, "raw.bin", true) try
+size("raw.bin") try

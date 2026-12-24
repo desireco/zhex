@@ -2939,6 +2939,9 @@ func (e *watEmitter) builtinCore(x *expression) {
 		}
 		e.line("call " + watFileWrite)
 	case "file.write-bytes":
+		if len(x.args) < 3 {
+			e.line("i32.const 0") // omitted append default: false
+		}
 		e.line("call " + watFileWriteBytes)
 	case "buffer.add-line":
 		e.line("call " + watBufferAddLine)
@@ -3151,6 +3154,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "file.write-bytes":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
+		if len(x.args) > 2 {
+			e.expr(x.args[2])
+		}
+		e.pushBuiltinDefaults(x)
 		e.line("call " + watFileWriteBytes)
 	case "file.list":
 		e.expr(x.args[0])

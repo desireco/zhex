@@ -1065,6 +1065,7 @@ func m3DifferentialCases() []m3Case {
 	return []m3Case{
 		{name: "paths"},
 		{name: "files"},
+		{name: "write-bytes-append"},
 		{name: "stream"},
 		{name: "readline", stdin: "Ada\nGrace\n"},
 		{name: "readline-blank", stdin: "Ada\n\nGrace\n"},
@@ -1116,6 +1117,7 @@ func m3DiagnosticsCases() []m3Case {
 	return []m3Case{
 		{name: "files-fail-read"},
 		{name: "files-fail-write"},
+		{name: "files-fail-append-bytes"},
 		{name: "files-fail-delete", seeds: map[string]string{"folder/keep.txt": "x\n"}},
 		{name: "files-fail-list", seeds: map[string]string{"notes.txt": "hi\n"}},
 		{name: "files-fail-dir", seeds: map[string]string{"folder/keep.txt": ""}},
@@ -1136,7 +1138,7 @@ func m3ExpectedStderr(name string) string {
 	switch name {
 	case "files-fail-read":
 		return "runtime error: cannot open \"nope.txt\": open nope.txt: no such file or directory\n"
-	case "files-fail-write":
+	case "files-fail-write", "files-fail-append-bytes":
 		return "runtime error: cannot open \"missing/file.txt\" for writing: open missing/file.txt: no such file or directory\n"
 	case "files-fail-delete":
 		return "runtime error: cannot delete \"folder\": remove folder: directory not empty\n"

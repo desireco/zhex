@@ -271,7 +271,7 @@ const watPreludeM7TestExports = `
   (local $r (ref $zhex_result)) (local $n i32)
   (local.set $path (call $zhex_bytes_to_string (i32.const 0) (local.get $plen)))
   (local.set $data (call $t_read (i32.const 4096) (local.get $dlen)))
-  (local.set $r (call $zhex_file_write_bytes (local.get $data) (local.get $path)))
+  (local.set $r (call $zhex_file_write_bytes (local.get $data) (local.get $path) (i32.const 0)))
   (if (struct.get $zhex_result $tag (local.get $r))
     (then
       (local.set $n (call $zhex_stage_utf8_at
@@ -300,9 +300,10 @@ function fresh() {
   files.clear();
   exports = new WebAssembly.Instance(mod, { env: {
     print() {}, stdin_read: () => 0, fs_read_file: () => 44,
-    fs_write_file(pptr, plen, dptr, dlen) {
+    fs_write_file(pptr, plen, dptr, dlen, append) {
       const path = strAt(pptr, plen);
-      files.set(path, new Uint8Array(exports.memory.buffer.slice(dptr, dptr + dlen)));
+      const data = new Uint8Array(exports.memory.buffer.slice(dptr, dptr + dlen));
+      files.set(path, append ? Uint8Array.of(...(files.get(path) ?? []), ...data) : data);
       return 0;
     },
     fs_open_read: () => -44, fs_read_line: () => 0, fs_close: () => 0,

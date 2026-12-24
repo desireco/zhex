@@ -325,11 +325,17 @@ func writeErr(pos Pos, path, phase string, cause error) *Error {
 	return &Error{Pos: pos, Code: "file-write", Message: message, Details: map[string]string{"path": path, "reason": osFailureReason(cause), "phase": phase}}
 }
 
-// FileWriteBytes writes an immutable Bytes value in one open-write-close
-// that always truncates (the lean #211 surface: no append). Bytes already
+// FileWriteBytes writes an immutable Bytes value in one open-write-close,
+// create-or-truncate or append as FileWrite does (#400). Bytes already
 // guarantees the 0..255 domain, so there is no per-call range check.
-func FileWriteBytes(pos Pos, data Bytes, path string) Result[Unit] {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+func FileWriteBytes(pos Pos, data Bytes, path string, appendMode bool) Result[Unit] {
+	flags := os.O_WRONLY | os.O_CREATE
+	if appendMode {
+		flags |= os.O_APPEND
+	} else {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(path, flags, 0o644)
 	if err != nil {
 		return Result[Unit]{Err: writeErr(pos, path, "open", err)}
 	}
