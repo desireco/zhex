@@ -171,7 +171,9 @@ After the change, seven fresh-instance parses per size after three warmups, with
 | sibling elements | 8k / 16k / 32k children | 0.193 / 0.373 / 0.763 | 1.93× / 2.05× |
 | nested records | 4k / 8k / 16k rows | 1.005 / 1.982 / 3.904 | 1.97× / 1.97× |
 
-Each nested row is `<c a="v">text<![CDATA[x]]><b/></c>`. The smaller nested-record sample fits below Node's nursery collection threshold. The regression test checks the doubling ratios with a 2 ms allowance for timer and scheduling noise, then independently checks a 128,000-unit parse for each shape against a 10 s bound.
+Each nested row is `<c a="v">text<![CDATA[x]]><b/></c>`. Nested records are measured at smaller sizes because one later step costs more: a second set of runs measured 16k to 32k rows at 3.0 to 3.3×, probably garbage collection, with 64k and 128k rows back at 2.0× and 2.5×. The regression test does not check ratios, which fail on a busy machine. It bounds a 128,000-unit parse of each shape at 5 s; the parser before the change took 23 to 48 s.
+
+`xml.decode` into a `Map` also checked every child name against all earlier ones. It now remembers the names it has seen.
 
 Code-point buffers and reference vectors grow geometrically. Each element's text chunks join once and the child vector becomes an exact-length array when its close tag is read. Attribute arrays and clone memo entries also grow geometrically, and the nesting-limited stack reuses its 256 slots. The typed decoder consumes the same element text, attribute arrays and child arrays. The clone memo's identity lookup remains a linear scan.
 

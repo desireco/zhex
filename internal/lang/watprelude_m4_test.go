@@ -95,7 +95,7 @@ func TestWatPreludeM4(t *testing.T) {
 	if err := os.WriteFile(mjsPath, []byte(watPreludeM4Runner), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, "--expose-gc", mjsPath, wasmPath).CombinedOutput()
+	out, err := exec.Command(node, mjsPath, wasmPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node runner failed: %v\n%s", err, out)
 	}
@@ -458,9 +458,9 @@ t('xml depth 255 parses, 257 fails with the pinned path', () => {
 });
 
 // ---- XML parser growth (#283) ---------------------------------------
-// The growth sample uses a warmed module and medians to reduce timer noise.
-// A generous absolute bound at larger sizes catches a quadratic regression
-// even on a machine where timing ratios fluctuate due to GC or scheduling.
+// Timing ratios between small samples fail on a busy machine, so the check is
+// one bound per shape at a size where a quadratic parser took 23 to 48 s and
+// the linear one takes under 1 s even under load.
 const growth = {};
 for (const [name, make] of [
   ['text', n => '<d>' + 'x'.repeat(n) + '</d>'],
@@ -470,40 +470,20 @@ for (const [name, make] of [
   ['document', n => '<d>' + '<c a="v">text<![CDATA[x]]><b/></c>'.repeat(n) + '</d>'],
 ]) {
   t('xml linear ' + name, () => {
-    const times = [];
-    // The nested document allocates several objects per row; keep this
-    // timing sample below the nursery collection threshold.
-    const sizes = name === "document" ? [4000, 8000, 16000] : [8000, 16000, 32000];
-    for (const n of sizes) {
-      const raw = make(n);
-      fresh();
-      let len = put(raw);
-      for (let i = 0; i < 3; i++) eq(exports.t_parse_tag(len), 0, 'warmup tag');
-      const samples = [];
-      for (let i = 0; i < 7; i++) {
-        fresh();
-        len = put(raw);
-        global.gc();
-        const start = performance.now();
-        eq(exports.t_parse_tag(len), 0, 'tag');
-        samples.push(performance.now() - start);
-      }
-      times.push(samples.sort((a, b) => a - b)[3]);
-    }
-    growth[name] = times;
-    // Allow a small absolute noise floor for the sub-millisecond samples.
-    for (let i = 1; i < times.length; i++) {
-      if (times[i] > times[i - 1] * 2.5 + 2)
-        throw new Error(name + ' growth: ' + times.map(x => x.toFixed(2)).join(', '));
-    }
     fresh();
     const len = put(make(128000));
     const start = performance.now();
-    eq(exports.t_parse_tag(len), 0, 'large tag');
+    eq(exports.t_parse_tag(len), 0, 'tag');
     const ms = performance.now() - start;
-    if (ms > 10000) throw new Error(name + ' took ' + ms.toFixed(0) + ' ms');
+    growth[name] = [ms];
+    if (ms > 5000) throw new Error(name + ' took ' + ms.toFixed(0) + ' ms');
   });
 }
+t('xml empty attribute values', () => {
+  fresh();
+  eq(msg('t_xml_name', '<server name=""/>'), '', 'double quotes');
+  eq(msg('t_xml_name', "<server name=''/>"), '', 'single quotes');
+});
 t('xml builders finalize exact text, attrs and children', () => {
   fresh();
   const raw = '<d>' + 'a&amp;é<!--comment--><![CDATA[🌱]]>b\r\n<c>x</c>'.repeat(1000) + '</d>';

@@ -269,6 +269,7 @@ func TestDifferentialM4(t *testing.T) {
 		{name: "xml-fail", stderr: "runtime error: unknown element \"ghost\" at \"/ghost\"\n"},
 		{name: "xml-syntax", stderr: "runtime error: invalid XML: XML syntax error on line 1: element <body> closed by </doc> at \"\"\n"},
 		{name: "xml-entity", stderr: "runtime error: invalid XML: XML syntax error on line 1: invalid character entity &bogus; at \"\"\n"},
+		{name: "xml-duplicate", stderr: "runtime error: duplicate map key at \"/b\"\n"},
 		{name: "xml-dtd", stderr: "runtime error: DTD and entity declarations are rejected at \"\"\n"},
 		{name: "nbsp", stderr: "runtime error: \"\\u00a0x\" is not a signed 64-bit decimal integer\n"},
 		{name: "nbsp-file", stderr: "runtime error: cannot open \"\\u00a0name.txt\": open  name.txt: no such file or directory\n"},

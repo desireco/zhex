@@ -1122,21 +1122,17 @@ const watM4XmlDecode = `
         (struct.new $zhex_list_ref (ref.as_non_null (local.get $items)) (local.get $cc) (i32.const 0))))))
   (if (i32.eq (local.get $kind) (i32.const 5))
     (then
-      ;; duplicate tag names are duplicate map keys (first offender reported)
+      ;; duplicate tag names are duplicate map keys (first offender reported);
+      ;; $mi32 is the set of names seen so far, so the check stays linear
+      (local.set $mi32 (call $zhex_map_new_str_i32))
       (local.set $j (i32.const 0))
       (block $kd (loop $kl
         (br_if $kd (i32.ge_u (local.get $j) (local.get $cc)))
-        (local.set $k (i32.const 0))
-        (block $sd (loop $sl
-          (br_if $sd (i32.ge_u (local.get $k) (local.get $j)))
-          (if (call $zhex_str_eq
-                (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j)))
-                (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $k))))
-            (then (return (call $zjson_fail (call $mx_dup_key)
-              (call $zxml_field_path (local.get $path)
-                (struct.get $zxml_elem $name (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j))))))))
-          (local.set $k (i32.add (local.get $k) (i32.const 1)))
-          (br $sl)))
+        (local.set $child (call $zxml_child (ref.as_non_null (local.get $children)) (local.get $j)))
+        (if (call $zhex_map_contains_str_i32 (ref.as_non_null (local.get $mi32)) (struct.get $zxml_elem $name (local.get $child)))
+          (then (return (call $zjson_fail (call $mx_dup_key)
+            (call $zxml_field_path (local.get $path) (struct.get $zxml_elem $name (local.get $child)))))))
+        (drop (call $zhex_map_put_str_i32 (ref.as_non_null (local.get $mi32)) (struct.get $zxml_elem $name (local.get $child)) (i32.const 1)))
         (local.set $j (i32.add (local.get $j) (i32.const 1)))
         (br $kl)))
       (local.set $elkind (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))))
