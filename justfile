@@ -119,7 +119,9 @@ zed-grammar:
     "$sdk/bin/clang" --sysroot="$sysroot" --target=wasm32-wasip1 -O2 -fPIC -shared -nostdlib \
         -Wl,--export=tree_sitter_zhex \
         "$sysroot/lib/wasm32-wasip1/crt1-reactor.o" \
+        -I editors/tree-sitter-zhex/src \
         editors/tree-sitter-zhex/src/parser.c \
+        editors/tree-sitter-zhex/src/scanner.c \
         "$sysroot/lib/wasm32-wasip1/libc.a" \
         "$sdk"/lib/clang/*/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a \
         -o "$out"
