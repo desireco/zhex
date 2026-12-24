@@ -68,7 +68,7 @@ The parser expected a specific token and found something else. The message names
 A keyword appears where a name is required, or a declared name contains a dot. `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
 
 ## unknown-type
-A type name is not one of `Int`, `Bool`, `String`, `Bytes`, `Unit`, `Buffer`, or `File`, a known record, choice, or alias, or a valid collection/Result type. Check the spelling.
+A written type is not valid: an unknown name, a recursive or generic definition where that is not supported, or a `Set` without exactly one element type of `Int`, `String`, or `Bool`. Check the spelling against the built-in types and your records, choices, and aliases, and use `List<T>` when the elements cannot be Set elements.
 
 ## inline-record-arity
 An inline named record type, literal, or destructuring pattern needs at least two fields. Write grouping `(x)` for values, or add a second named field such as `(cols: Int, rows: Int)`.
@@ -360,15 +360,12 @@ A line of the file given to `env.load` is not a KEY=VALUE assignment: the `=` is
 `console.arg` received an index outside the program's command-line arguments. The message names the index and how many arguments were given; the failure lives inside the `Result` and surfaces through `try`. Check the index against `console.args-count()`.
 
 ## array-range
-
 An array coordinate is outside `-extent .. extent - 1` for its axis. Negative coordinates count from the end (`-1` is the last index on that axis).
 
 ## array-rank
-
 An array shape or index has the wrong rank.
 
 ## array-shape
-
 An array extent is negative.
 
 ## json-syntax

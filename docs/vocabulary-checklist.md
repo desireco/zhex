@@ -28,9 +28,9 @@ Tests are the language definition: write the failing behavioral test first (see 
 
 ### Truth surfaces
 
-- `AGENTS.md` — the standard-operations line; the canonical-patterns sentence when an example registers; the reserved-module list when a new namespace arrives.
+- `AGENTS.md` — only when the change alters a rule that is easy to get wrong, or the reserved-module rule. It holds rules and links under a size limit a test enforces; signatures and contracts go on the pages above.
 - [initial-language.md](initial-language.md) — the contract; every behavior change lands here.
-- A reserved name beyond the documented ones (the `Option` constructors, and `main` as the zero-argument entry word of #134) is a contract addition, not a new word: it lands on the same truth surfaces with no `hostWords` entry, no editor keyword, and no example registration — and AGENTS.md plus initial-language.md must say both where the name is special (the entry file's top level) and where it stays ordinary (beside statements, in modules, in the REPL).
+- A reserved name beyond the documented ones (the `Option` constructors, and `main` as the zero-argument entry word of #134) is a contract addition, not a new word: it lands on the same truth surfaces with no `hostWords` entry, no editor keyword, and no example registration — and initial-language.md must say both where the name is special (the entry file's top level) and where it stays ordinary (beside statements, in modules, in the REPL).
 - [standard-library-plan.md](standard-library-plan.md) — the inventory table row and the registered-names count sentence. Re-count the entries in `hostWords` and write that number; never adjust the previous number by arithmetic.
 - [syntax-examples.md](syntax-examples.md), [getting-started.md](getting-started.md), `README.md` (its `What it looks like` program must run), and [tests.md](tests.md) (test-catalog rows and the example-count sentence).
 - `site/src/content/docs/<namespace>.md` and `site/src/content/docs/standard-library.md`; `site/llms.txt` (the namespace word list, and the Example-sources line when an example registers).
@@ -42,7 +42,7 @@ Tests are the language definition: write the failing behavioral test first (see 
 - `internal/lang/examples_test.go` — the `TestExamples` row with arguments and expected output.
 - `tools/site-data/main.go` — the `exampleSpecs` entry; the website executes every registered example at build time, so a broken example fails the build.
 - `tools/site-data/main_test.go` — the example-count pin.
-- The mirrors that restate the corpus: the `README.md` examples table, [syntax-examples.md](syntax-examples.md), the [tests.md](tests.md) count sentence, the `site/llms.txt` Example-sources line, and the `AGENTS.md` canonical-patterns sentence.
+- The mirrors that restate the corpus: the `README.md` examples table, [syntax-examples.md](syntax-examples.md), the [tests.md](tests.md) count sentence, and the `site/llms.txt` Example-sources entry.
 
 ## New word
 
@@ -59,7 +59,7 @@ Tests are the language definition: write the failing behavioral test first (see 
 - Failing tests first: every changed parameter, default, and return result, and each call the new signature rejects.
 - The interpreter sync points the signature touches: the `check.go` typing case, the `host.go` case, `infer_returns.go`, `effects.go`/`effect_constraints.go` and the `syntax.go` constants when the Result family moves, `collections.go` checked forms, `builtinTrailingDefaults`, `check_functions.go` overload and partial inference, `parser.go` loop-only forms.
 - Every caller of the old signature: `examples/*.zhex`, the tests, and the `README.md` `What it looks like` program.
-- Every truth surface that states the signature: `AGENTS.md`, [initial-language.md](initial-language.md), [standard-library-plan.md](standard-library-plan.md), [syntax-examples.md](syntax-examples.md), [getting-started.md](getting-started.md), `README.md`, the site namespace page and `standard-library.md`, `site/llms.txt`, [tests.md](tests.md).
+- Every truth surface that states the signature: [initial-language.md](initial-language.md), [standard-library-plan.md](standard-library-plan.md), [syntax-examples.md](syntax-examples.md), [getting-started.md](getting-started.md), `README.md`, the site namespace page and `standard-library.md`, `site/llms.txt`, [tests.md](tests.md).
 - Gates: gofmt, `go vet ./...`, `just test` (the site build executes every example, so stale callers fail the build).
 
 ## Rename or removal

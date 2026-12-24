@@ -95,3 +95,13 @@ Measured once at milestone 4 on the `wasm-m1` branch — the numbers are branch-
 | `examples/modules/md-report/main.zhex` (largest) | 116,740 | 40,378 |
 
 The runtime prelude dominates: the spread across these programs is about 5 KB raw, so a compiled module costs roughly 112 KB raw and 38–40 KB compressed regardless of program size — against Track A's full-interpreter module at 7.1 MB raw / 1.9 MB gzipped (Part 1).
+
+## Rules for changing the compiler
+
+- Run `just corpus` as well as `just test`: it classifies every file under `examples/` and compares in-subset output byte for byte.
+- The prelude's JSON parser and encoder are linear (tables in [measurements.md](measurements.md)), and new prelude code keeps that shape.
+- A long array builds through the doubling reference vector (`$zhex_refvec_push`), never by copying per push. It is internal, not the language's `Buffer`, whose backing `$zhex_buffer` grows through `$zhex_buffer_reserve` under the 64 MiB cap.
+- A membership check over many keys goes through a map, never a scan per member.
+- Long text is collected as pieces and joined once (`$zjson_sb`, `$zjson_sb_add`, `$zjson_sb_str`), never concatenated per piece.
+- The JSON field words have two implementations: `internal/zhexrt/jsonfield.go` (interpreter and native) and `watM3JsonFields` (WebAssembly, which carries `error.message` and `error.detail`, not code or operation). Change them together; `internal/wasm/testdata/json-fields.zhex` is the shared differential.
+- Native typed JSON is one write and one read function per record type over `internal/zhexrt/jsontyped.go`, with no reflection, emitted only for programs that use it.

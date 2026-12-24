@@ -61,6 +61,8 @@ same file runs under `zhex run` and `zhex compile --target=native`.
 just perf          # or: performance/run.sh
 ```
 
+The suite is deliberately outside `just test`: its `.zhex` files have no doctests, and the nested `performance/go.mod` keeps its Go files out of the repository's module sweeps.
+
 The harness discovers engines, rebuilds `bin/zhex` and the native binaries
 (`zhex compile --target=native`), regenerates the inputs, verifies outputs,
 then prints the table to stdout and writes `performance/results.txt`
