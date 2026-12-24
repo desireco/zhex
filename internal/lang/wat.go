@@ -1217,6 +1217,8 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.flowStatement(s)
 	case "for-lines":
 		e.forLines(s)
+	case "for-console":
+		e.forConsole(s)
 	case "while":
 		e.whileStatement(s)
 	default:
@@ -1699,6 +1701,35 @@ func (e *watEmitter) forLines(s *statement) {
 	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
 }
 
+// forConsole emits `for line in console.lines()`: $zhex_console_line until it
+// answers null at end of input. There is nothing to close; a failed read or
+// invalid UTF-8 is a hard staged code-17 error inside the helper.
+func (e *watEmitter) forConsole(s *statement) {
+	k := e.nextID()
+	line := e.temp("cl"+k, "(ref null "+watTypeString+")")
+	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: "$loop" + k, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
+	e.line("block $exit" + k)
+	e.depth++
+	e.line("loop $loop" + k)
+	e.depth++
+	e.line("call " + watConsoleLine)
+	e.line("local.tee " + line)
+	e.line("ref.is_null")
+	e.line("br_if $exit" + k)
+	e.line("local.get " + line)
+	e.line("ref.as_non_null")
+	e.line("local.set " + e.local(s.binding))
+	for _, st := range s.body {
+		e.statementNeutral(st)
+	}
+	e.line("br $loop" + k)
+	e.depth--
+	e.line("end")
+	e.depth--
+	e.line("end")
+	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+}
+
 // loopControlStatement emits break and continue (#347): branch to the
 // innermost loop's exit or continue label. Any intervening transparent loops
 // (such as a collect entry's for loop) drain their traversal guards and
@@ -1747,7 +1778,7 @@ func statementContinues(s *statement) bool {
 	switch s.kind {
 	case "continue":
 		return true
-	case "for", "for-collection", "for-lines", "while":
+	case "for", "for-collection", "for-lines", "for-console", "while":
 		return exprContinues(s.expr) || exprContinues(s.end)
 	case "defer":
 		return false

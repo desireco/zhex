@@ -179,6 +179,9 @@ func (e *leanLawEmitter) block(block []*statement, env map[*binding]string, site
 		return "", lawUnsupported(site, "a value-producing block needs a result")
 	}
 	s := block[0]
+	if s.kind == "for-console" {
+		return "", lawUnsupported(s.pos, "console.lines reads standard input, which laws cannot model")
+	}
 	if len(block) > 1 {
 		switch s.kind {
 		case "pass":

@@ -340,6 +340,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 	if s.kind == "return" && s.expr == nil {
 		return value{}, &returnValue{}
 	}
+	if s.kind == "for-console" {
+		return r.forConsole(s, env)
+	}
 	v, err := r.expression(s.expr, env)
 	if err != nil {
 		return value{}, err
@@ -624,6 +627,49 @@ func (r *runtime) runDeferred(d deferredCall) error {
 	}
 	_, err = r.block(d.catch.handler, handler)
 	return err
+}
+
+// forConsole runs a console.lines loop: one line of the shared input per pass,
+// read only when the pass starts, so whatever the loop leaves stays for a
+// later read-line or loop. As with file.stream, a failed read is a hard
+// diagnostic, and so is a cancellation.
+func (r *runtime) forConsole(s *statement, env frame) (value, error) {
+	stop := func(err *zhexrt.Error) (value, error) {
+		err.Operation = "console.lines"
+		return value{}, fromRT(err)
+	}
+	for {
+		var line string
+		var err error
+		cancelled := r.cancel != nil && r.cancel.Pending()
+		if !cancelled {
+			line, err, cancelled = r.readInput(s.source)
+		}
+		if cancelled {
+			if r.cancel != nil {
+				r.cancel.Consume()
+			}
+			return stop(zhexrt.CancelledError(rtPos(s.pos), "console.lines"))
+		}
+		line, ok, failed := zhexrt.InputLine(rtPos(s.pos), line, err)
+		if failed != nil {
+			return stop(failed)
+		}
+		if !ok {
+			return value{}, nil
+		}
+		env[s.binding] = value{text: line}
+		r.traceBinding(s.pos, s.binding, value{text: line})
+		if _, err := r.block(s.body, env); err != nil {
+			if _, ok := err.(*breakSignal); ok {
+				return value{}, nil
+			}
+			if _, ok := err.(*continueSignal); ok {
+				continue
+			}
+			return value{}, err
+		}
+	}
 }
 
 // drainDefers runs the defers registered at or after mark in LIFO order and

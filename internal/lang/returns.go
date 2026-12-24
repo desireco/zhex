@@ -122,7 +122,7 @@ func passHint(want valueType) string {
 
 func endsInLoop(s *statement) bool {
 	switch s.kind {
-	case "while", "for", "for-lines", "for-collection":
+	case "while", "for", "for-lines", "for-collection", "for-console":
 		return true
 	}
 	return false

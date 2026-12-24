@@ -1053,6 +1053,8 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		e.emitForCollection(s)
 	case "for-lines":
 		e.emitForLines(s)
+	case "for-console":
+		e.emitForConsole(s)
 	case "flow":
 		e.emitFlow(s, target)
 	default:
@@ -1565,6 +1567,35 @@ func (e *nativeEmitter) emitForLines(s *statement) {
 	e.popCleanup()
 }
 
+// emitForConsole writes `for line in console.lines()`, one line of standard
+// input per pass.
+func (e *nativeEmitter) emitForConsole(s *statement) {
+	name := e.localName(s.name)
+	linePos := e.posVar(s.pos)
+	label := e.newLoopLabel(loopNeedsControl(s.body))
+	e.emitLoopLabel(label)
+	e.line("for {")
+	e.depth++
+	next := "_"
+	if e.fn.refs[s.binding] {
+		next = e.temp()
+	}
+	e.linef("%s, __ok := zhexrt.ConsoleLine(%s)", next, linePos)
+	e.line("if !__ok {")
+	e.depth++
+	e.line("break")
+	e.depth--
+	e.line("}")
+	if next != "_" {
+		e.linef("%s := %s", name, next)
+	}
+	e.pushLoopLabel(label)
+	e.statements(s.body, "")
+	e.popLoopLabel()
+	e.depth--
+	e.line("}")
+}
+
 // newLoopLabel reserves a Go label for one Zhex loop when the loop body has
 // a break or continue targeting it. Go rejects unused labels, so a loop with
 // no loop-control statement stays unlabeled.
@@ -1617,7 +1648,7 @@ func statementHasLoopControl(s *statement) bool {
 	switch s.kind {
 	case "break", "continue":
 		return true
-	case "while", "for", "for-collection", "for-lines":
+	case "while", "for", "for-collection", "for-lines", "for-console":
 		// A nested loop owns its body's break/continue; its header still
 		// evaluates in this loop's body.
 		return exprHasLoopControl(s.expr) || exprHasLoopControl(s.end)

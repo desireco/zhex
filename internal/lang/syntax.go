@@ -474,8 +474,9 @@ type statement struct {
 	expr, end       *expression
 	body, otherwise []*statement
 	steps           []*expression
-	with            string   // a with block's namespace; "" for a threaded flow
-	withPos         position // the with token
+	source          *expression // a for-console loop's console.lines(), for waits
+	with            string      // a with block's namespace; "" for a threaded flow
+	withPos         position    // the with token
 	binding         *binding
 	pattern         []patternField // let-pattern destructuring fields
 	deferCaptures   []*binding     // enclosing bindings a defer's catch handler reads (#348)

@@ -1,7 +1,6 @@
 package lang
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -630,35 +629,9 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		if err := r.write(x.pos, args[0].text); err != nil {
 			return value{}, err
 		}
-		if r.heartbeat != nil {
-			r.heartbeat.beginWait(x)
-		}
-		var line string
-		var err error
-		pump := r.currentPump()
-		if pump == nil && r.cancel != nil && !r.syncInput {
-			pump = r.ensurePump()
-		}
-		if pump != nil {
-			var cancelled bool
-			line, err, cancelled = pump.ReadLine(r.cancel)
-			if cancelled {
-				if r.heartbeat != nil {
-					r.heartbeat.endWait()
-				}
-				return r.cancelledResult(x), nil
-			}
-		} else {
-			line, err = r.input.ReadString('\n')
-			if errors.Is(err, zhexrt.ErrInputCancelled) {
-				if r.heartbeat != nil {
-					r.heartbeat.endWait()
-				}
-				return r.cancelledResult(x), nil
-			}
-		}
-		if r.heartbeat != nil {
-			r.heartbeat.endWait()
+		line, err, cancelled := r.readInput(x)
+		if cancelled {
+			return r.cancelledResult(x), nil
 		}
 		if err == io.EOF && len(line) == 0 {
 			e := errorAt(x.pos, CodeConsoleInput, "end of input").(*diagnostic)
