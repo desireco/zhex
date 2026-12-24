@@ -70,6 +70,41 @@ func StdSourceByPath(path string) (string, bool) {
 	return ms.Source, true
 }
 
+// inStdModule reports whether pos lies in a shipped standard module. A parsed
+// position carries its source, so a user's file that merely sits under a
+// folder named std is not one; a host word's failure carries only the path.
+// Only failure paths ask (#401).
+func inStdModule(pos position) bool {
+	if !strings.HasPrefix(pos.file, "std/") {
+		return false
+	}
+	source, ok := StdSourceByPath(pos.file)
+	return ok && (pos.source == nil || source == *pos.source)
+}
+
+// called names at as the caller of an error leaving a standard module: a
+// copy, set once, so the first caller stays. It leaves alone every error not
+// positioned in a standard module, and every boundary inside one.
+func called(at position, err error) error {
+	d, ok := err.(*diagnostic)
+	if !ok || d.caller != nil || !inStdModule(d.pos) || inStdModule(at) {
+		return err
+	}
+	named := *d
+	pos := at
+	named.caller = &pos
+	return &named
+}
+
+// SetStandardModulesForTest swaps the embedded standard library for another
+// tree of std/<name>.zhex files and returns the restore. It is for tests
+// outside this package, which the native compiler's are.
+func SetStandardModulesForTest(files fs.FS) (restore func()) {
+	previous := stdSources
+	stdSources = files
+	return func() { stdSources = previous }
+}
+
 // resolveUse loads the module a use directive names: std/<name> from the
 // embedded standard library, or <name> through the caller's resolver. The
 // standard library never falls back to the resolver and never touches disk.

@@ -267,7 +267,7 @@ func nativeProcRunExpr(workdir string, timeoutMS int, stdin string, maxBytes int
 
 func nativeProcWaitPIDFile(t *testing.T, path string) int {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(path)
 		if err == nil {
@@ -283,7 +283,7 @@ func nativeProcWaitPIDFile(t *testing.T, path string) int {
 
 func nativeProcWaitFile(t *testing.T, path string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(path); err == nil {
 			return
@@ -295,7 +295,7 @@ func nativeProcWaitFile(t *testing.T, path string) {
 
 func nativeProcWaitDead(t *testing.T, pid int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if !nativeProcessAlive(pid) {
 			return

@@ -12,12 +12,12 @@ import (
 // runtime suppresses it for uncataloged codes — application error.new
 // codes and native-internal own no catalog section.
 func TestRenderDiagAppendsLearnLine(t *testing.T) {
-	got := RenderDiag("f.zhex", 1, 1, "boom", "do this", "print(1)", 0, 0, LearnURL("division-zero"))
+	got := RenderDiag("f.zhex", 1, 1, "boom", "do this", "print(1)", 0, 0, "", LearnURL("division-zero"))
 	want := "f.zhex:1:1: boom\n    print(1)\n    ^\nhint: do this\nlearn: " + LearnURL("division-zero")
 	if got != want {
 		t.Fatalf("render:\n%s\nwant:\n%s", got, want)
 	}
-	if got := RenderDiag("f.zhex", 1, 1, "boom", "", "", 0, 0, ""); strings.Contains(got, "learn") {
+	if got := RenderDiag("f.zhex", 1, 1, "boom", "", "", 0, 0, "", ""); strings.Contains(got, "learn") {
 		t.Fatalf("empty learn URL must add nothing: %q", got)
 	}
 	builtin := (&Error{Pos: At("f.zhex", 1, 1), Code: "division-zero", Message: "boom"}).render()

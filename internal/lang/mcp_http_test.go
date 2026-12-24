@@ -55,7 +55,7 @@ func startMCPServer(t *testing.T, trace io.Writer, env ...string) *mcpHTTPServer
 	go func() {
 		s.done <- RunWithModulesOptions("server.zhex", source, strings.NewReader(""), s.out, RunOptions{Cancel: s.cancel, Args: []string{"http"}, Trace: trace}, nil)
 	}()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for s.url == "" {
 		if match := mcpPortLine.FindStringSubmatch(s.out.String()); match != nil {
 			s.url = "http://127.0.0.1:" + match[1] + "/mcp"

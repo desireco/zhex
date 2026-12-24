@@ -106,6 +106,15 @@ type nativeEmitter struct {
 	inlineOrder      []valueType          // deterministic emission order
 	inlineFieldNames map[string][]string  // canonical inline type -> Go field names
 
+	// stdPartials holds the function types of the standard-module words the
+	// program's own code partially applies: invoking a value of one of them
+	// is a boundary an error can leave a standard module through (#401).
+	stdPartials map[valueType]bool
+	// boundaries are the standard-module words the program's own code calls,
+	// each given a wrapper that names the caller of a failure.
+	boundaries   []*word
+	seenBoundary map[*word]bool
+
 	// usesTZData is set when the program calls timezone.load; only then
 	// does the generated main.go blank-import time/tzdata, so non-zone
 	// programs do not pay for the bundled zone database.
@@ -542,6 +551,12 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 	if x == nil {
 		return
 	}
+	if x.partial && x.word != nil && x.word.std && !inStdModule(x.pos) {
+		if e.stdPartials == nil {
+			e.stdPartials = map[valueType]bool{}
+		}
+		e.stdPartials[x.typ] = true
+	}
 	e.addType(x.typ)
 	if e.bindingRefs != nil && x.binding != nil && (x.kind == "name" || x.kind == "call") {
 		e.bindingRefs[x.binding] = true
@@ -638,6 +653,9 @@ func (e *nativeEmitter) emitHeader() {
 	sort.Strings(paths)
 	for _, path := range paths {
 		e.linef("zhexrt.Sources[%q] = %s", path, strconv.Quote(e.p.sources[path]))
+		if source, ok := StdSourceByPath(path); ok && source == e.p.sources[path] {
+			e.linef("zhexrt.StdFiles[%q] = true", path)
+		}
 	}
 	e.depth--
 	e.line("}")
@@ -652,6 +670,10 @@ func (e *nativeEmitter) emitBody() {
 		e.line("")
 	}
 	e.emitEntry()
+	for _, w := range e.boundaries {
+		e.line("")
+		e.emitBoundary(w)
+	}
 }
 
 // inlineStructName names one canonical inline named record type's Go struct.
@@ -810,25 +832,8 @@ func (e *nativeEmitter) emitWord(w *word) {
 	refs, reads := e.collectRefs(w.body)
 	e.fn = &nativeFunc{word: w, fallible: w.inferred, hasDefer: w.hasDefer, locals: map[string]string{}, localUsed: map[string]bool{}, refs: refs, reads: reads}
 	e.fn.pre = &strings.Builder{}
-	resultType := e.goType(w.pos, w.result)
-	if w.inferred {
-		resultType = e.goType(w.pos, w.success)
-	}
-
-	var params []string
-	for _, param := range w.params {
-		params = append(params, e.localName(param.name)+" "+e.goType(param.pos, param.typ))
-	}
-	// __site carries the call's position so the depth-limit diagnostic
-	// reports the 257th call site, like the interpreter (eval reports the
-	// call expression, never the declaration)
-	params = append(params, "__site zhexrt.Pos")
 	name := e.packageName(wordKey(w), wordGoName(w))
-	if w.inferred {
-		e.linef("func %s(%s) (%s, *zhexrt.Error) {", name, strings.Join(params, ", "), resultType)
-	} else {
-		e.linef("func %s(%s) %s {", name, strings.Join(params, ", "), resultType)
-	}
+	resultType := e.wordHeader(w, name)
 	e.depth++
 	e.linef("zhexrt.EnterWord(__site, %q)", wordGoName(w))
 	e.line("defer zhexrt.LeaveWord()")
@@ -850,6 +855,100 @@ func (e *nativeEmitter) emitWord(w *word) {
 	}
 	e.depth--
 	e.line("}")
+}
+
+// wordHeader opens the Go function of one word under name and returns the Go
+// type of its value.
+func (e *nativeEmitter) wordHeader(w *word, name string) string {
+	resultType := e.goType(w.pos, w.result)
+	if w.inferred {
+		resultType = e.goType(w.pos, w.success)
+	}
+	var params []string
+	for _, param := range w.params {
+		params = append(params, e.localName(param.name)+" "+e.goType(param.pos, param.typ))
+	}
+	// __site carries the call's position so the depth-limit diagnostic
+	// reports the 257th call site, like the interpreter (eval reports the
+	// call expression, never the declaration)
+	params = append(params, "__site zhexrt.Pos")
+	if w.inferred {
+		e.linef("func %s(%s) (%s, *zhexrt.Error) {", name, strings.Join(params, ", "), resultType)
+	} else {
+		e.linef("func %s(%s) %s {", name, strings.Join(params, ", "), resultType)
+	}
+	return resultType
+}
+
+// wordAt names the Go function a call at pos uses: the word's own, or, for a
+// standard-module word called from outside the standard modules, the wrapper
+// that names that caller on failure (#401).
+func (e *nativeEmitter) wordAt(w *word, pos position) string {
+	if !w.std || inStdModule(pos) {
+		return e.packageName(wordKey(w), wordGoName(w))
+	}
+	if !e.seenBoundary[w] {
+		if e.seenBoundary == nil {
+			e.seenBoundary = map[*word]bool{}
+		}
+		e.seenBoundary[w] = true
+		e.boundaries = append(e.boundaries, w)
+	}
+	return e.boundaryName(w)
+}
+
+func (e *nativeEmitter) boundaryName(w *word) string {
+	return e.packageName("called:"+wordKey(w), wordGoName(w)+"__called")
+}
+
+// emitBoundary writes the wrapper of one standard-module word: __site is
+// already the caller's position, so it only has to name it on the way out.
+func (e *nativeEmitter) emitBoundary(w *word) {
+	e.fn = &nativeFunc{word: w, locals: map[string]string{}, localUsed: map[string]bool{}}
+	e.wordHeader(w, e.boundaryName(w))
+	e.depth++
+	e.line("__outer := zhexrt.EnterStd(__site)")
+	var args []string
+	for _, param := range w.params {
+		args = append(args, e.localName(param.name))
+	}
+	call := fmt.Sprintf("%s(%s)", e.packageName(wordKey(w), wordGoName(w)), strings.Join(append(args, "__site"), ", "))
+	if w.inferred {
+		e.linef("__value, __err := %s", call)
+		e.line("zhexrt.LeaveStd(__outer)")
+		e.line("return __value, zhexrt.Called(__site, __err)")
+	} else {
+		e.linef("__value := %s", call)
+		e.line("zhexrt.LeaveStd(__outer)")
+		if isResult(w.result) {
+			e.line("return zhexrt.CalledResult(__site, __value)")
+		} else {
+			e.line("return __value")
+		}
+	}
+	e.depth--
+	e.line("}")
+}
+
+// invocation is a call at pos that runs a function value of the program's: a
+// boundary like wordAt's, since the value may be a standard-module word.
+func (e *nativeEmitter) invocation(pos position, result valueType, call string) string {
+	at := e.posVar(pos)
+	named := "__value"
+	if isResult(result) {
+		named = fmt.Sprintf("zhexrt.CalledResult(%s, __value)", at)
+	}
+	return fmt.Sprintf("func() %s {\n__outer := zhexrt.EnterStd(%s)\n__value := %s\nzhexrt.LeaveStd(__outer)\nreturn %s\n}()", e.goType(pos, result), at, call, named)
+}
+
+// bindingCall invokes the function value x names with args.
+func (e *nativeEmitter) bindingCall(x *expression, callee string, args []string) string {
+	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	_, result, ok := functionTypeParts(x.binding.typ)
+	if !ok || !e.stdPartials[x.binding.typ] || inStdModule(x.pos) {
+		return call
+	}
+	return e.invocation(x.pos, result, call)
 }
 
 // emitDeferFrame installs one top-level defer for functions that contain a
@@ -1838,7 +1937,7 @@ func (e *nativeEmitter) deferClosureBody(call *expression, catch *expression, ar
 	switch {
 	case call.binding != nil:
 		_, fnResult, _ := functionTypeParts(call.binding.typ)
-		callText := fmt.Sprintf("%s(%s)", calleeTemp, strings.Join(argTemps, ", "))
+		callText := e.bindingCall(call, calleeTemp, argTemps)
 		if isResult(fnResult) {
 			res := e.temp()
 			e.linef("%s := %s", res, callText)
@@ -1853,8 +1952,7 @@ func (e *nativeEmitter) deferClosureBody(call *expression, catch *expression, ar
 	case call.word != nil:
 		w := call.word
 		args := append(append([]string(nil), argTemps...), e.posVar(call.pos))
-		name := e.packageName(wordKey(w), wordGoName(w))
-		callText := fmt.Sprintf("%s(%s)", name, strings.Join(args, ", "))
+		callText := fmt.Sprintf("%s(%s)", e.wordAt(w, call.pos), strings.Join(args, ", "))
 		if w.inferred {
 			errv := e.temp()
 			e.linef("_, %s := %s", errv, callText)
@@ -2666,8 +2764,7 @@ func (e *nativeEmitter) callValue(x *expression) (v, errv string) {
 	}
 	args := e.exprs(arguments)
 	args = append(args, e.posVar(x.pos))
-	name := e.packageName(wordKey(x.word), wordGoName(x.word))
-	call := fmt.Sprintf("%s(%s)", name, strings.Join(args, ", "))
+	call := fmt.Sprintf("%s(%s)", e.wordAt(x.word, x.pos), strings.Join(args, ", "))
 	if !x.word.inferred {
 		return call, ""
 	}
@@ -2695,7 +2792,7 @@ func (e *nativeEmitter) call(x *expression) string {
 	if x.binding != nil {
 		// a captured function value invoked with the call's arguments
 		args := e.callArgs(x)
-		return fmt.Sprintf("%s(%s)", e.bindingRef(x.binding), strings.Join(args, ", "))
+		return e.bindingCall(x, e.bindingRef(x.binding), args)
 	}
 	if x.record != nil {
 		if x.record.choice {
@@ -2945,6 +3042,13 @@ func (e *nativeEmitter) builtin(x *expression) string {
 	call := e.builtinCall(x, args)
 	if call == "" {
 		nativeFence(x.pos, x.text)
+	}
+	// A built-in handed a standard-module word runs it at this position.
+	for _, arg := range x.args {
+		if e.stdPartials[arg.typ] && !inStdModule(x.pos) {
+			call = e.invocation(x.pos, x.typ, call)
+			break
+		}
 	}
 	if isCheckedCollectionOperation(x.text) && !x.checkedCollection {
 		return e.hardUnwrap(call)

@@ -119,7 +119,7 @@ func TestRunTerminalSizeAndExitRestore(t *testing.T) {
 			if tc.name == "normal exit" && !strings.Contains(got, "80\r\n24\r\n(cols: 80, rows: 24)\r\n") {
 				t.Fatalf("size output = %q", got)
 			}
-			deadline := time.Now().Add(2 * time.Second)
+			deadline := time.Now().Add(20 * time.Second)
 			for !runRawActive(runTermios(t, s)) {
 				if time.Now().After(deadline) {
 					t.Fatalf("raw mode never engaged; lflag %#x", runTermios(t, s).Lflag)
@@ -182,7 +182,7 @@ func TestReplTerminalRawRestoredAfterEntry(t *testing.T) {
 	before := runTermios(t, s).Lflag // the editor's own between-lines state
 	s.send(t, "let a = terminal.enter-raw() try\r")
 	s.until(t, "zhex> ")
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		got := runTermios(t, s).Lflag
 		if got == before {

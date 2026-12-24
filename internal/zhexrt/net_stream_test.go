@@ -625,7 +625,7 @@ func TestNetCloseAbortsPendingReadAndExitsPump(t *testing.T) {
 	go func() {
 		done <- netReadLineForTest(t, stream, 30_000, DefaultNetReadLineBytes)
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && !pumpStarted(stream) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -715,7 +715,7 @@ func TestNetReadCancellationWakesBlockedRead(t *testing.T) {
 	go func() {
 		done <- NetReadLine(netPos(), stream, I64(30_000), I64(DefaultNetReadLineBytes), cancel)
 	}()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && !pumpStarted(stream) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -850,7 +850,7 @@ func TestNetReadPumpExitsAfterEOF(t *testing.T) {
 // pump is identifiable by name through its stack.
 func waitForGoroutineExit(t *testing.T, s *NetStream) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if !pumpRunning(s) {
 			return

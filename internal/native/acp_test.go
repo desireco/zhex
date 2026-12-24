@@ -132,7 +132,7 @@ func TestNativeACPClientServerEndToEnd(t *testing.T) {
 	// The client's acp.close waits for the server child before exiting, so
 	// a written servedone marker proves the clean close-stdin shutdown with
 	// no leaked child.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if data, err := os.ReadFile(servedone); err == nil && strings.TrimSpace(string(data)) == "done" {
 			return

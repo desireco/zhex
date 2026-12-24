@@ -541,7 +541,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "error.wrap":
 		cause := args[2].fault.(*diagnostic)
 		d := errorAt(cause.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
-		d.operation, d.cause = cause.operation, cause
+		d.operation, d.cause, d.caller = cause.operation, cause, cause.caller
 		d.details = copyDetails(args[3].mapping)
 		return value{fault: d}, nil
 	case "error.has-cause":
@@ -1150,7 +1150,7 @@ func formatValue(v value, typ valueType) string {
 	case unitType:
 		return ""
 	case errorType:
-		return v.fault.Error()
+		return printed(v.fault)
 	case bufferType:
 		return fmt.Sprintf("buffer(%d bytes)", len(zhexrt.BufferData(&v.buffer.Buffer)))
 	case fileType:

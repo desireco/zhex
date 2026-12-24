@@ -23,6 +23,42 @@ func At(file string, line, col int) Pos { return Pos{File: file, Line: line, Col
 // generated program assigns it in init.
 var Sources = map[string]string{}
 
+// StdFiles marks the paths of Sources that are shipped standard modules.
+var StdFiles = map[string]bool{}
+
+// Called names at as the caller of an error leaving a standard module: a
+// copy, set once, so the first caller stays. Any other error, nil included,
+// passes through unchanged.
+func Called(at Pos, err *Error) *Error {
+	if err == nil || err.Caller.Line != 0 || !StdFiles[err.Pos.File] {
+		return err
+	}
+	named := *err
+	named.Caller = at
+	return &named
+}
+
+// CalledResult is Called over a Result's failure.
+func CalledResult[T any](at Pos, result Result[T]) Result[T] {
+	result.Err = Called(at, result.Err)
+	return result
+}
+
+// boundary is the caller of the innermost standard-module call still open.
+// Compiled programs run Zhex code on one goroutine, so a variable is enough.
+var boundary Pos
+
+// EnterStd and LeaveStd bracket a call into a standard module from outside
+// one. There is no defer: a hard diagnostic unwinds past LeaveStd, so Run
+// still reads the caller, and a successful call costs two stores.
+func EnterStd(at Pos) (outer Pos) {
+	outer, boundary = boundary, at
+	return outer
+}
+
+// LeaveStd restores the caller EnterStd replaced.
+func LeaveStd(outer Pos) { boundary = outer }
+
 // DocsBaseURL anchors every diagnostic code to its errors-page section;
 // the site renders one id={code} section per catalog entry. The one place
 // the catalog's address is spelled.
@@ -34,13 +70,16 @@ func LearnURL(code string) string { return DocsBaseURL + "#" + code }
 // Error is a Zhex diagnostic at runtime: the same first line, excerpt,
 // caret, and hint shape zhex run prints, rendered by Run at the boundary.
 type Error struct {
-	Pos         Pos
-	Code        string
-	Message     string
-	Hint        string
-	Operation   string
-	Details     map[string]string
-	Cause       *Error
+	Pos       Pos
+	Code      string
+	Message   string
+	Hint      string
+	Operation string
+	Details   map[string]string
+	Cause     *Error
+	// Caller is the call, outside the standard modules, that an error from
+	// inside one of them came back to (#401). Line 0 means none.
+	Caller      Pos
 	uncataloged bool // the code owns no catalog section: no learn line
 }
 
@@ -48,29 +87,51 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s:%d:%d: %s", e.Pos.File, e.Pos.Line, e.Pos.Col, e.Message)
 }
 
+// RenderCalled formats the block naming the caller of a standard module:
+// its position, then the same excerpt and caret a diagnostic's own line has.
+func RenderCalled(file string, line, column int, sourceLine string) string {
+	return fmt.Sprintf("\ncalled from %s:%d:%d", file, line, column) + excerpt(sourceLine, column, 0, 0)
+}
+
+// SourceLine returns one line of source, without its line ending; "" when the
+// source has no such line.
+func SourceLine(source string, line int) string {
+	lines := strings.Split(source, "\n")
+	if line < 1 || line > len(lines) {
+		return ""
+	}
+	return strings.TrimSuffix(lines[line-1], "\r")
+}
+
+func excerpt(sourceLine string, column, spanStart, spanEnd int) string {
+	if sourceLine == "" {
+		return ""
+	}
+	indent, width := column-1, 1
+	if spanStart > 0 && spanEnd > spanStart+1 {
+		indent, width = spanStart-1, spanEnd-spanStart
+	}
+	if indent < 0 {
+		indent = 0
+	}
+	if width < 1 {
+		width = 1
+	}
+	return "\n    " + sourceLine + "\n    " + strings.Repeat(" ", indent) + strings.Repeat("^", width)
+}
+
 // RenderDiag formats the stable diagnostic text — first line, optional
-// excerpt with caret line, optional hint, optional learn URL — shared by
+// excerpt with caret line, optional hint, optional caller block (see
+// RenderCalled), optional learn URL — shared by
 // the interpreter's checker errors and this runtime's failures so the two
 // never diverge.
-func RenderDiag(file string, line, column int, message, hint, sourceLine string, spanStart, spanEnd int, learn string) string {
+func RenderDiag(file string, line, column int, message, hint, sourceLine string, spanStart, spanEnd int, called, learn string) string {
 	out := fmt.Sprintf("%s:%d:%d: %s", file, line, column, message)
-	if sourceLine != "" {
-		out += "\n    " + sourceLine + "\n    "
-		indent, width := column-1, 1
-		if spanStart > 0 && spanEnd > spanStart+1 {
-			indent, width = spanStart-1, spanEnd-spanStart
-		}
-		if indent < 0 {
-			indent = 0
-		}
-		if width < 1 {
-			width = 1
-		}
-		out += strings.Repeat(" ", indent) + strings.Repeat("^", width)
-	}
+	out += excerpt(sourceLine, column, spanStart, spanEnd)
 	if hint != "" {
 		out += "\nhint: " + hint
 	}
+	out += called
 	if learn != "" {
 		out += "\nlearn: " + learn
 	}
@@ -78,17 +139,16 @@ func RenderDiag(file string, line, column int, message, hint, sourceLine string,
 }
 
 func (e *Error) render() string {
-	line := ""
-	if src, ok := Sources[e.Pos.File]; ok {
-		if lines := strings.Split(src, "\n"); e.Pos.Line >= 1 && e.Pos.Line <= len(lines) {
-			line = strings.TrimSuffix(lines[e.Pos.Line-1], "\r")
-		}
+	line := SourceLine(Sources[e.Pos.File], e.Pos.Line)
+	called := ""
+	if e.Caller.Line != 0 {
+		called = RenderCalled(e.Caller.File, e.Caller.Line, e.Caller.Col, SourceLine(Sources[e.Caller.File], e.Caller.Line))
 	}
 	learn := ""
 	if e.Code != "" && !e.uncataloged {
 		learn = LearnURL(e.Code)
 	}
-	return RenderDiag(e.Pos.File, e.Pos.Line, e.Pos.Col, e.Message, e.Hint, line, 0, 0, learn)
+	return RenderDiag(e.Pos.File, e.Pos.Line, e.Pos.Col, e.Message, e.Hint, line, 0, 0, called, learn)
 }
 
 // Fail raises a runtime diagnostic as a panic; Run recovers it, renders
@@ -137,7 +197,8 @@ func Run(entry func() *Error) {
 			if r := recover(); r != nil {
 				switch v := r.(type) {
 				case *Error:
-					result = v
+					// a hard diagnostic that unwound out of a standard module
+					result = Called(boundary, v)
 				case *Exit:
 					exit = v
 				default:

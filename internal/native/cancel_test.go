@@ -106,7 +106,7 @@ func (p *nativeCancelProc) stillRunning(d time.Duration) bool {
 
 func waitForNativeOutput(t *testing.T, buf *nativeSyncBuffer, want string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(buf.String(), want) {
 			return

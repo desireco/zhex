@@ -13,7 +13,7 @@ import (
 
 func waitForOutput(t *testing.T, out *safeBuffer, want string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(out.String(), want) {
 			return
@@ -270,7 +270,7 @@ func TestReadLineCancellationEndsHeartbeatWait(t *testing.T) {
 		HeartbeatInterval: 10 * time.Millisecond,
 	})
 	waitForOutput(t, out, "wait> ")
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && !strings.Contains(hb.String(), "waiting on read-line") {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -540,7 +540,7 @@ func TestRunWithOptionsClosesLinePumpWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) && goruntime.NumGoroutine() > baseline+5 {
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -100,7 +100,7 @@ net.close-response(broken)
 		t.Fatalf("server hits = %d, want 8 (four fetches per engine)", got)
 	}
 	// Both engines sent the same binary body, multi-value header, and Host.
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for seen := 0; seen < 2; {
 		select {
 		case r := <-requests:

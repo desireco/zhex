@@ -126,7 +126,7 @@ func traceValue(v value, typ valueType) string {
 		return formatValue(v, typ)
 	}
 	if v.result.err != nil {
-		message := v.result.err.Error()
+		message := printed(v.result.err)
 		if d, ok := v.result.err.(*diagnostic); ok {
 			message = d.message
 		}

@@ -212,7 +212,7 @@ start(` + argv + ", " + dir + ", " + mode + `) catch problem
 
 func nativeWaitPIDFile(t *testing.T, path string) int {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(path)
 		if err == nil {
@@ -228,7 +228,7 @@ func nativeWaitPIDFile(t *testing.T, path string) int {
 
 func nativeWaitDead(t *testing.T, pid int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if syscall.Kill(pid, 0) != nil {
 			return

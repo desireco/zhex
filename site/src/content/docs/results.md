@@ -35,7 +35,7 @@ word load-count(raw: String) -> Int
 print(load-count("12") try)
 ```
 
-Using `parse-count` from the example above, `load-count` also has effective signature `Result<Int, Error>`. At the program boundary, a top-level `try` keeps the existing behavior: an unhandled error prints the source-located diagnostic and the run exits nonzero.
+Using `parse-count` from the example above, `load-count` also has effective signature `Result<Int, Error>`. At the program boundary, a top-level `try` keeps the existing behavior: an unhandled error prints the source-located diagnostic and the run exits nonzero. When that diagnostic is located inside a standard module, it also names the line of your code that called it; see [errors from standard modules](diagnostics.html#errors-from-standard-modules).
 
 Forward calls, recursion, and imported words contribute their escaping effects to the effective signature. If uncaught `try` expressions can propagate more than one error family from a word, the checker rejects it; handle a failure with `catch` or convert it explicitly with `error.wrap` to the common `Error` family. Error families never widen implicitly. Runtime faults such as division by zero are not inferred as Result effects.
 

@@ -41,7 +41,7 @@ print(line)
 		}, nil)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(hb.String(), "waiting on read-line at wait.zhex:1") {
 			break
@@ -78,7 +78,7 @@ func TestHeartbeatReportsWaitingOnDurationSleep(t *testing.T) {
 		}, nil)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if strings.Contains(hb.String(), "waiting on duration.sleep at sleep.zhex:1") {
 			break

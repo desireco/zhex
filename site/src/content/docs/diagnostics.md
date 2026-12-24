@@ -21,7 +21,7 @@ learn: https://desireco.github.io/zhex/errors.html#print-type
 
 Type errors may say where a value came from. This can point to the operation that produced an unexpected result. Hints describe a specific action only when the checker knows a fix.
 
-The [error catalog](../errors.html) lists stable built-in diagnostic codes and their meanings. Codes supplied by `error.new` and `error.wrap` are application data and do not each have a catalog entry. On a language error, `zhex run file.zhex --report=json` emits a JSON object with `code`, `severity`, `file`, `line`, `column`, `message`, and `hint`. Checker diagnostics with an expression span can also include `span_start_column` and `span_end_column`; runtime diagnostics do not include these fields. Built-in catalog codes also carry `url`, that code's errors-page address. A successful run emits no report.
+The [error catalog](../errors.html) lists stable built-in diagnostic codes and their meanings. Codes supplied by `error.new` and `error.wrap` are application data and do not each have a catalog entry. On a language error, `zhex run file.zhex --report=json` emits a JSON object with `code`, `severity`, `file`, `line`, `column`, `message`, and `hint`. Checker diagnostics with an expression span can also include `span_start_column` and `span_end_column`; runtime diagnostics do not include these fields. Built-in catalog codes also carry `url`, that code's errors-page address. A failure inside a standard module also carries `caller_file`, `caller_line`, and `caller_column`, described [below](#errors-from-standard-modules). A successful run emits no report.
 
 A file the command itself cannot read is reported the same way. `zhex run missing.zhex --report=json` prints one line and exits 1:
 
@@ -32,6 +32,33 @@ A file the command itself cannot read is reported the same way. `zhex run missin
 Line and column are `0`: nothing was checked. `zhex doctests`, `zhex test`, and `zhex bench` report a program, test, doctest, or input file they cannot read under the same code, and a `--profile=pprof=<path>` output file that cannot be created reports `output-unwritable`. Without `--report=json` these print the operating system's line alone, as before.
 
 The same catalog ships inside the binary: `zhex errors` lists every code with its one-line meaning, `zhex errors <code>` prints the full entry with its learn URL (an unknown code suggests the closest and exits nonzero), and `zhex errors --json` emits the whole catalog as `[{code, text, url}]`. The generated repair workflow is also available as an installable [agent skill](agent-skills.html).
+
+## Errors from standard modules
+
+An error raised inside a standard module is positioned in the module's own file, such as `std/process.zhex`. The report then also shows the line of your code that called it:
+
+```zhex
+use std/process
+
+word open-page(url: String) -> Unit
+    process.open-url(url) try
+
+open-page("file:///etc/hosts") try
+```
+
+```text
+std/process.zhex:52:5: proc.open-url requires an http:// or https:// URL
+        proc.open-url(url) try
+        ^
+called from links.zhex:4:5
+        process.open-url(url) try
+        ^
+learn: https://desireco.github.io/zhex/errors.html#process-open-url
+```
+
+The `called from` line is the nearest call that is not in a standard module. Your own modules count as your files, and when modules call each other you still see your line. It is the same however the failure comes back: a runtime diagnostic, a `Result` you handle much later, a function value, or a `defer`. An Error you catch and store keeps it, and so does one built from it with `error.wrap`. With `--report=json` the same three facts are `caller_file`, `caller_line`, and `caller_column`.
+
+Only the report changes. `error.file`, `error.line`, and `error.column` still give the position inside the module, and traces are the same. Programs run by `zhex run`, native binaries, and the playground agree. Compiled WebAssembly reports errors without any position.
 
 ## Trace a run
 

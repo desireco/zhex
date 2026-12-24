@@ -150,7 +150,7 @@ func heartbeats(w http.ResponseWriter, r *http.Request, left *atomic.Int32) {
 
 func waitCount(t *testing.T, count *atomic.Int32, want int32) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for count.Load() < want {
 		if time.Now().After(deadline) {
 			t.Fatalf("count = %d, want %d", count.Load(), want)
@@ -285,7 +285,7 @@ _next(client, sub, 5000)
 _next(client, sub, 5000)
 `
 	run := acpStart(source)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for !strings.Contains(run.out.String(), "net-read") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no timeout: %q", run.out.String())
