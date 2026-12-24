@@ -111,6 +111,10 @@ This prints `ada` and `updated`. These are whole right-hand-side blocks; they do
 
 Definitions are top-level. Words may call later definitions in the same file, and a word may call itself recursively. Recursive execution has a depth limit of 256. Words do not capture top-level local values, so values a word needs must be passed as parameters.
 
+## Give a result
+
+The last line of a word is its result, and that is the normal way to give one. `return value` leaves early, and a bare `return` leaves a word that returns nothing; see [control flow](control-flow.html).
+
 ## Call a word
 
 Use parentheses for a direct call. Arguments are evaluated left to right and checked against the parameter types:

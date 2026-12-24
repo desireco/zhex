@@ -132,16 +132,11 @@ word _touches-outside(cells: List<Int>, cols: Int, row-a: Int, col-a: Int, row-b
     if lo-col > hi-col
         lo-col = col-b
         hi-col = col-a
-    var touches = false
-    var r = lo-row
-    while not touches and r <= hi-row
-        var c = lo-col
-        while not touches and c <= hi-col
+    for r in range(lo-row, hi-row + 1)
+        for c in range(lo-col, hi-col + 1)
             if cells[r * cols + c] == 2
-                touches = true
-            c = c + 1
-        r = r + 1
-    touches
+                return true
+    false
 
 ## Largest rectangle whose new tiles all stay inside the loop: compress,
 ## border, flood the outside, then rescan the pairs — a rectangle of

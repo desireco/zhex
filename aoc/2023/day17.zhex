@@ -50,56 +50,49 @@ word _dijkstra(grid: List<String>, min-run: Int, max-run: Int) -> Int
     let frontier: Map<Int, Int> = {}
     frontier[_encode(0, 0, 1, 0, height)] = 0
     frontier[_encode(0, 0, 2, 0, height)] = 0
-    var answer = -1
-    var searching = true
-    while searching
-        if map.length(frontier) == 0
-            searching = false
-        else
-            # the cheapest frontier state by repeated min-scan
-            var best-key = 0
-            var best-cost = 0
-            var first = true
-            for key, cost in frontier
-                if first or cost < best-cost
-                    best-key = key
-                    best-cost = cost
-                    first = false
-            map.remove(frontier, best-key)
-            let run = best-key % 11
-            let rest = best-key / 11
-            let direction = rest % 4
-            let y = rest / 4 % height
-            let x = rest / 4 / height
-            if x == width - 1 and y == height - 1 and run >= min-run
-                answer = best-cost
-                searching = false
-            else
-                for next in range(0, 4)
-                    # never reverse, and below the minimum run only
-                    # straight ahead (run 0 is the start, any way out)
-                    if next != (direction + 2) % 4
-                        var blocked = next != direction and run > 0 and run < min-run
-                        var next-run = 1
-                        if next == direction
-                            next-run = run + 1
-                        if next-run > max-run
-                            blocked = true
-                        if not blocked
-                            let nx = x + _dx(next)
-                            let ny = y + _dy(next)
-                            if nx >= 0 and ny >= 0 and ny < height and nx < width
-                                let next-cost = best-cost + _heat(grid, nx, ny)
-                                let nkey = _encode(nx, ny, next, next-run, height)
-                                let better = match dist[nkey]
-                                    case Option.Some(old)
-                                        next-cost < old
-                                    case Option.None
-                                        true
-                                if better
-                                    dist[nkey] = next-cost
-                                    frontier[nkey] = next-cost
-    answer
+    while map.length(frontier) > 0
+        # the cheapest frontier state by repeated min-scan
+        var best-key = 0
+        var best-cost = 0
+        var first = true
+        for key, cost in frontier
+            if first or cost < best-cost
+                best-key = key
+                best-cost = cost
+                first = false
+        map.remove(frontier, best-key)
+        let run = best-key % 11
+        let rest = best-key / 11
+        let direction = rest % 4
+        let y = rest / 4 % height
+        let x = rest / 4 / height
+        if x == width - 1 and y == height - 1 and run >= min-run
+            return best-cost
+        for next in range(0, 4)
+            # never reverse, and below the minimum run only
+            # straight ahead (run 0 is the start, any way out)
+            if next != (direction + 2) % 4
+                var blocked = next != direction and run > 0 and run < min-run
+                var next-run = 1
+                if next == direction
+                    next-run = run + 1
+                if next-run > max-run
+                    blocked = true
+                if not blocked
+                    let nx = x + _dx(next)
+                    let ny = y + _dy(next)
+                    if nx >= 0 and ny >= 0 and ny < height and nx < width
+                        let next-cost = best-cost + _heat(grid, nx, ny)
+                        let nkey = _encode(nx, ny, next, next-run, height)
+                        let better = match dist[nkey]
+                            case Option.Some(old)
+                                next-cost < old
+                            case Option.None
+                                true
+                        if better
+                            dist[nkey] = next-cost
+                            frontier[nkey] = next-cost
+    -1
 
 ## Least heat loss with at most three straight blocks in a row.
 word part-one(grid: List<String>) -> Int

@@ -49,7 +49,7 @@ That means spacing can change how a line is read: `a-b` is a name, while `a - b`
 
 A dot qualifies an operation or constant by its owner, as in `text.reverse`, `math.gcd`, or `math.pi`. The dot is not general punctuation for other names. A leading underscore on a module word, type, or constant makes it private to its module; see [modules](modules.html).
 
-Keywords such as `word`, `let`, `var`, `const`, `if`, `for`, `flow`, `with`, `try`, `and`, `or`, `not`, and `collect` cannot be used as binding or word names. `use` is also reserved and only allowed at file top level. Comprehension syntax uses those existing `for`/`if` keywords and the existing `...` splice token; it adds no keywords.
+Keywords such as `word`, `let`, `var`, `const`, `if`, `for`, `flow`, `with`, `try`, `and`, `or`, `not`, `return`, `pass`, and `collect` cannot be used as binding or word names. `use` is also reserved and only allowed at file top level. Comprehension syntax uses those existing `for`/`if` keywords and the existing `...` splice token; it adds no keywords.
 
 ## Strings
 

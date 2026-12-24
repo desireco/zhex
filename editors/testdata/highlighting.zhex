@@ -73,3 +73,13 @@ let mask = 0xFF
 let mode = 0o600
 let bits = 0b1010_0101
 let million = 1_000_000
+
+word leave-early(n: Int) -> Unit
+    if n > 0
+        return
+    elif n < 0
+        pass
+    print(n)
+
+word succeed() -> Result<Unit, Error>
+    ok()

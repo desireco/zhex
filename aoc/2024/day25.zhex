@@ -45,11 +45,10 @@ word parse(text: String) -> Schematics
 
 # Whether one lock and key pair leave every column within the five rows.
 word _fits(lock: List<Int>, key: List<Int>) -> Bool
-    var fits = true
     for column in range(0, 5)
         if lock[column] + key[column] > 5
-            fits = false
-    fits
+            return false
+    true
 
 ## How many lock and key pairs fit.
 word part-one(schematics: Schematics) -> Int

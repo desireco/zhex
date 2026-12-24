@@ -145,9 +145,6 @@ type Agent = record
 
 # ---------------------------------------------------------------- private ---
 
-word _unit() -> Unit
-    0
-
 word _protocol-error(message: String) -> Error
     error.new("acp-protocol-error", message)
 
@@ -496,7 +493,6 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                         let wrote = _write-cancel(client, session-id) catch w
                             problem = Option.Some(w)
                             done = true
-                            _unit()
                 elif cancelling and error.detail(trouble, "reason") == "timeout"
                     problem = Option.Some(_cancel-problem(signalled, method))
                     done = true
@@ -527,18 +523,16 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                                     problem = Option.Some(update-problem)
                                     done = true
                                     abort = true
-                                    _unit()
                             case jsonrpc.Message.Request(req)
                                 let answered = _answer-turn-request(client, session-id, req, cancelling, permit, on-reverse) catch w
                                     problem = Option.Some(w)
                                     done = true
-                                    _unit()
                 case Option.None
                     problem = Option.Some(error.new("acp-agent-exit", "the agent closed its output while " + method + " was in flight"))
                     done = true
     if abort and (not cancelling)
         let sent = _write-cancel(client, session-id) catch ignored
-            _unit()
+            pass
     match problem
         case Option.Some(real)
             err(real)
@@ -571,7 +565,7 @@ word _deliver-update(note: jsonrpc.Notification, on-update: (SessionUpdate) -> U
                 let deliver = on-update
                 deliver(update)
             case Option.None
-                _unit()
+                pass
 
 # The error a cancelled turn gives up with: the signal's own when one
 # cancelled it.
@@ -863,7 +857,7 @@ word reject-reverse(request: ReverseRequest) -> Reply
 ## The fallback update sink: ignores every update. Pass `ignore-update _` as
 ## the on-update argument of `load-session` when updates are not wanted.
 word ignore-update(update: SessionUpdate) -> Unit
-    update
+    pass
 
 # ----------------------------------------------------------------- server ---
 
@@ -888,7 +882,7 @@ word serve(agent: Agent) -> Result<Unit, Error>
             else
                 return err(trouble)
         _serve-line(agent, conn, line)
-    ok(_unit())
+    ok()
 
 word _serve-line(agent: Agent, conn: Conn, line: String) -> Unit
     let message = jsonrpc.parse(line) catch problem
@@ -1228,12 +1222,12 @@ word _read-file-request(turn: Turn, path: String, line: Option<Int>, limit: Opti
         case Option.Some(value)
             params = map.put(params, "line", value)
         case Option.None
-            let keep = 0
+            pass
     match _number-json(limit)
         case Option.Some(value)
             params = map.put(params, "limit", value)
         case Option.None
-            let keep2 = 0
+            pass
     let id = _next-id(turn.conn.ids)
     _reverse-request(turn, id, "fs/read_text_file", Json.Object(params))
     let result = _await-result(turn, id) try
@@ -1254,7 +1248,7 @@ word _write-file-request(turn: Turn, path: String, content: String) -> Result<Un
     let result = _await-result(turn, id) try
     match result
         case Json.Object(_)
-            ok(_unit())
+            ok()
         case _
             err(_protocol-error("fs/write_text_file result must be a JSON object"))
 
@@ -1379,9 +1373,8 @@ word prompt-result(stop-reason: String, usage: Option<Json> = Option.None) -> Js
     match usage
         case Option.Some(value)
             fields = map.put(fields, "usage", value)
-            fields
         case Option.None
-            fields
+            pass
     Json.Object(fields)
 
 ## One ACP permission option object for `request-permission`.

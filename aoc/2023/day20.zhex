@@ -27,13 +27,10 @@ word _is(a: String, b: String) -> Bool
 
 # A name's module index, -1 when absent.
 word _index-of(names: List<String>, name: String) -> Int
-    var found = -1
-    var at = 0
-    while found == -1 and at < list.length(names)
+    for at in range(0, list.length(names))
         if _is(names[at], name)
-            found = at
-        at = at + 1
-    found
+            return at
+    -1
 
 # A bool map's value, false when unset.
 word _flag(flags: Map<String, Bool>, key: String) -> Bool

@@ -329,11 +329,9 @@ func TestInlineFlowInReturn(t *testing.T) {
 		t.Fatalf("got %q, want %q", out.String(), "9\n-1\n")
 	}
 
-	// return x |> f in a non-Result word fails word-result, not flow-location.
-	_, err := Compile("test.zhex", "word double(n: Int) -> Int\n    n + n\nword f() -> Int\n    return 4 |> double\n")
-	d, ok := err.(*diagnostic)
-	if !ok || d.code != CodeWordResult {
-		t.Fatalf("expected word-result error, got %v", err)
+	// return x |> f leaves any word early with the piped value (#406).
+	if _, err := Compile("test.zhex", "word double(n: Int) -> Int\n    n + n\nword f() -> Int\n    return 4 |> double\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 

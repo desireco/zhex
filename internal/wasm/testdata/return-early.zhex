@@ -1,0 +1,288 @@
+# Early return from every position (#406): each value kind, nested loops,
+# match, catch, defer, recursion, and fallible words.
+type Point = record
+    x: Int
+    y: Int
+
+type Shape = choice
+    Square(side: Int)
+    Dot
+
+word an-int(n: Int) -> Int
+    if n > 0
+        return n * 2
+    -1
+
+word a-bool(n: Int) -> Bool
+    if n > 0
+        return true
+    false
+
+word a-string(n: Int)
+    if n > 0
+        return "yes " + n
+    "no"
+
+word some-bytes(n: Int) -> Bytes
+    if n > 0
+        return bytes.from-utf8("abc")
+    bytes.empty()
+
+word a-record(n: Int) -> Point
+    if n > 0
+        return Point(n, n + 1)
+    Point(0, 0)
+
+word inline-record(n: Int) -> (cols: Int, rows: Int)
+    if n > 0
+        return (cols: n, rows: n)
+    (cols: 0, rows: 0)
+
+word a-choice(n: Int) -> Shape
+    if n > 0
+        return Shape.Square(n)
+    Shape.Dot
+
+word an-option(n: Int) -> Option<Int>
+    if n > 0
+        return Option.Some(n)
+    Option.None
+
+word a-list(n: Int) -> List<Int>
+    if n > 0
+        return [n, n]
+    []
+
+word an-array(n: Int) -> Array<Int>
+    if n > 0
+        return array.new([n], 7)
+    array.new([1], 0)
+
+word a-map(n: Int) -> Map<String, Int>
+    if n > 0
+        return {"n": n}
+    {}
+
+word a-set(n: Int) -> Set<Int>
+    let s: Set<Int> = set.new()
+    if n > 0
+        return set.add(s, n)
+    s
+
+word a-json(n: Int)
+    if n > 0
+        return Json.Number(int.to-string(n))
+    Json.Null
+
+word an-error(s: String) -> Error
+    let _n = text.to-int(s) catch problem
+        return problem
+    an-error("nope")
+
+word double(n: Int) -> Int
+    n * 2
+
+word triple(n: Int) -> Int
+    n * 3
+
+word a-function(n: Int)
+    if n > 0
+        return double(_)
+    triple(_)
+
+word apply(f, n: Int) -> Int
+    f(n)
+
+word nothing(n: Int)
+    if n > 0
+        return
+    print("ran to the end")
+
+word find(want: Int) -> Int
+    for a in range(0, 10)
+        var b = 0
+        while b < 10
+            if a * b == want
+                return a * 10 + b
+            b = b + 1
+    -1
+
+word first-big(xs: List<Int>) -> Int
+    for x in xs
+        for y in xs
+            if x + y > 3
+                return x * 10 + y
+    0
+
+word first-key(m: Map<String, Int>) -> String
+    for k, v in m
+        for n in [v]
+            return k + n
+    ""
+
+word grow-after(xs: List<Int>) -> Int
+    for x in xs
+        return list.length(xs) + x
+    0
+
+word parse-first(xs: List<String>) -> Int
+    for x in xs
+        return text.to-int(x) try
+    0
+
+word area(s: Shape)
+    match s
+        case Shape.Square(n)
+            return n * n
+        case Shape.Dot
+            pass
+    0
+
+word name-of(o: Option<Int>) -> String
+    match o
+        case Option.Some(n)
+            return "some " + n
+        case Option.None
+            return "none"
+
+word parse-or(s: String) -> Int
+    for i in range(0, 3)
+        let n = text.to-int(s) catch
+            return -1
+        if i == 1
+            return n + i
+    0
+
+word cleanup(n: Int) -> Int
+    var seen = 1
+    defer print("first defer")
+    defer print("second defer")
+    for x in [n]
+        if x > 0
+            defer print("inner defer " + x)
+            seen = seen + x
+            return seen
+    0
+
+word push(xs: List<Int>) -> Unit
+    list.append(xs, 2)
+
+word order() -> Int
+    let xs = [1]
+    defer push(xs)
+    return list.length(xs)
+
+word count(n)
+    if n == 0
+        return 0
+    count(n - 1) + 1
+
+word even(n: Int)
+    if n == 0
+        return true
+    odd(n - 1)
+
+word odd(n: Int)
+    if n == 0
+        return false
+    even(n - 1)
+
+# The err value comes from a real failure: WebAssembly has no error.new.
+word failure() -> Result<Int, Error>
+    let _n = text.to-int("none") catch problem
+        return err(problem)
+    ok(1)
+
+word half(n: Int) -> Int
+    for i in range(0, 2)
+        if n == 0
+            return i
+        if n % 2 == 1
+            return err(an-error("odd"))
+        return ok(n / 2)
+    -1
+
+word maybe-print(s: String) -> Unit
+    let n = text.to-int(s) try
+    if n > 0
+        return
+    print("parsed " + n)
+
+word checked(n: Int) -> Result<Int, Error>
+    for x in [n]
+        if x > 0
+            return ok(x)
+    ok(failure() try)
+
+word dead() -> Int
+    return 1
+    print("never")
+    2
+
+word arm-value(n: Int) -> Int
+    let v = if n > 0
+        return 100
+    else
+        n
+    v + 1
+
+for n in range(0, 2)
+    print(an-int(n))
+    print(a-bool(n))
+    print(a-string(n))
+    print(bytes.length(some-bytes(n)))
+    let p = a-record(n)
+    print(p.x + p.y)
+    let r = inline-record(n)
+    print(r.cols + r.rows)
+    print(area(a-choice(n)))
+    print(name-of(an-option(n)))
+    print(list.length(a-list(n)))
+    let a = an-array(n)
+    print(a[0])
+    for k, v in a-map(n)
+        print(k + v)
+    print(set.contains(a-set(n), 1))
+    print(json.encode(a-json(n)) catch "unencodable")
+    let _e = an-error("" + n + "x")
+    print(apply(a-function(n), 5))
+    nothing(n)
+
+print(find(12))
+print(find(97))
+let xs = [1, 2, 3]
+print(first-big(xs))
+list.append(xs, 4)
+print(list.length(xs))
+let m = {"a": 1}
+print(first-key(m))
+map.put(m, "b", 2)
+print(map.length(m))
+print(grow-after(xs))
+list.append(xs, 5)
+let words = ["4"]
+print(parse-first(words) try)
+list.append(words, "x")
+print(list.length(words))
+for i in range(0, 3000)
+    let _n = first-big(xs)
+list.append(xs, 6)
+print(list.length(xs))
+print(parse-or("4"))
+print(parse-or("x"))
+print(cleanup(2))
+print(cleanup(0))
+print(order())
+print(count(50))
+print(even(10))
+print(odd(7))
+print(half(0) try)
+print(half(8) try)
+print(half(3) catch -1)
+maybe-print("1") try
+maybe-print("-2") try
+print(checked(3) try)
+print(checked(0) catch -1)
+print(dead())
+print(arm-value(1))
+print(arm-value(-1))

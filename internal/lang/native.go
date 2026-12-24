@@ -1034,25 +1034,9 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		e.emitLoopControl("continue", s.pos)
 	case "defer":
 		e.emitDefer(s)
+	case "pass":
 	case "return":
-		e.fn.pre = &strings.Builder{}
-		v := e.expr(s.expr)
-		e.flushPre()
-		if e.fn.word != nil && e.fn.fallible && isResult(s.expr.typ) {
-			// An inferred Result word's Go function returns (value, error):
-			// `return ok(v)` hands over v, `return err(e)` hands over e (#277).
-			temp := e.temp()
-			e.linef("%s := %s", temp, v)
-			e.emitCleanups()
-			e.linef("return %s.Value, %s.Err", temp, temp)
-			return
-		}
-		e.emitCleanups()
-		if e.fn.word != nil && e.fn.fallible {
-			e.linef("return %s, nil", v)
-		} else {
-			e.linef("return %s", v)
-		}
+		e.emitReturn(s)
 	case "let", "var", "assign":
 		e.emitBinding(s)
 	case "let-pattern":
@@ -1073,6 +1057,38 @@ func (e *nativeEmitter) statement(s *statement, target string) {
 		e.emitFlow(s, target)
 	default:
 		nativeFence(s.pos, s.kind+" statements")
+	}
+}
+
+// emitReturn writes an early exit: the value first, while traversal guards
+// are still held as in eval, then the cleanups, then the Go return.
+func (e *nativeEmitter) emitReturn(s *statement) {
+	e.fn.pre = &strings.Builder{}
+	v, typ := "zhexrt.Unit{}", unitType
+	if s.expr != nil {
+		v, typ = e.expr(s.expr), s.expr.typ
+	}
+	e.flushPre()
+	if neverReturns(s.expr) {
+		e.linef("%s", v)
+		return
+	}
+	fallible := e.fn.word != nil && e.fn.fallible
+	if s.expr != nil && (len(e.fn.cleanups) > 0 || fallible && isResult(typ)) {
+		temp := e.temp()
+		e.linef("%s := %s", temp, v)
+		v = temp
+	}
+	e.emitCleanups()
+	switch {
+	case fallible && isResult(typ):
+		// An inferred Result word's Go function returns (value, error):
+		// `return ok(v)` hands over v, `return err(e)` hands over e (#277).
+		e.linef("return %s.Value, %s.Err", v, v)
+	case fallible:
+		e.linef("return %s, nil", v)
+	default:
+		e.linef("return %s", v)
 	}
 }
 
@@ -1097,6 +1113,15 @@ func (e *nativeEmitter) emitExprStatement(x *expression, target string) {
 	v := e.expr(x)
 	hoisted := e.fn.pre.Len() != 0
 	e.flushPre()
+	// err(...) standing in an inferred Unit word's tail is that word's
+	// result, not a dropped value.
+	if w := e.fn.word; target == "" && w != nil && e.fn.fallible && wordReturnsUnit(w) && x.kind == "call" && x.text == "err" {
+		temp := e.temp()
+		e.linef("%s := %s", temp, v)
+		e.emitCleanups()
+		e.linef("return __result, %s.Err", temp)
+		return
+	}
 	if target != "" && neverReturns(x) {
 		e.linef("%s", v)
 		return
@@ -3169,6 +3194,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 
 	// ok / err
 	case "ok":
+		if len(args) == 0 {
+			return "zhexrt.Ok(zhexrt.Unit{})"
+		}
 		need(1)
 		return fmt.Sprintf("zhexrt.Ok(%s)", args[0])
 	case "err":

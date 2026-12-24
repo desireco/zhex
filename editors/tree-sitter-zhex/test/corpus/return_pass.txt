@@ -1,0 +1,56 @@
+==================
+Early return and pass (#406, #398)
+==================
+word f(n: Int) -> Unit
+    if n > 0
+        return
+    else
+        pass
+    print(n)
+
+---
+
+(source_file
+  (word_definition
+    name: (identifier)
+    (parameter
+      name: (identifier)
+      type: (type))
+    result: (type))
+  (if_header
+    (binary_expression
+      (identifier)
+      (integer)))
+  (return_statement)
+  (else_header)
+  (pass_statement)
+  (expression_statement
+    (call_expression
+      function: (identifier)
+      (identifier))))
+
+==================
+Return with a value, a flow, and success without one
+==================
+word f(n: Int)
+    return n
+    return n |> int.to-string
+    ok()
+
+---
+
+(source_file
+  (word_definition
+    name: (identifier)
+    (parameter
+      name: (identifier)
+      type: (type)))
+  (return_statement
+    (identifier))
+  (return_statement
+    (inline_flow
+      (identifier)
+      (identifier)))
+  (expression_statement
+    (call_expression
+      function: (identifier))))

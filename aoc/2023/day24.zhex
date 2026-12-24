@@ -118,9 +118,7 @@ word _hits-all(stones: List<Stone>, cx: Int, cy: Int, q: Int, r: Int, d: Int) ->
     let s0 = stones[0]
     let a0 = s0.vx - cx
     let b0 = s0.vy - cy
-    var ok = true
-    var i = 2
-    while ok and i < list.length(stones)
+    for i in range(2, list.length(stones))
         let si = stones[i]
         let ai = si.vx - cx
         let bi = si.vy - cy
@@ -129,9 +127,8 @@ word _hits-all(stones: List<Stone>, cx: Int, cy: Int, q: Int, r: Int, d: Int) ->
         let l1 = mx * bi - my * ai
         let l2 = a0 * r * bi - b0 * r * ai
         if not _big-zero(l1, d, l2)
-            ok = false
-        i = i + 1
-    ok
+            return false
+    true
 
 ## The rock the search found: its x, y velocity, its x, y start, and
 ## whether the search held one at all.

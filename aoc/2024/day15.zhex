@@ -131,11 +131,10 @@ word _scaled(grid: Array<String>, rows: Int, cols: Int) -> Array<String>
 
 # Whether the encoded cell is already collected.
 word _has(cells: List<Int>, id: Int) -> Bool
-    var found = false
     for other in cells
         if other == id
-            found = true
-    found
+            return true
+    false
 
 # The column of the other half of the box half at this position.
 word _partner(grid: Array<String>, row: Int, column: Int) -> Int

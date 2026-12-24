@@ -77,11 +77,10 @@ word _distinct(robots: List<Robot>, second: Int, width: Int, height: Int) -> Boo
     for robot in robots
         list.append(ids, _mod(robot.py + second * robot.vy, height) * width + _mod(robot.px + second * robot.vx, width))
     let ordered = list.sort(ids)
-    var clear = true
     for index in range(1, list.length(ordered))
         if ordered[index - 1] == ordered[index]
-            clear = false
-    clear
+            return false
+    true
 
 ## The first second at which no two robots share a tile — the Easter-egg
 ## frame on the full-size input.

@@ -133,12 +133,11 @@ word _at(table: Map<String, Int>, key: String) -> Int
 word _input-gate(circuit: Circuit, bit: Int, op: String) -> Int
     let x = _wire-name("x", bit)
     let y = _wire-name("y", bit)
-    var found = -1
     for g in range(0, list.length(circuit.ops))
-        if found < 0 and circuit.ops[g] == op
+        if circuit.ops[g] == op
             if (circuit.lefts[g] == x and circuit.rights[g] == y) or (circuit.lefts[g] == y and circuit.rights[g] == x)
-                found = g
-    found
+                return g
+    -1
 
 ## The readers and writers of every wire, and each bit's two input gates.
 word _index(circuit: Circuit) -> Index
@@ -343,12 +342,11 @@ word _repair(walk: Walk, index: Index) -> Walk
 ## Every moved wire's partner moved the other way — the gate writing this wire now was given another one, and the gate that was given this wire now writes that other one — so the moves are disjoint swaps.
 word _pairs-up(walk: Walk, index: Index, names: List<String>) -> Bool
     let circuit = index.circuit
-    var ok = true
     for name in names
         let given = circuit.outs[_holder(walk, name)]
         if walk.outs[_at(index.origin, name)] != given
-            ok = false
-    ok
+            return false
+    true
 
 word _is(first: Int, second: Int) -> Bool
     first == second

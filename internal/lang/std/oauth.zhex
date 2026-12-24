@@ -199,11 +199,11 @@ word exchange-code(provider: Provider, code: String, redirect-uri: String, verif
                             if text.lower(kind) != "bearer"
                                 return err(error.new("oauth-token", "oauth: token request failed: the token type is not Bearer"))
                         case _
-                            0
+                            pass
                 case Option.None
-                    0
+                    pass
         case _
-            0
+            pass
     ok(tokens)
 
 ## Trade a refresh token for new tokens. The result's refresh-token is the
@@ -307,11 +307,7 @@ word check-claims(claims: Json, checks: ClaimChecks) -> Result<Unit, Error>
         _equal-claim(fields, "nonce", checks.nonce) try
     if checks.subject != ""
         _equal-claim(fields, "sub", checks.subject) try
-    ok(_done())
-
-# The Unit a successful check returns.
-word _done() -> Unit
-    0
+    ok()
 
 # The wait still left; a clock stepped backwards must not stretch it.
 word _remaining(limit: Int, elapsed: Int) -> Int
@@ -351,7 +347,7 @@ word _check-provider(provider: Provider) -> Result<Unit, Error>
                 return err(error.new("oauth-callback", "oauth: authorize-url query is not percent-encoded"))
             if list.contains(owned, name)
                 return err(_bad-provider("oauth-callback", "authorize-url cannot set " + name))
-    ok(_done())
+    ok()
 
 word _check-token-side(provider: Provider) -> Result<Unit, Error>
     if not _safe-url(provider.token-url)
@@ -360,7 +356,7 @@ word _check-token-side(provider: Provider) -> Result<Unit, Error>
     for name in map.keys(provider.extra-token-params)
         if list.contains(owned, name)
             return err(_bad-provider("oauth-token", "extra-token-params cannot set " + name))
-    ok(_done())
+    ok()
 
 # Messages name only the field and a parameter the module owns.
 word _bad-provider(code: String, message: String) -> Error
@@ -386,13 +382,12 @@ word _unsafe-point(point: Int) -> Bool
     point <= 32 or point == 35 or point == 92 or point == 127
 
 word _loopback(authority: String) -> Bool
-    var found = false
     for host in ["localhost", "127.0.0.1", "[::1]"]
         if authority == host
-            found = true
-        elif text.starts-with(authority, host + ":")
-            found = _digits(text.slice(authority, text.length(host) + 1, text.length(authority)), 5)
-    found
+            return true
+        if text.starts-with(authority, host + ":")
+            return _digits(text.slice(authority, text.length(host) + 1, text.length(authority)), 5)
+    false
 
 # Whether value is 1 to width ASCII digits.
 word _digits(value: String, width: Int) -> Bool
@@ -567,8 +562,7 @@ word _reply(exchange: http.ServerExchange, status: Int, message: String) -> Resu
     let sent = http.respond(exchange, http.Response(status, "", headers, http.body-from-text(page))) catch problem
         if error.code(problem) == "cancelled"
             return err(problem)
-        _done()
-    ok(_done())
+    ok()
 
 # One form POST to token-url and its judged response.
 word _token-request(provider: Provider, params: Map<String, String>, timeout-ms: Int) -> Result<OAuthTokens, Error>
@@ -596,7 +590,7 @@ word _token-request(provider: Provider, params: Map<String, String>, timeout-ms:
             fields = found
             detail = "no access token in the response"
         case _
-            0
+            pass
     if not http.is-ok(response)
         detail = "the request was refused"
     let access = _field-text(fields, "access_token")
@@ -658,9 +652,9 @@ word _lifetime(fields: Map<String, Json>) -> Int
                 case Json.Number(literal)
                     digits = literal
                 case _
-                    0
+                    pass
         case Option.None
-            0
+            pass
     if _digits(digits, 12)
         text.to-int(digits) catch 0
     else
@@ -684,9 +678,9 @@ word _expiry(fields: Map<String, Json>) -> Result<Int, Error>
                     if _digits(literal, 12)
                         return ok(text.to-int(literal) try)
                 case _
-                    0
+                    pass
         case Option.None
-            0
+            pass
     err(_claim-failed("exp"))
 
 word _equal-claim(fields: Map<String, Json>, name: String, expected: String) -> Result<Unit, Error>
@@ -695,11 +689,11 @@ word _equal-claim(fields: Map<String, Json>, name: String, expected: String) -> 
             match value
                 case Json.Text(actual)
                     if actual == expected
-                        return ok(_done())
+                        return ok()
                 case _
-                    0
+                    pass
         case Option.None
-            0
+            pass
     err(_claim-failed(name))
 
 word _audience(fields: Map<String, Json>, expected: String) -> Result<Unit, Error>
@@ -708,7 +702,7 @@ word _audience(fields: Map<String, Json>, expected: String) -> Result<Unit, Erro
             match value
                 case Json.Text(actual)
                     if actual == expected
-                        return ok(_done())
+                        return ok()
                 case Json.List(items)
                     var found = false
                     for item in items
@@ -719,11 +713,11 @@ word _audience(fields: Map<String, Json>, expected: String) -> Result<Unit, Erro
                             case _
                                 return err(_claim-failed("aud"))
                     if found
-                        return ok(_done())
+                        return ok()
                 case _
-                    0
+                    pass
         case Option.None
-            0
+            pass
     err(_claim-failed("aud"))
 
 # OpenID Connect's azp: it must be the expected audience when present, and be
@@ -739,7 +733,7 @@ word _authorized-party(fields: Map<String, Json>, expected: String) -> Result<Un
                         if list.length(items) > 1
                             return err(_claim-failed("azp"))
                     case _
-                        0
+                        pass
             case Option.None
-                0
-    ok(_done())
+                pass
+    ok()

@@ -27,13 +27,10 @@ word _rows(text: String) -> List<String>
 
 ## The row holding a marker, or -1 when absent.
 word _row(grid: List<String>, marker: String) -> Int
-    var found = -1
-    var index = 0
-    while found == -1 and index < list.length(grid)
+    for index in range(0, list.length(grid))
         if text.index-of(grid[index], marker) >= 0
-            found = index
-        index = index + 1
-    found
+            return index
+    -1
 
 ## The column holding a marker on its row, or -1 when absent.
 word _column(grid: List<String>, marker: String) -> Int

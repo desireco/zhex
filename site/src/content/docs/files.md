@@ -293,7 +293,7 @@ The held `Lock` is a resource like `File` and `Buffer`: it cannot be printed or 
 word rotate(path: String) -> Result<Unit, Error>
     let l = file.lock(path, false, true) try
     defer file.unlock(l)
-    return ok(())
+    ok()
 ```
 
 Lock files remain on disk after unlock — advisory locks do not unlink files — and the operating system releases the lock when the process exits. Unix locks through `flock`, Windows through `LockFileEx` (the symlink pre-check is best-effort there). The interpreter and native target carry both words; compiled WebAssembly and the browser engine fence them with `not-available-in-build`.

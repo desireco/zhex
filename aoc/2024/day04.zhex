@@ -26,14 +26,11 @@ word _offsets() -> List<Offset>
 
 # Whether MAS continues from an X along one offset, bounds included.
 word _spells-mas(grid: List<String>, row: Int, column: Int, step: Offset) -> Bool
-    var spells = true
-    var index = 1
-    while spells and index <= 3
+    for index in range(1, 4)
         let want = text.slice("MAS", index - 1, index)
         if _cell(grid, row + step.dr * index, column + step.dc * index) != want
-            spells = false
-        index = index + 1
-    spells
+            return false
+    true
 
 ## Count XMAS spellings in all eight directions, overlaps included.
 word part-one(grid: List<String>) -> Int

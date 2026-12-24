@@ -99,9 +99,49 @@ print(int.to-string(n)) # 3
 
 `continue` inside a `for` over a list or map keeps the traversal guard held for the next element, and `break` releases it (or closes the `file.stream`) before the line after the loop. Neither may appear outside a loop — the top level or a word body fails `loop-control` — and they carry no value, so `let x = break` is a syntax error. `collect` entries and comprehension clauses take expressions, so a `break` or `continue` there is rejected earlier as a syntax error (`expected-expression`).
 
+## Leave a word early with return
+
+The last line of a word is its result. That is the normal style, and a final `if`/`else` needs no `return`. Use `return` to leave early. Before, a search carried a flag to the last line:
+
+```zhex
+word first-negative(values: List<Int>) -> Int
+    var found = 0
+    for value in values
+        if found == 0 and value < 0
+            found = value
+    found
+```
+
+After, the word leaves as soon as it knows the answer:
+
+```zhex
+word first-negative(values: List<Int>) -> Int
+    for value in values
+        if value < 0
+            return value
+    0
+```
+
+`return value` takes a value of the word's success type, and a bare `return` leaves a word whose result is `Unit`. It works inside `if`, `match`, loops, and `catch` handlers, and deferred calls still run. It is rejected at the top level, inside `collect`, and inside a `defer`. A word with no declared result takes its type from its last line and its returns together.
+
+## Do nothing with pass
+
+`pass` is a statement that does nothing. Use it where a block has to be there but has nothing to do:
+
+```zhex
+word report(score: Option<Int>) -> Unit
+    match score
+        case Option.Some(value)
+            print(value)
+        case Option.None
+            pass
+```
+
+`pass` is never a value: a branch that must produce one cannot end in it.
+
 ## Clean up with defer
 
-`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes — omitted word-parameter defaults in a direct deferred word call evaluate there too, not at word exit, while ordinary calls keep lazy defaults — and the call runs last-registered-first — on the normal tail, on an explicit `return` (`return` exists only in a word whose result is a `Result`), when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
+`defer <call>` schedules one cleanup call to run when the enclosing word exits. Arguments are captured when the `defer` executes — omitted word-parameter defaults in a direct deferred word call evaluate there too, not at word exit, while ordinary calls keep lazy defaults — and the call runs last-registered-first — on the normal tail, on an explicit `return`, when a `try` failure propagates out of the word, and when `console.exit` or `console.fail` terminates:
 
 ```zhex
 word work(path: String) -> Result<Int, Error>

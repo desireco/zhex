@@ -81,9 +81,9 @@ word _touch(context: mcp.Context, arguments: Json) -> mcp.ToolReply
     let release = _text(arguments, "until")
     if release != ""
         file.write("started", _text(arguments, "started")) catch problem
-            _unit()
+            pass
         while not file.exists(release)
-            _unit()
+            pass
     mcp.notify-tools-changed(context)
     mcp.notify-resource-updated(context, "memo://a")
     mcp.notify-resource-updated(context, "memo://other")
@@ -136,15 +136,12 @@ word _until-gone(context: mcp.Context, arguments: Json) -> mcp.ToolReply
         mcp.progress(context, step)
         _nap()
     file.write("gone", _text(arguments, "mark")) catch problem
-        _unit()
+        pass
     mcp.ToolReply.Done(mcp.tool-text("stopped"))
-
-word _unit() -> Unit
-    0
 
 word _nap() -> Unit
     let slept = duration.sleep(duration.from-milliseconds(5)) catch problem
-        _unit()
+        pass
 
 word _tool(name: String) -> mcp.Tool
     mcp.Tool(name, _schema())
@@ -203,7 +200,7 @@ word _serve-http() -> Result<Unit, Error>
     console.write("port " + int.to-string(http.port(listener)) + "\n")
     mcp.serve-http(_build(), listener, _options()) try
     print("served")
-    ok(_unit())
+    ok()
 
 if console.args-count() == 0
     mcp.serve-stdio(_build()) try

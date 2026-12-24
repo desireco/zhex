@@ -211,7 +211,7 @@ func (p *parser) startsLine(i int) bool {
 // Reserved reports whether name is a Zhex keyword.
 func Reserved(name string) bool {
 	switch name {
-	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "defer", "and", "or", "not", "true", "false", "collect":
+	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "defer", "pass", "and", "or", "not", "true", "false", "collect":
 		return true
 	}
 	return false
@@ -736,11 +736,18 @@ func (p *parser) parseStatement() *statement {
 		s.expr = p.statementExpression(false)
 		s.expr = p.fusedWithStatementValue(s.expr)
 	case p.accept("return"):
+		// A bare return carries no expression: it leaves a Unit word.
 		s.kind = "return"
+		if p.accept("newline") {
+			break
+		}
 		s.expr = p.expression(0)
 		if p.at("|>") {
 			s.expr = p.inlinePipeFlow(s.expr, true)
 		}
+		p.require("newline")
+	case p.accept("pass"):
+		s.kind = "pass"
 		p.require("newline")
 	case p.accept("break"):
 		s.kind = "break"
@@ -1178,6 +1185,10 @@ func (p *parser) parseCollectEntry() *collectEntry {
 	t := p.current()
 	if p.at("collect") {
 		panic(errorAt(t.pos, CodeArgumentType, "collect cannot be nested inside collect"))
+	}
+	if p.at("pass") {
+		panic(withHint(errorAt(t.pos, CodeExpectedExpression, "collect entries must be expressions, not statements"),
+			"leave the entry out; an `if` without `else` adds nothing when its condition is false"))
 	}
 	if p.at("let") || p.at("var") || p.at("while") || p.at("return") ||
 		p.at("const") || p.at("use") || p.at("with") || p.at("flow") || p.at("break") || p.at("continue") || p.at("defer") {
@@ -1692,7 +1703,14 @@ func (p *parser) primary() *expression {
 	if t.kind == "field" {
 		found = "." + found
 	}
-	panic(errorAt(t.pos, CodeExpectedExpression, "expected an expression, found %q", found))
+	err := errorAt(t.pos, CodeExpectedExpression, "expected an expression, found %q", found)
+	switch {
+	case t.kind == "name" && t.text == "pass":
+		err = withHint(err, "`pass` is a statement and gives no value; write a value here")
+	case t.kind == "name" && t.text == "return":
+		err = withHint(err, "`return` is a statement; write it on its own line")
+	}
+	panic(err)
 }
 
 func (p *parser) callArguments(x *expression) {

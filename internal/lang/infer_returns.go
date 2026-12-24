@@ -28,6 +28,13 @@ type returnInference struct {
 	valueReads    bool // the statement or expression being inferred feeds a reader
 	wordTail      bool // the statement being inferred is the word's answer
 	emptyCollects []emptyCollectRef
+	returns       map[*word]resultSite // each word's first return, to name both places of a mismatch
+}
+
+// resultSite is one place a word gives its result.
+type resultSite struct {
+	line int
+	bare bool
 }
 
 type emptyCollectRef struct {
@@ -238,38 +245,10 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		return namedType(string(unitType))
 	case "break", "continue":
 		return namedType(string(neverType))
+	case "pass":
+		return namedType(string(unitType))
 	case "return":
-		if stmt.expr != nil && stmt.expr.kind == "call" && stmt.expr.text == "err" {
-			family := namedType("Error")
-			for _, arg := range stmt.expr.args {
-				s.expr(arg, env, false)
-				if arg.kind == "name" && env["\x00error:"+arg.text] != nil {
-					family = env["\x00error:"+arg.text]
-				}
-			}
-			s.recordEffect(family, stmt.pos)
-		} else if stmt.expr != nil && stmt.expr.kind == "call" && stmt.expr.text == "ok" && len(stmt.expr.args) == 1 {
-			value := s.expr(stmt.expr.args[0], env, false)
-			result := s.results[s.current]
-			if isResult(s.current.result) {
-				if inner, ok := resultInner(s.current.result); ok {
-					result = termFromType(inner)
-				}
-			}
-			s.equal(value, result, stmt.pos)
-		} else if stmt.expr != nil && stmt.expr.kind == "statement-value" && stmt.expr.statement.kind == "flow" && len(stmt.expr.statement.steps) > 0 && stmt.expr.statement.steps[len(stmt.expr.statement.steps)-1].text == "ok" {
-			flow := stmt.expr.statement
-			value := s.flowSteps(flow, flow.steps[:len(flow.steps)-1], env)
-			result := s.results[s.current]
-			if isResult(s.current.result) {
-				if inner, ok := resultInner(s.current.result); ok {
-					result = termFromType(inner)
-				}
-			}
-			s.equal(value, result, stmt.pos)
-		} else {
-			s.expr(stmt.expr, env, false)
-		}
+		s.returnStatement(stmt, env)
 		return namedType(string(neverType))
 	case "if":
 		condition := s.expr(stmt.expr, env, false)
@@ -286,7 +265,14 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 			// with any type (#226).
 			return namedType(string(unitType))
 		}
-		return s.joinAnswer(left, right, stmt.pos, tail)
+		before := s.err
+		joined := s.joinAnswer(left, right, stmt.pos, tail)
+		if endsInPass(stmt.body) {
+			s.passAware(before, true, right)
+		} else {
+			s.passAware(before, endsInPass(stmt.otherwise), left)
+		}
+		return joined
 	case "flow":
 		return s.flowSteps(stmt, stmt.steps, env)
 	case "while":
@@ -326,6 +312,125 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 	s.err = errorAt(stmt.pos, CodeUnsupportedCode, "unsupported inference statement %q", stmt.kind)
 	return freshType()
 }
+
+// returnStatement constrains the word's success type by an early exit. A
+// word declaring Result<T, Error> builds its Result with ok or err, and the
+// checking pass names every other shape there.
+func (s *returnInference) returnStatement(stmt *statement, env inferScope) {
+	x := stmt.expr
+	if s.current == nil {
+		if x != nil {
+			s.expr(x, env, false)
+		}
+		return
+	}
+	declared := isResult(s.current.result)
+	success := func() *typeConstraint {
+		if declared {
+			inner, _ := resultInner(s.current.result)
+			return termFromType(inner)
+		}
+		return s.results[s.current]
+	}
+	flowOk := x != nil && x.kind == "statement-value" && x.statement.kind == "flow" && len(x.statement.steps) > 0 && x.statement.steps[len(x.statement.steps)-1].text == "ok"
+	switch {
+	case x == nil:
+		if !declared {
+			s.giveResult(namedType(string(unitType)), stmt.pos, true)
+		}
+	case x.kind == "call" && x.text == "err":
+		family := namedType("Error")
+		for _, arg := range x.args {
+			s.expr(arg, env, false)
+			if arg.kind == "name" && env["\x00error:"+arg.text] != nil {
+				family = env["\x00error:"+arg.text]
+			}
+		}
+		s.recordEffect(family, stmt.pos)
+	case x.kind == "call" && x.text == "ok" && len(x.args) <= 1:
+		value := namedType(string(unitType))
+		if len(x.args) == 1 {
+			value = s.expr(x.args[0], env, false)
+		}
+		if declared {
+			s.equal(value, success(), stmt.pos)
+		} else {
+			s.giveResult(value, stmt.pos, false)
+		}
+	case flowOk:
+		flow := x.statement
+		value := s.flowSteps(flow, flow.steps[:len(flow.steps)-1], env)
+		if declared {
+			s.equal(value, success(), stmt.pos)
+		} else {
+			s.giveResult(value, stmt.pos, false)
+		}
+	default:
+		value := s.expr(x, env, false)
+		if !declared && value.root().name != string(neverType) {
+			s.giveResult(value, stmt.pos, false)
+		}
+	}
+}
+
+// giveResult joins one place's value into the current word's success type.
+// Two places that disagree are named together for a word with no declared
+// result; for a declared one the checking pass names the return.
+func (s *returnInference) giveResult(value *typeConstraint, pos position, bare bool) {
+	result := s.results[s.current]
+	if s.err != nil || result == nil {
+		return
+	}
+	given, known := constraintType(value)
+	want, decided := constraintType(result)
+	differ := known && decided && given != want
+	if s.current.result != "" {
+		a, b := value.root().name, result.root().name
+		if differ || a != "" && b != "" && a != b {
+			return
+		}
+	}
+	first, seen := s.returns[s.current]
+	if differ && seen {
+		hint := "give every return and the last line the same type"
+		describe := func(typ valueType, bare bool) string {
+			if bare || typ == unitType {
+				return "no value"
+			}
+			return string(typ)
+		}
+		if !bare && given == unitType {
+			// The last line is the result, and this one has none to give.
+			hint = "end the word with a value, or declare `-> Unit` and use a bare `return`"
+		} else if first.bare || bare {
+			hint = "give every return a value, or declare `-> Unit` and use a bare `return`"
+		}
+		s.err = withHint(errorAt(pos, CodeWordResult, "word %q gives %s at line %d and %s at line %d",
+			s.current.name, describe(want, first.bare), first.line, describe(given, bare), pos.line), hint)
+		return
+	}
+	if !seen {
+		if s.returns == nil {
+			s.returns = map[*word]resultSite{}
+		}
+		s.returns[s.current] = resultSite{line: pos.line, bare: bare}
+	}
+	s.equal(result, value, pos)
+}
+
+// passAware renames the hint of a new mismatch when one side of it is a
+// block ending in pass, which gives no value.
+func (s *returnInference) passAware(before error, passes bool, other *typeConstraint) {
+	if before != nil || s.err == nil || !passes {
+		return
+	}
+	want := valueType("the other branch gives")
+	if typ, ok := constraintType(other); ok && typ != unitType {
+		want = typ
+	}
+	s.err = withHint(s.err, passHint(want))
+}
+
 func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env inferScope) *typeConstraint {
 	seed := s.expr(stmt.expr, env, false)
 	value := seed
@@ -409,7 +514,13 @@ func (s *returnInference) infer(words []*word) error {
 				s.err = withHint(errorAt(w.pos, CodeWordResult, "incompatible inferred types"),
 					fmt.Sprintf("word %q declares %s but ends with %s; %s", w.name, w.result, typ, successValueHint(typ)))
 			}
-			s.equal(s.results[w], value, w.pos)
+			before := s.err
+			if _, early := s.returns[w]; early && !isResult(w.result) {
+				s.giveResult(value, w.body[len(w.body)-1].pos, false)
+			} else {
+				s.equal(s.results[w], value, w.pos)
+				s.passAware(before, endsInPass(w.body), s.results[w])
+			}
 		}
 	}
 	if len(s.entry) > 0 {
@@ -639,7 +750,9 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		}
 		fallback := s.block(x.handler, nested, true, false)
 		if fallback.root().name != string(neverType) {
+			before := s.err
 			s.equal(inner, fallback, x.pos)
+			s.passAware(before, endsInPass(x.handler), inner)
 		}
 		return inner
 	case "index":
@@ -1583,6 +1696,9 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		result := s.wordResult(s.current)
 		inner, family := freshType(), freshType()
 		s.equal(result, namedType("Result", inner, family), x.pos)
+		if len(args) == 0 && x.text == "ok" {
+			s.equal(inner, namedType(string(unitType)), x.pos)
+		}
 		if len(args) > 0 {
 			if x.text == "ok" {
 				s.equal(args[0], inner, x.pos)

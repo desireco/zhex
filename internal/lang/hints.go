@@ -195,22 +195,6 @@ func successValueHint(success valueType) string {
 	return fmt.Sprintf("declare the success type with `-> %s`, or wrap the value with ok(...)", success)
 }
 
-// returnHint names what works where a return was rejected. result is the
-// enclosing word's result type, empty at the top level.
-func returnHint(typ, result valueType) string {
-	switch {
-	case result == "":
-		return "remove `return`; it belongs inside a word with a Result type"
-	case result == unitType:
-		return "let the word run to its end instead, using if/else to skip lines"
-	case !isResult(result):
-		return "end the word with the value instead, using if/else to choose it"
-	case isSuccessOf(typ, result):
-		return "wrap the value, as in return ok(value)"
-	}
-	return ""
-}
-
 // branchMismatchHint names both actions for a branch whose value a
 // reader consumes (#229): the arms must agree, or the block can stand as
 // an ordinary line — #226 made that line drop what the arms produce, so

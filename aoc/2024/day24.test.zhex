@@ -50,11 +50,10 @@ word _swapped(names: List<String>, bits: Int, swap: Swap) -> List<String>
     [first, second]
 
 word _writing(outs: List<String>, label: String) -> Int
-    var found = -1
     for g in range(0, list.length(outs))
-        if found < 0 and outs[g] == label
-            found = g
-    found
+        if outs[g] == label
+            return g
+    -1
 
 word build(bits: Int, seed: Int, swaps: List<Swap>) -> Built
     let names: List<String> = []

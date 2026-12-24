@@ -26,11 +26,10 @@ word _same(grid: List<String>, row: Int, column: Int, plant: String) -> Bool
 
 # Whether the encoded cell is already collected.
 word _has(cells: List<Int>, id: Int) -> Bool
-    var found = false
     for other in cells
         if other == id
-            found = true
-    found
+            return true
+    false
 
 # Add the neighbor to the region when it holds the same plant and is
 # not collected yet; returns Unit and mutates both lists.

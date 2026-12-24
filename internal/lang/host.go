@@ -523,7 +523,11 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		_, keyResult, _ := functionTypeParts(x.args[1].typ)
 		return value{list: &listValue{items: sortListStable(source.items, keys, keyResult == stringType)}}, nil
 	case "ok":
-		return value{result: &inputResult{value: args[0]}}, nil
+		success := value{} // ok() succeeds with Unit
+		if len(args) > 0 {
+			success = args[0]
+		}
+		return value{result: &inputResult{value: success}}, nil
 	case "err":
 		return value{result: &inputResult{err: args[0].fault}}, nil
 	case "error.new":

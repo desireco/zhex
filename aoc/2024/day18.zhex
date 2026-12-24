@@ -73,24 +73,22 @@ word _bfs(space: Space, count: Int) -> Int
     map.put(dist, "0:0", 0)
     list.append(queue, 0)
     var head = 0
-    var steps = -1
-    while head < list.length(queue) and steps == -1
+    while head < list.length(queue)
         let pos = queue[head]
         head = head + 1
         let r = pos / space.size
         let c = pos % space.size
         let here = _get(dist, "" + r + ":" + c)
         if r == space.size - 1 and c == space.size - 1
-            steps = here
-        else
-            for d in range(0, 4)
-                let nr = r + _dr(d)
-                let nc = c + _dc(d)
-                let key = "" + nr + ":" + nc
-                if nr >= 0 and nr < space.size and nc >= 0 and nc < space.size and not map.contains(blocked, key) and not map.contains(dist, key)
-                    map.put(dist, key, here + 1)
-                    list.append(queue, nr * space.size + nc)
-    steps
+            return here
+        for d in range(0, 4)
+            let nr = r + _dr(d)
+            let nc = c + _dc(d)
+            let key = "" + nr + ":" + nc
+            if nr >= 0 and nr < space.size and nc >= 0 and nc < space.size and not map.contains(blocked, key) and not map.contains(dist, key)
+                map.put(dist, key, here + 1)
+                list.append(queue, nr * space.size + nc)
+    -1
 
 ## The fewest steps to the exit after the first fallen bytes.
 word part-one(space: Space) -> Int

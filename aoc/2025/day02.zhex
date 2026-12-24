@@ -6,13 +6,12 @@
 # Whether the digits are the leading block repeated back to back; the
 # caller guarantees the block length divides the digit length.
 word _repeats-block(digits: String, block-length: Int) -> Bool
-    var same = true
     var index = block-length
-    while same and index < text.length(digits)
+    while index < text.length(digits)
         if text.slice(digits, index, index + block-length) != text.slice(digits, 0, block-length)
-            same = false
+            return false
         index = index + block-length
-    same
+    true
 
 ## Parse the comma-separated ranges into every ID they expand to.
 word parse(text: String) -> List<Int>

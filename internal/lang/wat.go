@@ -91,6 +91,7 @@ type watEmitter struct {
 	cleanups       []watCleanup
 	loopLabels     []watLoopLabel // enclosing loop targets for break and continue
 	streams        []string       // open file.stream handles, closed on early word return
+	unitTail       bool           // emitting an inferred Unit word's body, whose tail may be err(...)
 	deferFrame     string         // this invocation's defer frame local; "" when no defer (#348)
 	flowCursor     string         // flow step's incoming value local; "" for Unit
 	flowCursorType valueType      // the cursor value's Zhex type
@@ -765,10 +766,19 @@ func (e *watEmitter) wordFunction(w *word) string {
 // word returns its Result still, so it wraps a Unit success (#276).
 func (e *watEmitter) emitTail(body []*statement, w *word) {
 	if wordReturnsUnit(w) {
+		e.unitTail = e.resultLocal != ""
 		e.blockNeutral(body)
+		e.unitTail = false
 		if e.resultLocal != "" {
+			// A tail err(...) has already stored the word's result.
+			e.line("local.get $r")
+			e.line("ref.is_null")
+			e.line("if")
+			e.depth++
 			e.wrapSuccess(unitType)
 			e.line("local.set $r")
+			e.depth--
+			e.line("end")
 		}
 		return
 	}
@@ -1136,6 +1146,14 @@ func (e *watEmitter) statementNeutral(s *statement) {
 		e.matchExprMode(s.expr, true)
 		return
 	}
+	// err(...) standing in a Unit word's tail is that word's result, not a
+	// dropped value (checker: it is only legal in a tail).
+	if e.unitTail && s.kind == "expression" && s.expr.kind == "call" && s.expr.text == "err" {
+		e.pos = s.pos
+		e.expr(s.expr)
+		e.line("local.set $r")
+		return
+	}
 	typ := e.statementValueType(s)
 	e.statementValue(s)
 	if typ != unitType && typ != neverType {
@@ -1175,6 +1193,7 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.expr(s.expr)
 	case "return":
 		e.returnStatement(s)
+	case "pass":
 	case "break", "continue":
 		e.loopControlStatement(s)
 	case "defer":
@@ -1253,12 +1272,16 @@ func (e *watEmitter) emitExitDrain() {
 }
 
 // returnStatement stores the value (wrapping it for an inferred word, as
-// eval.call does for returnValue) and exits through the single epilogue,
-// first draining the exit path's cleanups (emitExitDrain).
+// eval.call does for returnValue), drains the exit path's cleanups
+// (emitExitDrain), and exits through the single epilogue.
 func (e *watEmitter) returnStatement(s *statement) {
-	e.emitExitDrain()
-	typ := s.expr.typ
-	e.expr(s.expr)
+	// The value is evaluated while traversal guards are still held, as in
+	// eval, and stored before the exit path releases them.
+	typ := unitType
+	if s.expr != nil {
+		typ = s.expr.typ
+		e.expr(s.expr)
+	}
 	if e.resultLocal != "" {
 		if e.wordInferred && !isResult(typ) {
 			e.wrapSuccess(typ)
@@ -1267,6 +1290,7 @@ func (e *watEmitter) returnStatement(s *statement) {
 	} else if typ != unitType && typ != neverType {
 		e.line("drop")
 	}
+	e.emitExitDrain()
 	e.emitDefers()
 	e.line("br $zhex_ret")
 }
@@ -3374,6 +3398,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.pushBuiltinDefaults(x)
 		e.line("call " + watEnvLoad)
 	case "ok":
+		if len(x.args) == 0 {
+			e.wrapSuccess(unitType)
+			break
+		}
 		e.expr(x.args[0])
 		e.wrapSuccess(x.args[0].typ)
 	case "err":
