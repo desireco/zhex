@@ -118,11 +118,18 @@ type nativeEmitter struct {
 	seenBoundary map[*word]bool
 
 	// codecs are the record functions typed JSON needs (#287), and
-	// jsonPartials the function types of its partials: their failures take
-	// the position of the invocation.
-	codecs       []jsonCodec
-	seenCodec    map[string]bool
-	jsonPartials map[valueType]bool
+	codecs    []jsonCodec
+	seenCodec map[string]bool
+
+	// partials holds the function types the program partially applies. A
+	// failing partial reports where it was invoked, not where it was made
+	// (#432), so invoking a value of one of these types records the
+	// position; ordinary calls record nothing.
+	partials map[valueType]bool
+	// invokedKey is the position key of the partial whose closure body is
+	// being emitted: posVar answers the invocation position for it.
+	invokedKey  string
+	invokedUsed bool
 
 	// usesTZData is set when the program calls timezone.load; only then
 	// does the generated main.go blank-import time/tzdata, so non-zone
@@ -245,6 +252,10 @@ func (e *nativeEmitter) temp() string {
 // position, declaring it on first use.
 func (e *nativeEmitter) posVar(pos position) string {
 	key := fmt.Sprintf("%s:%d:%d", pos.file, pos.line, pos.column)
+	if key == e.invokedKey {
+		e.invokedUsed = true
+		return "__at"
+	}
 	if got, ok := e.posVars[key]; ok {
 		return got
 	}
@@ -568,6 +579,12 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 			e.stdPartials = map[valueType]bool{}
 		}
 		e.stdPartials[x.typ] = true
+	}
+	if x.partial {
+		if e.partials == nil {
+			e.partials = map[valueType]bool{}
+		}
+		e.partials[x.typ] = true
 	}
 	e.addType(x.typ)
 	e.useJSON(x)
@@ -959,13 +976,22 @@ func (e *nativeEmitter) invocation(pos position, result valueType, call string) 
 func (e *nativeEmitter) bindingCall(x *expression, callee string, args []string) string {
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	_, result, ok := functionTypeParts(x.binding.typ)
-	if ok && e.jsonPartials[x.binding.typ] && isResult(result) {
-		call = fmt.Sprintf("zhexrt.Invoked(%s, %s)", e.posVar(x.pos), call)
+	if !ok {
+		return call
 	}
-	if !ok || !e.stdPartials[x.binding.typ] || inStdModule(x.pos) {
+	if e.partials[x.binding.typ] {
+		call = e.invokedFrom(x.pos, result, call)
+	}
+	if !e.stdPartials[x.binding.typ] || inStdModule(x.pos) {
 		return call
 	}
 	return e.invocation(x.pos, result, call)
+}
+
+// invokedFrom runs call, which invokes a function value, as invoked at pos:
+// a partial reports its failures there (#432).
+func (e *nativeEmitter) invokedFrom(pos position, result valueType, call string) string {
+	return fmt.Sprintf("func() %s {\n__from := zhexrt.InvokeFrom(%s)\n__value := %s\nzhexrt.InvokeFrom(__from)\nreturn __value\n}()", e.goType(pos, result), e.posVar(pos), call)
 }
 
 // emitDeferFrame installs one top-level defer for functions that contain a
@@ -2960,6 +2986,10 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 		}
 		callArgs = append(callArgs, captured[i])
 	}
+	// Inside the closure the partial's own position is the invocation's.
+	savedKey, savedUsed := e.invokedKey, e.invokedUsed
+	e.invokedKey, e.invokedUsed = fmt.Sprintf("%s:%d:%d", x.pos.file, x.pos.line, x.pos.column), false
+	defer func() { e.invokedKey, e.invokedUsed = savedKey, savedUsed }()
 	var body string
 	if x.word != nil {
 		name := e.packageName(wordKey(x.word), wordGoName(x.word))
@@ -2976,9 +3006,6 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 		callArgs = append(callArgs, e.exprs(defaults)...)
 		defaultPre := e.fn.pre.String()
 		e.fn.pre = savedPre
-		// shortcut: the site is the partial's creation, not its invocation
-		// (the interpreter re-attributes to the invoke); threading it would
-		// change function-value types — upgrade when a depth case needs it
 		callArgs = append(callArgs, e.posVar(x.pos))
 		if x.word.inferred {
 			body = defaultPre + fmt.Sprintf("__v, __e := %s(%s)\nreturn zhexrt.Result[%s]{Value: __v, Err: __e}", name, strings.Join(callArgs, ", "), e.goType(x.pos, x.word.success))
@@ -3001,11 +3028,12 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 			// the plain form of a checked operation: the closure hardens
 			// the failure
 			body = builtinPre + fmt.Sprintf("__r := %s\nif __r.Err != nil {\n	panic(__r.Err)\n}\nreturn __r.Value", call)
-		} else if x.jsonSchema != nil {
-			body = builtinPre + "return zhexrt.JsonAtInvoke(" + call + ")"
 		} else {
 			body = builtinPre + "return " + call
 		}
+	}
+	if e.invokedUsed {
+		body = "__at := zhexrt.InvokedAt()\n_ = __at\n" + body
 	}
 	return fmt.Sprintf("func(%s) %s {\n%s\n}", strings.Join(paramTypes, ", "), e.goType(x.pos, result), body)
 }
@@ -3073,14 +3101,10 @@ func (e *nativeEmitter) builtin(x *expression) string {
 	}
 	// A built-in handed a standard-module word runs it at this position.
 	for _, arg := range x.args {
-		if e.stdPartials[arg.typ] && !inStdModule(x.pos) {
+		if e.stdPartials[arg.typ] && !inStdModule(x.pos) && !isCheckedCollectionOperation(x.text) {
 			call = e.invocation(x.pos, x.typ, call)
 			break
 		}
-	}
-	// list.try-map runs its transform at its own position.
-	if x.text == "list.try-map" && e.jsonPartials[x.args[1].typ] {
-		call = fmt.Sprintf("zhexrt.Invoked(%s, %s)", e.posVar(x.pos), call)
 	}
 	if isCheckedCollectionOperation(x.text) && !x.checkedCollection {
 		return e.hardUnwrap(call)
@@ -3095,6 +3119,16 @@ func (e *nativeEmitter) builtinCall(x *expression, args []string) string {
 	result := x.typ
 	if _, output, ok := functionTypeParts(result); ok {
 		result = output
+	}
+	// A built-in that runs a function value invokes it at its own position.
+	// The checked collection operations only store one.
+	if call != "" && !isCheckedCollectionOperation(x.text) {
+		for _, arg := range x.args {
+			if e.partials[arg.typ] {
+				call = e.invokedFrom(x.pos, result, call)
+				break
+			}
+		}
 	}
 	if call != "" && (isResult(result) || isCheckedCollectionOperation(x.text)) {
 		return fmt.Sprintf("zhexrt.WithOperation(%s, %q)", call, x.text)

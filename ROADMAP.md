@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Compiler: a failing partial reports the call on the native target (#432) — a partially applied built-in or word now names where it was invoked, directly, as a flow step, or through a word such as `list.map`, as the interpreter does; ordinary calls are unchanged.
 - Compiler: the native target builds a program whose dropped value is a constructor (#430) — a record, choice, or `Json` value that nothing reads, at the end of a `defer ... catch` handler or on a line of its own, no longer fails `go build`.
 - Files (breaking): `file.delete-tree(path)` replaces `file.delete-folder` (#319) — old `file.delete-folder(path, true)`, new `file.delete-tree(path)`; old `file.delete-folder(path)`, new `file.delete(path)`; the `file-delete-folder` code is gone, and the WebAssembly WASI build now removes nested trees, plain files, and links as the interpreter does
 - Vocabulary (breaking): `text.insert` fails outside `0..length` and `text.slice` may omit its end (#325) — old `text.insert("ac", 99, "!")` gave `ac!`, new it fails `text-range` as `list.insert` does; `text.slice(s, i, text.length(s))` may now be written `text.slice(s, i)`, and slice clamping is unchanged

@@ -59,6 +59,20 @@ func EnterStd(at Pos) (outer Pos) {
 // LeaveStd restores the caller EnterStd replaced.
 func LeaveStd(outer Pos) { boundary = outer }
 
+// invokedAt is where the running function value was invoked.
+var invokedAt Pos
+
+// InvokeFrom records at as the invocation position of the function value
+// about to run, and returns the one it replaces so the caller can restore it.
+func InvokeFrom(at Pos) (outer Pos) {
+	outer, invokedAt = invokedAt, at
+	return outer
+}
+
+// InvokedAt is the position a partial's closure reports its failures at. It
+// is read once, as the closure starts.
+func InvokedAt() Pos { return invokedAt }
+
 // DocsBaseURL anchors every diagnostic code to its errors-page section;
 // the site renders one id={code} section per catalog entry. The one place
 // the catalog's address is spelled.
@@ -81,7 +95,6 @@ type Error struct {
 	// inside one of them came back to (#401). Line 0 means none.
 	Caller      Pos
 	uncataloged bool // the code owns no catalog section: no learn line
-	atInvoke    bool // a typed JSON partial failed: Invoked repositions it
 }
 
 func (e *Error) Error() string {
