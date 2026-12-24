@@ -3,7 +3,7 @@ default:
     @just --list
 
 # Run interpreter and website tests.
-test: doctests aoc apps
+test: doctests aoc
     go test -timeout 20m ./...
     just build-site
 
@@ -30,10 +30,6 @@ doctests: build
 # Run every AoC year's suite: all aoc/<year> *.test.zhex files with one built binary.
 aoc: build
     bin/zhex test aoc
-
-# Run the tests of the programs in apps/ with the built binary.
-apps: build
-    bin/zhex test apps
 
 # Run the cross-language benchmark suite (#190): slow, not part of just test.
 perf:

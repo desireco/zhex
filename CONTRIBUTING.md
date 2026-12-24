@@ -45,7 +45,6 @@ No commit message format required. This repo uses `feat:`/`fix:`/`docs:` prefixe
 - `laws/`, `tools/laws/` — the Lean proof package and runner
 - `skills/` — installable agent skills
 - `aoc/<year>/` — Advent of Code, one folder per year ([below](#advent-of-code))
-- `apps/<name>/` — programs for daily use, each with a README and tests; `just apps` runs the tests
 - `performance/` — the [cross-language benchmarks](performance/README.md)
 
 ## Advent of Code

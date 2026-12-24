@@ -92,6 +92,11 @@ var corpusTable = map[string]corpusRow{
 	"temporal.zhex":                    {in: true},
 	"text-stats.zhex":                  {in: true},
 	"times-table.zhex":                 {in: true, stdin: "7\n"},
+	"todo/commands.zhex":               {in: true},
+	"todo/days.zhex":                   {in: true},
+	"todo/tasks.zhex":                  {in: true},
+	"todo/todo.test.zhex":              {blockers: []string{"check."}},
+	"todo/todo.zhex":                   {in: true},
 	"with-blocks.zhex":                 {in: true},
 	"word-defaults.zhex":               {in: true},
 
@@ -123,6 +128,8 @@ const fenceSuffix = " is not available in this build"
 // naming a row blocker (#185 acceptance criterion 1).
 func TestNativeCorpusGate(t *testing.T) {
 	requireGo(t)
+	// todo.zhex reads the list this names; without it, the one in the home folder
+	t.Setenv("TODO_FILE", filepath.Join(t.TempDir(), "todo.txt"))
 	root := filepath.Join("..", "..", "examples")
 
 	var files []string
