@@ -22,12 +22,13 @@ const inSection = section => data.Examples.filter(e => e.Group === section.name)
 const shownSources = new Set(data.Examples.flatMap(e => [e.SourceURL, ...(e.Modules || []).map(m => m.URL)]));
 // Tools that live beside the examples but need command-line arguments, so the
 // site cannot execute them; Go tests run them instead of the build. The sse
-// pair is two programs that need each other, a server and its client.
+// pair is two programs that need each other, a server and its client. The todo
+// app also shows today's date, so its output changes.
 const argTools = new Set(['filter.zhex', 'sse/client.zhex', 'sse/server.zhex']);
 // Files under demos/ are demos-page material, not example-page cards: each
 // one must be a demo manifest row (id naming the file) instead.
 for (const file of await readdir('../examples', { recursive: true })) {
-  if (!file.endsWith('.zhex') || argTools.has(file)) continue;
+  if (!file.endsWith('.zhex') || argTools.has(file) || file.startsWith('todo/')) continue;
   if (file.startsWith('demos/')) assert(data.Demos.some(d => file === `demos/${d.ID}.zhex`), `${file} must be a demo manifest row`);
   else assert(shownSources.has(`examples/${file}`), `${file} must appear on an example page`);
 }
