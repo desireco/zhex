@@ -48,11 +48,12 @@ type terminalInput struct {
 	readErr      error
 	lastCR       bool
 	programInput bool
+	endOfInput   bool // Ctrl-D answered a program read
 }
 
 func (in *terminalInput) Write(p []byte) (int, error) { return in.output.Write(p) }
 func (in *terminalInput) prepare(indent int) {
-	in.touched, in.content, in.nonblank, in.cancelled = false, false, false, false
+	in.touched, in.content, in.nonblank, in.cancelled, in.endOfInput = false, false, false, false, false
 	in.indent, in.deferred = indent, 0
 	if in.inPaste {
 		in.deferred = indent
@@ -130,10 +131,18 @@ func (in *terminalInput) Read(p []byte) (int, error) {
 				in.queued = append(in.queued, '\x05', '\x15', '\r')
 			}
 		case '\x04':
-			if !in.inPaste && !in.nonblank {
-				in.queued = append(in.queued, '\x05', '\x15')
+			switch {
+			case in.inPaste || in.nonblank:
+				in.queued = append(in.queued, b)
+			case in.programInput:
+				// x/term keeps the Ctrl-D it answers with EOF and answers
+				// every later line with it too, which would end the session.
+				// End the line instead and report the end of input here.
+				in.endOfInput = true
+				in.queued = append(in.queued, '\x05', '\x15', '\r')
+			default:
+				in.queued = append(in.queued, '\x05', '\x15', b)
 			}
-			in.queued = append(in.queued, b)
 		default:
 			if b != '\r' && b != '\n' {
 				in.touched = true
@@ -199,6 +208,9 @@ func (e *replEditor) readLine(prompt string, indent int, programInput bool) (str
 	line, err := e.terminal.ReadLine()
 	if err == term.ErrPasteIndicator {
 		err = nil
+	}
+	if e.input.endOfInput {
+		line, err = "", io.EOF
 	}
 	return line, e.input.cancelled, err
 }
