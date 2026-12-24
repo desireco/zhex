@@ -3346,7 +3346,10 @@ const watM3JsonDecode = `
       (br $dl)))
   (if (i32.eq (local.get $i) (i32.const 0)) (then (return (ref.null eq))))
   (if (local.get $neg)
-    (then (return (struct.new $zhex_some_i64 (i64.sub (i64.const 0) (local.get $v))))))
+    (then
+      (if (i64.gt_u (local.get $v) (i64.const -9223372036854775808))
+        (then (return (ref.null eq))))
+      (return (struct.new $zhex_some_i64 (i64.sub (i64.const 0) (local.get $v))))))
   (if (i64.gt_u (local.get $v) (i64.const 9223372036854775807))
     (then (return (ref.null eq))))
   (struct.new $zhex_some_i64 (local.get $v)))
