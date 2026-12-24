@@ -261,16 +261,15 @@ word is-ok(response: Response) -> Bool
 ## `http-body`; host `net-request` errors (invalid URL, timeout, TLS,
 ## cancellation) pass through unchanged. timeout-ms bounds DNS, connect,
 ## TLS, send, and the wait for response headers together.
-word fetch(request: Request, timeout-ms: Int = 300_000) -> Result<Response, Error>
-    let payload = _payload-of(request.body, "http.fetch: a Stream request body is not supported; send Text or Bytes") catch problem
-        return err(problem)
+word fetch(request: Request, timeout-ms: Int = 300_000) -> Response
+    let payload = _payload-of(request.body, "http.fetch: a Stream request body is not supported; send Text or Bytes") try
     let resp = net.fetch(request.method, request.url, request.headers.entries, payload, timeout-ms) try
-    ok(Response(net.status(resp), net.status-text(resp), Headers(net.headers(resp)), Body.Stream(net.response-stream(resp)), net.url(resp)))
+    Response(net.status(resp), net.status-text(resp), Headers(net.headers(resp)), Body.Stream(net.response-stream(resp)), net.url(resp))
 
 ## Bind a server listener on host and port — port 0 asks the OS for a
 ## free one; read the bound port back with http.port.
-word listen(host: String, port: Int) -> Result<NetListener, Error>
-    ok(net.listen(host, port) try)
+word listen(host: String, port: Int) -> NetListener
+    net.listen(host, port) try
 
 ## The port a listener actually bound (the truth after port 0).
 word port(listener: NetListener) -> Int
@@ -280,13 +279,12 @@ word port(listener: NetListener) -> Int
 ## ServerExchange carrying the modeled Request — including the request
 ## body as a Stream handle. Option.None means the wait timed out with no
 ## exchange; host `net-accept` errors pass through unchanged.
-word accept(listener: NetListener, timeout-ms: Int = 0) -> Result<Option<ServerExchange>, Error>
-    let picked = net.accept(listener, timeout-ms) try
-    match picked
+word accept(listener: NetListener, timeout-ms: Int = 0) -> Option<ServerExchange>
+    match net.accept(listener, timeout-ms) try
         case Option.None
-            ok(Option.None)
+            Option.None
         case Option.Some(raw)
-            ok(Option.Some(_exchange(raw)))
+            Option.Some(_exchange(raw))
 
 ## Send one whole response for an accepted exchange: status line, headers,
 ## Content-Length, and an Empty, Text, or Bytes body, then close the
@@ -294,10 +292,9 @@ word accept(listener: NetListener, timeout-ms: Int = 0) -> Result<Option<ServerE
 ## status. A Stream response body fails `http-body` — streaming responses
 ## use http.respond-stream. Host `net-respond` errors pass through
 ## unchanged.
-word respond(exchange: ServerExchange, response: Response) -> Result<Unit, Error>
-    let payload = _payload-of(response.body, "http.respond: a Stream response body is not supported; stream with http.respond-stream") catch problem
-        return err(problem)
-    ok(net.respond(exchange._raw, response.status, _phrase(response.status, response.status-text), response.headers.entries, payload) try)
+word respond(exchange: ServerExchange, response: Response) -> Unit
+    let payload = _payload-of(response.body, "http.respond: a Stream response body is not supported; stream with http.respond-stream") try
+    net.respond(exchange._raw, response.status, _phrase(response.status, response.status-text), response.headers.entries, payload) try
 
 ## Open a streamed response for an accepted exchange: the status line,
 ## headers, and chunked framing flush immediately, and every
@@ -307,21 +304,21 @@ word respond(exchange: ServerExchange, response: Response) -> Result<Unit, Error
 ## `defer http.finish-response(w) catch problem console.err(error.message(problem))`
 ## — idempotent, so an explicit finish before the defer is fine. Host
 ## `net-respond` errors pass through unchanged.
-word respond-stream(exchange: ServerExchange, status: Int = 200, status-text: String = "", headers: Headers = headers-new()) -> Result<NetResponseWriter, Error>
-    ok(net.respond-stream(exchange._raw, status, _phrase(status, status-text), headers.entries) try)
+word respond-stream(exchange: ServerExchange, status: Int = 200, status-text: String = "", headers: Headers = headers-new()) -> NetResponseWriter
+    net.respond-stream(exchange._raw, status, _phrase(status, status-text), headers.entries) try
 
 ## Write one flushed chunk of raw Bytes to an open streamed response.
-word write-chunk(writer: NetResponseWriter, data: Bytes) -> Result<Unit, Error>
-    ok(net.write-chunk(writer, data) try)
+word write-chunk(writer: NetResponseWriter, data: Bytes) -> Unit
+    net.write-chunk(writer, data) try
 
 ## Write one flushed chunk of UTF-8 text to an open streamed response.
-word write-text(writer: NetResponseWriter, text: String) -> Result<Unit, Error>
-    ok(net.write-chunk(writer, bytes.from-utf8(text)) try)
+word write-text(writer: NetResponseWriter, text: String) -> Unit
+    net.write-chunk(writer, bytes.from-utf8(text)) try
 
 ## End a streamed response: the terminal zero-length chunk, a flush, and
 ## the close. Idempotent — finishing a finished writer is Ok.
-word finish-response(writer: NetResponseWriter) -> Result<Unit, Error>
-    ok(net.finish-response(writer) try)
+word finish-response(writer: NetResponseWriter) -> Unit
+    net.finish-response(writer) try
 
 ## Close a listener, releasing its socket; pending and later accepts fail
 ## inside their Results. Idempotent at the host seam.
@@ -375,8 +372,7 @@ word _drain(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> R
     let buf = buffer.new()
     var total: Int = 0
     while true
-        let chunk = net.read-chunk(stream, 65_536, timeout-ms) catch problem
-            return err(problem)
+        let chunk = net.read-chunk(stream, 65_536, timeout-ms) try
         match chunk
             case Option.None
                 break
@@ -402,12 +398,8 @@ word _shown(value: Option<String>) -> String
 # map, leaving the source value untouched.
 word _entries-copy(entries: Map<String, List<String>>) -> Map<String, List<String>>
     var fresh: Map<String, List<String>> = {}
-    for key in map.keys(entries)
-        match entries[key]
-            case Option.Some(values)
-                fresh = map.put(fresh, key, values)
-            case Option.None
-                0
+    for key, values in entries
+        fresh = map.put(fresh, key, values)
     fresh
 
 # The status-text a server response sends: an explicit non-empty phrase

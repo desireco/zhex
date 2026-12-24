@@ -162,10 +162,10 @@ word format(event: Event) -> String
 ## over any the caller passed; the caller's other headers are kept and its
 ## Headers value is not changed. Close it with a deferred handled
 ## `http.finish-response(writer)`.
-word start(exchange: http.ServerExchange, headers: http.Headers = http.headers-new()) -> Result<NetResponseWriter, Error>
+word start(exchange: http.ServerExchange, headers: http.Headers = http.headers-new()) -> NetResponseWriter
     let typed = http.header-set(headers, "Content-Type", "text/event-stream")
     let all = http.header-set(typed, "Cache-Control", "no-cache")
-    ok(http.respond-stream(exchange, 200, "", all) try)
+    http.respond-stream(exchange, 200, "", all) try
 
 ## Send one event, flushed at once. Where sse.format repairs, sse.write
 ## refuses: a line break in the name or id, or a NUL in the id, fails

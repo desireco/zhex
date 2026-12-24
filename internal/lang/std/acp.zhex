@@ -228,12 +228,11 @@ word _number-json(value: Option<Int>) -> Option<Json>
 
 # A write the operating system refused means the agent is gone, whether or
 # not its end of output has been read yet.
-word _write-line(child: Proc, line: String) -> Result<Unit, Error>
-    let wrote = proc.write-line(child, line) catch problem
+word _write-line(child: Proc, line: String) -> Unit
+    proc.write-line(child, line) catch problem
         if error.detail(problem, "reason") == "write-failed"
             return err(error.wrap("acp-agent-exit", "the agent is gone: writing to its input failed", problem))
         return err(problem)
-    ok(_unit())
 
 word _send-request(client: Client, id: Int, method: String, params: Json)
     let line = jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(id), method, Option.Some(params))) try
@@ -249,16 +248,7 @@ word _write-error(child: Proc, id: jsonrpc.Id, code: Int, message: String)
 
 # The `session/cancel` notification.
 word _write-cancel(client: Client, session-id: String)
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(session-id))
-    _send-notification(client, "session/cancel", Json.Object(params)) try
-
-word _reply-json(reply: Reply) -> Result<Json, Error>
-    match reply
-        case Reply.Ok(value)
-            ok(value)
-        case Reply.Failure(code, message)
-            err(error.new("acp-error", "agent error " + int.to-string(code) + ": " + message))
+    _send-notification(client, "session/cancel", Json.Object({"sessionId": Json.Text(session-id)})) try
 
 # Whether a response carries the expected integer id.
 word _response-matches(resp: jsonrpc.Response, expected: Int) -> Bool
@@ -279,46 +269,21 @@ word _handshake-timeout(client: Client) -> Int
 # misbehaving agent cannot hang the handshake. End of output is
 # `acp-agent-exit`.
 word _await-response(client: Client, expected: Int) -> Result<jsonrpc.Response, Error>
-    var done = false
-    var problem: Option<Error> = Option.None
-    var response: Option<jsonrpc.Response> = Option.None
-    while not done
-        let received = proc.read-line(client.child, _handshake-timeout(client), client.max-bytes) catch trouble
-            problem = Option.Some(trouble)
-            done = true
-            Option.None
-        if not done
-            match received
-                case Option.Some(line)
-                    let message = jsonrpc.parse(line) catch parse-problem
-                        problem = Option.Some(parse-problem)
-                        done = true
-                        jsonrpc.Message.Notification(jsonrpc.Notification("#handshake-stopped"))
-                    if not done
-                        match message
-                            case jsonrpc.Message.Response(resp)
-                                if _response-matches(resp, expected)
-                                    response = Option.Some(resp)
-                                    done = true
-                            case jsonrpc.Message.Notification(_)
-                                let drop = 0
-                            case jsonrpc.Message.Request(req)
-                                let rejected = _write-error(client.child, req.id, jsonrpc.method-not-found, "Method not found") catch w
-                                    problem = Option.Some(w)
-                                    done = true
-                                    _unit()
-                case Option.None
-                    problem = Option.Some(error.new("acp-agent-exit", "the agent closed its output while a response was pending"))
-                    done = true
-    match problem
-        case Option.Some(real)
-            err(real)
-        case Option.None
-            match response
-                case Option.Some(value)
-                    ok(value)
-                case Option.None
-                    err(_protocol-error("the agent stopped without answering the request"))
+    while true
+        let received = proc.read-line(client.child, _handshake-timeout(client), client.max-bytes) try
+        match received
+            case Option.Some(line)
+                match jsonrpc.parse(line) try
+                    case jsonrpc.Message.Response(resp)
+                        if _response-matches(resp, expected)
+                            return ok(resp)
+                    case jsonrpc.Message.Notification(_)
+                        continue
+                    case jsonrpc.Message.Request(req)
+                        _write-error(client.child, req.id, jsonrpc.method-not-found, "Method not found") try
+            case Option.None
+                return err(error.new("acp-agent-exit", "the agent closed its output while a response was pending"))
+    err(_protocol-error("the agent stopped without answering the request"))
 
 # ------------------------------------------------------------------ client ---
 
@@ -329,10 +294,10 @@ word _await-response(client: Client, expected: Int) -> Result<jsonrpc.Response, 
 ## `process-spawn` error unchanged. timeout-ms is the idle timeout of every
 ## read (0 waits forever; the handshake then allows 300 seconds) and
 ## max-bytes the longest line accepted from the agent.
-word spawn(argv: List<String>, workdir: String = ".", stderr-mode: String = "discard", timeout-ms: Int = 0, max-bytes: Int = 67_108_864) -> Result<Client, Error>
+word spawn(argv: List<String>, workdir: String = ".", stderr-mode: String = "discard", timeout-ms: Int = 0, max-bytes: Int = 67_108_864) -> Client
     var no-env: Map<String, String> = {}
     let child = proc.spawn(argv, workdir, true, no-env, stderr-mode) try
-    ok(Client(child, [], {}, timeout-ms, max-bytes))
+    Client(child, [], {}, timeout-ms, max-bytes)
 
 ## Perform the ACP initialize handshake. client-capabilities is the
 ## clientCapabilities object advertised to the agent (see
@@ -351,11 +316,9 @@ word initialize(client: Client, client-capabilities: Json) -> Result<AgentInfo, 
                 err(_protocol-error("clientCapabilities must be a JSON object"))
 
 word _initialize-request(client: Client, caps: Json) -> Result<AgentInfo, Error>
-    var params: Map<String, Json> = {}
-    params = map.put(params, "protocolVersion", Json.Number("1"))
-    params = map.put(params, "clientCapabilities", caps)
+    let params = Json.Object({"protocolVersion": Json.Number("1"), "clientCapabilities": caps})
     let id = _next-id(client.ids)
-    _send-request(client, id, "initialize", Json.Object(params)) try
+    _send-request(client, id, "initialize", params) try
     let response = _await-response(client, id) try
     match response.error
         case Option.Some(problem)
@@ -385,42 +348,23 @@ word _initialize-fields(client: Client, caps: Json, raw: Json, fields: Map<Strin
             err(_protocol-error("initialize result needs an integer protocolVersion"))
 
 word _initialize-info(client: Client, caps: Json, raw: Json, fields: Map<String, Json>, version: Int) -> Result<AgentInfo, Error>
-    var agent-caps: Json = Json.Object({})
-    match fields["agentCapabilities"]
+    let agent-caps = match fields["agentCapabilities"]
         case Option.Some(value)
-            agent-caps = value
+            value
         case Option.None
-            let keep = 0
-    var name = ""
-    var agent-version = ""
-    match _object-field(fields, "agentInfo")
-        case Option.Some(info)
-            match info
-                case Json.Object(info-fields)
-                    match _string-field(info-fields, "name")
-                        case Option.Some(found)
-                            name = found
-                        case Option.None
-                            let keep-name = 0
-                    match _string-field(info-fields, "version")
-                        case Option.Some(found)
-                            agent-version = found
-                        case Option.None
-                            let keep-version = 0
-                case _
-                    let keep-info = 0
-        case Option.None
-            let keep-agent = 0
-    var auth-methods: List<Json> = []
-    match fields["authMethods"]
+            Json.Object({})
+    let info = match fields["agentInfo"]
         case Option.Some(value)
-            match value
-                case Json.List(items)
-                    auth-methods = items
-                case _
-                    let keep-auth = 0
+            value
         case Option.None
-            let keep-methods = 0
+            Json.Object({})
+    let name = _member-text(info, "name")
+    let agent-version = _member-text(info, "version")
+    let auth-methods: List<Json> = match _list-field(fields, "authMethods")
+        case Option.Some(items)
+            items
+        case Option.None
+            []
     _state-put(client.state, "capabilities", caps)
     _state-put(client.state, "initialized", Json.Bool(true))
     ok(AgentInfo(version, agent-caps, raw, name, agent-version, auth-methods))
@@ -436,11 +380,9 @@ word new-session(client: Client, cwd: String, mcp-servers: List<Json> = []) -> R
         err(error.new("acp-uninitialized", "call acp.initialize before acp.new-session"))
 
 word _new-session-request(client: Client, cwd: String, mcp-servers: List<Json>) -> Result<String, Error>
-    var params: Map<String, Json> = {}
-    params = map.put(params, "cwd", Json.Text(cwd))
-    params = map.put(params, "mcpServers", Json.List(mcp-servers))
+    let params = Json.Object({"cwd": Json.Text(cwd), "mcpServers": Json.List(mcp-servers)})
     let id = _next-id(client.ids)
-    _send-request(client, id, "session/new", Json.Object(params)) try
+    _send-request(client, id, "session/new", params) try
     let response = _await-response(client, id) try
     match response.error
         case Option.Some(problem)
@@ -477,13 +419,10 @@ word load-session(client: Client, session-id: String, cwd: String, mcp-servers: 
         err(error.new("acp-uninitialized", "call acp.initialize before acp.load-session"))
 
 word _load-session-request(client: Client, session-id: String, cwd: String, mcp-servers: List<Json>, on-update: (SessionUpdate) -> Unit, on-reverse: (ReverseRequest) -> Reply)
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(session-id))
-    params = map.put(params, "cwd", Json.Text(cwd))
-    params = map.put(params, "mcpServers", Json.List(mcp-servers))
+    let params = Json.Object({"sessionId": Json.Text(session-id), "cwd": Json.Text(cwd), "mcpServers": Json.List(mcp-servers)})
     _state-put(client.state, "cancel:" + session-id, Json.Bool(false))
     let id = _next-id(client.ids)
-    _send-request(client, id, "session/load", Json.Object(params)) try
+    _send-request(client, id, "session/load", params) try
     let permit = _load-permission-reply(_, on-reverse)
     let result = _drain-turn(client, session-id, id, "session/load", on-update, permit, on-reverse) try
 
@@ -507,12 +446,10 @@ word prompt(client: Client, session-id: String, content: List<Json>, on-update: 
         err(error.new("acp-uninitialized", "call acp.initialize before acp.prompt"))
 
 word _prompt-request(client: Client, session-id: String, content: List<Json>, on-update: (SessionUpdate) -> Unit, on-permission: (PermissionRequest) -> PermissionOutcome, on-reverse: (ReverseRequest) -> Reply)
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(session-id))
-    params = map.put(params, "prompt", Json.List(content))
+    let params = Json.Object({"sessionId": Json.Text(session-id), "prompt": Json.List(content)})
     _state-put(client.state, "cancel:" + session-id, Json.Bool(false))
     let id = _next-id(client.ids)
-    _send-request(client, id, "session/prompt", Json.Object(params)) try
+    _send-request(client, id, "session/prompt", params) try
     let permit = _permission-reply(_, on-permission)
     let result = _drain-turn(client, session-id, id, "session/prompt", on-update, permit, on-reverse) try
     _decode-prompt-result(Option.Some(result)) try
@@ -580,29 +517,16 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                             case jsonrpc.Message.Response(resp)
                                 if _response-matches(resp, expected)
                                     done = true
-                                    match resp.error
-                                        case Option.Some(rpc)
-                                            problem = Option.Some(_agent-error(rpc))
-                                        case Option.None
-                                            match resp.result
-                                                case Option.Some(value)
-                                                    found = Option.Some(value)
-                                                case Option.None
-                                                    problem = Option.Some(_protocol-error(method + " response carried no result"))
+                                    let value = _response-value(resp, method) catch failure
+                                        problem = Option.Some(failure)
+                                        Json.Null
+                                    found = Option.Some(value)
                             case jsonrpc.Message.Notification(note)
-                                if note.method == "session/update"
-                                    match note.params
-                                        case Option.Some(params)
-                                            let update = _parse-update(params) catch update-problem
-                                                problem = Option.Some(update-problem)
-                                                done = true
-                                                abort = true
-                                                SessionUpdate(session-id, Json.Object({}))
-                                            if not done
-                                                let deliver = on-update
-                                                deliver(update)
-                                        case Option.None
-                                            let keep = 0
+                                let delivered = _deliver-update(note, on-update) catch update-problem
+                                    problem = Option.Some(update-problem)
+                                    done = true
+                                    abort = true
+                                    _unit()
                             case jsonrpc.Message.Request(req)
                                 let answered = _answer-turn-request(client, session-id, req, cancelling, permit, on-reverse) catch w
                                     problem = Option.Some(w)
@@ -623,6 +547,30 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                     ok(value)
                 case Option.None
                     err(_protocol-error(method + " ended without a result"))
+
+# The result a matching response carries; `what` names the request in the
+# error for a response that has none.
+word _response-value(resp: jsonrpc.Response, what: String) -> Result<Json, Error>
+    match resp.error
+        case Option.Some(rpc)
+            err(_agent-error(rpc))
+        case Option.None
+            match resp.result
+                case Option.Some(value)
+                    ok(value)
+                case Option.None
+                    err(_protocol-error(what + " response carried no result"))
+
+# Hand a `session/update` to on-update; other notifications are ignored.
+word _deliver-update(note: jsonrpc.Notification, on-update: (SessionUpdate) -> Unit) -> Unit
+    if note.method == "session/update"
+        match note.params
+            case Option.Some(params)
+                let update = _parse-update(params) try
+                let deliver = on-update
+                deliver(update)
+            case Option.None
+                _unit()
 
 # The error a cancelled turn gives up with: the signal's own when one
 # cancelled it.
@@ -696,6 +644,18 @@ word _update-fields(fields: Map<String, Json>) -> Result<SessionUpdate, Error>
         case Option.None
             err(_protocol-error("session/update params need a string sessionId and an object update"))
 
+# The named member of a Json object when it is a string; "" otherwise.
+word _member-text(value: Json, key: String) -> String
+    match value
+        case Json.Object(fields)
+            match _string-field(fields, key)
+                case Option.Some(body)
+                    body
+                case Option.None
+                    ""
+        case _
+            ""
+
 # The reply to a prompt's permission request: the callback's outcome, or
 # invalid params.
 word _permission-reply(params: Option<Json>, on-permission: (PermissionRequest) -> PermissionOutcome) -> Reply
@@ -731,19 +691,12 @@ word _permission-fields(params: Json, fields: Map<String, Json>, on-permission: 
 word _outcome-json(outcome: PermissionOutcome) -> Json
     match outcome
         case PermissionOutcome.Selected(option-id)
-            var inner: Map<String, Json> = {}
-            inner = map.put(inner, "outcome", Json.Text("selected"))
-            inner = map.put(inner, "optionId", Json.Text(option-id))
-            _outcome-envelope(Json.Object(inner))
+            _outcome-envelope(Json.Object({"outcome": Json.Text("selected"), "optionId": Json.Text(option-id)}))
         case PermissionOutcome.Cancelled
-            var inner: Map<String, Json> = {}
-            inner = map.put(inner, "outcome", Json.Text("cancelled"))
-            _outcome-envelope(Json.Object(inner))
+            _outcome-envelope(Json.Object({"outcome": Json.Text("cancelled")}))
 
 word _outcome-envelope(outcome: Json) -> Json
-    var outer: Map<String, Json> = {}
-    outer = map.put(outer, "outcome", outcome)
-    Json.Object(outer)
+    Json.Object({"outcome": outcome})
 
 word _list-field(fields: Map<String, Json>, key: String) -> Option<List<Json>>
     match fields[key]
@@ -884,10 +837,7 @@ word client-capabilities(read-text: Bool = false, write-text: Bool = false, term
 ## > json.encode(text-block("hi")) try
 ## {"type":"text","text":"hi"}
 word text-block(text: String) -> Json
-    var fields: Map<String, Json> = {}
-    fields = map.put(fields, "type", Json.Text("text"))
-    fields = map.put(fields, "text", Json.Text(text))
-    Json.Object(fields)
+    Json.Object({"type": Json.Text("text"), "text": Json.Text(text)})
 
 ## Build a one-block prompt content list.
 ## > list.length(text-prompt("hi"))
@@ -901,19 +851,7 @@ word text-prompt(text: String) -> List<Json>
 ## > "[" + update-kind(SessionUpdate("s1", Json.Object({}))) + "]"
 ## []
 word update-kind(update: SessionUpdate) -> String
-    match update.update
-        case Json.Object(fields)
-            match fields["sessionUpdate"]
-                case Option.Some(value)
-                    match value
-                        case Json.Text(kind)
-                            kind
-                        case _
-                            ""
-                case Option.None
-                    ""
-        case _
-            ""
+    _member-text(update.update, "sessionUpdate")
 
 ## The fallback reverse-request hook: refuses every request with JSON-RPC
 ## -32601. Pass `reject-reverse _` as the on-reverse argument of
@@ -936,52 +874,32 @@ word ignore-update(update: SessionUpdate) -> Unit
 ## `console.write`; diagnostics go only to `console.err`.
 word serve(agent: Agent) -> Result<Unit, Error>
     let conn = Conn([], {})
-    var failed = false
-    var stop = false
-    var problem: Option<Error> = Option.None
-    while (not failed) and (not stop)
-        # A line that is not UTF-8 is answered and skipped, like bad JSON.
-        var skip = false
-        if not stop
-            let line = read-line("") catch trouble
-                if error.code(trouble) == "cancelled"
-                    stop = true
-                    ""
-                elif error.code(trouble) == "console-utf8"
-                    skip = true
-                    _serve-bad-line("", trouble)
-                    ""
-                else
-                    if error.detail(trouble, "reason") == "end-of-file"
-                        stop = true
-                        ""
-                    else
-                        failed = true
-                        problem = Option.Some(trouble)
-                        ""
-            if (not failed) and (not stop) and (not skip)
-                let outcome = _serve-line(agent, conn, line) catch serve-problem
-                    failed = true
-                    problem = Option.Some(serve-problem)
-                    _unit()
-    match problem
-        case Option.Some(real)
-            err(real)
-        case Option.None
-            ok(_unit())
+    while true
+        let line = read-line("") catch trouble
+            if error.code(trouble) == "cancelled"
+                break
+            elif error.code(trouble) == "console-utf8"
+                # A line that is not UTF-8 is answered and skipped, like bad JSON.
+                _serve-bad-line("", trouble)
+                continue
+            elif error.detail(trouble, "reason") == "end-of-file"
+                break
+            else
+                return err(trouble)
+        _serve-line(agent, conn, line)
+    ok(_unit())
 
-word _serve-line(agent: Agent, conn: Conn, line: String) -> Result<Unit, Error>
+word _serve-line(agent: Agent, conn: Conn, line: String) -> Unit
     let message = jsonrpc.parse(line) catch problem
         _serve-bad-line(line, problem)
         jsonrpc.Message.Notification(jsonrpc.Notification("#bad-line"))
     match message
         case jsonrpc.Message.Response(_)
             console.err("ignoring a stray response line")
-            ok(_unit())
         case jsonrpc.Message.Notification(note)
-            ok(_serve-notification(conn, note) try)
+            _serve-notification(conn, note)
         case jsonrpc.Message.Request(req)
-            ok(_serve-request(agent, conn, req) try)
+            _serve-request(agent, conn, req)
 
 # One encoded error response line as a String; encode failures of the
 # module's own envelopes are impossible, so the fallback is a blank line.
@@ -1034,16 +952,13 @@ word _params-or-empty(params: Option<Json>) -> Json
         case Option.None
             Json.Object({})
 
-word _serve-notification(conn: Conn, note: jsonrpc.Notification) -> Result<Unit, Error>
+word _serve-notification(conn: Conn, note: jsonrpc.Notification) -> Unit
     if note.method == "session/cancel"
         match note.params
             case Option.Some(params)
-                ok(_record-cancel(conn, params))
+                _record-cancel(conn, params)
             case Option.None
                 console.err("ignoring session/cancel without params")
-                ok(_unit())
-    else
-        ok(_unit())
 
 word _record-cancel(conn: Conn, params: Json) -> Unit
     match params
@@ -1056,74 +971,61 @@ word _record-cancel(conn: Conn, params: Json) -> Unit
         case _
             console.err("ignoring malformed session/cancel")
 
-word _serve-request(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-request(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     if req.method != "initialize"
         if not _state-bool(conn.state, "initialized")
             _serve-write-error(req.id, jsonrpc.invalid-request, "connection is not initialized")
-            ok(_unit())
         else
-            ok(_serve-initialized(agent, conn, req) try)
+            _serve-initialized(agent, conn, req)
     else
-        ok(_serve-initialize(agent, conn, req) try)
+        _serve-initialize(agent, conn, req)
 
-word _serve-initialized(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-initialized(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     if req.method == "session/new"
-        ok(_serve-new-session(agent, conn, req) try)
+        _serve-new-session(agent, conn, req)
     elif req.method == "session/load"
-        ok(_serve-load(agent, conn, req) try)
+        _serve-load(agent, conn, req)
     elif req.method == "session/prompt"
-        ok(_serve-prompt(agent, conn, req) try)
+        _serve-prompt(agent, conn, req)
     else
         _serve-write-error(req.id, jsonrpc.method-not-found, "Method not found")
-        ok(_unit())
 
-word _serve-initialize(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-initialize(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     match req.params
         case Option.Some(params)
-            ok(_initialize-agent(agent, conn, req, params) try)
+            _initialize-agent(agent, conn, req, params)
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "initialize params must be a JSON object")
-            ok(_unit())
 
-word _initialize-agent(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Result<Unit, Error>
+word _initialize-agent(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Unit
     match params
         case Json.Object(fields)
-            ok(_initialize-agent-fields(agent, conn, req, fields) try)
+            _initialize-agent-fields(agent, conn, req, fields)
         case _
             _serve-write-error(req.id, jsonrpc.invalid-params, "initialize params must be a JSON object")
-            ok(_unit())
 
-word _initialize-agent-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, fields: Map<String, Json>) -> Result<Unit, Error>
+word _initialize-agent-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, fields: Map<String, Json>) -> Unit
     match _int-field(fields, "protocolVersion")
         case Option.Some(_)
             match fields["clientCapabilities"]
                 case Option.Some(value)
                     match value
                         case Json.Object(_)
-                            ok(_initialize-agent-ok(agent, conn, req, value) try)
+                            _initialize-agent-ok(agent, conn, req, value)
                         case _
                             _serve-write-error(req.id, jsonrpc.invalid-params, "initialize params need an object clientCapabilities")
-                            ok(_unit())
                 case Option.None
-                    ok(_initialize-agent-ok(agent, conn, req, Json.Object({})) try)
+                    _initialize-agent-ok(agent, conn, req, Json.Object({}))
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "initialize params need an integer protocolVersion")
-            ok(_unit())
 
 # The agent always answers its latest supported version, 1.
-word _initialize-agent-ok(agent: Agent, conn: Conn, req: jsonrpc.Request, caps: Json) -> Result<Unit, Error>
+word _initialize-agent-ok(agent: Agent, conn: Conn, req: jsonrpc.Request, caps: Json) -> Unit
     _state-put(conn.state, "capabilities", caps)
     _state-put(conn.state, "initialized", Json.Bool(true))
-    var info: Map<String, Json> = {}
-    info = map.put(info, "name", Json.Text(agent.name))
-    info = map.put(info, "version", Json.Text(agent.version))
-    var result: Map<String, Json> = {}
-    result = map.put(result, "protocolVersion", Json.Number("1"))
-    result = map.put(result, "agentCapabilities", agent.capabilities)
-    result = map.put(result, "agentInfo", Json.Object(info))
-    result = map.put(result, "authMethods", Json.List(agent.auth-methods))
-    _serve-write(_result-line(req.id, Json.Object(result)))
-    ok(_unit())
+    let info = Json.Object({"name": Json.Text(agent.name), "version": Json.Text(agent.version)})
+    let result = Json.Object({"protocolVersion": Json.Number("1"), "agentCapabilities": agent.capabilities, "agentInfo": info, "authMethods": Json.List(agent.auth-methods)})
+    _serve-write(_result-line(req.id, result))
 
 # The response line for a result. A value a handler or hook built that JSON
 # cannot hold becomes an internal error for the same id.
@@ -1133,80 +1035,61 @@ word _result-line(id: jsonrpc.Id, result: Json) -> String
         _error-line(jsonrpc.internal-error, "the reply could not be encoded", Option.Some(id))
 
 # Shared handler reply shape: a `Reply` becomes the response.
-word _serve-reply(req: jsonrpc.Request, turn: Turn, reply: Reply) -> Result<Unit, Error>
+word _serve-reply(req: jsonrpc.Request, turn: Turn, reply: Reply) -> Unit
     match reply
         case Reply.Ok(value)
             if req.method == "session/prompt"
-                ok(_serve-prompt-result(req.id, turn, value) try)
+                _serve-prompt-result(req.id, turn, value)
             else
                 _serve-write(_result-line(req.id, value))
-                ok(_unit())
         case Reply.Failure(code, message)
             _serve-write-error(req.id, code, message)
-            ok(_unit())
 
 # A completed prompt turn whose cancel flag was set is rewritten to the stop
 # reason "cancelled" unless the handler already did, keeping the agent
 # spec-compliant while preserving usage and other members.
-word _serve-prompt-result(id: jsonrpc.Id, turn: Turn, value: Json) -> Result<Unit, Error>
+word _serve-prompt-result(id: jsonrpc.Id, turn: Turn, value: Json) -> Unit
     var final = value
     if turn-cancelled(turn)
-        match value
-            case Json.Object(fields)
-                match _string-field(fields, "stopReason")
-                    case Option.Some(stop-reason)
-                        if stop-reason != "cancelled"
-                            final = _with-cancelled-stop(fields)
-                    case Option.None
-                        final = _with-cancelled-stop(fields)
-            case _
-                let keep = 0
+        final = _with-cancelled-stop(value)
     _serve-write(_result-line(id, final))
-    ok(_unit())
 
-word _with-cancelled-stop(fields: Map<String, Json>) -> Json
-    var updated: Map<String, Json> = {}
-    for key in map.keys(fields)
-        match fields[key]
-            case Option.Some(item)
-                if key == "stopReason"
-                    updated = map.put(updated, key, Json.Text("cancelled"))
-                else
-                    updated = map.put(updated, key, item)
-            case Option.None
-                let drop = 0
-    updated = map.put(updated, "stopReason", Json.Text("cancelled"))
-    Json.Object(updated)
+word _with-cancelled-stop(value: Json) -> Json
+    match value
+        case Json.Object(fields)
+            var updated: Map<String, Json> = {}
+            for key, item in fields
+                updated = map.put(updated, key, item)
+            updated = map.put(updated, "stopReason", Json.Text("cancelled"))
+            Json.Object(updated)
+        case _
+            value
 
-word _serve-new-session(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-new-session(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     match req.params
         case Option.Some(params)
-            ok(_new-session-params(agent, conn, req, params) try)
+            _new-session-params(agent, conn, req, params)
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/new params must be a JSON object")
-            ok(_unit())
 
-word _new-session-params(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Result<Unit, Error>
+word _new-session-params(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Unit
     match params
         case Json.Object(fields)
-            ok(_new-session-fields(agent, conn, req, params, fields) try)
+            _new-session-fields(agent, conn, req, params, fields)
         case _
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/new params must be a JSON object")
-            ok(_unit())
 
-word _new-session-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>) -> Result<Unit, Error>
+word _new-session-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>) -> Unit
     match _string-field(fields, "cwd")
         case Option.Some(_)
             match _mcp-servers(fields)
                 case Option.Some(_)
                     let handle = agent.on-new-session
-                    ok(_serve-reply(req, Turn(conn, ""), handle(conn, params)) try)
+                    _serve-reply(req, Turn(conn, ""), handle(conn, params))
                 case Option.None
                     _serve-write-error(req.id, jsonrpc.invalid-params, "session/new params need a list mcpServers")
-                    ok(_unit())
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/new params need a string cwd")
-            ok(_unit())
 
 word _mcp-servers(fields: Map<String, Json>) -> Option<List<Json>>
     match fields["mcpServers"]
@@ -1219,12 +1102,11 @@ word _mcp-servers(fields: Map<String, Json>) -> Option<List<Json>>
         case Option.None
             Option.Some([])
 
-word _serve-load(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-load(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     if _load-session-enabled(agent.capabilities)
-        ok(_serve-load-allowed(agent, conn, req) try)
+        _serve-load-allowed(agent, conn, req)
     else
         _serve-write-error(req.id, jsonrpc.method-not-found, "the agent did not advertise loadSession")
-        ok(_unit())
 
 word _load-session-enabled(caps: Json) -> Bool
     match caps
@@ -1241,23 +1123,21 @@ word _load-session-enabled(caps: Json) -> Bool
         case _
             false
 
-word _serve-load-allowed(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-load-allowed(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     match req.params
         case Option.Some(params)
-            ok(_load-params(agent, conn, req, params) try)
+            _load-params(agent, conn, req, params)
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params must be a JSON object")
-            ok(_unit())
 
-word _load-params(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Result<Unit, Error>
+word _load-params(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Unit
     match params
         case Json.Object(fields)
-            ok(_load-fields(agent, conn, req, params, fields) try)
+            _load-fields(agent, conn, req, params, fields)
         case _
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params must be a JSON object")
-            ok(_unit())
 
-word _load-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>) -> Result<Unit, Error>
+word _load-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>) -> Unit
     match _string-field(fields, "sessionId")
         case Option.Some(session-id)
             match _string-field(fields, "cwd")
@@ -1267,34 +1147,29 @@ word _load-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, 
                             _state-put(conn.state, "cancelled:" + session-id, Json.Bool(false))
                             let turn = Turn(conn, session-id)
                             let handle = agent.on-load-session
-                            ok(_serve-reply(req, turn, handle(turn, params)) try)
+                            _serve-reply(req, turn, handle(turn, params))
                         case Option.None
                             _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params need a list mcpServers")
-                            ok(_unit())
                 case Option.None
                     _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params need a string cwd")
-                    ok(_unit())
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params need a string sessionId")
-            ok(_unit())
 
-word _serve-prompt(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Result<Unit, Error>
+word _serve-prompt(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     match req.params
         case Option.Some(params)
-            ok(_prompt-params(agent, conn, req, params) try)
+            _prompt-params(agent, conn, req, params)
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/prompt params must be a JSON object")
-            ok(_unit())
 
-word _prompt-params(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Result<Unit, Error>
+word _prompt-params(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json) -> Unit
     match params
         case Json.Object(fields)
-            ok(_prompt-fields(agent, conn, req, params, fields) try)
+            _prompt-fields(agent, conn, req, params, fields)
         case _
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/prompt params must be a JSON object")
-            ok(_unit())
 
-word _prompt-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>) -> Result<Unit, Error>
+word _prompt-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, fields: Map<String, Json>) -> Unit
     match _string-field(fields, "sessionId")
         case Option.Some(session-id)
             match _list-field(fields, "prompt")
@@ -1302,35 +1177,27 @@ word _prompt-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json
                     _state-put(conn.state, "cancelled:" + session-id, Json.Bool(false))
                     let turn = Turn(conn, session-id)
                     let handle = agent.on-prompt
-                    ok(_serve-reply(req, turn, handle(turn, params)) try)
+                    _serve-reply(req, turn, handle(turn, params))
                 case Option.None
                     _serve-write-error(req.id, jsonrpc.invalid-params, "session/prompt params need a list prompt")
-                    ok(_unit())
         case Option.None
             _serve-write-error(req.id, jsonrpc.invalid-params, "session/prompt params need a string sessionId")
-            ok(_unit())
 
 ## Emit a `session/update` notification for the turn's session. The update is
 ## passed through as given; an unencodable value fails inside the Result.
-word emit-update(turn: Turn, update: Json) -> Result<Unit, Error>
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(turn.session-id))
-    params = map.put(params, "update", update)
-    let line = jsonrpc.encode-notification(jsonrpc.Notification("session/update", Option.Some(Json.Object(params)))) try
+word emit-update(turn: Turn, update: Json) -> Unit
+    let params = Json.Object({"sessionId": Json.Text(turn.session-id), "update": update})
+    let line = jsonrpc.encode-notification(jsonrpc.Notification("session/update", Option.Some(params))) try
     _serve-write(line)
-    ok(_unit())
 
 ## Send `session/request_permission` and wait for the client's outcome.
 ## While waiting, a `session/cancel` notification for this session is
 ## recorded on the turn, stray notifications are ignored, and other requests
 ## are answered -32601 so a pipelining client cannot hang the wait.
 word request-permission(turn: Turn, tool-call: Json, options: List<Json>)
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(turn.session-id))
-    params = map.put(params, "toolCall", tool-call)
-    params = map.put(params, "options", Json.List(options))
+    let params = Json.Object({"sessionId": Json.Text(turn.session-id), "toolCall": tool-call, "options": Json.List(options)})
     let id = _next-id(turn.conn.ids)
-    let line = jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(id), "session/request_permission", Option.Some(Json.Object(params)))) try
+    let line = jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(id), "session/request_permission", Option.Some(params))) try
     _serve-write(line)
     _await-outcome(turn, id) try
 
@@ -1355,9 +1222,7 @@ word _advertised(conn: Conn, key: String) -> Bool
     _fs-enabled(conn.state["capabilities"], key)
 
 word _read-file-request(turn: Turn, path: String, line: Option<Int>, limit: Option<Int>) -> Result<String, Error>
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(turn.session-id))
-    params = map.put(params, "path", Json.Text(path))
+    var params: Map<String, Json> = {"sessionId": Json.Text(turn.session-id), "path": Json.Text(path)}
     match _number-json(line)
         case Option.Some(value)
             params = map.put(params, "line", value)
@@ -1382,12 +1247,9 @@ word _read-file-request(turn: Turn, path: String, line: Option<Int>, limit: Opti
             err(_protocol-error("fs/read_text_file result must be a JSON object"))
 
 word _write-file-request(turn: Turn, path: String, content: String) -> Result<Unit, Error>
-    var params: Map<String, Json> = {}
-    params = map.put(params, "sessionId", Json.Text(turn.session-id))
-    params = map.put(params, "path", Json.Text(path))
-    params = map.put(params, "content", Json.Text(content))
+    let params = Json.Object({"sessionId": Json.Text(turn.session-id), "path": Json.Text(path), "content": Json.Text(content)})
     let id = _next-id(turn.conn.ids)
-    _reverse-request(turn, id, "fs/write_text_file", Json.Object(params))
+    _reverse-request(turn, id, "fs/write_text_file", params)
     let result = _await-result(turn, id) try
     match result
         case Json.Object(_)
@@ -1431,61 +1293,32 @@ word client-advertised(conn: Conn) -> Json
 # other requests are answered -32601, EOF is `acp-agent-exit`, and a #337
 # cancellation propagates.
 word _await-result(turn: Turn, expected: Int) -> Result<Json, Error>
-    var done = false
-    var problem: Option<Error> = Option.None
-    var found: Option<Json> = Option.None
-    while not done
-        var skip = false
+    while true
         let line = read-line("") catch trouble
             if error.code(trouble) == "console-utf8"
-                skip = true
                 _serve-bad-line("", trouble)
-                ""
+                continue
             elif error.detail(trouble, "reason") == "end-of-file"
-                problem = Option.Some(error.new("acp-agent-exit", "the client closed its end of the connection while a reverse request was pending"))
-                done = true
-                ""
+                return err(error.new("acp-agent-exit", "the client closed its end of the connection while a reverse request was pending"))
             else
-                problem = Option.Some(trouble)
-                done = true
-                ""
-        if (not done) and (not skip)
-            let message = jsonrpc.parse(line) catch parse-problem
-                _serve-bad-line(line, parse-problem)
-                jsonrpc.Message.Notification(jsonrpc.Notification("#bad-line"))
-            match message
-                case jsonrpc.Message.Response(resp)
-                    if _response-matches(resp, expected)
-                        match resp.error
-                            case Option.Some(rpc)
-                                problem = Option.Some(_agent-error(rpc))
-                                done = true
-                            case Option.None
-                                match resp.result
-                                    case Option.Some(value)
-                                        found = Option.Some(value)
-                                        done = true
-                                    case Option.None
-                                        problem = Option.Some(_protocol-error("the reverse request response carried no result"))
-                                        done = true
-                case jsonrpc.Message.Notification(note)
-                    if note.method == "session/cancel"
-                        match note.params
-                            case Option.Some(params)
-                                _record-cancel(turn.conn, params)
-                            case Option.None
-                                let keep = 0
-                case jsonrpc.Message.Request(req)
-                    _serve-write-error(req.id, jsonrpc.method-not-found, "Method not found")
-    match problem
-        case Option.Some(real)
-            err(real)
-        case Option.None
-            match found
-                case Option.Some(value)
-                    ok(value)
-                case Option.None
-                    err(_protocol-error("the reverse request ended without a response"))
+                return err(trouble)
+        let message = jsonrpc.parse(line) catch parse-problem
+            _serve-bad-line(line, parse-problem)
+            jsonrpc.Message.Notification(jsonrpc.Notification("#bad-line"))
+        match message
+            case jsonrpc.Message.Response(resp)
+                if _response-matches(resp, expected)
+                    return ok(_response-value(resp, "the reverse request") try)
+            case jsonrpc.Message.Notification(note)
+                if note.method == "session/cancel"
+                    match note.params
+                        case Option.Some(params)
+                            _record-cancel(turn.conn, params)
+                        case Option.None
+                            continue
+            case jsonrpc.Message.Request(req)
+                _serve-write-error(req.id, jsonrpc.method-not-found, "Method not found")
+    err(_protocol-error("the reverse request ended without a response"))
 
 word _await-outcome(turn: Turn, expected: Int)
     let result = _await-result(turn, expected) try
@@ -1531,9 +1364,7 @@ word _outcome-kind(outcome-fields: Map<String, Json>) -> Result<PermissionOutcom
 ## > json.encode(new-session-result("s1")) try
 ## {"sessionId":"s1"}
 word new-session-result(session-id: String) -> Json
-    var fields: Map<String, Json> = {}
-    fields = map.put(fields, "sessionId", Json.Text(session-id))
-    Json.Object(fields)
+    Json.Object({"sessionId": Json.Text(session-id)})
 
 ## {"stopReason": stop-reason} with an optional usage object, for an
 ## `on-prompt` handler.
@@ -1556,8 +1387,4 @@ word prompt-result(stop-reason: String, usage: Option<Json> = Option.None) -> Js
 ## > json.encode(permission-option("allow-once", "Allow once", "allow_once")) try
 ## {"optionId":"allow-once","name":"Allow once","kind":"allow_once"}
 word permission-option(option-id: String, name: String, kind: String) -> Json
-    var fields: Map<String, Json> = {}
-    fields = map.put(fields, "optionId", Json.Text(option-id))
-    fields = map.put(fields, "name", Json.Text(name))
-    fields = map.put(fields, "kind", Json.Text(kind))
-    Json.Object(fields)
+    Json.Object({"optionId": Json.Text(option-id), "name": Json.Text(name), "kind": Json.Text(kind)})
