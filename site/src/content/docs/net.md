@@ -31,7 +31,7 @@ The fetch-shaped model — `Headers`, `Request`, `Response`, `Body`, `http.fetch
 | `net.response-stream(response)` | `NetStream` |
 | `net.close-response(response)` | `Unit` |
 | `net.read-line(stream, timeout-ms = 300_000, max-bytes = 1_048_576)` | `Result<Option<String, Error>>` |
-| `net.read-chunk(stream, max-bytes = 65_536, timeout-ms = 300_000)` | `Result<Option<Bytes, Error>>` |
+| `net.read-chunk(stream, timeout-ms = 300_000, max-bytes = 65_536)` | `Result<Option<Bytes, Error>>` |
 | `net.used(stream)` | `Bool` |
 | `net.close(stream)` | `Unit` |
 
@@ -115,7 +115,7 @@ while more
             print(line)
 ```
 
-`net.read-chunk(stream, max-bytes = 65_536, timeout-ms = 300_000)` returns the next available `Bytes` — what has arrived, up to `max-bytes` (`1..16777216`), without waiting to fill. `Option.None` is end of file, and it is sticky: after the body ends, further reads return `Option.None`. Chunked and `Content-Length` bodies both work; lines and chunks return as soon as the server flushes.
+`net.read-chunk(stream, timeout-ms = 300_000, max-bytes = 65_536)` takes the timeout first, as `net.read-line` does (#399, a breaking change: the old order was `(stream, max-bytes, timeout-ms)`; both are `Int`, so an old call still compiles with the two swapped): the old `net.read-chunk(stream, 4096, 2000)` is now `net.read-chunk(stream, 2000, 4096)`. It returns the next available `Bytes` — what has arrived, up to `max-bytes` (`1..16777216`), without waiting to fill. `Option.None` is end of file, and it is sticky: after the body ends, further reads return `Option.None`. Chunked and `Content-Length` bodies both work; lines and chunks return as soon as the server flushes.
 
 The reader goroutine is lazy: it starts on the first read attempt and never for an unconsumed stream. The idle timeout is a **stall watchdog** — time with no bytes; any byte resets the clock — with the same `300_000` default and positive validation as `timeout-ms`. A stall fails the read with `net-read` `reason=timeout`, leaving the stream open and the buffered partial bytes intact: when the server then completes the line, a retry returns the whole line. A line longer than `max-bytes` fails `reason=too-large` without buffering past the cap, and the failure is sticky — the stream's line channel cannot recover, so close it. The reader kind locks on the first read attempt (a timed-out attempt included): after a line read, `net.read-chunk` fails `reason=used`, and after a chunk read, `net.read-line` fails the same way.
 

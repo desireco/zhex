@@ -928,12 +928,20 @@ func TestWASIFileBufferScratchIsolation(t *testing.T) {
 				t.Fatal(err)
 			}
 			source := fmt.Sprintf(`let input = file.open("lines.txt") try
-print(text.length(file.read-line(input) try))
+match file.read-line(input) try
+    case Option.None
+        print("end")
+    case Option.Some(line)
+        print(text.length(line))
 var padding = "x"
 for i in range(0, %d)
     padding = padding + padding
 print(padding)
-print(file.read-line(input) try)
+match file.read-line(input) try
+    case Option.None
+        print("end")
+    case Option.Some(line)
+        print(line)
 file.close(input)
 `, tc.padding)
 			outPath := filepath.Join(t.TempDir(), "out.wasm")
@@ -1075,6 +1083,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "stream-try", seeds: map[string]string{"lines.txt": "a\nb\nc\n"}},
 		{name: "stream-break", seeds: map[string]string{"lines.txt": "a\nb\nc\n"}},
 		{name: "files-many-open", seeds: openSeeds},
+		{name: "file-read-line-eof"},
 		{name: "delete-edge"},
 		{name: "defer-files", seeds: map[string]string{"data.txt": "line\n"}},
 	}

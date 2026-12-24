@@ -252,12 +252,12 @@ func TestNativeFileWriteBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "b.bin")
 	diffCase(t, "bytes",
 		"let b = bytes.from-list([0, 255, 65, 128]) try\n"+
-			"file.write-bytes(\""+path+"\", b) try\n"+
+			"file.write-bytes(b, \""+path+"\") try\n"+
 			"print(\"size: \" + file.size(\""+path+"\") try)\n", "")
 	diffCase(t, "bytes-range",
 		"let b = bytes.from-list([65, 256]) try\nprint(\"unreachable\")\n", "")
 	diffCase(t, "bytes-missing-dir",
-		"file.write-bytes(\""+filepath.Join(t.TempDir(), "no-such-dir", "x.bin")+"\", bytes.empty()) try\nprint(\"unreachable\")\n", "")
+		"file.write-bytes(bytes.empty(), \""+filepath.Join(t.TempDir(), "no-such-dir", "x.bin")+"\") try\nprint(\"unreachable\")\n", "")
 }
 
 // TestNativeFileSync pins #290 on the native target: the 4-line atomic

@@ -162,7 +162,7 @@ word chapter-xhtml(chapter: Chapter) -> String
     ], "\n")
 
 ## Assembles a whole EPUB 3 book as archive Bytes, mimetype first (see
-## the module doc), ready for file.write-bytes(path, book). Every
+## the module doc), ready for file.write-bytes(book, path). Every
 ## string entry is UTF-8 encoded on its way in.
 ## > bytes.length(book("T", "A", []))
 ## 1490

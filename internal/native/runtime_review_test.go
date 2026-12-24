@@ -16,16 +16,42 @@ func TestNativeFileReadLineFailuresCanBeCaught(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	empty := filepath.Join(t.TempDir(), "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ name, path, setup string }{
 		{"closed", valid, "file.close(f)\n"},
 		{"invalid-utf8", invalid, ""},
 		{"read-error", dir, ""},
+		{"end-of-file", empty, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := fmt.Sprintf("let f = file.open(%q) try\n%slet line = file.read-line(f) catch e\n    print(error.code(e))\n    print(error.detail(e, \"reason\"))\n    \"fallback\"\nprint(line)\nfile.close(f)\n", tc.path, tc.setup)
+			source := fmt.Sprintf("let f = file.open(%q) try\n%slet line = file.read-line(f) catch e\n    print(error.code(e))\n    print(error.detail(e, \"reason\"))\n    Option.Some(\"fallback\")\nmatch line\n    case Option.None\n        print(\"end\")\n    case Option.Some(text)\n        print(text)\nfile.close(f)\n", tc.path, tc.setup)
 			diffCase(t, "file-read-line-"+tc.name, source, "")
 		})
 	}
+}
+
+// TestNativeFileReadLineEndOfFile pins #407 on the native target: Some for
+// every line, then None that stays after the file grows.
+func TestNativeFileReadLineEndOfFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lines.txt")
+	diffCase(t, "file-read-line-eof", fmt.Sprintf(`word next(f: File) -> String
+    match file.read-line(f) try
+        case Option.None
+            "<none>"
+        case Option.Some(line)
+            "[" + line + "]"
+
+file.write("a\n\nb", %q) try
+let f = file.open(%q) try
+for i in range(0, 4)
+    print(next(f) try)
+file.write("c\n", %q, true) try
+print(next(f) try)
+file.close(f)
+`, path, path, path), "")
 }
 
 func TestNativeFileCloseProducesUnit(t *testing.T) {

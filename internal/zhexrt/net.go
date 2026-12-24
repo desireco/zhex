@@ -935,10 +935,10 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 
 // NetReadChunk is net.read-chunk: the next available Bytes, up to max-bytes
 // (1..16_777_216, 65_536 by default) — what has arrived returns without
-// waiting to fill, and Option.None at end of file is sticky. timeout-ms is
-// the stall watchdog with the same 300_000 default; the reader kind locks on
-// the first read attempt.
-func NetReadChunk(pos Pos, s *NetStream, maxBytes, timeoutMS Int, cancel *Cancel) Result[Option[Bytes]] {
+// waiting to fill, and Option.None at end of file is sticky. timeout-ms, the
+// first parameter as on net.read-line, is the stall watchdog with the same
+// 300_000 default; the reader kind locks on the first read attempt.
+func NetReadChunk(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel) Result[Option[Bytes]] {
 	const op = "net.read-chunk"
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
@@ -1049,6 +1049,6 @@ func NetReadLineActive(pos Pos, s *NetStream, timeoutMS, maxBytes Int) Result[Op
 }
 
 // NetReadChunkActive is net.read-chunk in a compiled native program.
-func NetReadChunkActive(pos Pos, s *NetStream, maxBytes, timeoutMS Int) Result[Option[Bytes]] {
-	return NetReadChunk(pos, s, maxBytes, timeoutMS, activeCancel)
+func NetReadChunkActive(pos Pos, s *NetStream, timeoutMS, maxBytes Int) Result[Option[Bytes]] {
+	return NetReadChunk(pos, s, timeoutMS, maxBytes, activeCancel)
 }

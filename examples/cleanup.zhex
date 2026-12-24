@@ -2,14 +2,6 @@
 # thing it undoes, and they run in reverse order when the word ends, however
 # it ends. The base folder is the first program argument.
 
-# The next line, or Option.None at end of file. Any other failure is passed on.
-word next-line(jobs: File) -> Result<Option<String>, Error>
-    let line = file.read-line(jobs) catch problem
-        if error.detail(problem, "reason") == "end-of-file"
-            return ok(Option.None)
-        return err(problem)
-    ok(Option.Some(line))
-
 word release(lock: Lock) -> Unit
     file.unlock(lock)
     print("lock released")
@@ -27,7 +19,7 @@ word run-jobs(path: String) -> Int
 
     var done = 0
     while true
-        match next-line(jobs) try
+        match file.read-line(jobs) try
             case Option.None
                 break
             case Option.Some(job)

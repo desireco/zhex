@@ -217,7 +217,7 @@ func TestFileWriteBytesWritesRawBytes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "raw.bin")
 	data := BytesFromList(pos, &List[Int]{Items: []Int{I64(0), I64(255), I64(65), I64(128), I64(10)}}).Value
-	if r := FileWriteBytes(pos, path, data); r.Err != nil {
+	if r := FileWriteBytes(pos, data, path); r.Err != nil {
 		t.Fatalf("write: %v", r.Err)
 	}
 	got, err := os.ReadFile(path)
@@ -227,14 +227,14 @@ func TestFileWriteBytesWritesRawBytes(t *testing.T) {
 	if string(got) != string([]byte{0, 255, 65, 128, 10}) {
 		t.Fatalf("wrote %v", got)
 	}
-	if r := FileWriteBytes(pos, path, BytesFromUTF8(pos, "x")); r.Err != nil {
+	if r := FileWriteBytes(pos, BytesFromUTF8(pos, "x"), path); r.Err != nil {
 		t.Fatalf("rewrite: %v", r.Err)
 	}
 	got, _ = os.ReadFile(path)
 	if string(got) != "x" {
 		t.Fatalf("rewrite left %v", got)
 	}
-	missing := FileWriteBytes(pos, filepath.Join(dir, "no-such-dir", "x.bin"), data)
+	missing := FileWriteBytes(pos, data, filepath.Join(dir, "no-such-dir", "x.bin"))
 	if missing.Err == nil || missing.Err.Code != "file-write" || missing.Err.Details["reason"] != "not-found" {
 		t.Fatalf("missing parent err = %v", missing.Err)
 	}

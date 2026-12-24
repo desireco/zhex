@@ -453,6 +453,38 @@ match take(cs) try
 	}
 }
 
+// TestNetReadChunkParameterOrder pins #399's order, timeout-ms before
+// max-bytes as on net.read-line. Both are Int, so only behavior can tell a
+// swapped call: each rejected argument must name the parameter it landed in,
+// through direct calls, a one-argument call, and a two-hole partial.
+func TestNetReadChunkParameterOrder(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("abcdef"))
+	}))
+	defer server.Close()
+	source := fmt.Sprintf(`let headers: Map<String, List<String>> = {}
+let r = net.fetch("GET", %q, headers, bytes.empty()) try
+let s = net.response-stream(r)
+let a = net.read-chunk(s, 0) catch problem
+    print(error.message(problem))
+    Option.None
+let b = net.read-chunk(s, 1000, 0) catch problem
+    print(error.message(problem))
+    Option.None
+let take = net.read-chunk s, _, _
+match take(5000, 4) try
+    case Option.None
+        print("end")
+    case Option.Some(data)
+        print(bytes.length(data) <= 4)
+`, server.URL)
+	got := runNetStreamProgram(t, source)
+	want := "net.read-chunk: invalid timeout-ms 0\nnet.read-chunk: invalid max-bytes 0\ntrue\n"
+	if got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
 // TestNetStreamDeferClose pins the cleanup idiom: defer net.close(s) runs at
 // word exit.
 func TestNetStreamDeferClose(t *testing.T) {
@@ -489,7 +521,7 @@ func TestNetStreamValidationRows(t *testing.T) {
 	source := fmt.Sprintf(`let headers: Map<String, List<String>> = {}
 let r = net.fetch("GET", %q, headers, bytes.empty()) try
 let s = net.response-stream(r)
-let bad-cap = net.read-chunk(s, 16_777_217) catch problem
+let bad-cap = net.read-chunk(s, 300_000, 16_777_217) catch problem
     print(error.code(problem))
     print(error.operation(problem))
     print(error.detail(problem, "reason"))
@@ -548,7 +580,7 @@ func TestNetStreamResourceRules(t *testing.T) {
 		{"read-line on response", "word f(r: NetResponse) -> Bool\n    net.read-line(r) try\n    true\n", "argument 1 of net.read-line requires type NetStream, found NetResponse"},
 		{"read-chunk on response", "word f(r: NetResponse) -> Bool\n    net.read-chunk(r) try\n    true\n", "argument 1 of net.read-chunk requires type NetStream, found NetResponse"},
 		{"read-line string timeout", "word f(s: NetStream) -> Bool\n    net.read-line(s, \"x\") try\n    true\n", "argument 2 of net.read-line requires type Int, found String"},
-		{"read-chunk bytes max-bytes", "word f(s: NetStream) -> Bool\n    net.read-chunk(s, bytes.empty()) try\n    true\n", "argument 2 of net.read-chunk requires type Int, found Bytes"},
+		{"read-chunk bytes timeout-ms", "word f(s: NetStream) -> Bool\n    net.read-chunk(s, bytes.empty()) try\n    true\n", "argument 2 of net.read-chunk requires type Int, found Bytes"},
 		{"read-line on wrong stream", "word f(b: Buffer) -> Bool\n    true\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

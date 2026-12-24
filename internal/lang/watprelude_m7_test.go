@@ -271,7 +271,7 @@ const watPreludeM7TestExports = `
   (local $r (ref $zhex_result)) (local $n i32)
   (local.set $path (call $zhex_bytes_to_string (i32.const 0) (local.get $plen)))
   (local.set $data (call $t_read (i32.const 4096) (local.get $dlen)))
-  (local.set $r (call $zhex_file_write_bytes (local.get $path) (local.get $data)))
+  (local.set $r (call $zhex_file_write_bytes (local.get $data) (local.get $path)))
   (if (struct.get $zhex_result $tag (local.get $r))
     (then
       (local.set $n (call $zhex_stage_utf8_at

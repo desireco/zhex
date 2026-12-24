@@ -134,9 +134,9 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"proc.read-line": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
 	"proc.wait":      {arity: 2, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 	// #332: the streaming readers' stall-watchdog timeout and size caps,
-	// each word in its own settled parameter order.
+	// both with the timeout first.
 	"net.read-line":  {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
-	"net.read-chunk": {arity: 3, values: []value{{number: zhexrt.I64(65536)}, {number: zhexrt.I64(300000)}}, kind: intType}}
+	"net.read-chunk": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(65536)}}, kind: intType}}
 
 type builtinDefault struct {
 	arity  int
@@ -2055,7 +2055,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if x.text == "text.from-code-points" && i == 0 {
 				expected = "List<Int>"
 			}
-			if x.text == "file.write-bytes" && i == 1 {
+			if x.text == "file.write-bytes" && i == 0 {
 				expected = bytesType
 			}
 			if (x.text == "net.respond" || x.text == "net.respond-stream") && i == 3 {
@@ -3264,7 +3264,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			result = stringFileResultType
 		case "file.read-line":
 			params = []valueType{fileType}
-			result = stringFileResultType
+			result = terminalReadKeyResultType
 		case "file.read-chunk":
 			params = []valueType{fileType, intType}
 			result = optionBytesFileResultType
@@ -3281,7 +3281,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params = []valueType{stringType, stringType, boolType}
 			result = unitFileResultType
 		case "file.write-bytes":
-			params = []valueType{stringType, bytesType}
+			params = []valueType{bytesType, stringType}
 			result = unitFileResultType
 		case "file.list":
 			params = []valueType{stringType}
@@ -3507,7 +3507,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 				operands = x.args[i : i+1]
 			}
 			msg := fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, params[i], typ)
-			return "", valueError(x.pos, span, CodeArgumentType, msg, tryHint(typ), operands...)
+			return "", valueError(x.pos, span, CodeArgumentType, msg, argumentHint(x.text, params[i], typ), operands...)
 		}
 	}
 	if x.word != nil {
@@ -3522,6 +3522,17 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		x.inputType = args[0]
 	}
 	return result, nil
+}
+
+// argumentHint is the hint on an argument-type mismatch. file.write-bytes
+// took its path first before #399, so a String and a Bytes in each other's
+// place get the order; everything else gets the Result hint, if any.
+func argumentHint(word string, expected, found valueType) string {
+	if word == "file.write-bytes" &&
+		(expected == bytesType && found == stringType || expected == stringType && found == bytesType) {
+		return "file.write-bytes takes the data first: file.write-bytes(data, path)"
+	}
+	return tryHint(found)
 }
 
 // valueError composes the standard value-type mismatch diagnostic: a narrated

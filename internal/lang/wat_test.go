@@ -1915,8 +1915,11 @@ print(file.directory-of("a/b.txt"))
 func TestWatFileWordsEmitHostHelpers(t *testing.T) {
 	wat := watOf(t, `
 word drain(f: File) -> Unit
-    let line = file.read-line(f) try
-    print(line)
+    match file.read-line(f) try
+        case Option.None
+            print("end")
+        case Option.Some(line)
+            print(line)
 
 let content = file.read("in.txt") try
 print(content)

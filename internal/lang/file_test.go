@@ -90,13 +90,18 @@ func TestFileLineReadersAgree(t *testing.T) {
 	for _, content := range []string{"", "\n", "one\r\n", "one\r", "\r", "one\r\ntwo\r", "one\n\n", "one\r\r\n"} {
 		t.Run(content, func(t *testing.T) {
 			path := writeFile(t, content)
-			out, err := runFile(t, "let f = file.open(\""+path+"\") try\n"+
+			out, err := runFile(t, "word next(f: File) -> String\n"+
+				"    match file.read-line(f) try\n"+
+				"        case Option.None\n"+
+				"            \"<none>\"\n"+
+				"        case Option.Some(line)\n"+
+				"            line\n"+
+				"let f = file.open(\""+path+"\") try\n"+
 				"var i = 0\n"+
 				"for line in file.stream(\""+path+"\")\n"+
-				"    print(line == (file.read-line(f) try))\n"+
+				"    print(line == (next(f) try))\n"+
 				"    i = i + 1\n"+
-				"let last = file.read-line(f) catch problem\n    \"eof\"\n"+
-				"print(last == \"eof\")\n"+
+				"print((next(f) try) == \"<none>\")\n"+
 				"print(i)\n"+
 				"file.close(f)\n")
 			if err != nil {
@@ -113,9 +118,15 @@ func TestFileExplicitLayer(t *testing.T) {
 	path := writeFile(t, "first\r\nsecond\n")
 
 	// Open, read chomped lines, close twice: the second close stays Unit.
-	out, err := runFile(t, "let f = file.open(\""+path+"\") try\n"+
-		"print(file.read-line(f) try)\n"+
-		"print(file.read-line(f) try)\n"+
+	out, err := runFile(t, "word next(f: File) -> String\n"+
+		"    match file.read-line(f) try\n"+
+		"        case Option.None\n"+
+		"            \"<none>\"\n"+
+		"        case Option.Some(line)\n"+
+		"            line\n"+
+		"let f = file.open(\""+path+"\") try\n"+
+		"print(next(f) try)\n"+
+		"print(next(f) try)\n"+
 		"file.close(f)\n"+
 		"file.close(f)\n")
 	if err != nil {
@@ -126,12 +137,12 @@ func TestFileExplicitLayer(t *testing.T) {
 	}
 
 	// Reading after close fails inside the Result with file-read.
-	_, err = runFile(t, "let f = file.open(\""+path+"\") try\nfile.close(f)\nlet l = file.read-line(f) try\nprint(l)\n")
+	_, err = runFile(t, "let f = file.open(\""+path+"\") try\nfile.close(f)\nlet l = file.read-line(f) try\nprint(\"unreachable\")\n")
 	if code, _ := codeOf(t, err); code != "file-read" {
 		t.Fatalf("wanted file-read, got %s", code)
 	}
 
-	_, err = runFile(t, "let f = file.open(\"/nonexistent-zhex\") try\nprint(file.read-line(f) try)\n")
+	_, err = runFile(t, "let f = file.open(\"/nonexistent-zhex\") try\nlet l = file.read-line(f) try\n")
 	if code, _ := codeOf(t, err); code != "file-open" {
 		t.Fatalf("wanted file-open, got %s", code)
 	}
@@ -149,7 +160,11 @@ func TestFileExplicitLayer(t *testing.T) {
 	out, err = runFile(t, "word opener(p: String) -> Result<File, Error>\n"+
 		"    ok(file.open(p) try)\n"+
 		"word first-line(f: File) -> Result<String, Error>\n"+
-		"    ok(file.read-line(f) try)\n"+
+		"    match file.read-line(f) try\n"+
+		"        case Option.None\n"+
+		"            ok(\"<none>\")\n"+
+		"        case Option.Some(line)\n"+
+		"            ok(line)\n"+
 		"let f = opener(\""+path+"\") try\n"+
 		"print(first-line(f) try)\n"+
 		"file.close(f)\n")
@@ -161,15 +176,28 @@ func TestFileExplicitLayer(t *testing.T) {
 	}
 }
 
+// TestFileReadLineAtEof pins #407: end of file is Option.None, not a
+// failure, an empty line and an unterminated last line are still Option.Some,
+// and None stays even after the file grows.
 func TestFileReadLineAtEof(t *testing.T) {
-	path := writeFile(t, "one\n")
-	_, err := runFile(t, "let f = file.open(\""+path+"\") try\n"+
-		"print(file.read-line(f) try)\n"+
-		"let l = file.read-line(f) try\n"+
-		"print(l)\n")
-	code, message := codeOf(t, err)
-	if code != "file-read" || !strings.Contains(message, "end of file") {
-		t.Fatalf("wanted file-read \"end of file\", got %s: %q", code, message)
+	path := writeFile(t, "one\n\ntwo")
+	out, err := runFile(t, "word next(f: File) -> String\n"+
+		"    match file.read-line(f) try\n"+
+		"        case Option.None\n"+
+		"            \"<none>\"\n"+
+		"        case Option.Some(line)\n"+
+		"            line\n"+
+		"let f = file.open(\""+path+"\") try\n"+
+		"for i in range(0, 5)\n"+
+		"    print(next(f) try)\n"+
+		"file.write(\"more\\n\", \""+path+"\", true) try\n"+
+		"print(next(f) try)\n"+
+		"file.close(f)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "one\n\ntwo\n<none>\n<none>\n<none>\n"; out != want {
+		t.Fatalf("got %q, want %q", out, want)
 	}
 }
 

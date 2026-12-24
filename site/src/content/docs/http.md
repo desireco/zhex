@@ -70,7 +70,7 @@ Names lowercased (`text.lower`), values trimmed (`text.trim`). The words are tot
 | `http.body-text(body, timeout-ms = 300_000, max-bytes = 10_000_000) -> Result<String, Error>` | The whole body as text, decoded once under the maximal-subpart lossy rule (same as `bytes.to-utf8-lossy`). |
 | `http.body-json(body, timeout-ms = 300_000, max-bytes = 10_000_000) -> Result<Json, Error>` | `body-text`, then `json.parse`. |
 | `http.body-read-line(body, timeout-ms = 300_000, max-bytes = 1_048_576) -> Result<Option<String>, Error>` | The next chomped line from a Stream — `net.read-line`'s law; `Option.None` at end of file. |
-| `http.body-read-chunk(body, max-bytes = 65_536, timeout-ms = 300_000) -> Result<Option<Bytes>, Error>` | The next arrived chunk from a Stream — `net.read-chunk`'s law. |
+| `http.body-read-chunk(body, timeout-ms = 300_000, max-bytes = 65_536) -> Result<Option<Bytes>, Error>` | The next arrived chunk from a Stream — `net.read-chunk`'s law. Breaking change (#399): the old order was `(body, max-bytes, timeout-ms)`, so an old `http.body-read-chunk(body, 4096, 2000)` is now `(body, 2000, 4096)`. |
 | `http.body-close(body: Body) -> Unit` | Closes a Stream's handle early (`defer http.body-close(...)` after a fetch whose body the program never reads); in-memory bodies close as a no-op. |
 
 `max-bytes` on `body-bytes`, `body-text`, and `body-json` caps only a Stream: in-memory bodies are already in memory and are exempt. A negative `max-bytes` fails `http-body` for every body kind before anything is read; zero is valid.
@@ -134,7 +134,7 @@ http.write-chunk(w, bytes.from-utf8("chunk-two")) try
 http.finish-response(w) try
 ```
 
-Streaming writes flush per chunk (chunked transfer encoding, `Connection: close`), so SSE and chunked consumers see each chunk as it is written; consumers on the client side read them back with `http.body-read-line` / `http.body-read-chunk`. [`std/sse`](sse.html) (#344) builds on this module; [`std/oauth`](oauth.html) (#339) has shipped; `std/mcp` (#354) is still to come.
+Streaming writes flush per chunk (chunked transfer encoding, `Connection: close`), so SSE and chunked consumers see each chunk as it is written; consumers on the client side read them back with `http.body-read-line` / `http.body-read-chunk`. [`std/sse`](sse.html) (#344) builds on this module, and so do [`std/oauth`](oauth.html) (#339) and [`std/mcp`](mcp.html) (#354).
 
 For a server and a client you can run side by side, see [`examples/sse/`](https://github.com/desireco/zhex/tree/main/examples/sse).
 
