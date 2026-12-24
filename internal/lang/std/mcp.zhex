@@ -1642,12 +1642,24 @@ word _digits(value: String, base: Int) -> Int
         index = index + 1
     total
 
-# A host whose last label is a number is read as an IPv4 address.
+# A host whose last label is a number is read as an IPv4 address, however
+# long it is: one _ipv4 cannot read is then refused.
 word _numeric(label: String) -> Bool
     if text.starts-with(label, "0x")
-        _digits(text.slice(label, 2, text.length(label)), 16) >= 0
+        _all-digits(text.slice(label, 2, text.length(label)), 16)
     else
-        label != "" and _digits(label, 10) >= 0
+        label != "" and _all-digits(label, 10)
+
+word _all-digits(value: String, base: Int) -> Bool
+    let data = bytes.from-utf8(value)
+    let length = bytes.length(data)
+    var all = true
+    var index = 0
+    while all and index < length
+        let byte = bytes.at(data, index)
+        all = byte >= 48 and byte <= 57 and byte < 48 + base or base == 16 and byte >= 97 and byte <= 102
+        index = index + 1
+    all
 
 # One part of an IPv4 address in the spellings resolvers take: decimal,
 # 0x hexadecimal, or 0 octal.
@@ -1919,26 +1931,13 @@ word _discover-issuer(server-url: String, issuer: String, resource-metadata: Jso
 ## The `std/oauth` provider for what `discover-auth` found, for a client id
 ## the authorization server knows. `resource` is the server's URL (RFC 8707);
 ## an empty scope asks for the ones discovery found; redirect-port 0 takes a
-## free port. Check the callback with `check-issuer` before exchanging its
-## code.
+## free port. It carries the discovered issuer, so `oauth.login` and
+## `oauth.wait-callback` refuse a callback from another one (RFC 9207).
 word oauth-provider(info: AuthInfo, client-id: String, redirect-port: Int = 0, scope: String = "") -> oauth.Provider
     var asked = scope
     if asked == ""
         asked = text.join(info.scopes, " ")
-    oauth.Provider(authorize-url: info.authorization-endpoint, token-url: info.token-endpoint, client-id: client-id, scope: asked, resource: info.resource, redirect-port: redirect-port)
-
-## Check the `iss` of a sign-in's callback parameters (RFC 9207): it must be
-## the discovered issuer exactly, and must be there when the server says it
-## sends it. Fails `mcp-auth`; do not exchange the code then.
-word check-issuer(info: AuthInfo, params: Map<String, String>) -> Result<Unit, Error>
-    match params["iss"]
-        case Option.Some(issuer)
-            if issuer != info.issuer
-                return err(_auth("the sign-in came from another issuer"))
-        case Option.None
-            if info.iss-parameter
-                return err(_auth("the sign-in did not name its issuer"))
-    ok(_unit())
+    oauth.Provider(authorize-url: info.authorization-endpoint, token-url: info.token-endpoint, client-id: client-id, scope: asked, resource: info.resource, redirect-port: redirect-port, issuer: info.issuer, require-issuer: info.iss-parameter)
 
 # ----------------------------------------------------------- server builders ---
 
@@ -2559,9 +2558,12 @@ word _heartbeat(hub: Hub) -> Unit
         index = index + 1
     _drop-at(hub, dead)
 
-word _finish(writer: NetResponseWriter) -> Unit
+# True when a cancellation interrupted it.
+word _finish(writer: NetResponseWriter) -> Bool
+    var cancelled-finish = false
     let done = http.finish-response(writer) catch problem
-        _unit()
+        cancelled-finish = error.code(problem) == "cancelled"
+    cancelled-finish
 
 # The graceful end of every subscription: its empty result.
 word _close-listeners(server: Server, hub: Hub) -> Unit
@@ -2575,8 +2577,9 @@ word _close-listeners(server: Server, hub: Hub) -> Unit
         var cancelled-params: Map<String, Json> = {}
         cancelled-params = map.put(cancelled-params, "requestId", _id-json(listener.id))
         let told = _deliver(hub, listener, _tagged(listener, "notifications/cancelled", cancelled-params))
+        # The server is stopping already.
         for writer in listener.writers
-            _finish(writer)
+            let interrupted = _finish(writer)
     while list.length(hub.listeners) > 0
         list.remove-at(hub.listeners, 0)
 
@@ -2889,10 +2892,14 @@ word _origin-allowed(options: HttpOptions, exchange: http.ServerExchange) -> Boo
 word _request-body(options: HttpOptions, exchange: http.ServerExchange) -> Result<Bytes, Error>
     ok(_read-body(exchange.request.body, instant.now(), options.timeout-ms, options.max-bytes) try)
 
-# Discard the rest of an oversized body, within a second cap.
-word _discard(options: HttpOptions, exchange: http.ServerExchange) -> Unit
+# Discard the rest of an oversized body, within a second cap; true when a
+# cancellation ended it.
+word _discard(options: HttpOptions, exchange: http.ServerExchange) -> Bool
+    var cancelled-discard = false
     let rest = _read-body(exchange.request.body, instant.now(), options.timeout-ms, _discard-bytes) catch problem
+        cancelled-discard = error.code(problem) == "cancelled"
         bytes.empty()
+    cancelled-discard
 
 # One exchange; true when the server should stop.
 word _serve-exchange(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange) -> Bool
@@ -2908,9 +2915,10 @@ word _serve-exchange(server: Server, hub: Hub, options: HttpOptions, exchange: h
     if cancelled-read
         true
     elif refused != 0
+        var stop = false
         if refused == 413
-            _discard(options, exchange)
-        _send-status(exchange, refused)
+            stop = _discard(options, exchange)
+        _send-status(exchange, refused) or stop
     elif not _host-allowed(options, _header(exchange, "host")) or not _origin-allowed(options, exchange)
         _send-status(exchange, 403)
     else
@@ -3027,11 +3035,19 @@ word _header-fault(server: Server, exchange: http.ServerExchange, method: String
     else
         let key = _name-key(method)
         if key != "" and _has-string(params, key)
-            if not _header-matches(exchange, "mcp-name", _string(params, key), false)
+            if _too-long(exchange, "mcp-name")
+                fault = _long-fault("Mcp-Name")
+            elif not _header-matches(exchange, "mcp-name", _string(params, key), false)
                 fault = "Mcp-Name is missing or does not match the body"
         if fault == "" and method == "tools/call"
             fault = _param-fault(server, exchange, params)
     fault
+
+word _too-long(exchange: http.ServerExchange, name: String) -> Bool
+    text.length(_header(exchange, name)) > _max-header
+
+word _long-fault(header: String) -> String
+    header + " is too long: a header value holds at most " + int.to-string(_max-header) + " characters"
 
 word _header-matches(exchange: http.ServerExchange, name: String, expected: String, integer: Bool) -> Bool
     if not http.header-has(exchange.request.headers, name)
@@ -3067,7 +3083,9 @@ word _param-fault(server: Server, exchange: http.ServerExchange, params: Map<Str
                         let name = "mcp-param-" + text.lower(param.header)
                         match _argument(_json(params, "arguments"), param.path)
                             case Option.Some(value)
-                                if not _header-matches(exchange, name, value, param.integer)
+                                if _too-long(exchange, name)
+                                    fault = _long-fault("Mcp-Param-" + param.header)
+                                elif not _header-matches(exchange, name, value, param.integer)
                                     fault = "Mcp-Param-" + param.header + " is missing or does not match the body"
                             case Option.None
                                 if http.header-has(exchange.request.headers, name)
@@ -3127,7 +3145,7 @@ word _send-answer(options: HttpOptions, channel: Channel, exchange: http.ServerE
     if list.length(channel.writers) > 0 or (options.stream and status == 200)
         _stream(channel, line)
         for writer in channel.writers
-            _finish(writer)
+            stop = _finish(writer) or stop
     elif not _flag(channel.state, "gone")
         stop = _send-json(exchange, status, line)
     stop

@@ -192,7 +192,9 @@ word _options() -> mcp.HttpOptions
         origins = [_env("MCP_ORIGIN")]
     var hosts: List<String> = []
     var scopes: List<String> = []
-    mcp.HttpOptions("/mcp", origins, hosts, 100_000, 300, _env("MCP_STREAM") != "", "", servers, scopes, authorize)
+    var body-ms = text.to-int(_env("MCP_BODY_MS")) catch problem
+        300
+    mcp.HttpOptions("/mcp", origins, hosts, 100_000, body-ms, _env("MCP_STREAM") != "", "", servers, scopes, authorize)
 
 # With a program argument the server listens on a free loopback port and
 # prints it.

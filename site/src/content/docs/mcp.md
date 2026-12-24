@@ -53,6 +53,8 @@ Tool names and arguments, input responses, and `requestState` come from the clie
 
 `mcp.HttpOptions(path = "/mcp", allowed-origins = [], allowed-hosts = [], max-bytes = 4_194_304, timeout-ms = 10_000, stream = false, resource = "", authorization-servers = [], scopes = [], authorize = Option.None)`. `serve-http` refuses `authorize` without `authorization-servers` (`mcp-auth`).
 
+A header that mirrors the body (`Mcp-Name`, and `Mcp-Param-*` for tool arguments) holds at most 65536 characters, counted as sent, so the Base64 form of non-ASCII text counts. A longer name, URI, or mirrored argument is refused with -32020 as too long, over HTTP only.
+
 The server handles one exchange at a time, so a slow handler delays the others. A request is answered with one JSON object, or with an event stream once its handler reports progress (always, with `stream: true`). Event streams carry `X-Accel-Buffering: no`. A client that stops reading is dropped by the host's write deadline, but until then, up to 30 seconds for each 64 KiB, it delays the others.
 
 A subscription ends with its result and a `notifications/cancelled` when the server stops. Its filter may name at most 1000 resources and 1000 tasks, each at most 8192 characters, and a server holds at most 64 subscriptions. A stream whose client left is dropped at the next `subscriptions/listen`.
@@ -93,7 +95,7 @@ The bearer token is sent only to the configured URL, redirects are never followe
 `mcp.discover-auth(server-url, timeout-ms = 30_000, max-bytes = 1_048_576) -> Result<AuthInfo, Error>` asks the server without a token, reads its protected resource metadata (RFC 9728), then its authorization server's metadata (RFC 8414 or OpenID Connect). `AuthInfo` holds `resource` (the server URL, for RFC 8707), `issuer`, the authorization, token, and registration endpoints, `scopes`, and the two metadata documents.
 
 - `mcp.oauth-provider(info, client-id, redirect-port = 0, scope = "") -> oauth.Provider` builds the [`std/oauth`](oauth.html) provider. An empty scope asks for the scopes the server's challenge named, or else those its metadata lists. Registering the client id is up to you.
-- `mcp.check-issuer(info, callback.params)` is the RFC 9207 check. Call it before exchanging the code; `oauth.login` cannot, because it does not show the callback.
+- The provider carries the discovered issuer, so `oauth.login` and `oauth.wait-callback` refuse a callback from another one (RFC 9207), and one that leaves `iss` out when the server says it sends it. Nothing of such a callback is used or shown.
 - The access token goes in `mcp.ClientConfig(bearer-token: ...)`. Refreshing it is `oauth.refresh`, then a new client.
 
 ```zhex
@@ -102,13 +104,7 @@ use std/oauth
 
 word _sign-in(url: String) -> Result<String, Error>
     let info = mcp.discover-auth(url) try
-    let provider = mcp.oauth-provider(info, "my-client")
-    let sign-in = oauth.begin(provider) try
-    defer oauth.close(sign-in)
-    oauth.open(sign-in) try
-    let callback = oauth.wait-callback(sign-in) try
-    mcp.check-issuer(info, callback.params) try
-    let tokens = oauth.exchange-code(provider, callback.code, sign-in.redirect-uri, sign-in.verifier) try
+    let tokens = oauth.login(mcp.oauth-provider(info, "my-client")) try
     ok(tokens.access-token)
 
 word _run(url: String) -> Result<Unit, Error>

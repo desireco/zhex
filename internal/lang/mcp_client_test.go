@@ -99,6 +99,11 @@ func mcpScripted(script, recv string) {
 			send(`not json`)
 		case "big":
 			result(`{"supportedVersions":["` + strings.Repeat("x", 4000) + `"],"capabilities":{}}`)
+		case "strays":
+			send(`{"jsonrpc":"2.0","id":999,"result":{}}`)
+			send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":77}}`)
+			send(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":88}}}`)
+			result(discovered)
 		case "flood":
 			if msg.Method == "subscriptions/listen" {
 				listening = string(id)

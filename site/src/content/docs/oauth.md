@@ -33,7 +33,7 @@ word sign-in(provider: oauth.Provider) -> Unit
     print("signed in")
 ```
 
-`callback.params` holds the redirect's query parameters, for providers that return more than a code, such as an issued client id. A parameter other than `state`, `code`, `error`, and `error_description` that is badly encoded is left out. A provider's `iss` parameter (RFC 9207) is there too and is not checked: compare it yourself if your program talks to more than one provider. `login` checks that an ID token repeats the sign-in's `nonce`; when you use the steps, pass `attempt.nonce` to `check-claims` yourself.
+`callback.params` holds the redirect's query parameters, for providers that return more than a code, such as an issued client id. A parameter other than `state`, `code`, `error`, and `error_description` that is badly encoded is left out. Set the provider's `issuer` to have the `iss` parameter (RFC 9207) checked. `login` checks that an ID token repeats the sign-in's `nonce`; when you use the steps, pass `attempt.nonce` to `check-claims` yourself.
 
 ## Provider
 
@@ -50,6 +50,8 @@ word sign-in(provider: oauth.Provider) -> Unit
 | `extra-authorize-params` | `{}` | added to the authorize URL |
 | `extra-token-params` | `{}` | added to every token request |
 | `timeout-ms` | `600_000` | how long to wait for the browser |
+| `issuer` | `""` | when set, the only `iss` a callback may carry (RFC 9207) |
+| `require-issuer` | `false` | also refuse a callback without `iss`; needs `issuer` |
 
 Both URLs must be `https`, or `http` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); such a token request is not sent through an HTTP proxy. The listener always binds `127.0.0.1`, whatever the redirect URI says.
 
@@ -63,6 +65,7 @@ A `GET` of the redirect path with a missing, repeated, or wrong `state` also get
 
 With the right state, the request ends the wait:
 
+- with `issuer` set, an `iss` that is not exactly it, is repeated or undecodable, or is missing under `require-issuer` fails `oauth-callback` with a fixed message. This is judged before the code or the error, and nothing the callback said is shown. Set it from the server's metadata, with `require-issuer: true` when the metadata has `authorization_response_iss_parameter_supported`;
 - a provider `error` fails `oauth-callback`, with the provider's text shortened and stripped of control characters;
 - anything other than exactly one non-empty `code` fails `oauth-callback`.
 

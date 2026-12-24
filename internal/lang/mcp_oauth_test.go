@@ -36,14 +36,15 @@ func mcpDocExample(t *testing.T) string {
 }
 
 func TestMCPSignInAndCall(t *testing.T) {
+	const refused = "oauth-callback oauth: the callback is not from the expected issuer\n"
 	for _, c := range []struct {
 		name, issuer string
 		exchanges    int32
 		want         string
 	}{
 		{"signed in", "", 1, "signed in\nzhex-test-server\n"},
-		{"another issuer", "https://evil.example.com", 0, "mcp-auth the sign-in came from another issuer\n"},
-		{"issuer left out", "-", 0, "mcp-auth the sign-in did not name its issuer\n"},
+		{"another issuer", "https://evil.example.com", 0, refused},
+		{"issuer left out", "-", 0, refused},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var exchanges atomic.Int32
@@ -121,7 +122,7 @@ func TestStdMCPModuleInventory(t *testing.T) {
 		}
 	}
 	slices.Sort(public)
-	want := strings.Fields(`accept add-prompt add-resource add-tool answer call-tool cancelled capabilities check-issuer close connect-http connect-stdio decline discover discover-auth dismiss elicit-form elicit-url elicitation get-prompt listen listen-http list-prompts list-resources list-resource-templates list-tools next-event notify-prompts-changed notify-resources-changed notify-resource-updated notify-task notify-tools-changed oauth-provider progress prompt-argument prompt-message read-resource rpc-code serve-http serve-stdio server task-cancel task-get task-update text-content text-resource tool-error tool-text unlisten with-notifications with-tasks`)
+	want := strings.Fields(`accept add-prompt add-resource add-tool answer call-tool cancelled capabilities close connect-http connect-stdio decline discover discover-auth dismiss elicit-form elicit-url elicitation get-prompt listen listen-http list-prompts list-resources list-resource-templates list-tools next-event notify-prompts-changed notify-resources-changed notify-resource-updated notify-task notify-tools-changed oauth-provider progress prompt-argument prompt-message read-resource rpc-code serve-http serve-stdio server task-cancel task-get task-update text-content text-resource tool-error tool-text unlisten with-notifications with-tasks`)
 	slices.Sort(want)
 	if !slices.Equal(public, want) {
 		t.Fatalf("public words = %q, want %q", public, want)

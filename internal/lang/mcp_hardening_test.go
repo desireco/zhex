@@ -62,11 +62,11 @@ func TestMCPHTTPHugeHeadersAreCheap(t *testing.T) {
 	huge := strings.Repeat("a", 90_000)
 	call := mcpLine("1", "tools/call", `"name":"`+huge+`"`, mcpBareMeta)
 	within(t, 8*time.Second, func() {
-		wantReply(t, "huge name", mcpRequest(t, "POST", s.url, call), 400, `"code":-32020`)
+		wantReply(t, "huge name", mcpRequest(t, "POST", s.url, call), 400, "Mcp-Name is too long")
 	})
 	short := mcpLine("1", "tools/call", `"name":"echo"`, mcpBareMeta)
 	within(t, 8*time.Second, func() {
-		wantReply(t, "huge header", mcpRequest(t, "POST", s.url, short, "Mcp-Name", strings.Repeat("a", 400_000)), 400, `"code":-32020`)
+		wantReply(t, "huge header", mcpRequest(t, "POST", s.url, short, "Mcp-Name", strings.Repeat("a", 400_000)), 400, "Mcp-Name is too long")
 	})
 }
 
@@ -170,6 +170,8 @@ word probe-issuer(source: String, resource: String) -> String
 	refused := []string{
 		"http://127.0.0.1/", "http://localhost/", "http://example.com/",
 		"https://127.0.0.1/", "https://127.9.9.9/", "https://localhost/", "https://LOCALHOST./", "https://a.localhost/",
+		"https://127.0.0.0000000000001/", "https://127.0000000000001/", "https://0x000000000007f000001/", "https://0x0000000000000a9fea9fe/",
+		"https://127.0000000000000.0.1/", "https://00000000000000000177.0.0.1/",
 		"https://127.1/", "https://2130706433/", "https://0x7f000001/", "https://0x7f.0.0.1/", "https://0177.0.0.1/", "https://127.0.0.1./",
 		"https://0/", "https://0.0.0.0/", "https://10.1.2.3/", "https://172.16.0.1/", "https://172.31.255.255/", "https://192.168.1.1/",
 		"https://169.254.169.254/", "https://100.64.0.1/", "https://224.0.0.1/", "https://255.255.255.255/",
@@ -560,4 +562,86 @@ word authorization-metadata-urls(a: String) -> List<String>
     _authorization-metadata-urls(a)
 `)
 	mcpProbes(t, words.String())
+}
+
+// A mirrored argument over the header limit is refused as too long, not as a
+// mismatch.
+func TestMCPHTTPLongMirroredArgumentIsNamedTooLong(t *testing.T) {
+	s := startMCPHTTP(t)
+	long := strings.Repeat("r", 70_000)
+	call := mcpLine("1", "tools/call", `"name":"route","arguments":{"region":"`+long+`"}`, mcpBareMeta)
+	wantReply(t, "long", mcpRequest(t, "POST", s.url, call, "Mcp-Param-Region", long), 400, "Mcp-Param-Region is too long")
+}
+
+// A signal while the rest of an oversized body is being discarded stops the
+// server.
+func TestMCPHTTPSignalDuringDiscardStopsTheServer(t *testing.T) {
+	s := startMCPHTTP(t, "MCP_BODY_MS", "60000")
+	address := strings.TrimSuffix(strings.TrimPrefix(s.url, "http://"), "/mcp")
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// The write returns once the server has taken nearly all of it, well
+	// past max-bytes; the rest never comes.
+	if _, err := io.WriteString(conn, "POST /mcp HTTP/1.1\r\nHost: "+address+"\r\nContent-Length: 9000000\r\n\r\n"+strings.Repeat("x", 5_000_000)); err != nil {
+		t.Fatal(err)
+	}
+	s.cancel.Signal()
+	select {
+	case err := <-s.done:
+		s.done = nil
+		if err != nil {
+			t.Fatalf("server: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the signal was swallowed and the server runs on")
+	}
+}
+
+// --- the remaining bounds ------------------------------------------------
+
+// Messages nobody asked for leave nothing behind.
+func TestMCPStdioStraysAreNotRemembered(t *testing.T) {
+	out, _ := runMCPScript(t, "strays", "", `word _twice(client: mcp.Client)
+    for _ in range(0, 2)
+        let info = mcp.discover(client) try
+
+_twice(client) try
+print(list.length(map.keys(client.state)))
+print(list.length(client.inbox))
+`)
+	wantOutput(t, out, "0\n0\n")
+}
+
+func TestMCPHTTPTooManyVersions(t *testing.T) {
+	url := mcpMock(t, func(w http.ResponseWriter, r *http.Request, body string) {
+		mcpJSON(w, 200, `{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":[`+strings.Repeat(`"v",`, 100)+`"v"],"capabilities":{}}}`)
+	})
+	wantOutput(t, runMCPHTTPClient(t, url, "", mcpShowError), "mcp-protocol\nserver/discover result lists too many versions\n")
+}
+
+// A schema too large to check for header annotations leaves its tool out.
+func TestMCPHTTPSchemaWalkIsBounded(t *testing.T) {
+	var keys strings.Builder
+	for i := range 20_000 {
+		keys.WriteString(`"k` + strconv.Itoa(i) + `":0,`)
+	}
+	for name, schema := range map[string]string{
+		"keys":       `{` + keys.String() + `"type":"object"}`,
+		"properties": `{"type":"object","properties":{` + strings.TrimSuffix(keys.String(), ",") + `}}`,
+		"items":      `{"type":"object","allOf":[` + strings.Repeat("0,", 20_000) + `0]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			url := mcpMock(t, func(w http.ResponseWriter, r *http.Request, body string) {
+				mcpJSON(w, 200, `{"jsonrpc":"2.0","id":`+mcpRequestID(body)+`,"result":{"tools":[{"name":"big","inputSchema":`+schema+`},{"name":"small","inputSchema":{"type":"object"}}]}}`)
+			})
+			out := runMCPHTTPClient(t, url, "", "for tool in mcp.list-tools(client) try\n    print(tool.name)\n")
+			wantOutput(t, out, "small\n")
+		})
+	}
 }

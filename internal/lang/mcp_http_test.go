@@ -43,7 +43,7 @@ func startMCPHTTPTraced(t *testing.T, trace io.Writer) *mcpHTTPServer {
 
 func startMCPServer(t *testing.T, trace io.Writer, env ...string) *mcpHTTPServer {
 	t.Helper()
-	values := map[string]string{"MCP_TOKEN": "", "MCP_STREAM": "", "MCP_ORIGIN": "", "MCP_AUTH_SERVER": ""}
+	values := map[string]string{"MCP_TOKEN": "", "MCP_STREAM": "", "MCP_ORIGIN": "", "MCP_AUTH_SERVER": "", "MCP_BODY_MS": ""}
 	for i := 0; i+1 < len(env); i += 2 {
 		values[env[i]] = env[i+1]
 	}
