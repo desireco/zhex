@@ -542,16 +542,9 @@ word part-two(circuit: Circuit) -> String
 # refused wiring prints "pending" and, on the next line, the reason.
 
 word main()
-    # shortcut: wire lines never match this sentinel; it stands in for the
-    # end-of-file failure because error.detail is not compiled to wasm yet (#135)
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let circuit = parse(buffer.to-text(input) try)
     print(part-one(circuit))
     match solve(circuit)

@@ -112,17 +112,9 @@ word part-two(space: Space) -> String
 # prints both answers.
 
 word main()
-    # shortcut: a byte line is two numbers around one comma, so this sentinel
-    # cannot collide; it stands in for the end-of-input failure because
-    # error.detail is not compiled to wasm yet (#135)
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let space = parse(buffer.to-text(input) try)
     print(part-one(space))
     print(part-two(space))

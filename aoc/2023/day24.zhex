@@ -238,17 +238,9 @@ word part-two(stones: List<Stone>, vmax: Int = 1000) -> Int
 # Reads hailstones from stdin until end of input, prints both answers.
 
 word main()
-    # shortcut: a hailstone line holds digits, commas, an @, and spacing, so
-    # this sentinel cannot collide; it stands in for the end-of-file failure
-    # because error.detail is not compiled to wasm yet (#135)
     let input = buffer.new()
-    var done = false
-    while not done
-        let line = read-line("") catch "~end-of-input~"
-        if line == "~end-of-input~"
-            done = true
-        else
-            buffer.add-line(input, line)
+    for line in console.lines()
+        buffer.add-line(input, line)
     let stones = parse(buffer.to-text(input) try) try
     # the puzzle checks its five-stone example inside 7..27 with a slow rock
     # and the real list inside 2e14..4e14; the door runs the example
