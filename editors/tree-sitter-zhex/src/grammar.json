@@ -137,6 +137,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "pass_statement"
+        },
+        {
+          "type": "SYMBOL",
           "name": "defer_statement"
         },
         {
@@ -2083,21 +2087,33 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "_expression"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_expression"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_expression_flow"
+                  },
+                  "named": true,
+                  "value": "inline_flow"
+                }
+              ]
             },
             {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_expression_flow"
-              },
-              "named": true,
-              "value": "inline_flow"
+              "type": "BLANK"
             }
           ]
         }
       ]
+    },
+    "pass_statement": {
+      "type": "STRING",
+      "value": "pass"
     },
     "break_statement": {
       "type": "STRING",

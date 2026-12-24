@@ -18,7 +18,7 @@ module.exports = grammar({
     _newline: _ => '\n',
     _statement: $ => choice(
       $.word_definition, $.record_definition, $.choice_definition, $.alias_definition, $.variant_definition, $.field_definition, $.use_statement, $.binding, $.indexed_assignment, $.assignment, $.if_header, $.elif_header,
-      $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.break_statement, $.continue_statement, $.defer_statement, $.expression_statement, $.inline_flow,
+      $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.break_statement, $.continue_statement, $.pass_statement, $.defer_statement, $.expression_statement, $.inline_flow,
     ),
     // The unparenthesized form takes a trailing comma only before the newline,
     // never before `->`.
@@ -74,7 +74,8 @@ module.exports = grammar({
     _arg_flow_step: $ => choice($._expression, alias(prec.dynamic(-1, seq(field('function', $.identifier), $._expression)), $.bare_call)),
     _arg_flow: $ => seq($._expression, repeat1(seq('|>', $._arg_flow_step))),
     with_header: $ => seq('with', field('namespace', $.identifier)),
-    return_statement: $ => seq('return', choice($._expression, alias($._expression_flow, $.inline_flow))),
+    return_statement: $ => seq('return', optional(choice($._expression, alias($._expression_flow, $.inline_flow)))),
+    pass_statement: $ => 'pass',
     break_statement: $ => 'break',
     continue_statement: $ => 'continue',
     defer_statement: $ => seq('defer', field('value', choice($._expression, $.bare_call))),
