@@ -142,7 +142,7 @@ Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
 
 A blocking host operation was interrupted by SIGINT or SIGTERM.
 
-Fix: The `operation` names the interrupted word and the message repeats it (`read-line was cancelled`, `proc.wait was cancelled`, and so on): `read-line`, `terminal.read-key`, `duration.sleep`, a blocking `file.lock`, `proc.run`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.read-line`, `proc.wait`, `net.fetch`, `net.read-line`, `net.read-chunk`, `net.accept`, `net.respond`, `net.respond-stream`, and `net.write-chunk`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when one of these words is called fails it at once (a blocking `file.lock` notices it only while it waits) — even for a zero or negative `duration.sleep`, before `proc.run` or `proc.spawn` launches a child, and before `proc.write-line` or `proc.write-bytes` writes a byte (those two writes are never interrupted midway). An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. A cancelled `proc.run` kills the whole process group before returning the error, and so does a `proc.wait` cancelled mid-wait — unless the child already exited, in which case its status wins — while a cancellation already pending when `proc.wait` is called fails without waiting or killing, leaving cleanup to the caller's `defer proc.kill`. A cancelled `proc.read-line` never kills the child or touches the pipes: the stream stays open, a partial line is kept for the retry, and a line already buffered wins over the signal. Compiled browser and WASI builds have no OS signal handling and never raise this error (every word in that list except `read-line` is fenced there). Local `file.*` reads and writes and `proc.open-url` are not interruptible in v1.
+Fix: The `operation` names the interrupted word and the message repeats it (`read-line was cancelled`, `proc.wait was cancelled`, and so on): `read-line`, a `console.lines` loop, `terminal.read-key`, `duration.sleep`, a blocking `file.lock`, `proc.run`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.read-line`, `proc.wait`, `net.fetch`, `net.read-line`, `net.read-chunk`, `net.accept`, `net.respond`, `net.respond-stream`, and `net.write-chunk`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when one of these words is called fails it at once (a blocking `file.lock` notices it only while it waits) — even for a zero or negative `duration.sleep`, before `proc.run` or `proc.spawn` launches a child, and before `proc.write-line` or `proc.write-bytes` writes a byte (those two writes are never interrupted midway). A `console.lines()` loop is the exception to handling it: a cancelled loop stops the program after its defers run. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. A cancelled `proc.run` kills the whole process group before returning the error, and so does a `proc.wait` cancelled mid-wait — unless the child already exited, in which case its status wins — while a cancellation already pending when `proc.wait` is called fails without waiting or killing, leaving cleanup to the caller's `defer proc.kill`. A cancelled `proc.read-line` never kills the child or touches the pipes: the stream stays open, a partial line is kept for the retry, and a line already buffered wins over the signal. Compiled browser and WASI builds have no OS signal handling and never raise this error (every word in that list except `read-line` and the `console.lines` loop is fenced there). Local `file.*` reads and writes and `proc.open-url` are not interruptible in v1.
 
 Learn: https://desireco.github.io/zhex/errors.html#cancelled
 
@@ -230,7 +230,7 @@ Learn: https://desireco.github.io/zhex/errors.html#console-exit-status
 
 Reading a line from the input stream failed, usually because the input ended.
 
-Fix: The `reason` detail is `end-of-file` when the input ended (Ctrl-D or piped EOF; an empty line is a success, not this error) and `read-failed` for a read failure; read it with `error.detail` to tell them apart. The failure propagates through `try` and exits the program; check that input is available.
+Fix: The `reason` detail is `end-of-file` when the input ended (Ctrl-D or piped EOF; an empty line is a success, not this error) and `read-failed` for a read failure; read it with `error.detail` to tell them apart. The failure propagates through `try` and exits the program; check that input is available. A `console.lines()` loop treats the end of input as its normal end; for it only a failed read raises this code, with operation `console.lines`, and `catch` cannot handle it.
 
 Learn: https://desireco.github.io/zhex/errors.html#console-input
 
@@ -246,7 +246,7 @@ Learn: https://desireco.github.io/zhex/errors.html#console-output
 
 The line read from the input stream is not valid UTF-8.
 
-Fix: Zhex reads UTF-8 text; supply the input as UTF-8.
+Fix: Zhex reads UTF-8 text; supply the input as UTF-8. From a `console.lines()` loop the failure stops the program, and `catch` cannot handle it.
 
 Learn: https://desireco.github.io/zhex/errors.html#console-utf8
 
@@ -848,7 +848,7 @@ Learn: https://desireco.github.io/zhex/errors.html#random-error
 
 ## range-context
 
-`range` and `file.stream` exist only inside a `for` loop header — `for n in range(start, end)` and `for line in file.stream(path)`.
+`range`, `file.stream`, and `console.lines` exist only inside a `for` loop header — `for n in range(start, end)`, `for line in file.stream(path)`, and `for line in console.lines()`.
 
 Fix: They cannot be called elsewhere.
 

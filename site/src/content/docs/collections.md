@@ -39,7 +39,7 @@ Entries are indented one level:
 - an expression appends one value;
 - `...expr` splices a `List<T>` once in source order (the formatter writes `...expr` with no space after the ellipsis);
 - `if`/`elif`/`else` conditionally appends entries — conditions must be `Bool`, and an `if` without `else` contributes nothing when false;
-- a collection `for` entry (`for x in xs` or `for i, x in xs`) traverses a `List`, `Array`, or `Map` in its usual order. `range` and `file.stream` are not collect loop sources and fail with `range-type`.
+- a collection `for` entry (`for x in xs` or `for i, x in xs`) traverses a `List`, `Array`, or `Map` in its usual order. `range`, `file.stream`, and `console.lines` are not collect loop sources and fail with `range-type`.
 
 Entries are expressions, not statements: `let`, `var`, assignments, `while`, `return`, `const`, `use`, `with`, and `flow` are rejected, and so are nested `collect` blocks. A bare `Result` entry is rejected with `unhandled-result` (`a Result cannot be an entry in collect`), while a `try` or `catch` inside an entry that produces a plain value is allowed. `collect` itself is plain: it has no `try`/`catch` form.
 

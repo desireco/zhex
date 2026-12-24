@@ -69,9 +69,9 @@ print(total)
 
 This prints `10`. The loop itself has type `Unit`; it does not produce a collection or a final value. `range` is available only in this loop syntax and is not a `collect` entry source or a comprehension clause source.
 
-## Stream a file's lines
+## Stream lines
 
-The other built-in loop forms are `for line in file.stream(path)` and collection iteration. The file form reads one UTF-8 line at a time and binds each chomped line as an immutable `String`:
+The other built-in loop forms are `for line in file.stream(path)`, `for line in console.lines()`, and collection iteration. The file form reads one UTF-8 line at a time and binds each chomped line as an immutable `String`:
 
 ```zhex
 for line in file.stream("examples/text-stats-sample.txt")
@@ -81,6 +81,15 @@ for line in file.stream("examples/text-stats-sample.txt")
 Run that program from the repository root so the sample path resolves.
 
 The loop closes the file when it finishes, including when the body fails. An empty file runs no iterations. A final line without a newline still runs. `file.stream` is not a `collect` entry source or a comprehension clause source. See [files](files.html) for line ending and failure details.
+
+`for line in console.lines()` does the same over standard input, one line per pass until the end of input:
+
+```zhex
+for line in console.lines()
+    print(text.upper(line))
+```
+
+See [console](console.html#read-every-line) for how it shares input with `read-line` and how it fails.
 
 Lists and arrays can also be traversed with `for value in collection`; the same bindings and traversal guards apply to `for` entries inside a `collect` block and to `for` clauses in a comprehension. See [collection iteration](iteration.html) for index and coordinate bindings, traversal order, and mutation rules, and [lists and arrays](collections.html#construct-with-collect) for `collect` and [comprehensions](collections.html#comprehensions).
 
