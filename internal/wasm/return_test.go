@@ -47,3 +47,30 @@ func TestDifferentialReturnPass(t *testing.T) {
 		})
 	}
 }
+
+// A returned value is evaluated while traversal guards are still held, as in
+// the interpreter.
+func TestReturnValueStaysGuarded(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	source := "word push(xs: List<Int>) -> Int\n    list.append(xs, 9)\n    1\n\nword grow(xs: List<Int>) -> Result<Int, Error>\n    for x in xs\n        return ok(push(xs))\n    ok(0)\n\nprint(grow([1]) try)\n"
+	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
+		out := filepath.Join(t.TempDir(), "guarded.wasm")
+		if err := Compile("guarded.zhex", source, out, nil, skin); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr string
+		var code int
+		if skin == lang.WatSkinBrowser {
+			stdout, stderr, code = runNode(t, out)
+		} else {
+			stdin := filepath.Join(t.TempDir(), "stdin")
+			if err := os.WriteFile(stdin, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			stdout, stderr, code = runWasmtime(t, out, t.TempDir(), stdin, nil)
+		}
+		if code == 0 || stdout != "" || !strings.Contains(stderr, "collection is being iterated") {
+			t.Fatalf("skin %v: code=%d stdout=%q stderr=%q", skin, code, stdout, stderr)
+		}
+	}
+}

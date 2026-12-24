@@ -42,3 +42,19 @@ print(grow([1]))
 `, "")
 	})
 }
+
+// A returned value that calls a word is evaluated before the traversal
+// guard is released, so a mutation inside it still fails.
+func TestNativeReturnCallStillGuarded(t *testing.T) {
+	diffCase(t, "return-guarded-call", `word push(xs: List<Int>) -> Int
+    list.append(xs, 9)
+    1
+
+word grow(xs: List<Int>) -> Result<Int, Error>
+    for x in xs
+        return ok(push(xs))
+    ok(0)
+
+print(grow([1]) try)
+`, "")
+}
