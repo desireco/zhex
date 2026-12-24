@@ -6,7 +6,8 @@
       "word": "counts.clamp-count",
       "requires": "clamp-requires",
       "expects": "clamp-expects",
-      "proof": "CountProof.lean"
+      "proof": "CountProof.lean",
+      "example": { "count": -5 }
     },
     {
       "name": "literal-spellings-fold",
@@ -14,7 +15,8 @@
       "word": "literal",
       "requires": "literal-requires",
       "expects": "literal-expects",
-      "proof": "LiteralProof.lean"
+      "proof": "LiteralProof.lean",
+      "example": { "n": 1 }
     },
     {
       "name": "shift-right-floors",

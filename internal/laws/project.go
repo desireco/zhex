@@ -2,6 +2,7 @@ package laws
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,10 +18,12 @@ import (
 )
 
 // ProjectLaw describes one entry in a laws.json manifest. Expect is "" for
-// the default, or "holds"/"rejected" as validated by ReadProject.
+// the default, or "holds"/"rejected" as validated by ReadProject. Example is
+// the optional input object a held law is replayed on.
 type ProjectLaw struct {
 	Name, Source, Proof string
 	Expect              string
+	Example             json.RawMessage
 	Selected            lang.Law
 }
 
@@ -44,6 +47,12 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 	if err != nil {
 		return fmt.Errorf("laws: project %q: %w", path, err)
 	}
+	// Every example is checked against its law's parameter types before any
+	// law runs: a malformed one is a manifest error.
+	witnesses, err := readWitnesses(laws)
+	if err != nil {
+		return fmt.Errorf("laws: project %q: %w", path, err)
+	}
 	var failures []error
 	summary := ProjectReport{Laws: make([]LawReport, 0, len(laws))}
 	innerOpts := opts
@@ -51,7 +60,25 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 	for _, law := range laws {
 		fmt.Fprintf(diagnostics, "Checking law %q\n", law.Name)
 		var result bytes.Buffer
-		rep, err := RunLaw(law.Source, law.Selected, library, law.Proof, innerOpts, &result, diagnostics)
+		witness := witnesses[law.Name]
+		var rep LawReport
+		var err error
+		if failure := witness.replay(law); failure != nil {
+			// The law is already wrong for this input, so its proof is not run.
+			rep = LawReport{Target: law.Selected.Word, Status: "failed", Example: "failed", Error: failure.Error()}
+			err = failure
+			if opts.Report != "json" {
+				fmt.Fprintf(output, "FAIL %s: %v\n", law.Name, failure)
+			}
+		} else {
+			rep, err = RunLaw(law.Source, law.Selected, library, law.Proof, innerOpts, &result, diagnostics)
+			if witness.example != nil {
+				rep.Example = "passed"
+			}
+		}
+		if witness.unwitnessed {
+			rep.Note = fmt.Sprintf(`law %q has no "example", so nothing shows that %q is ever true`, law.Name, law.Selected.Requires)
+		}
 		rep.Name = law.Name
 		rep.Expect = law.Expect
 		if rep.Expect == "" {
@@ -78,6 +105,11 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 				}
 			} else if !rep.Mismatch && rep.Status == "rejected" {
 				if _, err := fmt.Fprintf(output, "Law %q: rejected as expected\n", law.Name); err != nil {
+					return err
+				}
+			}
+			if rep.Note != "" {
+				if _, err := fmt.Fprintf(output, "note: %s\n", rep.Note); err != nil {
 					return err
 				}
 			}
@@ -134,6 +166,65 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 	return err
 }
 
+// witness is what a manifest entry can show about its law's precondition
+// before the proof runs.
+type witness struct {
+	program     *lang.Program
+	example     *lang.LawExample
+	unwitnessed bool // a held law with a precondition and no example
+}
+
+// readWitnesses decodes every example. A law whose source does not check or
+// export is left to RunLaw, which reports it and keeps going; only a law that
+// exports is ever replayed, so a replay has no host effects.
+func readWitnesses(laws []ProjectLaw) (map[string]witness, error) {
+	witnesses := make(map[string]witness, len(laws))
+	for _, law := range laws {
+		if law.Expect == "rejected" {
+			continue
+		}
+		program, err := compileLaw(law.Source)
+		if err != nil {
+			continue
+		}
+		if _, err := program.ExportLeanLaw(law.Selected); err != nil {
+			continue
+		}
+		if law.Example == nil {
+			witnesses[law.Name] = witness{unwitnessed: program.LawRestrictsInput(law.Selected)}
+			continue
+		}
+		example, err := program.DecodeLawExample(law.Selected, law.Example)
+		if err != nil {
+			return nil, fmt.Errorf("law %q: example: %w", law.Name, err)
+		}
+		witnesses[law.Name] = witness{program: program, example: example}
+	}
+	return witnesses, nil
+}
+
+// replay runs the example, if any, within the time one Lean run may take.
+func (w witness) replay(law ProjectLaw) (failure error) {
+	if w.example == nil {
+		return nil
+	}
+	var input bytes.Buffer
+	if err := json.Compact(&input, law.Example); err != nil {
+		return err
+	}
+	defer func() {
+		if crash := recover(); crash != nil {
+			failure = fmt.Errorf("example %s: interpreter crashed: %v", &input, crash)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), leanTimeout)
+	defer cancel()
+	if err := w.program.ReplayLawExample(ctx, w.example); err != nil {
+		return fmt.Errorf("example %s: %w", &input, err)
+	}
+	return nil
+}
+
 // outcomeWord names a verdict the way the manifest's expectation does.
 func outcomeWord(status string) string {
 	if status == "verified" {
@@ -185,7 +276,7 @@ func ReadProject(path string) ([]ProjectLaw, error) {
 
 func readProjectLaw(data []byte, directory string) (ProjectLaw, error) {
 	var law ProjectLaw
-	object, err := manifestObject(data, "law", "name", "source", "word", "requires", "expects", "proof", "expect")
+	object, err := manifestObject(data, "law", "name", "source", "word", "requires", "expects", "proof", "expect", "example")
 	if err != nil {
 		return law, err
 	}
@@ -215,6 +306,15 @@ func readProjectLaw(data []byte, directory string) (ProjectLaw, error) {
 			return law, fmt.Errorf(`field "expect" must be "holds" or "rejected"`)
 		}
 		law.Expect = trimmed
+	}
+	if raw, ok := object["example"]; ok {
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+			return law, fmt.Errorf(`field "example" must be an object of parameter names and values`)
+		}
+		if law.Expect == "rejected" {
+			return law, fmt.Errorf(`field "example" is only allowed on a law with expect "holds"`)
+		}
+		law.Example = raw
 	}
 	if strings.TrimSpace(law.Name) != law.Name || strings.ContainsFunc(law.Name, unicode.IsControl) {
 		return law, fmt.Errorf("law name %q must have no surrounding space or control characters", law.Name)

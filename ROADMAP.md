@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Laws: a law whose `requires` is never true no longer passes silently (#300) — a held `laws.json` entry can name an `example` input, every project run replays it through the interpreter and fails when `requires` is not true or `expects` does not pass, and a held law without one gets a note.
 - WebAssembly: compiled programs build and inspect errors as the interpreter does (#378) — `error.new`, `error.wrap`, `error.cause`, and every reader compile for browser and WASI, built-in failures carry their code, details, operation, and position, and the `html` module compiles; compiled `json.parse` messages that differed from the interpreter are corrected
 - WebAssembly: compiled `xml.decode` reads documents as the interpreter does (#413) — `]]>` in text, `--` in a comment, `<` in an attribute, the XML version and encoding, processing instructions without a target, non-ASCII names, and the syntax messages now match.
 - WebAssembly: a string or list literal past 10,000 characters or elements loads (#412) — long strings come from a data segment and long lists are filled slot by slot, where one `array.new_fixed` made a module the engine refused.

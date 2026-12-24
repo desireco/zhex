@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 	"zhex/internal/zhexrt"
 )
@@ -164,7 +165,8 @@ type runtime struct {
 	records         map[string]*recordType
 	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
 	cancel          *zhexrt.Cancel
-	syncInput       bool // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
+	stop            *atomic.Bool // set when a bounded replay runs out of time; nil in ordinary runs
+	syncInput       bool         // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
 	pump            *pumpSlot
 	inputIsStdin    bool          // r.input wraps the process's standard input
 	rawInput        *bufio.Reader // optional underlying raw stream for terminal.read-key (interactive REPL)
@@ -374,6 +376,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 		}
 		// n stays below end, so the successor cannot overflow i128.
 		for n := v.number; zhexrt.Cmp(n, end.number) < 0; n, _ = zhexrt.AddOvf(n, zhexrt.I64(1)) {
+			if r.stop != nil && r.stop.Load() {
+				return value{}, errReplayStopped
+			}
 			env[s.binding] = value{number: n}
 			r.traceBinding(s.pos, s.binding, value{number: n})
 			if _, err := r.block(s.body, env); err != nil {
@@ -1253,6 +1258,9 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		d := errorAt(x.pos, CodeDepthLimit, "word call depth limit of 256 exceeded").(*diagnostic)
 		d.operation = qualifiedName(x)
 		return value{}, d
+	}
+	if r.stop != nil && r.stop.Load() {
+		return value{}, errReplayStopped
 	}
 	r.depth++
 	defer func() { r.depth-- }()

@@ -69,15 +69,7 @@ func Run(args []string, output, diagnostics io.Writer) error {
 
 // RunLaw exports a single law to Lean and optionally verifies it against proof.
 func RunLaw(path string, selected lang.Law, library, proof string, opts VerifyOptions, output, diagnostics io.Writer) (LawReport, error) {
-	source, err := os.ReadFile(path)
-	if err != nil {
-		return LawReport{Target: selected.Word, Status: "failed", Error: err.Error()}, err
-	}
-	p, err := lang.CompileModules(path, string(source), func(name string) (lang.ModuleSource, bool) {
-		modulePath := filepath.Join(filepath.Dir(path), name+".zhex")
-		data, err := os.ReadFile(modulePath)
-		return lang.ModuleSource{Path: modulePath, Source: string(data)}, err == nil
-	})
+	p, err := compileLaw(path)
 	if err != nil {
 		return LawReport{Target: selected.Word, Status: "failed", Error: err.Error()}, err
 	}
@@ -90,4 +82,17 @@ func RunLaw(path string, selected lang.Law, library, proof string, opts VerifyOp
 	}
 	_, err = io.WriteString(output, lean)
 	return LawReport{Target: selected.Word, Status: "exported"}, err
+}
+
+// compileLaw checks a law source file, resolving imports beside it.
+func compileLaw(path string) (*lang.Program, error) {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return lang.CompileModules(path, string(source), func(name string) (lang.ModuleSource, bool) {
+		modulePath := filepath.Join(filepath.Dir(path), name+".zhex")
+		data, err := os.ReadFile(modulePath)
+		return lang.ModuleSource{Path: modulePath, Source: string(data)}, err == nil
+	})
 }
