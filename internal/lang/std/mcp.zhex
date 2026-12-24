@@ -3587,15 +3587,7 @@ word _member(value: Json, key: String) -> Json
     _json(_members(value), key)
 
 word _string(fields: Map<String, Json>, key: String) -> String
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Text(body)
-                    body
-                case _
-                    ""
-        case Option.None
-            ""
+    json.text(Json.Object(fields), key) catch ""
 
 word _has-string(fields: Map<String, Json>, key: String) -> Bool
     match fields[key]
@@ -3609,15 +3601,7 @@ word _has-string(fields: Map<String, Json>, key: String) -> Bool
             false
 
 word _flag(fields: Map<String, Json>, key: String) -> Bool
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Bool(flag)
-                    flag
-                case _
-                    false
-        case Option.None
-            false
+    json.bool(Json.Object(fields), key) catch false
 
 word _items(fields: Map<String, Json>, key: String) -> List<Json>
     match fields[key]
@@ -3633,15 +3617,9 @@ word _items(fields: Map<String, Json>, key: String) -> List<Json>
             absent
 
 word _int(fields: Map<String, Json>, key: String) -> Option<Int>
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Number(literal)
-                    _int-literal(literal)
-                case _
-                    Option.None
-        case Option.None
-            Option.None
+    let n = json.int(Json.Object(fields), key) catch
+        return Option.None
+    Option.Some(n)
 
 word _is(found: Option<Int>, id: Int) -> Bool
     found == Option.Some(id)

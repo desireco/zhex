@@ -190,20 +190,9 @@ word exchange-code(provider: Provider, code: String, redirect-uri: String, verif
     if provider.resource != ""
         params = map.put(params, "resource", provider.resource)
     let tokens = _token-request(provider, params, timeout-ms) try
-    match tokens.raw
-        case Json.Object(fields)
-            match fields["token_type"]
-                case Option.Some(value)
-                    match value
-                        case Json.Text(kind)
-                            if text.lower(kind) != "bearer"
-                                return err(error.new("oauth-token", "oauth: token request failed: the token type is not Bearer"))
-                        case _
-                            pass
-                case Option.None
-                    pass
-        case _
-            pass
+    let kind = json.text(tokens.raw, "token_type") catch "bearer"
+    if text.lower(kind) != "bearer"
+        return err(error.new("oauth-token", "oauth: token request failed: the token type is not Bearer"))
     ok(tokens)
 
 ## Trade a refresh token for new tokens. The result's refresh-token is the
@@ -632,15 +621,7 @@ word _token-failure(status: Int, reason: String, detail: String) -> Error
 
 # A string field, "" when absent or not a string.
 word _field-text(fields: Map<String, Json>, name: String) -> String
-    match fields[name]
-        case Option.Some(value)
-            match value
-                case Json.Text(content)
-                    content
-                case _
-                    ""
-        case Option.None
-            ""
+    json.text(Json.Object(fields), name) catch ""
 
 # expires_in as a number or a numeric string; 0 when unreadable, because a
 # rotated refresh token must not be lost over it.
@@ -684,17 +665,11 @@ word _expiry(fields: Map<String, Json>) -> Result<Int, Error>
     err(_claim-failed("exp"))
 
 word _equal-claim(fields: Map<String, Json>, name: String, expected: String) -> Result<Unit, Error>
-    match fields[name]
-        case Option.Some(value)
-            match value
-                case Json.Text(actual)
-                    if actual == expected
-                        return ok()
-                case _
-                    pass
-        case Option.None
-            pass
-    err(_claim-failed(name))
+    let actual = json.text(Json.Object(fields), name) catch
+        return err(_claim-failed(name))
+    if actual != expected
+        return err(_claim-failed(name))
+    ok()
 
 word _audience(fields: Map<String, Json>, expected: String) -> Result<Unit, Error>
     match fields["aud"]
@@ -726,14 +701,7 @@ word _authorized-party(fields: Map<String, Json>, expected: String) -> Result<Un
     if map.contains(fields, "azp")
         _equal-claim(fields, "azp", expected) try
     else
-        match fields["aud"]
-            case Option.Some(value)
-                match value
-                    case Json.List(items)
-                        if list.length(items) > 1
-                            return err(_claim-failed("azp"))
-                    case _
-                        pass
-            case Option.None
-                pass
+        let audiences = json.list(Json.Object(fields), "aud") catch []
+        if list.length(audiences) > 1
+            return err(_claim-failed("azp"))
     ok()

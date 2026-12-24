@@ -160,61 +160,22 @@ word _state-put(state: Map<String, Json>, key: String, value: Json)
     map.put(state, key, value)
 
 word _state-bool(state: Map<String, Json>, key: String) -> Bool
-    match state[key]
-        case Option.Some(value)
-            match value
-                case Json.Bool(flag)
-                    flag
-                case _
-                    false
-        case Option.None
-            false
+    json.bool(Json.Object(state), key) catch false
 
 word _string-field(fields: Map<String, Json>, key: String) -> Option<String>
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Text(body)
-                    Option.Some(body)
-                case _
-                    Option.None
-        case Option.None
-            Option.None
+    let body = json.text(Json.Object(fields), key) catch
+        return Option.None
+    Option.Some(body)
 
 word _object-field(fields: Map<String, Json>, key: String) -> Option<Json>
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Object(inner)
-                    Option.Some(value)
-                case _
-                    Option.None
-        case Option.None
-            Option.None
+    let inner = json.object(Json.Object(fields), key) catch
+        return Option.None
+    Option.Some(inner)
 
 word _int-field(fields: Map<String, Json>, key: String) -> Option<Int>
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Number(literal)
-                    _int-literal(literal)
-                case _
-                    Option.None
-        case Option.None
-            Option.None
-
-# An integer-form JSON number literal (digits with optional sign) round-trips
-# through text.to-int; "0" and "-0" are the ambiguous fallbacks, so they are
-# accepted explicitly.
-word _int-literal(literal: String) -> Option<Int>
-    let n = text.to-int(literal) catch 0
-    if int.to-string(n) == literal
-        Option.Some(n)
-    else
-        if literal == "0" or literal == "-0"
-            Option.Some(0)
-        else
-            Option.None
+    let n = json.int(Json.Object(fields), key) catch
+        return Option.None
+    Option.Some(n)
 
 # The wire integer of an Option number field, encoded only when Some.
 word _number-json(value: Option<Int>) -> Option<Json>
@@ -356,8 +317,8 @@ word _initialize-info(client: Client, caps: Json, raw: Json, fields: Map<String,
             value
         case Option.None
             Json.Object({})
-    let name = _member-text(info, "name")
-    let agent-version = _member-text(info, "version")
+    let name = json.text(info, "name") catch ""
+    let agent-version = json.text(info, "version") catch ""
     let auth-methods: List<Json> = match _list-field(fields, "authMethods")
         case Option.Some(items)
             items
@@ -639,18 +600,6 @@ word _update-fields(fields: Map<String, Json>) -> Result<SessionUpdate, Error>
         case Option.None
             err(_protocol-error("session/update params need a string sessionId and an object update"))
 
-# The named member of a Json object when it is a string; "" otherwise.
-word _member-text(value: Json, key: String) -> String
-    match value
-        case Json.Object(fields)
-            match _string-field(fields, key)
-                case Option.Some(body)
-                    body
-                case Option.None
-                    ""
-        case _
-            ""
-
 # The reply to a prompt's permission request: the callback's outcome, or
 # invalid params.
 word _permission-reply(params: Option<Json>, on-permission: (PermissionRequest) -> PermissionOutcome) -> Reply
@@ -716,46 +665,15 @@ word _fs-cap-key(method: String) -> String
 word _fs-enabled(caps-value: Option<Json>, key: String) -> Bool
     match caps-value
         case Option.Some(caps)
-            match caps
-                case Json.Object(fields)
-                    match _object-field(fields, "fs")
-                        case Option.Some(fs)
-                            match fs
-                                case Json.Object(fs-fields)
-                                    match fs-fields[key]
-                                        case Option.Some(entry)
-                                            match entry
-                                                case Json.Bool(flag)
-                                                    flag
-                                                case _
-                                                    false
-                                        case Option.None
-                                            false
-                                case _
-                                    false
-                        case Option.None
-                            false
-                case _
-                    false
+            let fs = json.object(caps, "fs") catch (Json.Null)
+            json.bool(fs, key) catch false
         case Option.None
             false
 
 word _terminal-enabled(caps-value: Option<Json>) -> Bool
     match caps-value
         case Option.Some(caps)
-            match caps
-                case Json.Object(fields)
-                    match fields["terminal"]
-                        case Option.Some(entry)
-                            match entry
-                                case Json.Bool(flag)
-                                    flag
-                                case _
-                                    false
-                        case Option.None
-                            false
-                case _
-                    false
+            json.bool(caps, "terminal") catch false
         case Option.None
             false
 
@@ -846,7 +764,7 @@ word text-prompt(text: String) -> List<Json>
 ## > "[" + update-kind(SessionUpdate("s1", Json.Object({}))) + "]"
 ## []
 word update-kind(update: SessionUpdate) -> String
-    _member-text(update.update, "sessionUpdate")
+    json.text(update.update, "sessionUpdate") catch ""
 
 ## The fallback reverse-request hook: refuses every request with JSON-RPC
 ## -32601. Pass `reject-reverse _` as the on-reverse argument of
@@ -1104,19 +1022,7 @@ word _serve-load(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
         _serve-write-error(req.id, jsonrpc.method-not-found, "the agent did not advertise loadSession")
 
 word _load-session-enabled(caps: Json) -> Bool
-    match caps
-        case Json.Object(fields)
-            match fields["loadSession"]
-                case Option.Some(value)
-                    match value
-                        case Json.Bool(flag)
-                            flag
-                        case _
-                            false
-                case Option.None
-                    false
-        case _
-            false
+    json.bool(caps, "loadSession") catch false
 
 word _serve-load-allowed(agent: Agent, conn: Conn, req: jsonrpc.Request) -> Unit
     match req.params
@@ -1265,15 +1171,7 @@ word _request-line(id: Int, method: String, params: Json) -> String
 ## reading. The flag is cleared when the next prompt or load for the session
 ## starts.
 word turn-cancelled(turn: Turn) -> Bool
-    match turn.conn.state["cancelled:" + turn.session-id]
-        case Option.Some(value)
-            match value
-                case Json.Bool(flag)
-                    flag
-                case _
-                    false
-        case Option.None
-            false
+    _state-bool(turn.conn.state, "cancelled:" + turn.session-id)
 
 ## The clientCapabilities recorded at initialize, {} before it.
 word client-advertised(conn: Conn) -> Json
