@@ -109,4 +109,4 @@ match env.get("ZHEX_ACP_SERVEDONE")
     case Option.Some(path)
         file.write("done", path) try
     case Option.None
-        let keep = 0
+        pass
