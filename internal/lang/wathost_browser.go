@@ -24,7 +24,7 @@ const watBrowserImports = `
 (import "env" "fs_list" (func $zhex_host_fs_list (param i32 i32) (result i32)))
 (import "env" "fs_make_folder" (func $zhex_host_fs_make_folder (param i32 i32 i32) (result i32)))
 (import "env" "fs_delete" (func $zhex_host_fs_delete (param i32 i32) (result i32)))
-(import "env" "fs_delete_folder" (func $zhex_host_fs_delete_folder (param i32 i32 i32) (result i32)))
+(import "env" "fs_delete_tree" (func $zhex_host_fs_delete_tree (param i32 i32) (result i32)))
 (import "env" "fs_move" (func $zhex_host_fs_move (param i32 i32 i32 i32 i32) (result i32)))
 (import "env" "env_get" (func $zhex_host_env_get (param i32 i32) (result i32)))
 (import "env" "env_environ" (func $zhex_host_env_environ (result i32)))

@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Files (breaking): `file.delete-tree(path)` replaces `file.delete-folder` (#319) — old `file.delete-folder(path, true)`, new `file.delete-tree(path)`; old `file.delete-folder(path)`, new `file.delete(path)`; the `file-delete-folder` code is gone, and the WebAssembly WASI build now removes nested trees, plain files, and links as the interpreter does
 - Vocabulary (breaking): `text.insert` fails outside `0..length` and `text.slice` may omit its end (#325) — old `text.insert("ac", 99, "!")` gave `ac!`, new it fails `text-range` as `list.insert` does; `text.slice(s, i, text.length(s))` may now be written `text.slice(s, i)`, and slice clamping is unchanged
 - Vocabulary (breaking): `buffer.line` and `buffer.set-line` read and write plainly (#323) — old `buffer.set-line(b, 0, "x") try` was required and `buffer.line(b, 0)` was a `Result`; new `buffer.line(b, 0)` is the `String` and `buffer.set-line(b, 0, "x")` the buffer, stopping with `buffer-range` or `buffer-utf8`, while a direct `try` or `catch` keeps the checked form; a partial is now the plain form
 - Vocabulary (breaking): `map.merge(target, source)` replaces `map.into(source, target)` (#322) — old `flow extra` then `map.into(scores)`, new `flow scores` then `map.merge(extra)`: the target now comes first; order and duplicate keys are unchanged

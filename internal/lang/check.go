@@ -87,7 +87,7 @@ var hostWords = []string{
 	"random.secure-bytes", "random.secure-int", "random.uuid",
 	"file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
-	"file.make-folder", "file.delete", "file.delete-folder", "file.move", "file.sync",
+	"file.make-folder", "file.delete", "file.delete-tree", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
 	"console.arg", "console.args-count", "console.lines", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
@@ -112,7 +112,6 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"file.write":               {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.write-bytes":         {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.make-folder":         {arity: 2, values: []value{{boolean: false}}, kind: boolType},
-	"file.delete-folder":       {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.move":                {arity: 3, values: []value{{boolean: false}}, kind: boolType},
 	"file.make-folder-private": {arity: 2, values: []value{{boolean: false}}, kind: boolType},
 	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}, kind: boolType},
@@ -3341,10 +3340,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "file.base", "file.extension", "file.directory-of":
 			params = []valueType{stringType}
 			result = stringType
-		case "file.delete":
+		case "file.delete", "file.delete-tree":
 			params = []valueType{stringType}
 			result = unitFileResultType
-		case "file.make-folder", "file.delete-folder":
+		case "file.make-folder":
 			params = []valueType{stringType, boolType}
 			result = unitFileResultType
 		case "file.move":

@@ -1014,8 +1014,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return createFolder(x.pos, args[0].text, args[1].boolean), nil
 	case "file.delete":
 		return deletePath(x.pos, args[0].text), nil
-	case "file.delete-folder":
-		return deleteFolder(x.pos, args[0].text, args[1].boolean), nil
+	case "file.delete-tree":
+		return deleteTree(x.pos, args[0].text), nil
 	case "file.move":
 		return movePath(x.pos, args[0].text, args[1].text, args[2].boolean), nil
 	case "file.sync":

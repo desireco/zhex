@@ -303,17 +303,14 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
       spot.dir.entries.delete(spot.name);
       return ERRNO.SUCCESS;
     },
-    fs_delete_folder(pptr, plen, recursive) {
+    fs_delete_tree(pptr, plen) {
       const path = readText(pptr, plen);
       if (segments(path).length === 0) {
         // RemoveAll of an empty path is a no-op; the root itself is never removed.
-        return path === "" && recursive ? ERRNO.SUCCESS : rootErrno(path);
+        return path === "" ? ERRNO.SUCCESS : rootErrno(path);
       }
-      const node = lookup(path);
-      // The interpreter's recursive removal is os.RemoveAll, which counts a
-      // missing path as nothing to remove; the plain form reports it.
-      if (node === null) return recursive ? ERRNO.SUCCESS : ERRNO.ENOENT;
-      if (!recursive && node.kind === "dir" && node.entries.size > 0) return ERRNO.ENOTEMPTY;
+      // The interpreter's os.RemoveAll counts a missing path as nothing to remove.
+      if (lookup(path) === null) return ERRNO.SUCCESS;
       const spot = parentOf(path);
       spot.dir.entries.delete(spot.name);
       return ERRNO.SUCCESS;

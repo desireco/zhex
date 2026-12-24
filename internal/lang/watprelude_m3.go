@@ -51,7 +51,6 @@ func watM3Literals() string {
 		"$m3_cannot_size":   "cannot get the size of ",
 		"$m3_cannot_folder": "cannot create folder ",
 		"$m3_cannot_del":    "cannot delete ",
-		"$m3_cannot_rmdir":  "cannot remove folder ",
 		"$m3_cannot_move":   "cannot move ",
 		"$m3_to":            " to ",
 		"$m3_reading":       "reading ",
@@ -1234,15 +1233,15 @@ const watM3File = `
       (call $zhex_cat4 (call $m3_cannot_del) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
         (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))))))
 
-(func $zhex_file_delete_folder (param $path (ref $zhex_string)) (param $recursive i32) (result (ref $zhex_result))
+(func $zhex_file_delete_tree (param $path (ref $zhex_string)) (result (ref $zhex_result))
   (local $len i32) (local $e i32)
   (local.set $len (call $zhex_stage_utf8_at (local.get $path) (i32.const 0)))
-  (local.set $e (call $zhex_host_fs_delete_folder (i32.const 0) (local.get $len) (local.get $recursive)))
+  (local.set $e (call $zhex_host_fs_delete_tree (i32.const 0) (local.get $len)))
   (if (i32.eqz (local.get $e))
     (then (return (struct.new $zhex_result (i32.const 0) (ref.null eq)))))
   (struct.new $zhex_result (i32.const 1)
     (call $zhex_errv (i32.const 3)
-      (call $zhex_cat4 (call $m3_cannot_rmdir) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
+      (call $zhex_cat4 (call $m3_cannot_del) (call $zhex_quote (local.get $path)) (call $m3_colon_sp)
         (call $zhex_os_err (call $m3_v_remove) (local.get $path) (local.get $e))))))
 
 (func $zhex_file_move (param $src (ref $zhex_string)) (param $dst (ref $zhex_string)) (param $overwrite i32) (result (ref $zhex_result))

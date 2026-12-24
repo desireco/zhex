@@ -1586,7 +1586,7 @@ const fs = require("fs");
       fs_list: () => -44,
       fs_make_folder: () => 28,
       fs_delete: () => -44,
-      fs_delete_folder: () => -44,
+      fs_delete_tree: () => -44,
       fs_move: () => -44,
       env_get: () => 0,
       env_environ: () => 0,
@@ -1933,8 +1933,7 @@ print(text.join(names, ","))
 file.make-folder("d") try
 file.make-folder("d", true) try
 file.delete("old.txt") try
-file.delete-folder("d") try
-file.delete-folder("d", true) try
+file.delete-tree("d") try
 file.move("a", "b") try
 file.move("a", "b", true) try
 let h = file.open("in.txt") try
@@ -1957,11 +1956,11 @@ file.close(h)
 	if !regexp.MustCompile(`\(local \$l\d+_h \(ref null ` + regexp.QuoteMeta(watTypeFile) + `\)\)`).MatchString(wat) {
 		t.Errorf("a File binding stores the %s struct reference", watTypeFile)
 	}
-	// write/make-folder/delete-folder/move each appear twice: one
+	// write/make-folder/move each appear twice: one
 	// omitted-default call plus one explicit-argument call (the prelude's
 	// own calls to the same helpers stay out of the count).
 	program := wat[strings.Index(wat, ";; program types"):]
-	for _, name := range []string{watFileWrite, watFileMakeFolder, watFileDeleteFolder, watFileMove} {
+	for _, name := range []string{watFileWrite, watFileMakeFolder, watFileMove} {
 		if got := strings.Count(program, "call "+name); got != 2 {
 			t.Errorf("%s calls = %d, want 2", name, got)
 		}
@@ -1974,13 +1973,13 @@ func TestWatFileBuiltinDefaultsPushedWhenOmitted(t *testing.T) {
 	wat := watOf(t, `
 file.write("hi", "out.txt") try
 file.make-folder("d") try
-file.delete-folder("d") try
+file.delete-tree("d") try
 file.move("a", "b") try
 env.load() try
 `)
 	// each omitted Bool default lands on the line right before its call
 	program := wat[strings.Index(wat, ";; program types"):]
-	for _, call := range []string{watFileWrite, watFileMakeFolder, watFileDeleteFolder, watFileMove} {
+	for _, call := range []string{watFileWrite, watFileMakeFolder, watFileMove} {
 		at := strings.Index(program, "call "+call)
 		if at < 0 {
 			t.Fatalf("missing call %s", call)

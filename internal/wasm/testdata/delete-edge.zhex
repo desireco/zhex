@@ -1,23 +1,43 @@
 # Deletion edges every backend agrees on: an empty path names nothing, the
-# top of the filesystem is never a deletion target, and a recursive removal
-# of a missing path is nothing to remove. Each refusal prints its own label.
+# top of the filesystem is never a deletion target, delete-tree of a missing
+# path is nothing to remove, and it takes a plain file as well as a tree.
+# Each refusal prints its own label.
+# The interpreter runs this against the real file system, so it never asks
+# delete-tree for the top: only file.delete does, which could not remove a
+# folder with entries. delete-tree's refusal is pinned in delete-root.zhex.
 
 file.delete("") catch
     print("delete empty: refused")
 file.delete("/") catch
     print("delete root: refused")
-file.delete-folder("/") catch
-    print("remove root: refused")
-file.delete-folder("missing") catch
-    print("remove missing: refused")
-file.delete-folder("missing", true) try
-print("recursive missing: ok")
-file.delete-folder("") catch
-    print("remove empty: refused")
-file.delete-folder("", true) try
-print("recursive empty: ok")
+file.delete("missing") catch
+    print("delete missing: refused")
+file.delete-tree("missing") try
+print("delete-tree missing: ok")
+file.delete-tree("") try
+print("delete-tree empty: ok")
 file.make-folder("sub") try
-file.write("x", "sub/a.txt") try
-file.delete-folder("sub", true) try
+file.delete("sub") try
+print(file.exists("sub"))
+file.make-folder("sub/inner", true) try
+file.write("x", "sub/inner/a.txt") try
+file.delete("sub") catch
+    print("delete non-empty: refused")
+file.delete-tree("sub/") try
 print("tree removed")
 print(file.exists("sub"))
+file.write("x", "plain.txt") try
+file.delete-tree("plain.txt") try
+print(file.exists("plain.txt"))
+# subfolders with files beside and below them
+file.make-folder("deep") try
+for i in range(0, 3)
+    file.make-folder("deep/d" + i) try
+    file.make-folder("deep/d" + i + "/inner") try
+    let folder = "deep/d" + i + "/inner/most"
+    file.make-folder(folder) try
+    file.write("x", folder + "/leaf.txt") try
+    file.write("x", "deep/d" + i + "/a-file-with-a-long-name-" + i) try
+    file.write("x", "deep/z-file-with-a-long-name-" + i) try
+file.delete-tree("deep") try
+print(file.exists("deep"))

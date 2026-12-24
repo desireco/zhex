@@ -69,7 +69,7 @@ numbering, 0 = success):
 | `fs_list` | `(pptr, plen) -> errno` | scratch: `[u32 count]` then per entry `[u32 len][bytes]`; sorted, dotfiles included, no `.`/`..` |
 | `fs_make_folder` | `(pptr, plen, parents) -> errno` | one level; `parents` creates ancestors, tolerates existing |
 | `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove) |
-| `fs_delete_folder` | `(pptr, plen, recursive) -> errno` | empty folder; `recursive` = best-effort tree removal |
+| `fs_delete_tree` | `(pptr, plen) -> errno` | best-effort tree removal; a file or link is unlinked, a missing path succeeds |
 | `fs_move` | `(sptr, slen, dptr, dlen, overwrite) -> errno` | rename; overwrite replaces files only |
 | `env_get` | `(kptr, klen) -> i32` | `1` set (scratch `[u32 len][bytes]`), `0` unset, `<0` = `-errno` |
 | `env_environ` | `() -> errno` | scratch: `[u32 count]` then per pair `[u32 klen][key][u32 vlen][value]` |
@@ -94,7 +94,7 @@ the fixture set). Verb table (the prelude renders the interpreter's wrapper plus
 | `file.exists` (code 18), `file.size` | `stat <path>: <err>` |
 | `file.list` | `open <path>: <err>`; ENOTDIR → `open <path>: not a directory` (2026-11-15 amendment: ENOTDIR renders at the open stage as `open <path>: not a directory`, matching the interpreter and the pinned fixture — the earlier `readdirent` wording was wrong) |
 | `file.make-folder` | `mkdir <path>: <err>` (both modes) |
-| `file.delete`, `file.delete-folder` | `remove <path>: <err>` |
+| `file.delete`, `file.delete-tree` | `remove <path>: <err>` |
 | `file.move` | `rename <src> <dst>: <err>` (LinkError, both paths) |
 | handle `file.read-line` read failure | `read <path>: <err>` behind `reading <q> failed: ` |
 
@@ -124,7 +124,7 @@ truncates/creates (0644, unobservable); append creates missing files; `fs_make_f
 `parents` fails EEXIST on any existing target, with `parents` tolerates one; `fs_delete` of a
 non-empty folder → ENOTEMPTY; the top of the tree is never a deletion target — both delete words
 answer EPERM for it before anything is removed, the interpreter's own refusal (`filesystemRoot` in
-`files.go`); an empty path is ENOENT, and `fs_delete_folder` with `recursive` of a missing path is
+`files.go`); an empty path is ENOENT, and `fs_delete_tree` of a missing path is
 a no-op, as `os.RemoveAll` is; `fs_list` returns bare names in byte-sorted order; `fs_read_line`
 returns raw bytes through the next `"\n"` (partial final line included). No permissions are
 modeled (EACCES unreachable on this skin; WASI shares the fixture set). Open handles read live
@@ -146,7 +146,7 @@ byte-match.
   bare names, `/` for root).
 - **Through imports** (family FileError = 3; messages = the interpreter's first line minus
   position, paths `%q`-quoted via `$zhex_quote`): `read`, `open`, `read-line(handle)`, `close`,
-  `write`, `list`, `exists`, `size`, `make-folder`, `delete`, `delete-folder`, `move`. Handles
+  `write`, `list`, `exists`, `size`, `make-folder`, `delete`, `delete-tree`, `move`. Handles
   are `$zhex_file {path: (ref $zhex_string), handle: i32, closed: i32}` (ref-spec; two names
   observe one file). `file.read-line(handle)`: closed → `file <q> is closed`; clean EOF → a sticky
   `Option.None` (#407), each line → `Option.Some`; read failure → `reading <q> failed: read <path>: <err>`; invalid UTF-8 in the line →
@@ -305,7 +305,7 @@ exit status against `zhex run`. Portable-path discipline (§2) applies to every 
 1. `paths.zhex` — every §3 pure path word including edges (absolute child, `..` resolution,
    `.bashrc`, trailing slash/dot, bare name).
 2. `files.zhex` — write/read round-trip, append, exists (file/folder/missing), size (folder →
-   0), list (sorted, dotfile), make-folder (EEXIST caught, parents), delete, delete-folder
+   0), list (sorted, dotfile), make-folder (EEXIST caught, parents), delete, delete-tree
    (empty + recursive), move (file, folder, overwrite, both refusal messages).
 3. `files-fail.zhex` — unhandled failures, exit 1: read missing, delete non-empty, list a file,
    read a directory, write into a missing folder (exact §1b-wrapped strings, e.g. `runtime

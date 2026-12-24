@@ -303,7 +303,7 @@ churning per milestone: `this construct is not compiled by zhex compile yet;
 run it with zhex run instead` (fence tests assert the new string). Fenced:
 
 - `file.*` — all of: `read open read-line close write stream list exists size
-  free-space join base extension directory-of make-folder delete delete-folder
+  free-space join base extension directory-of make-folder delete delete-tree
   move` (M3; the pure path words stay fenced with the family).
 - `read-line`; `for line in file.stream`.
 - `buffer.*` — `new add-line line-count line set-line to-text` (M3).

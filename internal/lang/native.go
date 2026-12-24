@@ -3936,12 +3936,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "file.delete":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileDelete(%s, %s)", pos, args[0])
-	case "file.delete-folder":
+	case "file.delete-tree":
 		need(1)
-		if len(args) == 1 {
-			return fmt.Sprintf("zhexrt.FileDeleteFolder(%s, %s, false)", pos, args[0])
-		}
-		return fmt.Sprintf("zhexrt.FileDeleteFolder(%s, %s, %s)", pos, args[0], args[1])
+		return fmt.Sprintf("zhexrt.FileDeleteTree(%s, %s)", pos, args[0])
 	case "file.move":
 		need(2)
 		if len(args) == 2 {

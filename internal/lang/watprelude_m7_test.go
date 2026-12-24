@@ -317,7 +317,7 @@ function fresh() {
       return 0;
     },
     fs_list: () => -44, fs_make_folder: () => 28, fs_delete: () => -44,
-    fs_delete_folder: () => -44, fs_move: () => -44, env_get: () => 0, env_environ: () => 0,
+    fs_delete_tree: () => -44, fs_move: () => -44, env_get: () => 0, env_environ: () => 0,
   } }).exports;
 }
 const cases = [];

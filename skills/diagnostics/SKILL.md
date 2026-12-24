@@ -424,19 +424,11 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-token
 
 ## file-delete
 
-`file.delete` could not delete the path: it is missing, it is a nonempty folder (the safety default removes a file or an empty folder only; `file.delete-folder(recursive: true)` removes a tree), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove it.
+`file.delete` or `file.delete-tree` could not delete the path.
 
-Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+Fix: `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `error.detail(problem, "reason")` is `not-found`, `permission-denied`, or `other`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-delete
-
-## file-delete-folder
-
-`file.delete-folder` could not remove the folder: it holds entries while `recursive` is false (the default removes an empty folder only; pass `recursive: true` for the whole tree), it is missing while `recursive` is false (a missing path is nothing to remove otherwise), it is the top of the filesystem (never a deletion target; the refusal is `permission-denied` and nothing is removed), or the process may not remove something inside it.
-
-Fix: Recursive removal is best-effort: part of the tree may already be gone when the first failure is reported, and earlier effects stand. The message names the folder and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
-
-Learn: https://desireco.github.io/zhex/errors.html#file-delete-folder
 
 ## file-exists
 

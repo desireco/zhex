@@ -145,7 +145,7 @@ const hostContractWat = `(module
   (import "env" "fs_list" (func $fs_list (param i32 i32) (result i32)))
   (import "env" "fs_make_folder" (func $fs_make_folder (param i32 i32 i32) (result i32)))
   (import "env" "fs_delete" (func $fs_delete (param i32 i32) (result i32)))
-  (import "env" "fs_delete_folder" (func $fs_delete_folder (param i32 i32 i32) (result i32)))
+  (import "env" "fs_delete_tree" (func $fs_delete_tree (param i32 i32) (result i32)))
   (import "env" "fs_move" (func $fs_move (param i32 i32 i32 i32 i32) (result i32)))
   (import "env" "env_get" (func $env_get (param i32 i32) (result i32)))
   (import "env" "env_environ" (func $env_environ (result i32)))
@@ -250,19 +250,19 @@ const hostContractWat = `(module
     (call $report (i32.const 90) (call $fs_delete (i32.const 1036) (i32.const 8)))
     (call $report (i32.const 102) (call $fs_make_folder (i32.const 1090) (i32.const 4) (i32.const 0)))
     (call $report (i32.const 103) (call $fs_write_file (i32.const 1096) (i32.const 10) (i32.const 2080) (i32.const 3) (i32.const 0)))
-    (call $report (i32.const 104) (call $fs_delete_folder (i32.const 1090) (i32.const 4) (i32.const 0)))
-    (call $report (i32.const 105) (call $fs_delete_folder (i32.const 1090) (i32.const 4) (i32.const 1)))
+    (call $report (i32.const 104) (call $fs_delete (i32.const 1090) (i32.const 4)))
+    (call $report (i32.const 105) (call $fs_delete_tree (i32.const 1090) (i32.const 4)))
     ;; the top of the filesystem is never a deletion target, an empty path
     ;; names nothing, and a recursive removal of a missing path is a no-op
     (call $report (i32.const 65) (call $fs_delete (i32.const 1200) (i32.const 0)))
     (call $report (i32.const 66) (call $fs_delete (i32.const 1200) (i32.const 1)))
-    (call $report (i32.const 67) (call $fs_delete_folder (i32.const 1200) (i32.const 1) (i32.const 0)))
-    (call $report (i32.const 33) (call $fs_delete_folder (i32.const 1200) (i32.const 1) (i32.const 1)))
+    (call $report (i32.const 67) (call $fs_delete (i32.const 1200) (i32.const 1)))
+    (call $report (i32.const 33) (call $fs_delete_tree (i32.const 1200) (i32.const 1)))
     (call $report (i32.const 106) (call $fs_read_file (i32.const 1058) (i32.const 8)))
-    (call $report (i32.const 107) (call $fs_delete_folder (i32.const 1204) (i32.const 4) (i32.const 1)))
-    (call $report (i32.const 108) (call $fs_delete_folder (i32.const 1204) (i32.const 4) (i32.const 0)))
-    (call $report (i32.const 109) (call $fs_delete_folder (i32.const 1200) (i32.const 0) (i32.const 1)))
-    (call $report (i32.const 35) (call $fs_delete_folder (i32.const 1200) (i32.const 0) (i32.const 0)))
+    (call $report (i32.const 107) (call $fs_delete_tree (i32.const 1204) (i32.const 4)))
+    (call $report (i32.const 108) (call $fs_delete (i32.const 1204) (i32.const 4)))
+    (call $report (i32.const 109) (call $fs_delete_tree (i32.const 1200) (i32.const 0)))
+    (call $report (i32.const 35) (call $fs_delete (i32.const 1200) (i32.const 0)))
     (call $report (i32.const 86) (call $fs_move (i32.const 1024) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 118) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 0)))
     (call $report (i32.const 119) (call $fs_move (i32.const 1030) (i32.const 5) (i32.const 1110) (i32.const 9) (i32.const 1)))
@@ -331,7 +331,7 @@ func TestRunnerM3HostContract(t *testing.T) {
 		"X+00\n" + // delete a file
 		"Y+55\n" + // delete a non-empty folder: ENOTEMPTY
 		"Z+44\n" + // delete a missing path: ENOENT
-		"f+00\n" + "g+00\n" + "h+55\n" + "i+00\n" + // delete-folder: refusal then recursive removal
+		"f+00\n" + "g+00\n" + "h+55\n" + "i+00\n" + // delete refusal, then delete-tree
 		"A+44\n" + // delete an empty path: it names nothing, ENOENT
 		"B+63\n" + // delete the root: never a deletion target, EPERM
 		"C+63\n" + // remove the root folder: EPERM

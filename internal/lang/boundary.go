@@ -30,7 +30,7 @@ var engineBoundaryWords = map[string]bool{
 	"file.free-space":          true,
 	"file.make-folder":         true,
 	"file.delete":              true,
-	"file.delete-folder":       true,
+	"file.delete-tree":         true,
 	"file.move":                true,
 	"file.sync":                true,
 	"file.set-mode":            true,

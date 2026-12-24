@@ -1,0 +1,9 @@
+# delete-tree removes a symbolic link itself and never follows it, however it
+# is spelled, inside a tree too (#319).
+file.delete-tree("link/") try
+print(file.exists("target/keep.txt"))
+file.delete-tree("other") try
+print(file.exists("target/keep.txt"))
+file.delete-tree("tree") try
+print(file.exists("target/keep.txt"))
+file.delete-tree("plain.txt") try

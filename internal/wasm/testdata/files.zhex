@@ -1,5 +1,5 @@
 # The file round trip: write/read, append, exists, size, list (sorted,
-# dotfile), make-folder (EEXIST caught, parents), delete, delete-folder
+# dotfile), make-folder (EEXIST caught, parents), delete, delete-tree
 # (empty and recursive), and move (file, folder, overwrite, both refusals).
 
 file.write("alpha: 1\n", "notes.txt") try
@@ -44,9 +44,9 @@ print(file.read("work/zz.txt") try)
 
 file.delete("work/.hidden") try
 print(file.exists("work/.hidden"))
-file.delete-folder("moved-holder") catch
-    print("delete-folder refused a non-empty folder")
-file.delete-folder("moved-holder", true) try
+file.delete("moved-holder") catch
+    print("delete refused a non-empty folder")
+file.delete-tree("moved-holder") try
 print(file.exists("moved-holder"))
 file.delete("missing.txt") catch
     print("delete refused a missing path")

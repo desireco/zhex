@@ -538,19 +538,19 @@ func TestEngineBoundaryWords(t *testing.T) {
 		return parsed.Code
 	}
 	fenced := map[string]string{
-		"file.read":          `let v = file.read("x") try`,
-		"file.open":          `let v = file.open("x") try`,
-		"file.write":         `let v = file.write("x", "x") try`,
-		"file.write-bytes":   `let v = file.write-bytes(bytes.empty(), "x", true) try`,
-		"file.list":          `let v = file.list("x") try`,
-		"file.exists":        `let v = file.exists("x") try`,
-		"file.size":          `let v = file.size("x") try`,
-		"file.free-space":    `let v = file.free-space("x") try`,
-		"file.make-folder":   `let v = file.make-folder("x") try`,
-		"file.delete":        `let v = file.delete("x") try`,
-		"file.delete-folder": `let v = file.delete-folder("x") try`,
-		"file.move":          `let v = file.move("x", "y") try`,
-		"file.sync":          `let v = file.sync("x") try`,
+		"file.read":        `let v = file.read("x") try`,
+		"file.open":        `let v = file.open("x") try`,
+		"file.write":       `let v = file.write("x", "x") try`,
+		"file.write-bytes": `let v = file.write-bytes(bytes.empty(), "x", true) try`,
+		"file.list":        `let v = file.list("x") try`,
+		"file.exists":      `let v = file.exists("x") try`,
+		"file.size":        `let v = file.size("x") try`,
+		"file.free-space":  `let v = file.free-space("x") try`,
+		"file.make-folder": `let v = file.make-folder("x") try`,
+		"file.delete":      `let v = file.delete("x") try`,
+		"file.delete-tree": `let v = file.delete-tree("x") try`,
+		"file.move":        `let v = file.move("x", "y") try`,
+		"file.sync":        `let v = file.sync("x") try`,
 		// #340: permission bits and advisory locking are interpreter/native
 		// words; file.unlock fences through a Lock-typed helper word
 		"file.set-mode":            `let v = file.set-mode("x", 0o600) try`,

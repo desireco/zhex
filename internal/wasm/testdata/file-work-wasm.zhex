@@ -6,7 +6,7 @@
 let work = "zhex-work"
 
 if file.exists(work)
-    file.delete-folder(work, true) try
+    file.delete-tree(work) try
 
 file.make-folder(work, true) try
 file.write("invoices: 2\n", work + "/invoices.txt") try
@@ -19,7 +19,7 @@ let bytes = file.size(work + "/invoices.txt") try
 print("invoices.txt: " + int.to-string(bytes) + " bytes")
 
 file.delete(work + "/invoices.txt") try
-file.delete-folder(work, true) try
+file.delete-tree(work) try
 
 if file.exists(work)
     print("work folder is still there")

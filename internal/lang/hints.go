@@ -18,9 +18,10 @@ func suggestHint(name string, candidates []string) string {
 // retiredWordHints is the hint for a removed word, where the edit-distance
 // suggestion would miss the replacement or say too little about it.
 var retiredWordHints = map[string]string{
-	"list.select":     `did you mean "list.filter"?`,
-	"map.into":        "use map.merge(target, source): the target now comes first",
-	"error.has-cause": "error.cause returns Option<Error>: match on it, and Option.None means there is no cause",
+	"list.select":        `did you mean "list.filter"?`,
+	"map.into":           "use map.merge(target, source): the target now comes first",
+	"file.delete-folder": "use file.delete(path) for a file or an empty folder, or file.delete-tree(path) to remove a folder with everything in it",
+	"error.has-cause":    "error.cause returns Option<Error>: match on it, and Option.None means there is no cause",
 }
 
 // suggestWordHint is suggestHint for word calls, plus one more rule: a bare

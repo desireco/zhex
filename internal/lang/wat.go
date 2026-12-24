@@ -3309,13 +3309,9 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "file.delete":
 		e.expr(x.args[0])
 		e.line("call " + watFileDelete)
-	case "file.delete-folder":
+	case "file.delete-tree":
 		e.expr(x.args[0])
-		if len(x.args) > 1 {
-			e.expr(x.args[1]) // an explicit recursive flag; defaults fill omissions
-		}
-		e.pushBuiltinDefaults(x)
-		e.line("call " + watFileDeleteFolder)
+		e.line("call " + watFileDeleteTree)
 	case "file.move":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
