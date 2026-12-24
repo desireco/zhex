@@ -30,7 +30,7 @@ func TestNetReadsBufferOnlyWhatTheCallNeeds(t *testing.T) {
 			read := func() {
 				var err *Error
 				if mode == "chunk" {
-					err = NetReadChunk(Pos{}, s, I64(2), I64(5000), nil).Err
+					err = NetReadChunk(Pos{}, s, I64(5000), I64(2), nil).Err
 				} else {
 					err = NetReadLine(Pos{}, s, I64(5000), I64(100), nil).Err
 				}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -88,12 +89,12 @@ func TestNativeNetStreamChunkCloseParity(t *testing.T) {
 	source := netEmptyHeaders + fmt.Sprintf(`let r = net.fetch("GET", %q, empty, bytes.empty()) try
 let s = net.response-stream(r)
 print(net.used(s))
-match net.read-chunk(s, 4096, 2000) try
+match net.read-chunk(s, 2000, 4096) try
     case Option.None
         print("end")
     case Option.Some(data)
         print(bytes.to-utf8-lossy(data))
-match net.read-chunk(s, 4096, 2000) try
+match net.read-chunk(s, 2000, 4096) try
     case Option.None
         print("end")
     case Option.Some(data)
@@ -115,7 +116,7 @@ func TestNativeNetStreamValidationParity(t *testing.T) {
 	defer server.Close()
 	source := netEmptyHeaders + fmt.Sprintf(`let r = net.fetch("GET", %q, empty, bytes.empty()) try
 let s = net.response-stream(r)
-let bad-cap = net.read-chunk(s, 16_777_217) catch problem
+let bad-cap = net.read-chunk(s, 300_000, 16_777_217) catch problem
     print(error.code(problem))
     print(error.operation(problem))
     print(error.detail(problem, "reason"))
@@ -136,7 +137,7 @@ match net.read-line(s) try
 
 // TestNativeNetStreamEmittedDefaults pins the emitted call shapes: the
 // omitted defaults lower to 300_000/1_048_576 for net.read-line and
-// 65_536/300_000 for net.read-chunk, in each word's settled parameter order,
+// 300_000/65_536 for net.read-chunk, the timeout first in both,
 // and explicit arguments pass through in position.
 func TestNativeNetStreamEmittedDefaults(t *testing.T) {
 	requireGo(t)
@@ -168,7 +169,7 @@ match net.read-line(s, 1000, 4096) try
     case Option.Some(text)
         true
 print(net.used(s))
-match net.read-chunk(s, 4096, 1000) try
+match net.read-chunk(s, 1000, 4096) try
     case Option.None
         true
     case Option.Some(data)
@@ -183,6 +184,10 @@ net.close(s)
 		if !strings.Contains(mainGo, want) {
 			t.Fatalf("emitted explicit program lacks %s:\n%s", want, mainGo)
 		}
+	}
+	// Both arguments are Int, so pin the emitted order, not only presence.
+	if !regexp.MustCompile(`NetReadChunkActive\([^\n]*zhexrt\.I64\(1000\), zhexrt\.I64\(4096\)\)`).MatchString(mainGo) {
+		t.Fatalf("emitted net.read-chunk does not pass timeout-ms before max-bytes:\n%s", mainGo)
 	}
 	if !strings.Contains(mainGo, "zhexrt.NetUsed(") || !strings.Contains(mainGo, "zhexrt.NetClose(") {
 		t.Fatal("emitted program lacks net.used or net.close")

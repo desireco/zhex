@@ -134,9 +134,9 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"proc.read-line": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
 	"proc.wait":      {arity: 2, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 	// #332: the streaming readers' stall-watchdog timeout and size caps,
-	// each word in its own settled parameter order.
+	// both with the timeout first.
 	"net.read-line":  {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(1048576)}}, kind: intType},
-	"net.read-chunk": {arity: 3, values: []value{{number: zhexrt.I64(65536)}, {number: zhexrt.I64(300000)}}, kind: intType}}
+	"net.read-chunk": {arity: 3, values: []value{{number: zhexrt.I64(300000)}, {number: zhexrt.I64(65536)}}, kind: intType}}
 
 type builtinDefault struct {
 	arity  int

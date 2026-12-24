@@ -39,9 +39,9 @@ func netReadLineForTest(t *testing.T, s *NetStream, timeoutMS, maxBytes int64) R
 }
 
 // readChunk is NetReadChunk with the interpreter's Int shapes.
-func readChunk(t *testing.T, s *NetStream, maxBytes, timeoutMS int64) Result[Option[Bytes]] {
+func readChunk(t *testing.T, s *NetStream, timeoutMS, maxBytes int64) Result[Option[Bytes]] {
 	t.Helper()
-	return NetReadChunk(netPos(), s, I64(maxBytes), I64(timeoutMS), nil)
+	return NetReadChunk(netPos(), s, I64(timeoutMS), I64(maxBytes), nil)
 }
 
 func wantLine(t *testing.T, res Result[Option[string]], want string) {
@@ -378,11 +378,11 @@ func TestNetReadChunkDelivery(t *testing.T) {
 	}
 	// "chunk-one" is available while the handler stalls; the read returns it
 	// whole without waiting for more.
-	wantChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000), "chunk-one")
+	wantChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes), "chunk-one")
 	close(release)
-	wantChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000), "chunk-two")
-	wantNoChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000))
-	wantNoChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000))
+	wantChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes), "chunk-two")
+	wantNoChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes))
+	wantNoChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes))
 }
 
 // TestNetReadChunkMaxBytesCaps pins the cap: with more bytes buffered than
@@ -395,9 +395,9 @@ func TestNetReadChunkMaxBytesCaps(t *testing.T) {
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	wantChunk(t, readChunk(t, stream, 10, 5000), "0123456789")
-	wantChunk(t, readChunk(t, stream, 10, 5000), "ABCDEFGHIJ")
-	wantNoChunk(t, readChunk(t, stream, 10, 5000))
+	wantChunk(t, readChunk(t, stream, 5000, 10), "0123456789")
+	wantChunk(t, readChunk(t, stream, 5000, 10), "ABCDEFGHIJ")
+	wantNoChunk(t, readChunk(t, stream, 5000, 10))
 }
 
 // TestNetReadChunkTimeoutStall pins the stall watchdog on chunks: a stalled
@@ -420,7 +420,7 @@ func TestNetReadChunkTimeoutStall(t *testing.T) {
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
 	defer NetClose(stream)
-	res := readChunk(t, stream, DefaultNetReadChunkBytes, 120)
+	res := readChunk(t, stream, 120, DefaultNetReadChunkBytes)
 	if res.Err == nil {
 		t.Fatal("stalled chunk read succeeded; want timeout")
 	}
@@ -429,7 +429,7 @@ func TestNetReadChunkTimeoutStall(t *testing.T) {
 		t.Fatal("net.used is true after a zero-byte chunk timeout")
 	}
 	close(release)
-	wantChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000), "late")
+	wantChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes), "late")
 }
 
 // TestNetReadKindLocksOnFirstAttempt pins the reader-kind lock: the kind
@@ -453,7 +453,7 @@ func TestNetReadKindLocksOnFirstAttempt(t *testing.T) {
 		if res := netReadLineForTest(t, stream, 100, DefaultNetReadLineBytes); res.Err == nil {
 			t.Fatal("expected the stalled line attempt to time out")
 		}
-		res := readChunk(t, stream, DefaultNetReadChunkBytes, 5000)
+		res := readChunk(t, stream, 5000, DefaultNetReadChunkBytes)
 		if res.Err == nil {
 			t.Fatal("chunk read after a line attempt succeeded; want used")
 		}
@@ -470,7 +470,7 @@ func TestNetReadKindLocksOnFirstAttempt(t *testing.T) {
 		resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 		stream := NetResponseStream(resp)
 		defer NetClose(stream)
-		wantChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000), "chunk-one")
+		wantChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes), "chunk-one")
 		res := netReadLineForTest(t, stream, 5000, DefaultNetReadLineBytes)
 		if res.Err == nil {
 			t.Fatal("line read after a chunk read succeeded; want used")
@@ -508,7 +508,7 @@ func TestNetReadValidation(t *testing.T) {
 		if word == "net.read-line" {
 			return netReadLineForTest(t, s, timeoutMS, maxBytes).Err
 		}
-		return readChunk(t, s, maxBytes, timeoutMS).Err
+		return readChunk(t, s, timeoutMS, maxBytes).Err
 	}
 	for _, tc := range []struct {
 		name      string
@@ -654,7 +654,7 @@ func TestNetCloseAbortsPendingReadAndExitsPump(t *testing.T) {
 	} else {
 		wantNetReadReason(t, res.Err, "net.read-line", "closed")
 	}
-	if res := readChunk(t, stream, DefaultNetReadChunkBytes, 5000); res.Err == nil {
+	if res := readChunk(t, stream, 5000, DefaultNetReadChunkBytes); res.Err == nil {
 		t.Fatal("chunk read after close succeeded")
 	} else {
 		wantNetReadReason(t, res.Err, "net.read-chunk", "closed")
@@ -674,7 +674,7 @@ func TestNetCloseResponseClosesStreamReads(t *testing.T) {
 	defer server.Close()
 	resp := netFetchOK(t, "GET", server.URL, nil, BytesEmpty(), 5000)
 	stream := NetResponseStream(resp)
-	wantChunk(t, readChunk(t, stream, DefaultNetReadChunkBytes, 5000), "partial")
+	wantChunk(t, readChunk(t, stream, 5000, DefaultNetReadChunkBytes), "partial")
 	NetCloseResponse(resp)
 	if !NetStreamClosed(stream) {
 		t.Fatal("close-response did not close the stream")
@@ -756,7 +756,7 @@ func TestNetReadCancellationWakesBlockedRead(t *testing.T) {
 	defer NetClose(stream2)
 	cancel2 := NewCancel()
 	cancel2.Signal()
-	res2 := NetReadChunk(netPos(), stream2, I64(DefaultNetReadChunkBytes), I64(5000), cancel2)
+	res2 := NetReadChunk(netPos(), stream2, I64(5000), I64(DefaultNetReadChunkBytes), cancel2)
 	if res2.Err == nil || res2.Err.Code != CodeCancelled || res2.Err.Operation != "net.read-chunk" {
 		t.Fatalf("pending-cancellation chunk read = %+v, want cancelled net.read-chunk", res2.Err)
 	}
@@ -764,7 +764,7 @@ func TestNetReadCancellationWakesBlockedRead(t *testing.T) {
 		t.Fatal("a cancelled-at-entry read marked the stream used")
 	}
 	// Chunks are raw bytes: the terminating newline is chunk content.
-	wantChunk(t, readChunk(t, stream2, DefaultNetReadChunkBytes, 5000), "ok\n")
+	wantChunk(t, readChunk(t, stream2, 5000, DefaultNetReadChunkBytes), "ok\n")
 }
 
 // TestNetReadBodyTransportError pins a mid-body transport failure: the read

@@ -48,7 +48,7 @@ func TestNetFetchLeavesEncodingToTheCaller(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 	defer NetCloseResponse(res.Value)
-	chunk := NetReadChunk(Pos{}, NetResponseStream(res.Value), I64(1024), I64(5000), nil)
+	chunk := NetReadChunk(Pos{}, NetResponseStream(res.Value), I64(5000), I64(1024), nil)
 	if asked != "" {
 		t.Fatalf("sent Accept-Encoding %q unasked", asked)
 	}

@@ -1152,7 +1152,7 @@ word _read-body(body: http.Body, started: Instant, timeout-ms: Int, max-bytes: I
         let left = _read-ms(started, timeout-ms)
         if left < 0
             return err(_protocol("reading the body timed out"))
-        let got = http.body-read-chunk(body, 65_536, left) try
+        let got = http.body-read-chunk(body, left, 65_536) try
         match got
             case Option.None
                 break
@@ -1225,7 +1225,7 @@ word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: I
         let left = _read-ms(started, timeout-ms)
         if left < 0
             return err(_protocol(waiting + " timed out"))
-        let got = http.body-read-chunk(reader.body, 65_536, left) try
+        let got = http.body-read-chunk(reader.body, left, 65_536) try
         match got
             case Option.None
                 if buffer.byte-length(reader.partial) == 0 and list.length(reader.tail) == 0

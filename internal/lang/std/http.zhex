@@ -222,10 +222,10 @@ word body-read-line(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 1_04
 ## net.read-chunk's law: what has arrived returns without waiting to fill,
 ## Option.None at end of file. Only Stream bodies stream; the in-memory
 ## kinds fail `http-body`.
-word body-read-chunk(body: Body, max-bytes: Int = 65_536, timeout-ms: Int = 300_000) -> Result<Option<Bytes>, Error>
+word body-read-chunk(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 65_536) -> Result<Option<Bytes>, Error>
     match body
         case Body.Stream(stream)
-            ok(net.read-chunk(stream, max-bytes, timeout-ms) try)
+            ok(net.read-chunk(stream, timeout-ms, max-bytes) try)
         case _
             err(error.new("http-body", "http.body-read-chunk requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
 
@@ -372,7 +372,7 @@ word _drain(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> R
     let buf = buffer.new()
     var total: Int = 0
     while true
-        let chunk = net.read-chunk(stream, 65_536, timeout-ms) try
+        let chunk = net.read-chunk(stream, timeout-ms, 65_536) try
         match chunk
             case Option.None
                 break

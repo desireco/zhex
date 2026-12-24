@@ -3050,18 +3050,18 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		}
 		return fmt.Sprintf("zhexrt.NetReadLineActive(%s, %s, %s, %s)", pos, args[0], timeout, maxBytes)
 	case "net.read-chunk":
-		// The omitted defaults: the 65_536-byte chunk, then the 300_000 ms
-		// stall watchdog — read-chunk's own parameter order.
+		// The omitted defaults: the 300_000 ms stall watchdog and the
+		// 65_536-byte chunk, in the word's parameter order.
 		need(1)
-		maxBytes := "zhexrt.I64(65536)"
-		if len(args) > 1 {
-			maxBytes = args[1]
-		}
 		timeout := "zhexrt.I64(300000)"
-		if len(args) > 2 {
-			timeout = args[2]
+		if len(args) > 1 {
+			timeout = args[1]
 		}
-		return fmt.Sprintf("zhexrt.NetReadChunkActive(%s, %s, %s, %s)", pos, args[0], maxBytes, timeout)
+		maxBytes := "zhexrt.I64(65536)"
+		if len(args) > 2 {
+			maxBytes = args[2]
+		}
+		return fmt.Sprintf("zhexrt.NetReadChunkActive(%s, %s, %s, %s)", pos, args[0], timeout, maxBytes)
 	case "net.used":
 		need(1)
 		return fmt.Sprintf("zhexrt.NetUsed(%s)", args[0])
