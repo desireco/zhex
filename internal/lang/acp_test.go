@@ -1055,6 +1055,9 @@ let result = acp.prompt(client, "s", acp.text-prompt("hi"), skip, cancel, reject
 	if !strings.Contains(err.Error(), "-32002") || !strings.Contains(err.Error(), "Resource not found") {
 		t.Fatalf("message must name code and text: %q", err.Error())
 	}
+	if d.details["rpc-code"] != "-32002" {
+		t.Fatalf("details = %v", d.details)
+	}
 }
 
 func TestACPClientPromptAgentExit(t *testing.T) {

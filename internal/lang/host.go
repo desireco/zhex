@@ -529,11 +529,13 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "error.new":
 		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
 		d.operation = "error.new"
+		d.details = copyDetails(args[2].mapping)
 		return value{fault: d}, nil
 	case "error.wrap":
 		cause := args[2].fault.(*diagnostic)
 		d := errorAt(cause.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
 		d.operation, d.cause = cause.operation, cause
+		d.details = copyDetails(args[3].mapping)
 		return value{fault: d}, nil
 	case "error.has-cause":
 		return value{boolean: args[0].fault.(*diagnostic).cause != nil}, nil
@@ -1268,4 +1270,17 @@ func renderSet(typ valueType, s *setValue) string {
 		}
 	}
 	return "{" + strings.Join(parts, ", ") + "}"
+}
+
+// copyDetails snapshots the details map of error.new and error.wrap, so a
+// later write to the caller's map does not reach the Error.
+func copyDetails(m *mapValue) map[string]string {
+	if len(m.entries) == 0 {
+		return nil
+	}
+	details := make(map[string]string, len(m.entries))
+	for _, entry := range m.entries {
+		details[entry.key.text] = entry.value.text
+	}
+	return details
 }

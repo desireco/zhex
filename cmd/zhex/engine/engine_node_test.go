@@ -1405,3 +1405,24 @@ func TestEngineStdProcessFenced(t *testing.T) {
 		}
 	})
 }
+
+// TestEngineErrorDetails pins the details of error.new and error.wrap in the
+// browser engine (#396) against the interpreter's answers.
+func TestEngineErrorDetails(t *testing.T) {
+	engineModule(t)
+	source := `var found: Map<String, String> = {"reason": "used"}
+let made = error.new("app-bad", "bad", found)
+map.put(found, "reason", "changed")
+print(error.detail(made, "reason"))
+print("[" + error.detail(error.new("app-bad", "bad"), "reason") + "]")
+let wrapped = error.wrap("app-outer", "outer", made, {"reason": "outer"})
+print(error.detail(wrapped, "reason"))
+let cause = error.cause(wrapped) try
+print(error.detail(cause, "reason"))
+`
+	result := runProbe(t, source, "")
+	want := "used\n[]\nouter\nused\n"
+	if result.Output != want || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d, want %q exit 0", result.Output, result.Diagnostics, result.Exit, want)
+	}
+}

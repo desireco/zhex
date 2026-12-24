@@ -105,7 +105,7 @@ func TestMCPHTTPClientStatusAndBodyFailures(t *testing.T) {
 		{"error status", "", "mcp-rpc\nserver error -32020: Header mismatch\n", func(w http.ResponseWriter) {
 			mcpJSON(w, 400, `{"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"Header mismatch"}}`)
 		}},
-		{"oversized", "max-bytes: 100", "mcp-protocol\nthe body exceeds max-bytes\n", func(w http.ResponseWriter) {
+		{"oversized", "max-bytes: 100", "mcp-protocol\nthe body exceeds max-bytes\nreason too-large\n", func(w http.ResponseWriter) {
 			mcpJSON(w, 200, strings.Repeat(" ", 200)+mcpDiscovered)
 		}},
 		{"invalid", "", "mcp-protocol\nthe server sent an invalid message\n", func(w http.ResponseWriter) { mcpJSON(w, 200, "secret{") }},
@@ -113,7 +113,7 @@ func TestMCPHTTPClientStatusAndBodyFailures(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\n")
 		}},
-		{"oversized event", "max-bytes: 100", "mcp-protocol\na message exceeds max-bytes\n", func(w http.ResponseWriter) {
+		{"oversized event", "max-bytes: 100", "mcp-protocol\na message exceeds max-bytes\nreason too-large\n", func(w http.ResponseWriter) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, strings.Repeat("data: xxxxxxxx\n", 40))
 		}},

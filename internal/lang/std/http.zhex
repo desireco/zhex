@@ -8,8 +8,9 @@
 ## rejected where it cannot be sent. Whole-body reads accumulate through the
 ## byte-backed `Buffer` with `max-bytes` enforced before any append, so an
 ## oversized body fails `http-body` instead of truncating. Module-created
-## failures carry the application code `http-body`; host `net-*` and
-## `json-*` errors pass through unchanged.
+## failures carry the application code `http-body`, with a `reason` detail of
+## `used`, `too-large`, `invalid-argument`, or `unsupported-body`; host
+## `net-*` and `json-*` errors pass through unchanged.
 ##
 ## Import with `use std/http`.
 
@@ -216,7 +217,7 @@ word body-read-line(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 1_04
         case Body.Stream(stream)
             ok(net.read-line(stream, timeout-ms, max-bytes) try)
         case _
-            err(error.new("http-body", "http.body-read-line requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
+            err(_body-error("unsupported-body", "http.body-read-line requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
 
 ## The next chunk of up to max-bytes Bytes from a Stream body —
 ## net.read-chunk's law: what has arrived returns without waiting to fill,
@@ -227,7 +228,7 @@ word body-read-chunk(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 65_
         case Body.Stream(stream)
             ok(net.read-chunk(stream, timeout-ms, max-bytes) try)
         case _
-            err(error.new("http-body", "http.body-read-chunk requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
+            err(_body-error("unsupported-body", "http.body-read-chunk requires a Stream body; read whole in-memory bodies with body-text or body-bytes"))
 
 ## Close a body's stream handle early — the paired cleanup for
 ## `defer http.body-close(response.body)` after a fetch whose body the
@@ -325,9 +326,13 @@ word finish-response(writer: NetResponseWriter) -> Unit
 word close(listener: NetListener) -> Unit
     net.close-listener(listener)
 
+# Every http-body failure says which it is in its `reason` detail.
+word _body-error(reason: String, message: String) -> Error
+    error.new("http-body", message, {"reason": reason})
+
 # The whole-body words' rejection of a negative max-bytes.
 word _negative-cap(op: String, max-bytes: Int) -> Error
-    error.new("http-body", op + ": max-bytes must not be negative, got " + int.to-string(max-bytes))
+    _body-error("invalid-argument", op + ": max-bytes must not be negative, got " + int.to-string(max-bytes))
 
 # The payload a fetch or respond sends: Empty, Text, and Bytes map to raw
 # Bytes; Stream cannot be sent and fails with the caller's message.
@@ -340,7 +345,7 @@ word _payload-of(body: Body, unsupported: String) -> Result<Bytes, Error>
         case Body.Bytes(data)
             ok(data)
         case Body.Stream(_)
-            err(error.new("http-body", unsupported))
+            err(_body-error("unsupported-body", unsupported))
 
 # The ServerExchange for one accepted raw request: the modeled Request
 # (url, method, lowercased headers, body as the stream handle) plus the raw
@@ -351,7 +356,7 @@ word _exchange(raw: NetRequest) -> ServerExchange
 # Whole-bytes read of one unused stream: the used gate, then the drain.
 word _used-stream-bytes(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> Result<Bytes, Error>
     if net.used(stream)
-        err(error.new("http-body", op + ": stream body was already used"))
+        err(_body-error("used", op + ": stream body was already used"))
     else
         let drained = _drain(stream, timeout-ms, max-bytes, op) try
         ok(buffer.to-bytes(drained))
@@ -360,7 +365,7 @@ word _used-stream-bytes(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: 
 # decoded once at the end.
 word _used-stream-text(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> Result<String, Error>
     if net.used(stream)
-        err(error.new("http-body", op + ": stream body was already used"))
+        err(_body-error("used", op + ": stream body was already used"))
     else
         let drained = _drain(stream, timeout-ms, max-bytes, op) try
         ok(buffer.to-text-lossy(drained))
@@ -378,7 +383,7 @@ word _drain(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> R
                 break
             case Option.Some(data)
                 if total + bytes.length(data) > max-bytes
-                    return err(error.new("http-body", op + ": body exceeds max-bytes " + int.to-string(max-bytes)))
+                    return err(_body-error("too-large", op + ": body exceeds max-bytes " + int.to-string(max-bytes)))
                 buffer.append-bytes(buf, data)
                 total = total + bytes.length(data)
     ok(buf)

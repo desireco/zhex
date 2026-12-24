@@ -240,7 +240,7 @@ func TestMCPHTTPTrickleCannotOutlastTheDeadline(t *testing.T) {
 		}
 	})
 	out := runMCPHTTPClient(t, url, "timeout-ms: 300", mcpShowError)
-	if !strings.Contains(out, "timed out") {
+	if !strings.Contains(out, "timed out") || !strings.Contains(out, "\nreason timeout\n") {
 		t.Fatalf("output = %q", out)
 	}
 }

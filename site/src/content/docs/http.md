@@ -97,7 +97,7 @@ The name `http.ok` from the settled surface is impossible in the language — `o
 
 ## Failures
 
-Module-created failures carry the application code `http-body` (no catalog entry) and name the situation in the message: a stream already consumed (`... stream body was already used`), an oversized stream body (`... body exceeds max-bytes N`), a negative cap (`... max-bytes must not be negative, got N`), a streaming read on an in-memory body (`... requires a Stream body ...`), and a Stream body where it cannot be sent (`... not supported ...`). Host errors pass through unchanged: `net-request` (invalid URL, timeout, TLS, DNS, cancellation), `net-read` (timeout, closed, used kind lock, too-large line), `net-respond`, `net-accept`, and `json-syntax`/`json-field` from `body-json`.
+Module-created failures carry the application code `http-body` (no catalog entry) and say which they are in the `reason` detail, read with `error.detail(problem, "reason")`: `used` for a stream already consumed (`... stream body was already used`), `too-large` for an oversized stream body (`... body exceeds max-bytes N`), `invalid-argument` for a negative cap (`... max-bytes must not be negative, got N`), and `unsupported-body` for a streaming read on an in-memory body (`... requires a Stream body ...`) or a Stream body where it cannot be sent (`... not supported ...`). Host errors pass through unchanged: `net-request` (invalid URL, timeout, TLS, DNS, cancellation), `net-read` (timeout, closed, used kind lock, too-large line), `net-respond`, `net-accept`, and `json-syntax`/`json-field` from `body-json`.
 
 ## Client and server in one page
 

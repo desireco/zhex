@@ -169,6 +169,14 @@ func (r *runtime) traceBuiltinCall(x *expression, args []value) {
 		r.countTraceEvent("word-call", x.text)
 		return
 	}
+	// The details of error.new and error.wrap stay out of the stream, as a
+	// host error's details do: they may hold sensitive values (#396).
+	switch x.text {
+	case "error.new":
+		args = args[:2]
+	case "error.wrap":
+		args = args[:3]
+	}
 	rendered := make([]string, len(args))
 	fnParams, _, isFn := functionTypeParts(x.typ)
 	// Runtime argument i lines up with the checked expression x.args[i] for

@@ -238,26 +238,28 @@ word login(provider: Provider) -> Result<OAuthTokens, Error>
     ok(tokens)
 
 ## Whether a failure means the stored grant is dead and the user must sign
-## in again: the token endpoint answered `invalid_grant`.
-## > needs-login(error.new("oauth-token", "oauth: token request failed (status 500)"))
+## in again: the token endpoint answered `invalid_grant`. Such an
+## `oauth-token` error carries the `reason` detail `invalid-grant`.
+## > needs-login(error.new("oauth-token", "oauth: token request failed", {"reason": "retryable"}))
 ## false
 word needs-login(problem: Error) -> Bool
-    error.code(problem) == "oauth-token" and text.starts-with(error.message(problem), "oauth: sign in again")
+    error.code(problem) == "oauth-token" and error.detail(problem, "reason") == "invalid-grant"
 
 ## Whether the same token request may succeed later: a transport failure
 ## (not an invalid request or a TLS failure), or a 408, 429, or 5xx status,
 ## or `temporarily_unavailable`. After a lost response never retry
 ## exchange-code: the code is spent. A retried refresh may send a token the
 ## server has already rotated, which some providers answer by revoking the
-## grant.
-## > is-retryable(error.new("oauth-token", "oauth: token request may be retried (status 503)"))
+## grant. A retryable `oauth-token` error carries the `reason` detail
+## `retryable`.
+## > is-retryable(error.new("oauth-token", "oauth: token request may be retried", {"reason": "retryable"}))
 ## true
 word is-retryable(problem: Error) -> Bool
     let code = error.code(problem)
     if code == "net-request" or code == "net-read"
         not list.contains(["invalid-argument", "invalid-url", "invalid-header", "tls"], error.detail(problem, "reason"))
     else
-        code == "oauth-token" and text.starts-with(error.message(problem), "oauth: token request may be retried")
+        code == "oauth-token" and error.detail(problem, "reason") == "retryable"
 
 ## The claims of a JWT: the decoded middle segment, as a Json object. This
 ## does not verify the signature. It is safe only for a token received
@@ -616,20 +618,23 @@ word _token-request(provider: Provider, params: Map<String, String>, timeout-ms:
                 continue
     ok(OAuthTokens(access, _field-text(fields, "refresh_token"), _field-text(fields, "id_token"), _lifetime(fields), _field-text(fields, "token_type"), _field-text(fields, "scope"), document))
 
-# The oauth-token error for a refused request. The message's opening words
-# are what needs-login and is-retryable read; of the response it repeats
-# only a registered error code, never other text.
+# The oauth-token error for a refused request. needs-login and is-retryable
+# read its `reason` detail, which is one of two fixed words; of the response
+# the message repeats only a registered error code, never other text.
 word _token-failure(status: Int, reason: String, detail: String) -> Error
     var opening = "oauth: token request failed"
+    var details: Map<String, String> = {}
     if reason == "invalid_grant"
         opening = "oauth: sign in again, the token request failed"
+        map.put(details, "reason", "invalid-grant")
     elif status == 408 or status == 429 or status >= 500 or reason == "temporarily_unavailable"
         opening = "oauth: token request may be retried"
+        map.put(details, "reason", "retryable")
     var shown = detail
     let registered = ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "invalid_target", "temporarily_unavailable", "server_error"]
     if list.contains(registered, reason)
         shown = reason
-    error.new("oauth-token", opening + " (status " + int.to-string(status) + "): " + shown)
+    error.new("oauth-token", opening + " (status " + int.to-string(status) + "): " + shown, details)
 
 # A string field, "" when absent or not a string.
 word _field-text(fields: Map<String, Json>, name: String) -> String

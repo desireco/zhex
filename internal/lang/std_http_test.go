@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -249,13 +250,13 @@ func TestHTTPBodyNegativeMaxBytes(t *testing.T) {
 	defer srv.Close()
 	out := fetchURL(t, srv.URL, `word probe(body: http.Body) -> Unit
     let a = http.body-bytes(body, 300, -1) catch problem
-        print(error.code(problem) + " " + error.message(problem))
+        print(error.code(problem) + " " + error.detail(problem, "reason") + " " + error.message(problem))
         bytes.empty()
     let b = http.body-text(body, 300, -2) catch problem
-        print(error.code(problem) + " " + error.message(problem))
+        print(error.code(problem) + " " + error.detail(problem, "reason") + " " + error.message(problem))
         ""
     let c = http.body-json(body, 300, -3) catch problem
-        print(error.code(problem) + " " + error.message(problem))
+        print(error.code(problem) + " " + error.detail(problem, "reason") + " " + error.message(problem))
         Json.Null
 
 probe(http.body-empty())
@@ -268,9 +269,9 @@ print(bytes.length(http.body-bytes(http.body-from-text("hi"), 300, 0) try))
 print(http.body-text(http.body-from-bytes(bytes.from-utf8("hi")), 300, 0) try)
 print(bytes.length(http.body-bytes(http.body-empty(), 300, 0) try))
 `)
-	rejected := "http-body http.body-bytes: max-bytes must not be negative, got -1\n" +
-		"http-body http.body-text: max-bytes must not be negative, got -2\n" +
-		"http-body http.body-json: max-bytes must not be negative, got -3\n"
+	rejected := "http-body invalid-argument http.body-bytes: max-bytes must not be negative, got -1\n" +
+		"http-body invalid-argument http.body-text: max-bytes must not be negative, got -2\n" +
+		"http-body invalid-argument http.body-json: max-bytes must not be negative, got -3\n"
 	want := strings.Repeat(rejected, 4) + "false\n2\nhi\n0\n"
 	if out != want {
 		t.Fatalf("out = %q, want %q", out, want)
@@ -281,17 +282,19 @@ func TestHTTPBodyStreamingWordsRejectInMemoryBodies(t *testing.T) {
 	source := `let line = http.body-read-line(http.body-from-text("x")) catch problem
     print(error.code(problem))
     print(error.message(problem))
+    print(error.detail(problem, "reason"))
     Option.None
 let chunk = http.body-read-chunk(http.body-from-bytes(bytes.from-utf8("x"))) catch problem
     print(error.code(problem))
     print(error.message(problem))
+    print(error.detail(problem, "reason"))
     Option.None
 http.body-close(http.body-empty())
 http.body-close(http.body-from-text("x"))
 print("closed")
 `
-	want := "http-body\nhttp.body-read-line requires a Stream body; read whole in-memory bodies with body-text or body-bytes\n" +
-		"http-body\nhttp.body-read-chunk requires a Stream body; read whole in-memory bodies with body-text or body-bytes\nclosed\n"
+	want := "http-body\nhttp.body-read-line requires a Stream body; read whole in-memory bodies with body-text or body-bytes\nunsupported-body\n" +
+		"http-body\nhttp.body-read-chunk requires a Stream body; read whole in-memory bodies with body-text or body-bytes\nunsupported-body\nclosed\n"
 	if got := runHTTP(t, source); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -588,18 +591,20 @@ func TestHTTPBodyStreamConsumeOnceAndOverCap(t *testing.T) {
 let over = http.body-bytes(resp.body, 300000, 16) catch problem
     print(error.code(problem))
     print(error.message(problem))
+    print(error.detail(problem, "reason"))
     bytes.empty()
 print(bytes.length(over))
 let again = http.body-bytes(resp.body) catch problem
     print(error.code(problem))
     print(error.message(problem))
+    print(error.detail(problem, "reason"))
     bytes.empty()
 print(bytes.length(again))
 `)
 	// The cap fails before any append (the body is 32 bytes), and the
 	// consumed stream then refuses a whole-body read with the used reason.
-	want := "http-body\nhttp.body-bytes: body exceeds max-bytes 16\n0\n" +
-		"http-body\nhttp.body-bytes: stream body was already used\n0\n"
+	want := "http-body\nhttp.body-bytes: body exceeds max-bytes 16\ntoo-large\n0\n" +
+		"http-body\nhttp.body-bytes: stream body was already used\nused\n0\n"
 	if out != want {
 		t.Fatalf("out = %q, want %q", out, want)
 	}
@@ -676,10 +681,11 @@ func TestHTTPFetchRejectsStreamUpload(t *testing.T) {
 let rejected = http.fetch(http.Request("%s/second", "POST", http.headers-new(), first.body)) catch problem
     print(error.code(problem))
     print(error.message(problem))
+    print(error.detail(problem, "reason"))
     http.Response(0)
 print("still here")
 `)
-	want := "http-body\nhttp.fetch: a Stream request body is not supported; send Text or Bytes\nstill here\n"
+	want := "http-body\nhttp.fetch: a Stream request body is not supported; send Text or Bytes\nunsupported-body\nstill here\n"
 	if out != want {
 		t.Fatalf("out = %q, want %q", out, want)
 	}
@@ -880,6 +886,7 @@ match picked
         let done = http.respond(exchange, resp) catch problem
             print(error.code(problem))
             print(error.message(problem))
+            print(error.detail(problem, "reason"))
             http.respond(exchange, http.Response(200, "OK", http.headers-new(), http.body-from-text("fallback"))) try
 `, srv.URL), func(t *testing.T, port string, lines <-chan string) {
 		resp, err := http.Get("http://127.0.0.1:" + port + "/x")
@@ -891,9 +898,9 @@ match picked
 		if string(body) != "fallback" {
 			t.Fatalf("body = %q", body)
 		}
-		got := readLines(t, lines, 2)
-		want := []string{"http-body", "http.respond: a Stream response body is not supported; stream with http.respond-stream"}
-		if len(got) < 2 || got[0] != want[0] || got[1] != want[1] {
+		got := readLines(t, lines, 3)
+		want := []string{"http-body", "http.respond: a Stream response body is not supported; stream with http.respond-stream", "unsupported-body"}
+		if !slices.Equal(got, want) {
 			t.Fatalf("server lines = %q, want %q", got, want)
 		}
 	})

@@ -49,7 +49,7 @@ A turn (`prompt` or `load-session`) is cancelled by a #337 signal, which sends `
 
 A turn that fails on the idle timeout or an oversized line (`process-io`), or on a malformed message, sends `session/cancel` before returning that error. An agent that is gone fails `acp-agent-exit`, whether that shows on a read or on a write. `acp.close` waits `timeout-ms` (default 5000) for the child to exit and then kills its process group; `0` or less kills at once.
 
-An `acp-error` message starts `agent error <code>: `, so a caller matches a code with `text.starts-with(error.message(problem), "agent error -32000:")`. A hook result that JSON cannot hold is answered `-32603` and noted on `console.err`.
+An `acp-error` carries the agent's numeric error code in its `rpc-code` detail, so a caller matches one with `error.detail(problem, "rpc-code") == "-32000"`. A hook result that JSON cannot hold is answered `-32603` and noted on `console.err`.
 
 ## Server
 

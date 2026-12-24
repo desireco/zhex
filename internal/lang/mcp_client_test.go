@@ -152,6 +152,9 @@ const mcpShowError = `word _discover(client: mcp.Client)
     let info = mcp.discover(client) catch problem
         print(error.code(problem))
         print(error.message(problem))
+        let reason = error.detail(problem, "reason")
+        if reason != ""
+            print("reason " + reason)
         failed = true
         mcp.ServerInfo([""], Json.Null, Json.Null)
     if not failed
