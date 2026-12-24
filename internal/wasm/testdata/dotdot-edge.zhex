@@ -98,3 +98,27 @@ delete-attempt("delete dot", "ok.txt/.")
 move-refusal("move target slash", "ok.txt", "ok.txt/")
 move-refusal("move target dot", "ok.txt", "ok.txt/.")
 print(file.exists("ok.txt"))
+
+# moving a file onto itself succeeds with overwrite, by any spelling of the
+# same path, and leaves the file as it was
+word move-overwrite(label: String, source: String, target: String) -> Unit
+    file.move(source, target, true) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": ok")
+
+word show-content(label: String, path: String) -> Unit
+    let value = file.read(path) catch problem
+        print(label + ": " + error.message(problem))
+        return
+    print(label + ": " + value)
+
+file.write("precious", "self.txt") try
+move-overwrite("self same", "self.txt", "self.txt")
+show-content("self same content", "self.txt")
+move-overwrite("self spelling", "self.txt", "a/../self.txt")
+show-content("self spelling content", "self.txt")
+print(file.exists("self.txt"))
+move-refusal("self no overwrite", "self.txt", "self.txt")
+move-refusal("self spelling no overwrite", "self.txt", "a/../self.txt")
+show-content("self after refusals", "self.txt")

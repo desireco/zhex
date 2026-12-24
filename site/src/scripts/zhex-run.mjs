@@ -496,6 +496,7 @@ export function runZhex(wasmBytes, { stdin = "", env = {}, fs = {} } = {}) {
       }
       if (existing !== undefined && existing.kind === "dir") return ERRNO.EISDIR;
       if (existing !== undefined && !overwrite) return ERRNO.EEXIST; // module pre-checks reach this first
+      if (src.dir === spot.dir && src.name === spot.name) return ERRNO.SUCCESS; // moving a file onto itself changes nothing
       spot.dir.entries.set(spot.name, src.node);
       src.dir.entries.delete(src.name);
       return ERRNO.SUCCESS;
