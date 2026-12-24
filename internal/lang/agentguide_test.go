@@ -9,8 +9,9 @@ import (
 	"unicode/utf8"
 )
 
-// The hand-written agent guide (#428). AGENTS.md loads into every agent
-// session, so it holds rules and links, not contracts.
+// The hand-written agent surfaces (#428). AGENTS.md loads into every agent
+// session, so it holds rules and links, not contracts; llms.txt holds the
+// whole inventory but in lines a reader and a search tool can use.
 const (
 	agentGuideMaxBytes = 20_000
 	agentLineMaxChars  = 600
@@ -36,6 +37,22 @@ func TestAgentGuideStaysSmall(t *testing.T) {
 	for i, line := range strings.Split(guide, "\n") {
 		if n := utf8.RuneCountInString(line); n > agentLineMaxChars {
 			t.Errorf("AGENTS.md:%d is %d characters, the limit is %d: %s", i+1, n, agentLineMaxChars, where)
+		}
+	}
+}
+
+// The generated error-codes list is exempt: its lines come from catalog.md.
+func TestLLMSHandWrittenLinesStayShort(t *testing.T) {
+	generated := false
+	for i, line := range strings.Split(readAgentFile(t, llmsFilePath), "\n") {
+		switch line {
+		case LLMSCodesFenceBegin:
+			generated = true
+		case LLMSCodesFenceEnd:
+			generated = false
+		}
+		if n := utf8.RuneCountInString(line); !generated && n > agentLineMaxChars {
+			t.Errorf("site/llms.txt:%d is %d characters, the limit is %d: split it into a headed section with one short bullet per fact", i+1, n, agentLineMaxChars)
 		}
 	}
 }
