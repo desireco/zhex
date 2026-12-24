@@ -262,7 +262,7 @@ Run it from the repository root. The [text-stats example](../examples/text-stats
 zhex run examples/text-stats.zhex examples/text-stats-sample.txt
 ```
 
-With one argument it reads the whole file and prints `3 lines  11 words  64 chars`; an additional argument streams the file uppercased line by line. The path comes from `console.arg(0) try`, and `console.args-count()` reports the number of arguments after the source path.
+With one argument it reads the whole file and prints `3 lines  11 words  64 chars`; an additional argument streams the file uppercased line by line. The path comes from `console.arg(0) try`, and `console.args-count()` reports the number of arguments after the source path. To pass an argument that looks like an option, such as `--home x`, put a lone `--` before it: `zhex run program.zhex -- --home x`.
 
 ## Understand an error
 

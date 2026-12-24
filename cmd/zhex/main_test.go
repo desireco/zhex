@@ -389,6 +389,59 @@ func TestRunCommandForwardsArgs(t *testing.T) {
 	}
 }
 
+func TestRunCommandPassesOptionsAfterDoubleDash(t *testing.T) {
+	source := "print(console.args-count())\nfor i in range(0, console.args-count())\n    print(console.arg(i) try)\n"
+	path := filepath.Join(t.TempDir(), "program.zhex")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Everything after a lone -- reaches the program, and -- itself does not.
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"run", path, "--", "--home", "x"}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || out.String() != "2\n--home\nx\n" || diagnostics.Len() != 0 {
+		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	// Option-looking words after -- stay program arguments, --report=json
+	// included, and a second -- belongs to the program.
+	out.Reset()
+	diagnostics.Reset()
+	code = run([]string{"run", path, "--", "--report=json", "--", "--home"}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || out.String() != "3\n--report=json\n--\n--home\n" || diagnostics.Len() != 0 {
+		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+
+	// Options before -- stay with zhex and are not forwarded, --trace included.
+	out.Reset()
+	diagnostics.Reset()
+	code = run([]string{"run", path, "--trace", "--", "--home", "x"}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || out.String() != "2\n--home\nx\n" {
+		t.Fatalf("code %d, output %q", code, out.String())
+	}
+	if !strings.Contains(diagnostics.String(), `{"event":`) {
+		t.Fatalf("missing trace events: %q", diagnostics.String())
+	}
+
+	// A misspelled option before -- stays refused, with a line saying to put
+	// it after --.
+	for _, args := range [][]string{
+		{"run", path, "--home", "x"},
+		{"run", path, "--tracee", "--", "x"},
+		{"run", path, "--home", "--", "x"},
+	} {
+		out.Reset()
+		diagnostics.Reset()
+		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 2 || out.Len() != 0 {
+			t.Fatalf("args %v: code %d stdout %q stderr %q", args, code, out.String(), diagnostics.String())
+		}
+		lines := strings.Split(strings.TrimSuffix(diagnostics.String(), "\n"), "\n")
+		if len(lines) != 2 || lines[0] != usage || !strings.HasPrefix(lines[1], "hint: ") || !strings.Contains(lines[1], "put it after --") {
+			t.Fatalf("args %v: stderr %q", args, diagnostics.String())
+		}
+	}
+}
+
 func TestCommandUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"run"}, {"rep"}, {"run", "--bogus", "a.zhex"}, {"run", "a.zhex", "--bogus"}} {
 		var out, diagnostics bytes.Buffer
