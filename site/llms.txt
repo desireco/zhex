@@ -474,6 +474,7 @@
 - Pure words keep their inferred or annotated type.
 - A recursive cycle without a concrete type anchor, empty collection, or nullary `Option.None` needs a return annotation.
 - Explicit `Result<T, E>` signatures remain supported with `ok`/`err`, without wrapping twice.
+- `ok(...)` around a call that itself returns a `Result` fails `argument-type` naming the call that can fail, with the hint `write ok(call try)`; this holds for written and inferred `Result` types.
 - Each caller still uses `try` or `catch`.
 - Every failure propagates as `Result<T, Error>`. Runtime faults are not inferred.
 - `catch [name]` lazily supplies a same-typed fallback or exits via `console.exit`/`console.fail`.

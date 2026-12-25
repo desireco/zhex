@@ -358,6 +358,12 @@ func (s *returnInference) returnStatement(stmt *statement, env inferScope) {
 			value = s.expr(x.args[0], env, false)
 		}
 		if declared {
+			// ok around a call that itself returns a Result names the call
+			// and the missing try, the checking pass's diagnostic (#490).
+			if s.err == nil && len(x.args) == 1 && callsFallible(x.args[0]) && value.root().name == "Result" && success().root().name != "Result" {
+				s.err = okOfFallibleCall(x, x.args[0])
+				return
+			}
 			s.equal(value, success(), stmt.pos)
 		} else {
 			s.giveResult(value, stmt.pos, false)
@@ -1716,7 +1722,13 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		}
 		if len(args) > 0 {
 			if x.text == "ok" {
-				s.equal(args[0], inner, x.pos)
+				// ok around a call that itself returns a Result names the
+				// call and the missing try, the checking pass's diagnostic (#490).
+				if s.err == nil && offset == 0 && len(x.args) > 0 && callsFallible(x.args[0]) && args[0].root().name == "Result" && inner.root().name != "Result" {
+					s.err = okOfFallibleCall(x, x.args[0])
+				} else {
+					s.equal(args[0], inner, x.pos)
+				}
 			} else {
 				s.equal(args[0], namedType("Error"), x.pos)
 			}

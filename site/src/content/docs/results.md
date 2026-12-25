@@ -59,7 +59,7 @@ word parse-explicit(raw: String) -> Result<Int, Error>
     ok(text.to-int(raw) try)
 ```
 
-This form remains compatible with inferred effects. It also allows a word to make its Result construction visible at the declaration and return points.
+This form remains compatible with inferred effects. It also allows a word to make its Result construction visible at the declaration and return points. `ok(...)` expects the plain success value, so a call that itself returns a `Result` needs `try` inside `ok`: `ok(made(x))` fails `argument-type` naming the call that can fail, with the hint `write ok(made(x) try)`. This holds whether the called word's `Result` type is written or inferred.
 
 ## Success without a value
 

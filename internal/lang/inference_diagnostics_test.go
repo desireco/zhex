@@ -2,6 +2,7 @@ package lang
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -170,6 +171,56 @@ func TestInferenceNarratesCallableBindingArgumentMismatch(t *testing.T) {
 	}
 	if strings.Contains(got, "incompatible inferred types") || strings.Contains(got, "return annotation") {
 		t.Fatalf("generic inference diagnostic survived: %q", got)
+	}
+}
+
+// ok(made(x)) around a call that can fail would put a Result inside a
+// Result (#490): the message names the call, and the hint spells the fix,
+// whether made's Result type is written or inferred — the inference pass
+// must not preempt it with its own mismatch, as #286 ruled for try.
+func TestInferenceNamesOkAroundFallibleCall(t *testing.T) {
+	const made = `type Item = record
+    count: Int = 0
+
+word made(x: Int)%s
+    let item = json.decode("{}", Item()) try
+    %s
+
+`
+	const message = "made(x) can fail, so ok would put a Result inside a Result"
+	for _, madeForm := range [][2]string{{"", "item"}, {" -> Result<Item, Error>", "ok(item)"}} {
+		for _, body := range []string{
+			"    if x == 1\n        return ok(made(x))\n    ok(Item(1))\n",
+			"    ok(made(x))\n",
+		} {
+			source := fmt.Sprintf(made, madeForm[0], madeForm[1]) + "word step(x: Int) -> Result<Item, Error>\n" + body
+			got := runError(t, source)
+			if first := strings.SplitN(got, "\n", 2)[0]; !strings.HasSuffix(first, ": "+message) {
+				t.Fatalf("first line: want %q, got:\n%s", message, got)
+			}
+			if !strings.Contains(got, "hint: write ok(made(x) try)\n") {
+				t.Fatalf("hint must spell the fix, got:\n%s", got)
+			}
+			if strings.Contains(got, "incompatible inferred types") || strings.Contains(got, "return annotation") {
+				t.Fatalf("generic inference diagnostic survived: %q", got)
+			}
+			compareDiagnostics(t, source, "word probe(v)\n    v + 1\n")
+			fixed := strings.Replace(source, "ok(made(x))", "ok(made(x) try)", 1)
+			if _, err := Compile("t.zhex", fixed); err != nil {
+				t.Fatalf("suggested fix does not compile: %v\n%s", err, fixed)
+			}
+		}
+	}
+}
+
+// ok(ok(1)) and ok(err(...)) build the inner Result themselves: nothing there
+// can fail, so the message about a missing try is not theirs.
+func TestInferenceKeepsOkAroundOkAndErr(t *testing.T) {
+	for _, inner := range []string{"ok(1)", `err(error.new("no", "no"))`} {
+		got := runError(t, "word two() -> Result<Int, Error>\n    ok("+inner+")\n\nprint(two() try)\n")
+		if strings.Contains(got, "can fail") || strings.Contains(got, "hint: write ok(") {
+			t.Fatalf("ok(%s): got %q", inner, got)
+		}
 	}
 }
 

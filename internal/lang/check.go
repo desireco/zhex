@@ -3581,6 +3581,11 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 				span = x.args[i]
 				operands = x.args[i : i+1]
 			}
+			// ok around a call that itself returns a Result names the call
+			// and the missing try, not a plain type mismatch (#490).
+			if x.text == "ok" && i == 0 && callsFallible(span) && isResult(typ) && !isResult(params[i]) {
+				return "", okOfFallibleCall(x, span)
+			}
 			msg := fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, params[i], typ)
 			return "", valueError(x.pos, span, CodeArgumentType, msg, argumentHint(x.text, params[i], typ), operands...)
 		}
@@ -3608,6 +3613,44 @@ func argumentHint(word string, expected, found valueType) string {
 		return "file.write-bytes takes the data first: file.write-bytes(data, path)"
 	}
 	return tryHint(found)
+}
+
+// callSource returns a call expression's own source text when it sits on one
+// line, and "" otherwise. Positions carry the source, so a diagnostic can
+// quote the user's call.
+func callSource(x *expression) string {
+	if x == nil || x.pos.source == nil || x.pos.line != x.end.line || x.end.column <= x.pos.column {
+		return ""
+	}
+	line := []rune(zhexrt.SourceLine(*x.pos.source, x.pos.line))
+	if x.pos.column < 1 || x.pos.column > len(line) || x.end.column > len(line)+1 {
+		return ""
+	}
+	return string(line[x.pos.column-1 : x.end.column-1])
+}
+
+// callsFallible reports whether x is a call of something that can fail.
+// ok(...) and err(...) build a Result themselves, so try is no fix for them.
+func callsFallible(x *expression) bool {
+	return x != nil && x.kind == "call" && x.text != "ok" && x.text != "err"
+}
+
+// okOfFallibleCall reports ok(call) around a call that itself returns a
+// Result (#490): the Result would go inside a Result. The message names the
+// call, and the hint spells the fix with the call's own source text. The
+// inference pass raises the same diagnostic, so its own mismatch cannot get
+// there first, as #286 ruled for try.
+func okOfFallibleCall(okCall, arg *expression) error {
+	text := callSource(arg)
+	name := arg.text
+	if text != "" {
+		name = text
+	}
+	err := errorAt(okCall.pos, CodeArgumentType, "%s can fail, so ok would put a Result inside a Result", name)
+	if text != "" {
+		return withSpan(withHint(err, "write ok("+text+" try)"), arg)
+	}
+	return withSpan(withHint(err, "add postfix try to the call inside ok"), arg)
 }
 
 // valueError composes the standard value-type mismatch diagnostic: a narrated
