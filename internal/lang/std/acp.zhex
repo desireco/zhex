@@ -12,7 +12,8 @@
 ## `codex-acp`, `claude-code-acp`, `pi-acp`, or another Zhex ACP server):
 ## `spawn`, `initialize`, `new-session`, `load-session`, `prompt` with the
 ## bidirectional mid-turn loop, `config-options`/`set-config-option`,
-## `cancel`, and `close`. The server half serves one Zhex agent over
+## `request` for any other method between turns, `cancel`, and `close`.
+## The server half serves one Zhex agent over
 ## stdin/stdout through `acp.serve`, delivering `session/update`
 ## notifications, answering reverse client requests
 ## (`session/request_permission`, `fs/*`, `terminal/*` when advertised), and
@@ -585,6 +586,64 @@ word _decode-set-config-result(client: Client, session-id: String, result: Optio
         case Option.None
             err(_protocol-error("session/set_config_option result must be a JSON object"))
 
+# The module word that owns a method the client keeps state for; Option.None
+# for anything `acp.request` may send.
+word _owned-method(method: String) -> Option<String>
+    if method == "initialize"
+        Option.Some("acp.initialize")
+    elif method == "session/new"
+        Option.Some("acp.new-session")
+    elif method == "session/load"
+        Option.Some("acp.load-session")
+    elif method == "session/prompt"
+        Option.Some("acp.prompt")
+    elif method == "session/set_config_option"
+        Option.Some("acp.set-config-option")
+    elif method == "session/cancel"
+        Option.Some("acp.cancel")
+    else
+        Option.None
+
+## Send any request the module has no word for and return the answer's
+## `result` (an answer without one is `Json.Null`). params is a JSON object
+## (`Json.Object({})` for none); anything else fails `acp-protocol-error`
+## before a byte is written. The methods the module has a word for
+## (`initialize`, `session/new`, `session/load`, `session/prompt`,
+## `session/set_config_option`, `session/cancel`) are refused
+## `acp-invalid-state` with a message naming the word to use, because a raw
+## request would miss the state the client keeps for them. Before
+## `initialize` it fails `acp-uninitialized`; during a turn (called from a
+## `prompt` or `load-session` callback) it fails `acp-invalid-state` before
+## it writes anything. While it waits, notifications are ignored and
+## requests from the agent are answered -32601, with the client's time
+## limit, as `new-session` does. An error the agent answers is `acp-error`
+## with its numeric code in the `rpc-code` detail.
+word request(client: Client, method: String, params: Json) -> Result<Json, Error>
+    match params
+        case Json.Object(_)
+            ok(_checked-request(client, method, params) try)
+        case _
+            err(_protocol-error("params must be a JSON object"))
+
+word _checked-request(client: Client, method: String, params: Json) -> Result<Json, Error>
+    if not _state-bool(client.state, "initialized")
+        return err(error.new("acp-uninitialized", "call acp.initialize before acp.request"))
+    if _state-bool(client.state, "turn")
+        return err(error.new("acp-invalid-state", "a turn is in flight; call acp.request between turns"))
+    match _owned-method(method)
+        case Option.Some(owner)
+            return err(error.new("acp-invalid-state", "use " + owner + " for " + method + "; a raw request would miss the state the client keeps"))
+        case Option.None
+            pass
+    let id = _next-id(client.ids)
+    _send-request(client, id, method, params) try
+    let response = _await-response(client, id) try
+    match response.error
+        case Option.Some(problem)
+            err(_agent-error(problem))
+        case Option.None
+            ok(_result-json(response.result))
+
 ## Resume an existing session with `session/load`, delivering replayed
 ## `session/update` notifications to on-update and servicing reverse
 ## requests through on-reverse, until the matching response arrives.
@@ -601,6 +660,8 @@ word load-session(client: Client, session-id: String, cwd: String, mcp-servers: 
 word _load-session-request(client: Client, session-id: String, cwd: String, mcp-servers: List<Json>, on-update: (SessionUpdate) -> Unit, on-reverse: (ReverseRequest) -> Reply)
     let params = Json.Object({"sessionId": Json.Text(session-id), "cwd": Json.Text(cwd), "mcpServers": Json.List(mcp-servers)})
     _state-put(client.state, "cancel:" + session-id, Json.Bool(false))
+    _state-put(client.state, "turn", Json.Bool(true))
+    defer _state-put(client.state, "turn", Json.Bool(false))
     let id = _next-id(client.ids)
     _send-request(client, id, "session/load", params) try
     let permit = _load-permission-reply(_, on-reverse)
@@ -629,6 +690,8 @@ word prompt(client: Client, session-id: String, content: List<Json>, on-update: 
 word _prompt-request(client: Client, session-id: String, content: List<Json>, on-update: (SessionUpdate) -> Unit, on-permission: (PermissionRequest) -> PermissionOutcome, on-reverse: (ReverseRequest) -> Reply)
     let params = Json.Object({"sessionId": Json.Text(session-id), "prompt": Json.List(content)})
     _state-put(client.state, "cancel:" + session-id, Json.Bool(false))
+    _state-put(client.state, "turn", Json.Bool(true))
+    defer _state-put(client.state, "turn", Json.Bool(false))
     let id = _next-id(client.ids)
     _send-request(client, id, "session/prompt", params) try
     let permit = _permission-reply(_, on-permission)

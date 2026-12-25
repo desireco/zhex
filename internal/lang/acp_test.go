@@ -318,6 +318,8 @@ func TestACPHelperProcess(t *testing.T) {
 				peer.initializeReply()
 			}
 		}
+	case "request-agent":
+		acpRequestAgent(peer, os.Getenv("ZHEX_ACP_SCRIPT"))
 	case "config":
 		acpConfigAgent(peer, false)
 	case "config-error":
@@ -482,7 +484,7 @@ func TestACPModuleDocsAndDoctests(t *testing.T) {
 	}
 	for _, name := range []string{
 		"spawn", "initialize", "new-session", "load-session", "prompt", "cancel", "close",
-		"config-options", "set-config-option",
+		"config-options", "set-config-option", "request",
 		"client-capabilities", "text-block", "text-prompt", "update-kind",
 		"reject-reverse", "ignore-update",
 		"serve", "emit-update", "request-permission", "request-read-file", "request-write-file",

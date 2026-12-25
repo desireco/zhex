@@ -241,3 +241,60 @@ func TestNativeACPClientCompiles(t *testing.T) {
 		t.Fatalf("client fixture must compile to native: %v", err)
 	}
 }
+
+// #473 acp.request interpreted and native: a compiled Zhex scripted agent
+// answers initialize, quota/status and session/list (Json.Null) and refuses
+// anything else -32601; the same client source produces byte-identical
+// output under the interpreter and compiled native.
+const nativeACPRequestAgent = `use std/jsonrpc
+
+word _result(id: jsonrpc.Id, value: Json) -> String
+    jsonrpc.encode-result(id, value) try
+
+word _respond(req: jsonrpc.Request)
+    if req.method == "initialize"
+        console.write(_result(req.id, json.parse("{\"protocolVersion\":1,\"agentCapabilities\":{}}") try) try + "\n")
+    elif req.method == "quota/status"
+        console.write(_result(req.id, json.parse("{\"plan\":\"pro\",\"remaining\":7}") try) try + "\n")
+    elif req.method == "session/list"
+        console.write(_result(req.id, Json.Null) try + "\n")
+    else
+        console.write(jsonrpc.encode-error(Option.Some(req.id), jsonrpc.RpcError(jsonrpc.method-not-found, "Method not found")) try + "\n")
+
+for line in console.lines()
+    match jsonrpc.parse(line) try
+        case jsonrpc.Message.Request(req)
+            _respond(req) try
+        case _
+            pass
+`
+
+const nativeACPRequestClient = `use std/acp
+
+let client = acp.spawn(["AGENTBIN"], ".", "discard") try
+defer acp.close(client)
+acp.initialize(client, acp.client-capabilities()) try
+let quota = acp.request(client, "quota/status", Json.Object({})) try
+print(json.encode(quota) try)
+let listed = acp.request(client, "session/list", Json.Object({})) try
+print(json.encode(listed) try)
+let unknown = acp.request(client, "bogus/method", Json.Object({})) catch problem
+    print(error.code(problem) + " " + error.detail(problem, "rpc-code"))
+    Json.Null
+print("done")
+`
+
+func TestNativeACPRequestInterpretedAndNative(t *testing.T) {
+	agentBinary := compileAndBuild(t, "acp-request-agent", nativeACPRequestAgent)
+	source := strings.ReplaceAll(nativeACPRequestClient, "AGENTBIN", agentBinary)
+	want := "{\"plan\":\"pro\",\"remaining\":7}\nnull\nacp-error -32601\ndone\n"
+	out, diag, code := interpret(t, "acp-request-client", source, "")
+	if code != 0 || diag != "" || out != want {
+		t.Fatalf("interpreter = %d %q %q, want 0 %q %q", code, out, diag, want, "")
+	}
+	clientBinary := compileAndBuild(t, "acp-request-client", source)
+	out, diag, code = runBinary(t, clientBinary, "")
+	if code != 0 || diag != "" || out != want {
+		t.Fatalf("native = %d %q %q, want 0 %q %q", code, out, diag, want, "")
+	}
+}
