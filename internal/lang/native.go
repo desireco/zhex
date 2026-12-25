@@ -2265,6 +2265,8 @@ func (e *nativeEmitter) expr(x *expression) string {
 		return e.call(x)
 	case "inline-record":
 		return e.inlineRecordConstructor(x)
+	case "record-with":
+		return e.recordWith(x)
 	case "try":
 		return e.tryExpr(x)
 	case "catch":
@@ -2405,6 +2407,56 @@ func (e *nativeEmitter) inlineRecordConstructor(x *expression) string {
 		}
 	}
 	return "&" + e.inlineStructName(x.typ) + "{" + strings.Join(parts, ", ") + "}"
+}
+
+// recordWith copies the receiver with the named fields replaced: the
+// receiver evaluates once into a temporary, then each new value in source
+// order, and every field not named reads off the receiver unchanged.
+func (e *nativeEmitter) recordWith(x *expression) string {
+	recv := e.temp()
+	e.pre("%s := %s", recv, e.expr(x.left))
+	replaced := make(map[int]string, len(x.args))
+	for i, arg := range x.args {
+		value := e.temp()
+		e.pre("%s := %s", value, e.expr(arg))
+		replaced[x.argFields[i]] = value
+	}
+	unchanged := 0
+	if fields, ok := inlineRecordFields(x.left.typ); ok {
+		names := e.inlineRecordFieldNames(x.left.typ)
+		parts := make([]string, 0, len(fields))
+		for i := range fields {
+			if value, ok := replaced[i]; ok {
+				parts = append(parts, names[i]+": "+value)
+				continue
+			}
+			unchanged++
+			parts = append(parts, names[i]+": "+recv+"."+names[i])
+		}
+		if unchanged == 0 {
+			e.pre("_ = %s", recv) // every field replaced: the receiver's effects still ran
+		}
+		return "&" + e.inlineStructName(x.left.typ) + "{" + strings.Join(parts, ", ") + "}"
+	}
+	r := e.byID[string(x.left.typ)]
+	if r == nil || r.choice {
+		nativeFence(x.pos, "record updates on "+string(x.left.typ))
+	}
+	names := e.recordFieldNames(r)
+	parts := make([]string, 0, len(r.fields))
+	for i := range r.fields {
+		if value, ok := replaced[i]; ok {
+			parts = append(parts, names[i]+": "+value)
+			continue
+		}
+		unchanged++
+		parts = append(parts, names[i]+": "+recv+"."+names[i])
+	}
+	if unchanged == 0 {
+		e.pre("_ = %s", recv)
+	}
+	name := e.packageName("t:"+r.id(), r.id())
+	return fmt.Sprintf("&%s{%s}", name, strings.Join(parts, ", "))
 }
 
 // emitConstValue emits a folded compile-time constant value as a Go expression.

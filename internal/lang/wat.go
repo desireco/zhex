@@ -2240,6 +2240,8 @@ func (e *watEmitter) expr(x *expression) {
 		e.fieldExpr(x)
 	case "inline-record":
 		e.inlineRecordConstructor(x)
+	case "record-with":
+		e.recordWith(x)
 	case "index-write":
 		e.indexWrite(x)
 	case "match":
@@ -2363,6 +2365,55 @@ func (e *watEmitter) inlineRecordConstructor(x *expression) {
 			continue
 		}
 		e.line("local.get " + tmps[i])
+	}
+	e.line("struct.new " + name)
+}
+
+// recordWith copies the receiver struct with the named fields replaced: the
+// receiver evaluates once into a temporary, then each new value in source
+// order, and the struct builds in field order, reading unnamed fields off
+// the receiver.
+func (e *watEmitter) recordWith(x *expression) {
+	record := x.left.typ
+	var fields []parameter
+	var name string
+	if inlineFields, ok := inlineRecordFields(record); ok {
+		fields, name = inlineFields, watInlineName(record)
+	} else {
+		r := e.byID[string(record)]
+		if r == nil || r.choice {
+			watFence(x.pos, "record updates on "+string(record))
+		}
+		fields, name = r.fields, watRecordName(r)
+	}
+	id := e.nextID()
+	recv := e.temp(fmt.Sprintf("withrecv%s", id), e.watLocalType(record))
+	e.expr(x.left)
+	e.assertNonNull(record)
+	e.line("local.set " + recv)
+	tmps := make([]string, len(fields))
+	for i, arg := range x.args {
+		index := x.argFields[i]
+		e.expr(arg)
+		if fields[index].typ == unitType {
+			continue
+		}
+		tmps[index] = e.temp(fmt.Sprintf("with%s_%d", id, index), e.watLocalType(fields[index].typ))
+		e.line("local.set " + tmps[index])
+	}
+	for i, field := range fields {
+		if field.typ == unitType {
+			e.line("ref.null eq")
+			continue
+		}
+		if tmps[i] != "" {
+			e.line("local.get " + tmps[i])
+			continue
+		}
+		e.line("local.get " + recv)
+		e.assertNonNull(record)
+		e.linef("struct.get %s $f%d", name, i)
+		e.assertNonNull(field.typ)
 	}
 	e.line("struct.new " + name)
 }

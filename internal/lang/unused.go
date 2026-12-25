@@ -20,7 +20,7 @@ func unusedExpressionShape(x *expression) bool {
 		return x.partial || x.record != nil
 	case "collect":
 		return x.comprehension
-	case "int", "bool", "string", "name", "field", "index", "slice", "unary", "binary", "inline-record", "list", "map":
+	case "int", "bool", "string", "name", "field", "index", "slice", "unary", "binary", "inline-record", "record-with", "list", "map":
 		return true
 	}
 	return false

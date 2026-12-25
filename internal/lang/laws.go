@@ -423,6 +423,9 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 			return "", lawUnsupported(x.pos, "operator %q", x.text)
 		}
 	}
+	if x.kind == "record-with" {
+		return "", lawUnsupported(x.pos, "changing a record with record.with(...)")
+	}
 	return "", lawUnsupported(x.pos, "expression %q", x.kind)
 }
 

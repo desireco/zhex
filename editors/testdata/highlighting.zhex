@@ -89,3 +89,8 @@ type Message = record
     match: Int
 let reply = Message(type: "a", match: 1)
 print(reply.type)
+type Land = record
+    phase: String
+let at = Land(phase: "plan")
+let next = at.with(phase: "push")
+let later = made().with(step: "check")

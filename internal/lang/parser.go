@@ -958,6 +958,10 @@ func (p *parser) stepLine() []*expression {
 // (allowBareComma == false), a bare argument stops before `,` so the outer
 // call's comma separator stays unambiguous.
 func (p *parser) flowStep(allowBareComma bool) *expression {
+	if p.at("with") {
+		panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a name, found keyword %q", "with"),
+			`a record update is an expression: write name.with(field: value), not a flow step`))
+	}
 	step := p.name()
 	x := &expression{kind: "call", text: step.text, pos: step.pos, end: step.end}
 	if p.accept("(") {
@@ -1523,6 +1527,10 @@ func (p *parser) unary() *expression {
 	for p.at("[") || p.at("field") {
 		if p.at("field") {
 			t := p.take()
+			if t.text == "with" && p.current().kind == "(" {
+				x = p.recordWith(x)
+				continue
+			}
 			x = p.checkDepth(&expression{kind: "field", pos: t.pos, end: t.end, text: t.text, left: x})
 			continue
 		}
@@ -1744,6 +1752,17 @@ func (p *parser) primary() *expression {
 	if t.kind == "name" && !Reserved(t.text) {
 		p.take()
 		x := &expression{kind: "name", text: t.text, pos: t.pos, end: t.end}
+		// `at.with(...)` lexes as one dotted name; the update form takes
+		// the parentheses, while `at.with` alone still reads a field.
+		if strings.HasSuffix(t.text, ".with") && p.current().kind == "(" {
+			receiver := strings.TrimSuffix(t.text, ".with")
+			if receiver == "_" {
+				panic(p.partialWith(t.pos))
+			}
+			recv := &expression{kind: "name", text: receiver, pos: t.pos,
+				end: position{file: t.end.file, line: t.end.line, column: t.end.column - len(".with")}}
+			return p.recordWith(recv)
+		}
 		if p.accept("(") {
 			x.kind = "call"
 			p.callArguments(x)
@@ -1796,4 +1815,53 @@ func (p *parser) callArguments(x *expression) {
 		x.argNames = names
 	}
 	x.end = p.require(")").end
+}
+
+// recordWith parses the named-field update `.with(field: value, ...)` after
+// its receiver: a new record of the receiver's type with those fields
+// changed. Every field is named, at least one, each once.
+func (p *parser) recordWith(receiver *expression) *expression {
+	p.require("(")
+	x := &expression{kind: "record-with", pos: receiver.pos, left: receiver}
+	if p.at(")") {
+		panic(withHint(errorAt(p.current().pos, CodeArgumentCount, "with requires at least one field"),
+			`write each changed field as name: value, as in at.with(phase: "push")`))
+	}
+	seen := map[string]bool{}
+	for {
+		if p.current().kind != "name" || p.tokens[p.index+1].kind != ":" {
+			panic(withHint(errorAt(p.current().pos, CodeArgumentType, "with requires named fields"),
+				`write each changed field as name: value, as in at.with(phase: "push")`))
+		}
+		n := p.fieldName()
+		if seen[n.text] {
+			panic(withHint(errorAt(n.pos, CodeDuplicateName, "field %q is supplied more than once", n.text),
+				"keep one value for "+n.text+" and remove the other"))
+		}
+		seen[n.text] = true
+		p.require(":")
+		arg := p.argument()
+		if arg.kind == "hole" {
+			panic(p.partialWith(arg.pos))
+		}
+		x.argNames = append(x.argNames, n.text)
+		x.argNamePos = append(x.argNamePos, n.pos)
+		x.args = append(x.args, arg)
+		if !p.accept(",") {
+			break
+		}
+		// A trailing comma before the closer is allowed. #311
+		if p.at(")") {
+			break
+		}
+	}
+	x.end = p.require(")").end
+	return p.checkDepth(x)
+}
+
+// partialWith is the partial-update refusal: `_.with(...)` and
+// `at.with(field: _)` stand never, whole or in a field value.
+func (p *parser) partialWith(pos position) error {
+	return withHint(errorAt(pos, CodeArgumentType, "with cannot be partial"),
+		`bind the record to a name first, then write name.with(field: value), as in at.with(phase: "push")`)
 }

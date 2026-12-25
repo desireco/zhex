@@ -64,6 +64,9 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('(type: "a"', 1, 'variable.other.property.zhex');
   expectScope(', match: 1', 2, 'variable.other.property.zhex');
   expectScope('reply.type', 6, 'variable.other.zhex');
+  expectScope('at.with(', 0, 'entity.name.function.call.zhex');
+  expectScope('made().with(', 7, 'entity.name.function.call.zhex');
+  expectScope('(phase: "push"', 1, 'variable.parameter.zhex');
   expectScope('value: String', 7, 'support.type.builtin.zhex');
   expectScope('let if-ready', 4, 'variable.other.zhex');
   expectScope('= true', 2, 'constant.language.boolean.zhex');

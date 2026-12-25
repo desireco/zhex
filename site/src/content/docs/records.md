@@ -59,6 +59,29 @@ print(named.verbose)
 
 Required fields must precede defaulted fields. Named fields may be listed in any order, but each field can be supplied only once. Explicit arguments evaluate once in source order; omitted defaults then evaluate in field declaration order, in the type's defining module, each time a record is constructed. Defaults cannot refer to caller bindings or other fields and cannot propagate a Result. Fresh list or map expressions create independent collections; explicitly supplied collections keep their shared identity.
 
+## Changing a field with `with`
+
+`record.with(field: value, ...)` answers the same record with those fields changed. The record it is called on stays as it is, so a state can move one field at a time:
+
+```zhex
+type Land = record
+    phase: String
+    step: String = ""
+    moves: Int = 0
+
+let at = Land(phase: "plan")
+let next = at.with(phase: "push")
+let later = next.with(step: "check", moves: next.moves + 1)
+print(next.phase + "," + next.step + "," + next.moves)
+print(later.phase + "," + later.step + "," + later.moves)
+```
+
+This prints `push,,0` and `push,check,1`. The receiver may stand wherever a field can be read — a name (`at.with(phase: "push")`), a call (`made().with(phase: "x")`), an indexed element (`items[0].with(cost: 6)`), a field (`state.turn.with(cost: 3)`), or one after the other (`at.with(phase: "push").with(step: "check")`). Inline named records have it too (`point.with(cols: 90)`), as do records of another module. It is an expression like a constructor call and spans lines the same way.
+
+Named fields only, at least one, each once, each with the field's type: an empty list or `Option.None` value takes its type from the field, and `try` and `catch` work in a value as they do in a constructor. The record evaluates first, once; then the values in the order they are written. Fields not named keep their values — defaults are not evaluated again, and a list or map in such a field is the same one as before. Changing a field of a field writes the outer change first: `at.with(turn: at.turn.with(cost: 3))`.
+
+The mistakes get the constructor's codes at the place of the mistake: an unknown field fails `unknown-name` naming the record type with a did-you-mean hint, a wrong value type fails `argument-type` naming the field, a field given twice fails `duplicate-name`, a value without a name or `at.with()` fails `argument-type`/`argument-count`, and `with` on something that is not a record fails `argument-type` naming its type. `with` cannot be partial (`_.with(...)` or `at.with(phase: _)`), is refused as a flow step, and is refused in a `const` like other calls. A record may have a field named `with`; `x.with` without parentheses still reads it.
+
 ## Keyword field names
 
 A field may be named by any keyword, so a record can match the data it reads:
@@ -136,7 +159,7 @@ This prints `(cols: 80, rows: 24)`, `104`, and `true`. Type and value syntax req
 
 **Structural identity and canonical order.** Two inline named records are the same type iff they have the same field names and field types. Field order in source is not part of identity: `(rows: Int, cols: Int)` and `(cols: Int, rows: Int)` are identical, including across modules, and `(rows: 24, cols: 80)` has canonical type `(cols: Int, rows: Int)`. All rendering — `words`, `zhex doc`, LSP hover, REPL echo, `print`, and const values — uses canonical lexicographic field-name order. Field expressions evaluate once in source order, then fields are stored canonically. A transparent alias such as `type Size = (cols: Int, rows: Int)` normalizes to the inline type and is not a constructor. A function type taking one inline record may be written `(cols: Int, rows: Int) -> Bool`, which normalizes to `((cols: Int, rows: Int)) -> Bool`; multi-parameter function types use outer parentheses, and `(Int, Int) -> Bool` remains the two-parameter function type.
 
-**Field access and destructuring.** Read fields with ordinary dot access (`window.cols`, `outer.inner.x`); an unknown field fails `unknown-name` with `type (cols: Int, rows: Int) has no field "col"` and a did-you-mean hint. `let (cols, rows) = window` binds immutable names by field name — never positionally — and `let (cols: w, rows: h) = window` renames. Every field must be named exactly once; partial patterns, `_`, nested patterns, `var` patterns, annotations, and destructuring in `for`, `match`, parameters, or `const` are rejected. Missing/unknown fields and a non-inline RHS fail `argument-type`; duplicate fields or bound names fail `duplicate-name`. Inline records flow as one value and are never implicitly splatted.
+**Field access and destructuring.** Read fields with ordinary dot access (`window.cols`, `outer.inner.x`); an unknown field fails `unknown-name` with `type (cols: Int, rows: Int) has no field "col"` and a did-you-mean hint. An update is `window.with(cols: 90)`, the record-update rule below. `let (cols, rows) = window` binds immutable names by field name — never positionally — and `let (cols: w, rows: h) = window` renames. Every field must be named exactly once; partial patterns, `_`, nested patterns, `var` patterns, annotations, and destructuring in `for`, `match`, parameters, or `const` are rejected. Missing/unknown fields and a non-inline RHS fail `argument-type`; duplicate fields or bound names fail `duplicate-name`. Inline records flow as one value and are never implicitly splatted.
 
 **Fields and operations.** Inline fields may hold any non-`Result` type — scalars, collections, maps, sets, temporal values, `Json`, nominal records/choices, functions, and nested inline records. A `Result` field fails `unhandled-result` (`a Result cannot be stored in an inline record`). Inline records nest inside `Option`, `Result`, `List`, `Array`, `Map`, nominal records, and choice payloads. `==`/`!=` compare equality-capable inline records recursively (`Int`, `Bool`, `String`, `Bytes`, and inline records and `Option`s of those); other field types fail `compare-type` with a hint naming the field, and ordering stays `Int`-only. `check.equal`/`check.not-equal` compare them deeply inside all supported containers and report paths like `.cols`. `print` formats them as `(cols: 80, rows: 24)` with strings quoted and booleans lowercase, recursively. `const` folds inline records when every field is deeply immutable. JSON and XML reject inline named records at any nesting depth in v1 — use a nominal record or `Json` tree for serialization. Private nominal types inside public inline fields fail `private-use`. Inline records compile on native and WebAssembly targets with no new fence, and Laws export fences them (`laws: inline named record type ...`).
 

@@ -70,6 +70,8 @@ call s:Check('    match: Int', 4, 'zhexFieldName')
 call s:Check('(type: "a"', 1, 'zhexFieldName')
 call s:Check(', match: 1', 2, 'zhexFieldName')
 call s:Check('reply.type', 6, 'zhexIdentifier')
+call s:Check('at.with(', 0, 'zhexFunction')
+call s:Check('made().with(', 7, 'zhexFunction')
 call s:Check('\n"', 0, 'zhexEscape')
 
 call append('$', ['let broken = "unfinished', 'print(1)'])

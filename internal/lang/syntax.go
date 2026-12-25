@@ -464,6 +464,7 @@ type expression struct {
 	left, right       *expression
 	args              []*expression
 	argNames          []string
+	argNamePos        []position // record-with field name positions
 	argFields         []int
 	typ               valueType
 	inputType         valueType

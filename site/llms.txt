@@ -9,7 +9,7 @@
 - [Getting started](https://desireco.github.io/zhex/docs/getting-started.html): install and run a first program.
 - [Language](https://desireco.github.io/zhex/docs/syntax.html): syntax, values, words, flows, control flow, Results, and modules.
 - [Calls and defaults](https://desireco.github.io/zhex/docs/calls.html): simple comma-separated word-call syntax, zero-argument calls, flow arguments, and boundaries where parentheses remain necessary.
-- [Records and named types](https://desireco.github.io/zhex/docs/records.html): nominal record declarations, positional or named construction, field defaults, immutable fields, and explicit type annotations, plus structural inline named records with canonical field order, field reads, `let` destructuring, equality, and printing.
+- [Records and named types](https://desireco.github.io/zhex/docs/records.html): nominal record declarations, positional or named construction, field defaults, field updates with `.with(...)`, immutable fields, and explicit type annotations, plus structural inline named records with canonical field order, field reads, `let` destructuring, equality, and printing.
 - [Choices and matching](https://desireco.github.io/zhex/docs/choices.html): concrete named alternatives, payload binding, exhaustive cases, and a final `case _` default.
 - [Lists and arrays](https://desireco.github.io/zhex/docs/collections.html): homogeneous shared collections, `collect` blocks and comprehension syntax, checked indexing, resizing, limits, and failure handling.
 - [Bytes](https://desireco.github.io/zhex/docs/bytes.html): immutable binary values, the ten `bytes.*` words, indexing/slicing, const allowlist, 64 MiB cap, and the pinned maximal-subpart lossy UTF-8 rule.
@@ -230,6 +230,9 @@
 
 - Record declarations and choices are nominal.
 - Record constructors accept all-positional arguments in field order or all-named arguments in any field order; the forms cannot mix.
+- `record.with(field: value, ...)` answers a changed copy of the same record type: receiver first once, then values in source order; unnamed fields keep their values (defaults not re-run, shared collections stay shared); named fields only, at least one, each once, each with the field type (empty list/`Option.None` take it from the field; `try`/`catch` work in values).
+- `with` stands wherever a field reads (name, call, index, field, chained), on inline named records and other modules' records; a field named `with` still reads as `x.with`, and partial (`_.with(...)`, `at.with(phase: _)`), flow-step, and `const` uses are refused.
+- `with` mistakes use the constructor's codes at the mistake: unknown field is `unknown-name` naming the record type with the nearest-field hint, wrong value type is `argument-type` naming the field, a field twice is `duplicate-name`, a value without a name is `argument-type`, `at.with()` is `argument-count`, and `with` on a non-record is `argument-type` naming its type.
 - Trailing defaults may be omitted, and evaluate after supplied arguments in declaration order.
 - Named arguments apply only to record constructors, not words, built-ins, or choice alternatives.
 - Record fields (nominal and inline) and named constructor arguments may be keywords, such as `type: String`.
@@ -264,6 +267,7 @@
 - Inline named records are structural, immutable product values with 2+ explicitly named fields — type `(cols: Int, rows: Int)`, literal `(cols: 80, rows: 24)` (source-order evaluation, canonical lexicographic storage; zero/one-field forms fail `inline-record-arity`).
 - Identity is structural across modules regardless of source order, and aliases normalize to the inline type.
 - Field reads use dot access with did-you-mean hints.
+- Inline named records update with `.with(field: value, ...)` under the record rule.
 - `let (cols, rows)` or `let (cols: w, rows: h)` destructures by field name (full fields only, `let` only, flat, no `_`/partial/nested/annotations).
 - Fields hold any non-`Result` type including nested inline records (a `Result` field fails `unhandled-result`), and inline records nest in `Option`/`Result`/`List`/`Array`/`Map`/records/choices.
 - `==`/`!=` work when every field is equality-capable (the built-in `Option<T>` compares the same way when `T` does, `x == Option.None` or `env.get("OS") == Option.Some("Windows_NT")`, never against a plain value), `check.equal` diffs `.field` paths, `print` renders `(cols: 80, rows: 24)` with quoted strings and lowercase bools, `const` folds deeply immutable inline records, JSON/XML reject them at any depth, private nominal types in public inline fields fail `private-use`, and Laws fences them with `unsupported-code` (`laws: inline named record type ...`).

@@ -810,6 +810,38 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			result = s.recordField(result, part, x.pos)
 		}
 		return result
+	case "record-with":
+		receiver := s.expr(x.left, env, false)
+		recordOK := true
+		if root := receiver.root(); root.name != "" && !strings.HasPrefix(root.name, "@record:") {
+			if _, inline := inlineRecordFields(valueType(root.name)); !inline {
+				r := s.checker.types.all[root.name]
+				if r == nil || r.choice || r.alias {
+					recordOK = false
+					if s.err == nil {
+						s.err = withOnNonRecord(x.left.pos, displayConstraintType(root))
+					}
+				}
+			}
+		}
+		for i, arg := range x.args {
+			argTerm := s.expr(arg, env, false)
+			if !recordOK {
+				continue
+			}
+			field := s.recordField(receiver, x.argNames[i], x.argNamePos[i])
+			if s.err == nil {
+				found, foundOK := constraintType(argTerm)
+				required, requiredOK := constraintType(field)
+				if foundOK && requiredOK && found != required {
+					s.err = withFieldType(arg, x.argNames[i], required, found)
+				}
+			}
+			s.equal(field, argTerm, arg.pos)
+		}
+		result := freshType()
+		s.equal(result, receiver, x.pos)
+		return result
 	case "index-write":
 		receiver := s.expr(x.left.left, env, false)
 		indexes := make([]*typeConstraint, len(x.left.args))

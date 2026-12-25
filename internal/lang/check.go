@@ -1834,6 +1834,34 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			x.fields = append(x.fields, index)
 			typ = fieldType
 		}
+	case "record-with":
+		receiver, err := c.expressionExpected(x.left, env, "")
+		if err != nil {
+			return "", err
+		}
+		_, inline := inlineRecordFields(receiver)
+		record := c.types.all[string(receiver)]
+		if !inline && (record == nil || record.choice || record.alias) {
+			return "", withOnNonRecord(x.left.pos, string(receiver))
+		}
+		x.argFields = make([]int, 0, len(x.args))
+		for i, arg := range x.args {
+			name := x.argNames[i]
+			index, fieldType, names, ok := c.lookupField(receiver, name)
+			if !ok {
+				return "", unknownFieldError(x.argNamePos[i], receiver, name, names)
+			}
+			valueType, err := c.expressionExpected(arg, env, fieldType)
+			if err != nil {
+				return "", err
+			}
+			if valueType != fieldType {
+				return "", withFieldType(arg, name, fieldType, valueType)
+			}
+			x.argFields = append(x.argFields, index)
+		}
+		x.typ = receiver
+		typ = receiver
 	case "index-write":
 		x.left.checkedIndex = true
 		indexed, err := c.expressionExpected(x.left, env, "")
@@ -3627,6 +3655,22 @@ func callSource(x *expression) string {
 		return ""
 	}
 	return string(line[x.pos.column-1 : x.end.column-1])
+}
+
+// withOnNonRecord reports record.with on a value that has no fields to change.
+func withOnNonRecord(pos position, found string) error {
+	return withHint(errorAt(pos, CodeArgumentType, "with requires a record, found %s", found),
+		`write with after a record, as in at.with(phase: "push")`)
+}
+
+// withFieldType reports a new field value of another type than its field.
+func withFieldType(arg *expression, field string, want, found valueType) error {
+	hint := tryHint(found)
+	if hint == "" {
+		hint = fmt.Sprintf("give %s a value of type %s", field, want)
+	}
+	msg := fmt.Sprintf("field %q requires type %s, found %s", field, want, found)
+	return valueError(arg.pos, arg, CodeArgumentType, msg, hint, arg)
 }
 
 // callsFallible reports whether x is a call of something that can fail.

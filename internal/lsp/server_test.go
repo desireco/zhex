@@ -554,6 +554,78 @@ func TestLSPServerInvalidContentLengthIsFatal(t *testing.T) {
 
 // TestLSPServerDeferKeywordCompletionAndFormatting (#348): completing the
 // `defer` keyword and formatting a defer statement through the server.
+func TestLSPServerRecordWithAnswersInsideTheParens(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+	client.request("initialize", map[string]any{"capabilities": map[string]any{}})
+	_ = client.read()
+	client.notify("initialized", map[string]any{})
+
+	dir := t.TempDir()
+	uri := pathToURI(filepath.Join(dir, "main.zhex"))
+	source := "type Land = record\n    phase: String\n    moves: Int = 0\nlet at = Land(phase: \"plan\")\nlet next = at.with(phase: \"push\")\n"
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: uri, LanguageID: "zhex", Version: 1, Text: source},
+	})
+	notif := client.read()
+	if notif.Method != "textDocument/publishDiagnostics" {
+		t.Fatalf("expected publishDiagnostics, got %q", notif.Method)
+	}
+	var diagParams publishDiagnosticsParams
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if len(diagParams.Diagnostics) != 0 {
+		t.Fatalf("expected no diagnostics for the record update, got %+v", diagParams.Diagnostics)
+	}
+
+	// Completion just inside the parentheses answers, and hovering the
+	// receiver still names its binding type.
+	client.request("textDocument/completion", completionParams{
+		TextDocument: textDocumentIdentifier{URI: uri},
+		Position:     lspPosition{Line: 4, Character: 19},
+	})
+	resp := client.read()
+	var items []lspCompletionItem
+	if err := json.Unmarshal(resp.Result, &items); err != nil {
+		t.Fatalf("unmarshal completions: %v", err)
+	}
+	if len(items) == 0 {
+		t.Fatal("completion inside the update's parentheses answered nothing")
+	}
+	client.request("textDocument/hover", textDocumentPositionParams{
+		TextDocument: textDocumentIdentifier{URI: uri},
+		Position:     lspPosition{Line: 4, Character: 12},
+	})
+	resp = client.read()
+	var hover lspHover
+	if err := json.Unmarshal(resp.Result, &hover); err != nil {
+		t.Fatalf("unmarshal hover: %v", err)
+	}
+	if !strings.Contains(hover.Contents.Value, "Land") {
+		t.Fatalf("unexpected hover: %+v", hover)
+	}
+
+	client.request("shutdown", nil)
+	_ = client.read()
+	client.notify("exit", nil)
+	_ = inW.Close()
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("Serve returned error: %v", res.err)
+	}
+}
+
 func TestLSPServerDeferKeywordCompletionAndFormatting(t *testing.T) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()

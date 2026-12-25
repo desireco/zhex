@@ -1,0 +1,107 @@
+==================
+The record update .with(field: value)
+==================
+type Land = record
+    phase: String
+    moves: Int = 0
+
+let at = Land(phase: "plan")
+let next = at.with(phase: "push")
+let later = made().with(step: "check")
+let item = items[0].with(moves: 1)
+let via = state.turn.with(cost: 1)
+let chain = at.with(phase: "a").with(moves: 2)
+let point = (cols: 80, rows: 24).with(cols: 90)
+let spread = at.with(
+    phase: "push",
+    step: "check",
+)
+let kept = x.with
+
+---
+
+(source_file
+  (record_definition
+    (identifier))
+  (field_definition
+    (identifier)
+    (type))
+  (field_definition
+    (identifier)
+    (type)
+    (integer))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (string))))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (string))))
+  (binding
+    (identifier)
+    (with_expression
+      (call_expression
+        (identifier))
+      (named_argument
+        (identifier)
+        (string))))
+  (binding
+    (identifier)
+    (with_expression
+      (index_expression
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (with_expression
+      (call_expression
+        (identifier)
+        (named_argument
+          (identifier)
+          (string)))
+      (named_argument
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (with_expression
+      (inline_record_literal
+        (inline_record_literal_field
+          (identifier)
+          (integer))
+        (inline_record_literal_field
+          (identifier)
+          (integer)))
+      (named_argument
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (string))
+      (named_argument
+        (identifier)
+        (string))))
+  (binding
+    (identifier)
+    (identifier)))

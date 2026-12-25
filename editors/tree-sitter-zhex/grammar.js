@@ -97,7 +97,7 @@ module.exports = grammar({
     expression_statement: $ => $._statement_value,
     _statement_value: $ => choice($._expression, $.bare_call),
     bare_call: $ => prec.dynamic(-1, seq(field('function', $.identifier), $._expression, repeat(seq(',', $._expression)))),
-    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression),
+    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
     collect_expression: _ => 'collect',
     splice_expression: $ => prec(10, seq('...', $._expression)),
     map_literal: $ => group('{', '}', seq($._expression, ':', $._expression)),
@@ -114,6 +114,10 @@ module.exports = grammar({
     index_expression: $ => prec.left(9, seq($._expression, strictGroup('[', ']', $._expression))),
     slice_expression: $ => prec.left(9, seq($._expression, '[', optional(field('start', $._expression)), ':', optional(field('end', $._expression)), ']')),
     field_expression: $ => prec.left(9, seq($._expression, '.', field('field', $.identifier))),
+    // The record update `receiver.with(field: value, ...)` after any
+    // postfix receiver; `x.with` without the parentheses stays a field
+    // read, and `at.with(...)` lexes as one identifier call.
+    with_expression: $ => prec.left(9, seq($._expression, '.', 'with', group('(', ')', $.named_argument))),
     index_assignment: $ => seq('(', $.index_expression, '=', $._expression, ')'),
     inline_record_literal: $ => seq('(', commas($.inline_record_literal_field), ')'),
     inline_record_literal_field: $ => seq(field('name', $._field_name), ':', field('value', $._expression)),

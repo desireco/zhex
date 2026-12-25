@@ -999,6 +999,26 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			v = v.record.fields[index]
 		}
 		return v, nil
+	case "record-with":
+		v, err := r.expression(x.left, env)
+		if err != nil {
+			return value{}, err
+		}
+		// The receiver evaluates once; then each new value, in the order
+		// written. Fields not named keep their values, sharing lists and
+		// maps with the old record exactly as a constructor does.
+		fields := append([]value(nil), v.record.fields...)
+		for i, arg := range x.args {
+			newValue, err := r.expression(arg, env)
+			if err != nil {
+				return value{}, err
+			}
+			fields[x.argFields[i]] = newValue
+		}
+		if r.prof != nil {
+			r.prof.alloc(1, int64(len(fields))*16)
+		}
+		return value{record: &recordValue{name: v.record.name, fields: fields}}, nil
 	case "match":
 		subject, err := r.expression(x.left, env)
 		if err != nil {
