@@ -213,27 +213,20 @@ word _marks(mark: String, path: String, today: String) -> String
     let due: Map<String, String> = {}
     for shown in _open(path, today) try
         for name in tasks.marks(shown.task.text, mark)
-            map.put(count, name, 1 + _or(count[name], 0))
+            map.put(count, name, 1 + map.get(count, name, 0))
             if not map.contains(due, name)
                 map.put(due, name, shown.task.due)
     let lines: List<String> = []
     for name in list.sort(map.keys(count))
-        let first = _or-text(due[name], "")
+        let first = map.get(due, name, "")
         let when = if first == ""
             ""
         else
             ", next due " + first
-        list.append(lines, name + "  " + _or(count[name], 0) + " open" + when)
+        list.append(lines, name + "  " + map.get(count, name, 0) + " open" + when)
     if list.length(lines) == 0
         return "No open task has a word that begins with " + mark
     text.join(lines, "\n")
-
-word _or(value: Option<Int>, fallback: Int) -> Int
-    match value
-        case Option.Some(found)
-            found
-        case Option.None
-            fallback
 
 word _or-text(value: Option<String>, fallback: String) -> String
     match value

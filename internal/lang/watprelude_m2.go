@@ -29,7 +29,9 @@ var watPreludeM2 = watM2Types +
 	watM2Callbacks +
 	watPreludeM5 +
 	watPreludeM6 +
-	watPreludeErrors()
+	watPreludeErrors() +
+	watSmallText +
+	watSmallMaps()
 
 // watM2Types: the §2b err value, §3 map structs (key repr × value repr,
 // plus the per-entry $next chain array a chained hash needs), §4 closure

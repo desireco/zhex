@@ -329,16 +329,8 @@ word _initialize-fields(client: Client, caps: Json, raw: Json, fields: Map<Strin
             err(_protocol-error("initialize result needs an integer protocolVersion"))
 
 word _initialize-info(client: Client, caps: Json, raw: Json, fields: Map<String, Json>, version: Int) -> Result<AgentInfo, Error>
-    let agent-caps = match fields["agentCapabilities"]
-        case Option.Some(value)
-            value
-        case Option.None
-            Json.Object({})
-    let info = match fields["agentInfo"]
-        case Option.Some(value)
-            value
-        case Option.None
-            Json.Object({})
+    let agent-caps = map.get(fields, "agentCapabilities", Json.Object({}))
+    let info = map.get(fields, "agentInfo", Json.Object({}))
     let name = json.text(info, "name") catch ""
     let agent-version = json.text(info, "version") catch ""
     let auth-methods: List<Json> = match _list-field(fields, "authMethods")

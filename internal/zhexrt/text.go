@@ -130,6 +130,41 @@ func TextReplace(pos Pos, s, old, new string) string {
 	return strings.ReplaceAll(s, old, new)
 }
 
+// TextBetween is text.between: the text between the first from and the first
+// to after it, without either; None when from or to is absent.
+func TextBetween(pos Pos, raw, from, to string) Option[string] {
+	if from == "" {
+		Fail(pos, "replace-empty", "text.between from text is empty")
+	}
+	if to == "" {
+		Fail(pos, "replace-empty", "text.between to text is empty")
+	}
+	start := strings.Index(raw, from)
+	if start < 0 {
+		return None[string]()
+	}
+	rest := raw[start+len(from):]
+	end := strings.Index(rest, to)
+	if end < 0 {
+		return None[string]()
+	}
+	return Some(rest[:end])
+}
+
+// TextReplaceOnce is text.replace-once: the text with its single occurrence
+// of old replaced, or a text-once failure carrying how often old occurred.
+func TextReplaceOnce(pos Pos, raw, old, new string) Result[string] {
+	if old == "" {
+		Fail(pos, "replace-empty", "text.replace-once old text is empty")
+	}
+	count := strings.Count(raw, old)
+	if count != 1 {
+		message := "text.replace-once old text occurs " + strconv.Itoa(count) + " times"
+		return Result[string]{Err: &Error{Pos: pos, Code: "text-once", Operation: "text.replace-once", Message: message, Details: map[string]string{"count": strconv.Itoa(count)}}}
+	}
+	return Ok(strings.Replace(raw, old, new, 1))
+}
+
 func TextSplit(pos Pos, s, sep string) *List[string] {
 	count := int64(1)
 	if sep == "" {

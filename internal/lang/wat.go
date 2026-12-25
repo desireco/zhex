@@ -3069,12 +3069,13 @@ func watThunkableBuiltin(text string) bool {
 	switch text {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
 		"text.upper", "text.lower", "text.trim", "text.split", "text.join", "text.replace",
+		"text.replace-once", "text.between",
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
 		"text.to-int", "int.to-string", "int.mod-floor", "print", "console.write", "list.slice",
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
 		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
-		"file.write-bytes",
-		"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
+		"file.write-bytes", "map.get",
+		"json.field", "json.at", "json.text", "json.int", "json.bool", "json.list", "json.object",
 		"buffer.add-line", "buffer.append", "buffer.append-bytes", "buffer.clear",
 		"buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 		"buffer.to-bytes", "buffer.to-text-lossy", "buffer.byte-length",
@@ -3091,6 +3092,8 @@ func (e *watEmitter) builtinCore(x *expression) {
 	switch x.text {
 	case "json.field", "json.text", "json.int", "json.bool", "json.list", "json.object":
 		e.line("call " + watJsonFieldWords[x.text])
+	case "json.at":
+		e.line("call " + watJsonAt)
 	case "error.new", "error.wrap", "error.cause", "error.code", "error.message",
 		"error.detail", "error.operation", "error.file", "error.line", "error.column":
 		e.errorWord(x)
@@ -3120,6 +3123,18 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watTextJoin)
 	case "text.replace":
 		e.line("call " + watTextReplace)
+	case "text.replace-once":
+		e.line("call " + watTextReplaceOnce)
+	case "text.between":
+		e.line("call " + watTextBetween)
+	case "map.get":
+		k, v := e.mapSpecs(x)
+		e.line("call " + watMapGet(k, v))
+		if isUnitValue(x.typ) {
+			e.line("drop")
+		} else if v == watSpecRef {
+			e.castFromEqref(x.typ)
+		}
 	case "text.starts-with":
 		e.line("call " + watTextStartsWith)
 	case "text.ends-with":
@@ -3572,6 +3587,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.builtinCore(x)
+	case "json.at":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.builtinCore(x)
 	case "json.parse":
 		e.expr(x.args[0])
 		e.line("call " + watJsonParse)
@@ -3718,6 +3737,16 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[1])
 		e.expr(x.args[2])
 		e.line("call " + watTextReplace)
+	case "text.replace-once":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.expr(x.args[2])
+		e.builtinCore(x)
+	case "text.between":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.expr(x.args[2])
+		e.builtinCore(x)
 	case "text.starts-with":
 		e.expr(x.args[0])
 		e.expr(x.args[1])
@@ -3738,6 +3767,14 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.line("call " + watMapContains(k, v))
+	case "map.get":
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.expr(x.args[2])
+		if isUnitValue(x.args[2].typ) {
+			e.line("ref.null eq")
+		}
+		e.builtinCore(x)
 	case "map.put":
 		k, v := e.mapSpecs(x)
 		e.expr(x.args[0])

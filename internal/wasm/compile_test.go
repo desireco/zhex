@@ -1360,6 +1360,9 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "buffer-set-line-plain-fail"},
 		{name: "buffer-line-plain-utf8-fail"},
 		{name: "json-fail"},
+		{name: "small-words-empty-from"},
+		{name: "small-words-empty-to"},
+		{name: "small-words-empty-old"},
 		{name: "dotdot-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
@@ -1403,6 +1406,12 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: buffer exceeds 64 MiB limit\n"
 	case "json-fail":
 		return "runtime error: invalid JSON: invalid character 'x' looking for beginning of value at \"\"\n"
+	case "small-words-empty-from":
+		return "runtime error: text.between from text is empty\n"
+	case "small-words-empty-to":
+		return "runtime error: text.between to text is empty\n"
+	case "small-words-empty-old":
+		return "runtime error: text.replace-once old text is empty\n"
 	case "dotdot-fail":
 		return "runtime error: cannot check \"ok.txt/../b\": stat ok.txt/../b: not a directory\n"
 	case "env-fail-parse":

@@ -45,6 +45,9 @@ const failMessages = {
   25: "duration is outside the supported range",
   26: "buffer content is not valid UTF-8",
   29: "int.mod-floor modulus is zero",
+  30: "text.replace-once old text is empty",
+  31: "text.between from text is empty",
+  32: "text.between to text is empty",
 };
 
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;

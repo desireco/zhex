@@ -132,6 +132,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return encodeJSON(x.pos, args[0], x.jsonSchema), nil
 	case "json.field":
 		return jsonFieldOption(args[0], args[1].text), nil
+	case "json.at":
+		return jsonAtValue(args[0], args[1].list), nil
 	case "json.text", "json.int", "json.bool", "json.list", "json.object":
 		return readJSONField(x.pos, x.text, args[0], args[1].text), nil
 	case "json.parse":
@@ -147,6 +149,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "map.contains":
 		_, ok := args[0].mapping.index[args[0].mapping.key(args[1])]
 		return value{boolean: ok}, nil
+	case "map.get":
+		m := args[0].mapping
+		if i, ok := m.index[m.key(args[1])]; ok {
+			return m.entries[i].value, nil
+		}
+		return args[2], nil
 	case "map.put":
 		if err := args[0].mapping.guard(x.pos, "map.put"); err != nil {
 			return value{}, err
@@ -705,6 +713,25 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		return value{text: replaced}, nil
+	case "text.between":
+		found, err := rtFail(func() zhexrt.Option[string] {
+			return zhexrt.TextBetween(rtPos(x.pos), args[0].text, args[1].text, args[2].text)
+		})
+		if err != nil {
+			return value{}, err
+		}
+		if !found.Some {
+			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
+		}
+		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: found.Value}}}}, nil
+	case "text.replace-once":
+		res, err := rtFail(func() zhexrt.Result[string] {
+			return zhexrt.TextReplaceOnce(rtPos(x.pos), args[0].text, args[1].text, args[2].text)
+		})
+		if err != nil {
+			return value{}, err
+		}
+		return rtStringResult(res), nil
 	case "text.split":
 		parts, err := rtFail(func() *zhexrt.List[string] { return zhexrt.TextSplit(rtPos(x.pos), args[0].text, args[1].text) })
 		if err != nil {

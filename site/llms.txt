@@ -39,7 +39,7 @@
 - [Agent skills](https://desireco.github.io/zhex/docs/agent-skills.html): install the repository's Agent Skills with `npx skills add desireco/zhex` (or `--skill zhex-diagnostics` / `--skill zhex-performance` / `--skill zhex-laws`); the diagnostics, performance, and proof workflows are the canonical `SKILL.md` files under `skills/`.
 - [Profiling and benchmarking](https://desireco.github.io/zhex/docs/performance.html): `--profile` (`calls / allocs / bytes / self µs / total µs`), `--profile=json` (`alloc_bytes`), `--profile=pprof[=<path>]` (`calls`, `cpu`, `allocs`, `alloc_space`), `--heartbeat=<duration>`, `--cost` (static cost notes), and `zhex bench <file> [--stdin <file>]... [-n 7] [--report=text|json]` (`median ms`, `min ms`, `peak MB`/`peak_bytes`, `alloc MB`/`total_alloc_bytes`, `calls`, `top word`).
 - [Zhex Laws](https://desireco.github.io/zhex/docs/laws.html): Formal proof checking with Lean 4.36.0 via `zhex laws` (with embedded `laws/Laws.lean` and `laws/lean-toolchain`).
-- [Standard library direction](https://desireco.github.io/zhex/docs/standard-library.html): current library boundaries and proposed growth. The [complete 246-name inventory and comparative research](https://github.com/desireco/zhex/blob/main/docs/standard-library-plan.md) distinguishes shipped operations from unimplemented draft stories; do not generate programs using proposed APIs.
+- [Standard library direction](https://desireco.github.io/zhex/docs/standard-library.html): current library boundaries and proposed growth. The [complete 259-name inventory and comparative research](https://github.com/desireco/zhex/blob/main/docs/standard-library-plan.md) distinguishes shipped operations from unimplemented draft stories; do not generate programs using proposed APIs.
 
 ## Language notes
 
@@ -263,6 +263,7 @@
 - Map literal keys are constant `String`, `Int`, or `Bool` literals.
 - Dynamic keys are allowed for lookup, update, containment, and removal.
 - Lookup yields `Option<V>` without `try`, and map values cannot contain `Result`.
+- `map.get(entries, key, fallback) -> V` reads the value under `key` or `fallback` when absent, leaves the map unchanged, always evaluates `fallback`, and requires the fallback to have the map's value type (an empty list literal takes it from the map).
 - Map iteration preserves insertion order.
 - Mutation of an actively traversed map raises a runtime `collection-iterating` diagnostic before changing storage; it is not a `Result`. Collection aliases share storage.
 - Caught errors are ordinary `Error` values: pass them to user words, store them in Error-typed record fields and collections, and use them as choice payloads.
@@ -304,10 +305,11 @@
 
 - `json.text`, `json.int`, `json.bool`, `json.list`, `json.object` each take `(value: Json, name: String)` and return `Result<String|Int|Bool|List<Json>|Json, Error>`.
 - `json.field(value, name) -> Option<Json>` (`Option.None` when not an object or no such member; a present null is `Option.Some(Json.Null)`).
+- `json.at(doc, path: List<String>) -> Option<Json>` follows field names through objects (even numeric-looking ones) and canonical list places from `0` through lists, negative places counting from the end (`01`, `+1`, ` 1`, and `-0` are not places); an empty path is the document, a present null is `Option.Some(Json.Null)`, and a missing value is `Option.None`.
 - Failures are `json-field` with details `field` and `reason` (`missing`, or `wrong-type`, which includes null and a value that is not an object); messages never show the value. `json.int` never rounds.
 - `json.list` is a new list over the same elements.
 - `json.object` and `json.field` return the member itself.
-- Write `json.text(reply, "name") catch ""`, or in a flow `json.object "message" try` then `json.text "content" try`.
+- Write `json.text(reply, "name") catch ""`, or in a flow `json.object "message" try` then `json.text "content" try`, or walk nested fields with `json.at(reply, ["message", "content"])`.
 - Compiled WebAssembly carries them with `error.message` and `error.detail` only.
 
 ## JSON
@@ -351,7 +353,8 @@
 
 ## Vocabulary
 
-- Text work uses the `text.*` words — `length` (code points), `line-count`, `word-count`, `upper`, `lower`, `trim`, `contains`, `index-of` (code-point position, `-1` when absent), `code-at(index)` (the code point at a 0-based index as an `Int`, `-1` when outside the text), `slice(start[, end])` (code points, an omitted end is the end of the text, bounds clamp, `start >= end` is empty), `replace(old, new)` (every occurrence, literal, empty `old` errors), `split(separator)` (literal, preserves empty fields, no trim, empty separator yields code points,
+- Text work uses the `text.*` words — `length` (code points), `line-count`, `word-count`, `upper`, `lower`, `trim`, `contains`, `index-of` (code-point position, `-1` when absent), `code-at(index)` (the code point at a 0-based index as an `Int`, `-1` when outside the text), `slice(start[, end])` (code points, an omitted end is the end of the text, bounds clamp, `start >= end` is empty), `replace(old, new)` (every occurrence, literal, empty `old` errors),
+  `replace-once(old, new)` (`Result<String, Error>`: changes the one non-overlapping occurrence, or fails `text-once` with the message and `count` detail saying how often it occurred; empty `old` is `replace-empty`), `between(from, to)` (`Option<String>`: what stands between the first `from` and the first `to` after it, without either; `Option.None` when either is absent; empty `from` or `to` is `replace-empty`), `split(separator)` (literal, preserves empty fields, no trim, empty separator yields code points,
   fails `collection-limit` past one million elements), `join(separator)` (between elements, empty list is empty text), `to-code-points()` (the code points as a fresh `List<Int>` in order, fails `collection-limit` past one million elements), `from-code-points(list)` (rebuilds text; a code point that is not valid Unicode — negative, above U+10FFFF, or a surrogate half — fails `text-code-point`), `starts-with(prefix)` and `ends-with(suffix)` (literal, empty prefix/suffix matches), `repeat(n)` (n concatenated copies; count 0 is empty text, a negative count —
   or one whose result is longer than the runtime can allocate — fails `text-repeat-count`), `pad-left(width, fill = " ")` and `pad-right(width, fill = " ")` (pad to width in code points with a one-code-point fill defaulting to a space — an empty or multi-code-point fill fails `text-pad-fill`, a negative width fails `text-pad-width`, a width whose result is longer than the runtime can allocate fails `text-pad-width` too, and a width at or below the text's length returns it unchanged, padding never truncates), `wrap(width)` (greedy `List<String>` wrap on spaces with empty fields skipped:
   a line breaks before the first word that no longer fits, an over-long word overflows alone, empty or spaces-only input wraps to one empty line, width counts code points as a monospace approximation, and the one-million-line bound fails `collection-limit` before materializing), `insert(index, inserted)` (insertion points 0..length inclusive, index == length appends, an index outside 0..length fails `text-range` as `list.insert` does), `remove(start, end)` (slice's mirror: the same clamped half-open range removed, an empty or inverted range is a no-op), and `sentences()`
@@ -851,7 +854,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [random-error](https://desireco.github.io/zhex/errors.html#random-error): `random.secure-bytes`, `random.secure-int`, or `random.uuid` failed inside the `Result`; the operation names the word and `error.detail(problem, "reason")` carries the case.
 - [range-context](https://desireco.github.io/zhex/errors.html#range-context): `range`, `file.stream`, and `console.lines` exist only inside a `for` loop header — `for n in range(start, end)`, `for line in file.stream(path)`, and `for line in console.lines()`.
 - [range-type](https://desireco.github.io/zhex/errors.html#range-type): The bounds of `range(start, end)` must both be `Int`; the path of `file.stream(path)` must be `String`.
-- [replace-empty](https://desireco.github.io/zhex/errors.html#replace-empty): `text.replace` was called with an empty old text.
+- [replace-empty](https://desireco.github.io/zhex/errors.html#replace-empty): `text.replace`, `text.replace-once`, or `text.between` was called with an empty text to look for: `old` for the replace words, or `from` or `to` for `text.between`.
 - [source-unreadable](https://desireco.github.io/zhex/errors.html#source-unreadable): A file named on the command line could not be read: it is missing, it is a folder where a file is expected, or the process may not read it.
 - [source-utf8](https://desireco.github.io/zhex/errors.html#source-utf8): The file is not valid UTF-8.
 - [string-escape](https://desireco.github.io/zhex/errors.html#string-escape): A string contains an escape Zhex does not support, or invalid UTF-8.
@@ -862,6 +865,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [terminal-size](https://desireco.github.io/zhex/errors.html#terminal-size): `terminal.size` could not read the terminal's dimensions.
 - [test-failed](https://desireco.github.io/zhex/errors.html#test-failed): A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of its own — a failed `test.check` label, a deliberate exit, or a crash.
 - [text-code-point](https://desireco.github.io/zhex/errors.html#text-code-point): `text.from-code-points` received a code point that is not valid Unicode: negative, above U+10FFFF, or a surrogate half (U+D800..U+DFFF).
+- [text-once](https://desireco.github.io/zhex/errors.html#text-once): `text.replace-once` found no occurrence of `old`, or more than one.
 - [text-pad-fill](https://desireco.github.io/zhex/errors.html#text-pad-fill): `text.pad-left` or `text.pad-right` received a fill that is not exactly one code point.
 - [text-pad-width](https://desireco.github.io/zhex/errors.html#text-pad-width): `text.pad-left` or `text.pad-right` received a negative width.
 - [text-range](https://desireco.github.io/zhex/errors.html#text-range): `text.insert` received an insert index outside `0 .. length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`.

@@ -125,6 +125,7 @@ const (
 	CodeConsoleUTF8     Code = "console-utf8"
 	CodeTextToInt       Code = "text-to-int"
 	CodeReplaceEmpty    Code = "replace-empty"
+	CodeTextOnce        Code = "text-once"
 	CodeTextCodePoint   Code = "text-code-point"
 	CodeTextPadWidth    Code = "text-pad-width"
 	CodeTextPadFill     Code = "text-pad-fill"
@@ -188,7 +189,7 @@ var diagnosticCodes = []Code{
 	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileModified, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeNetListen, CodeNetAccept, CodeNetRespond,
-	CodeConsoleOutput, CodeConsoleInput, CodeTerminalRaw, CodeTerminalSize, CodeProcessRun, CodeProcessOpenURL, CodeProcessSpawn, CodeProcessIO, CodeNetRequest, CodeNetRead, CodeCancelled, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8, CodeBufferUTF8, CodeEncodingDecode, CodeRandomError,
+	CodeConsoleOutput, CodeConsoleInput, CodeTerminalRaw, CodeTerminalSize, CodeProcessRun, CodeProcessOpenURL, CodeProcessSpawn, CodeProcessIO, CodeNetRequest, CodeNetRead, CodeCancelled, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextOnce, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8, CodeBufferUTF8, CodeEncodingDecode, CodeRandomError,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
 	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,
 	CodeNotAvailableInBuild, CodeSourceUnreadable, CodeOutputUnwritable,

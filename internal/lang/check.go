@@ -74,12 +74,12 @@ var hostWords = []string{
 	"date.new", "date.parse", "date.to-string", "date.add-days", "date.today", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds", "duration.sleep",
 	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.system", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
-	"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
-	"map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
+	"json.field", "json.at", "json.text", "json.int", "json.bool", "json.list", "json.object",
+	"map.length", "map.contains", "map.get", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
 	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
-	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
+	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.replace-once", "text.between", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 	"buffer.append", "buffer.append-bytes", "buffer.clear", "buffer.byte-length", "buffer.to-bytes", "buffer.to-text-lossy",
 	"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at", "bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
@@ -2040,7 +2040,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					expected = elem
 				}
 			}
-			if (x.text == "map.put" || x.text == "map.contains" || x.text == "map.remove") && i > 0 && len(args) > 0 {
+			if (x.text == "map.put" || x.text == "map.get" || x.text == "map.contains" || x.text == "map.remove") && i > 0 && len(args) > 0 {
 				key, val, ok := mapTypes(args[0])
 				if ok {
 					if i == 1 {
@@ -2049,6 +2049,9 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 						expected = val
 					}
 				}
+			}
+			if x.text == "json.at" && i == 1 {
+				expected = "List<String>"
 			}
 			if x.text == "map.merge" && i == 1 && len(args) > 0 {
 				if _, _, ok := mapTypes(args[0]); ok {
@@ -2613,6 +2616,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "json.field":
 			params = []valueType{jsonType, stringType}
 			result = valueType("Option<Json>")
+		case "json.at":
+			params = []valueType{jsonType, "List<String>"}
+			result = valueType("Option<Json>")
 		case "json.text", "json.int", "json.bool", "json.list", "json.object":
 			params = []valueType{jsonType, stringType}
 			result = jsonFieldWords[x.text].result
@@ -2654,12 +2660,12 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			} else {
 				result = valueType("Result<String, Error>")
 			}
-		case "map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
+		case "map.length", "map.contains", "map.get", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
 			count := 1
 			if x.text == "map.contains" || x.text == "map.remove" || x.text == "map.merge" {
 				count = 2
 			}
-			if x.text == "map.put" {
+			if x.text == "map.put" || x.text == "map.get" {
 				count = 3
 			}
 			if len(args) != count {
@@ -2677,6 +2683,14 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 					return "", errorAt(x.pos, CodeArgumentType, "map.contains key requires %s", key)
 				}
 				result = boolType
+			case "map.get":
+				if args[1] != key {
+					return "", errorAt(x.pos, CodeArgumentType, "map.get key requires %s", key)
+				}
+				if args[2] != element {
+					return "", errorAt(x.pos, CodeArgumentType, "map.get requires a matching key and fallback")
+				}
+				result = element
 			case "map.remove":
 				if args[1] != key {
 					return "", errorAt(x.pos, CodeArgumentType, "map.remove key requires %s", key)
@@ -3233,6 +3247,12 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "text.replace":
 			params = []valueType{stringType, stringType, stringType}
 			result = stringType
+		case "text.replace-once":
+			params = []valueType{stringType, stringType, stringType}
+			result = stringResultType
+		case "text.between":
+			params = []valueType{stringType, stringType, stringType}
+			result = valueType("Option<String>")
 		case "text.split":
 			params = []valueType{stringType, stringType}
 			result = "List<String>"

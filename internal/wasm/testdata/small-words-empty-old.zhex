@@ -1,0 +1,2 @@
+let changed = text.replace-once("abc", "", "x") try
+print(changed)

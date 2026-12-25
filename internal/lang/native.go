@@ -3597,6 +3597,12 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "text.replace":
 		need(3)
 		return fmt.Sprintf("zhexrt.TextReplace(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+	case "text.between":
+		need(3)
+		return fmt.Sprintf("zhexrt.TextBetween(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
+	case "text.replace-once":
+		need(3)
+		return fmt.Sprintf("zhexrt.TextReplaceOnce(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
 	case "text.split":
 		need(2)
 		return fmt.Sprintf("zhexrt.TextSplit(%s, %s, %s)", pos, args[0], args[1])
@@ -3758,6 +3764,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "map.contains":
 		need(2)
 		return fmt.Sprintf("zhexrt.MapContains(%s, %s)", args[0], args[1])
+	case "map.get":
+		need(3)
+		return fmt.Sprintf("zhexrt.MapGet(%s, %s, %s)", args[0], args[1], args[2])
 	case "map.put":
 		need(3)
 		return fmt.Sprintf("zhexrt.MapPutChecked(%s, %q, %s, %s, %s)", pos, x.text, args[0], args[1], args[2])
@@ -4073,6 +4082,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "json.field":
 		need(2)
 		return fmt.Sprintf("zhexrt.JsonFieldOption(%s, %s)", args[0], args[1])
+	case "json.at":
+		need(2)
+		return fmt.Sprintf("zhexrt.JsonAt(%s, %s)", args[0], args[1])
 	case "json.text", "json.int", "json.bool", "json.list", "json.object":
 		need(2)
 		name := map[string]string{"json.text": "JsonText", "json.int": "JsonInt", "json.bool": "JsonBool", "json.list": "JsonList", "json.object": "JsonObject"}[x.text]

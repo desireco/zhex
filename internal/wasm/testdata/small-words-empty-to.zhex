@@ -1,0 +1,5 @@
+match text.between("abc", "a", "")
+    case Option.Some(part)
+        print(part)
+    case Option.None
+        print("none")

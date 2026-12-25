@@ -180,6 +180,9 @@ Inventory:
 | 20 | int-shift-count | `runtime error: shift count is negative` |
 | 21 | int-shift-width | `runtime error: shift count of 64 or more exceeds this build's 64-bit Int width` |
 | 29 | division-zero (`int.mod-floor`) | `runtime error: int.mod-floor modulus is zero` |
+| 30 | replace-empty (`text.replace-once`) | `runtime error: text.replace-once old text is empty` |
+| 31 | replace-empty (`text.between` from) | `runtime error: text.between from text is empty` |
+| 32 | replace-empty (`text.between` to) | `runtime error: text.between to text is empty` |
 
 Messages mirror `eval.go`/`collections.go` phrasing; the `runtime error: ` prefix replaces the
 interpreter's `file:line:column:` position, which the artifact does not carry in M1. After

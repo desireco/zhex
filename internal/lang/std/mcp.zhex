@@ -3569,19 +3569,11 @@ word _members(value: Json) -> Map<String, Json>
 word _copy(fields: Map<String, Json>) -> Map<String, Json>
     var fresh: Map<String, Json> = {}
     for key in map.keys(fields)
-        match fields[key]
-            case Option.Some(value)
-                fresh = map.put(fresh, key, value)
-            case Option.None
-                pass
+        fresh = map.put(fresh, key, map.get(fields, key, Json.Null))
     fresh
 
 word _json(fields: Map<String, Json>, key: String) -> Json
-    match fields[key]
-        case Option.Some(value)
-            value
-        case Option.None
-            Json.Null
+    map.get(fields, key, Json.Null)
 
 word _member(value: Json, key: String) -> Json
     _json(_members(value), key)
@@ -3590,14 +3582,10 @@ word _string(fields: Map<String, Json>, key: String) -> String
     json.text(Json.Object(fields), key) catch ""
 
 word _has-string(fields: Map<String, Json>, key: String) -> Bool
-    match fields[key]
-        case Option.Some(value)
-            match value
-                case Json.Text(_)
-                    true
-                case _
-                    false
-        case Option.None
+    match map.get(fields, key, Json.Null)
+        case Json.Text(_)
+            true
+        case _
             false
 
 word _flag(fields: Map<String, Json>, key: String) -> Bool

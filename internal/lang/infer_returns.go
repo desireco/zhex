@@ -1451,11 +1451,11 @@ var inferenceArities = map[string][2]int{
 	"array.new": {2, 2}, "array.resize": {3, 3},
 	"array.shape": {1, 1}, "array.rank": {1, 1}, "array.length": {1, 1},
 	"map.length": {1, 1}, "map.keys": {1, 1}, "map.values": {1, 1},
-	"map.contains": {2, 2}, "map.remove": {2, 2}, "map.merge": {2, 2}, "map.put": {3, 3},
+	"map.contains": {2, 2}, "map.get": {3, 3}, "map.remove": {2, 2}, "map.merge": {2, 2}, "map.put": {3, 3},
 	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
 	"set.length": {1, 1}, "set.values": {1, 1},
 	"json.parse": {1, 1}, "json.encode": {1, 1},
-	"json.field": {2, 2}, "json.text": {2, 2}, "json.int": {2, 2}, "json.bool": {2, 2}, "json.list": {2, 2}, "json.object": {2, 2}, "json.decode": {2, 2}, "xml.decode": {2, 2},
+	"json.field": {2, 2}, "json.at": {2, 2}, "json.text": {2, 2}, "json.int": {2, 2}, "json.bool": {2, 2}, "json.list": {2, 2}, "json.object": {2, 2}, "json.decode": {2, 2}, "xml.decode": {2, 2},
 }
 
 type inferenceSignature struct {
@@ -1481,6 +1481,8 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("text.index-of", intType, stringType, stringType)
 	add("text.code-at", intType, stringType, intType)
 	add("text.replace", stringType, stringType, stringType, stringType)
+	add("text.replace-once", stringResultType, stringType, stringType, stringType)
+	add("text.between", "Option<String>", stringType, stringType, stringType)
 	add("text.split", "List<String>", stringType, stringType)
 	add("text.join", stringType, "List<String>", stringType)
 	add("text.to-code-points", "List<Int>", stringType)
@@ -1575,6 +1577,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("proc.wait", intResultType, procType, intType)
 	add("proc.kill", unitType, procType)
 	add("json.field", "Option<Json>", jsonType, stringType)
+	add("json.at", "Option<Json>", jsonType, "List<String>")
 	for name, word := range jsonFieldWords {
 		add(name, word.result, jsonType, stringType)
 	}
@@ -2083,7 +2086,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		default:
 			return namedType("Int")
 		}
-	case "map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
+	case "map.length", "map.contains", "map.get", "map.remove", "map.put", "map.merge", "map.keys", "map.values":
 		key, value := freshType(), freshType()
 		collection := namedType("Map", key, value)
 		if len(args) > 0 {
@@ -2098,7 +2101,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		if len(args) > 1 {
 			s.equal(args[1], key, x.pos)
 		}
-		if x.text == "map.put" && len(args) > 2 {
+		if (x.text == "map.put" || x.text == "map.get") && len(args) > 2 {
 			s.equal(args[2], value, x.pos)
 		}
 		switch x.text {
@@ -2108,6 +2111,8 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Bool")
 		case "map.put", "map.remove":
 			return collection
+		case "map.get":
+			return value
 		case "map.keys":
 			return namedType("List", key)
 		case "map.values":

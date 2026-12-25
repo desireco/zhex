@@ -266,6 +266,15 @@ func MapLookup[K comparable, V any](m *Map[K, V], key K) Option[V] {
 	return m.lookup(key)
 }
 
+// MapGet is map.get: the value under key, or fallback when the key is
+// absent. The map is read, never changed.
+func MapGet[K comparable, V any](m *Map[K, V], key K, fallback V) V {
+	if i, ok := m.index[key]; ok {
+		return m.Entries[i].Value
+	}
+	return fallback
+}
+
 // MapLength, MapContains, MapPutChecked, and MapSetHard are the map
 // words; put-shaped mutation refuses under traversal (hard, the plain
 // map.put contract).

@@ -32,6 +32,8 @@ There is no implicit conversion between `Int` and `String`. One exception exists
 | `text.code-at(String, Int) -> Int` | Return the Unicode code point at the zero-based index, or `-1` when the index is outside the text. An allocation-free read; see the [performance guide](performance.html). |
 | `text.slice(String, Int[, Int]) -> String` | Return code points from `start` up to but not including `end`; with `end` omitted, to the end of the text. Negative `start` clamps to 0; `end` past the length clamps to the length; `start >= end` returns empty text. |
 | `text.replace(String, String, String) -> String` | Replace every literal occurrence of the second string with the third. An empty search string is a runtime `replace-empty` error. |
+| `text.replace-once(String, String, String) -> Result<String, Error>` | Replace the one literal occurrence of the second string with the third. Fails `text-once` when the search text occurs zero times or more than once, with the message saying how often and a `count` detail; an empty search string is a runtime `replace-empty` error. |
+| `text.between(String, String, String) -> Option<String>` | Return what stands between the first second-string occurrence and the first third-string occurrence after it, without either; `Option.None` when either is absent. An empty search string is a runtime `replace-empty` error. |
 | `text.split(String, String) -> List<String>` | Split on every literal occurrence of the second string, preserving leading, repeated, and trailing empty fields with no trimming. An empty separator splits into single code points; empty text with an empty separator yields an empty list, and empty text with a nonempty separator yields one empty field. A result beyond 1,000,000 elements fails `collection-limit` before the list is materialized. |
 | `text.join(List<String>, String) -> String` | Join the elements with the separator between each pair. An empty list joins to empty text, and an empty list literal is accepted as `List<String>`. |
 | `text.to-code-points(String) -> List<Int>` | Return the code points as a fresh `List<Int>` in order. A result beyond 1,000,000 elements fails `collection-limit` before the list is materialized. |
@@ -59,6 +61,22 @@ print(text.join(text.sentences("One. Two! Three?"), "|"))
 ```
 
 The output is `5`, `2`, `él`, `007`, `abc`, `aa bb|cc`, and `One.|Two!|Three?`. `text.replace` treats its search text literally, not as a pattern. The language does not currently provide normalization, grapheme-cluster operations, or case-insensitive comparison.
+
+`text.between` replaces an `index-of` plus `text.slice` pair when the text sits between two literal markers, and `text.replace-once` replaces a hand-built one-occurrence replacement or a `text.replace` that must not touch a second match:
+
+```zhex
+match text.between("a <b> c", "<", ">")
+    case Option.Some(inner)
+        print(inner)
+    case Option.None
+        print("missing")
+print(text.replace-once("a-b-c", "b", "B") try)
+let problem = text.replace-once("banana", "a", "o") catch trouble
+    error.code(trouble) + ":" + error.detail(trouble, "count")
+print(problem)
+```
+
+This prints `b`, `a-B-c`, and `text-once:3`.
 
 `text.sentences` keeps every sentence verbatim, so `text.join(sentences, " ")` restores a text exactly when single spaces separated its sentences; joining with another separator changes only the whitespace around and between sentences. The rule is punctuation and whitespace only: `Dr.`, `e.g.`, and a terminator inside a closing quote (`"Stop!" and left`) all end a sentence, and only the three ASCII terminators count.
 

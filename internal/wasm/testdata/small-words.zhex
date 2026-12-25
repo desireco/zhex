@@ -1,0 +1,108 @@
+# The small-program words (#508): text.between, text.replace-once, map.get,
+# json.at. One table of cases for every target.
+
+word show-part(value: Option<String>)
+    match value
+        case Option.Some(part)
+            print("[" + part + "]")
+        case Option.None
+            print("none")
+
+word show-between(raw: String, from: String, to: String)
+    show-part(text.between(raw, from, to))
+
+show-between("a <b> c", "<", ">")
+show-between("a<>b", "<", ">")
+show-between("a<b c", "<", ">")
+show-between("a> b <c", "<", ">")
+show-between("a<x>b<y>c", "<", ">")
+show-between("a<x>y>z", "<", ">")
+show-between("a|b|c", "|", "|")
+show-between("héllo😀world", "é", "😀")
+show-between("ab", "a", "b")
+show-between("abc", "ab", "bc")
+show-between("abc", "zz", "bc")
+flow "a <b> c"
+    text.between("<", ">")
+    show-part
+let between = text.between _, "<", ">"
+show-part(between("a<b>c"))
+
+word show-once(raw: String, old: String, new: String)
+    let changed = text.replace-once(raw, old, new) catch problem
+        print("err:" + error.code(problem) + ":" + error.detail(problem, "count") + ":" + error.message(problem))
+        return
+    print("ok:" + changed)
+
+show-once("a-b-c", "b", "B")
+show-once("héllo", "é", "e")
+show-once("abc", "x", "y")
+show-once("banana", "a", "o")
+show-once("aaaa", "aa", "b")
+show-once("aaa", "aa", "b")
+show-once("ab", "a", "aa")
+word once-in-flow(raw: String)
+    flow raw
+        text.replace-once("-", "+") try
+print(once-in-flow("a-b") try)
+let once = text.replace-once _, "-", "+"
+print(once("a-b") catch "failed")
+
+word fallback(label: String) -> Int
+    print("fallback " + label)
+    0
+
+let scores = {"Ada": 10, "Bob": 20}
+print(map.get(scores, "Ada", 0))
+print(map.get(scores, "Ada", fallback("present")))
+print(map.get(scores, "Zoe", fallback("absent")))
+print(map.get(scores, "Zoe", -1))
+print(map.contains(scores, "Zoe"))
+print(map.length(scores))
+let nums = {1: "one", 2: "two"}
+print(map.get(nums, 2, "none"))
+let flags = {true: 7}
+print(map.get(flags, false, 0))
+let xs: List<Int> = map.get({"a": [1, 2]}, "missing", [])
+print(list.length(xs))
+let lookup = map.get _, "Ada", 0
+print(lookup(scores))
+flow scores
+    map.get("Bob", -1)
+    print
+
+let doc = json.parse("{\"data\":{\"items\":[{\"title\":\"first\"},{\"title\":\"second\"}]},\"null\":null,\"0\":\"field-zero\"}") try
+
+word show-value(value: Option<Json>)
+    match value
+        case Option.Some(item)
+            print(json.encode(item) catch "encode-error")
+        case Option.None
+            print("none")
+
+word show-at(doc: Json, path: List<String>)
+    show-value(json.at(doc, path))
+
+show-at(doc, ["data", "items", "0", "title"])
+show-at(doc, ["data", "items", "-1", "title"])
+show-at(doc, [])
+show-at(doc, ["null"])
+show-at(doc, ["0"])
+show-at(doc, ["missing"])
+show-at(doc, ["data", "items", "01", "title"])
+show-at(doc, ["data", "items", "+1", "title"])
+show-at(doc, ["data", "items", " 1", "title"])
+show-at(doc, ["data", "items", "-0", "title"])
+show-at(doc, ["data", "items", "", "title"])
+show-at(doc, ["data", "items", "2"])
+show-at(doc, ["data", "items", "-3"])
+show-at(doc, ["data", "items", "0", "title", "x"])
+show-at(doc, ["data", "missing"])
+let title = json.at doc, _
+show-value(title(["data", "items", "1", "title"]))
+let at-zero = json.at _, ["0"]
+show-value(at-zero(doc))
+flow doc
+    json.at(["data", "items", "0", "title"])
+    show-value
+show-value(json.at(doc, []))

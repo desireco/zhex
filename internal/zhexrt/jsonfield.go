@@ -105,3 +105,76 @@ func JsonList(pos Pos, v *Json, name string) Result[*List[*Json]] {
 func JsonObject(pos Pos, v *Json, name string) Result[*Json] {
 	return jsonRead(pos, "json.object", JsonWantObject, v, name, func(m *Json) (*Json, bool) { return m, m.Kind == 5 })
 }
+
+// JsonPathIndex reads one list place from a path part: 0, a nonzero decimal
+// without leading zeros, or a negative one with '-'. Forms such as "01",
+// "+1", " 1", and "-0" are not places.
+func JsonPathIndex(part string) (int64, bool) {
+	if part == "" {
+		return 0, false
+	}
+	i, negative := 0, false
+	if part[0] == '-' {
+		negative, i = true, 1
+	}
+	if i >= len(part) {
+		return 0, false
+	}
+	if part[i] == '0' {
+		if i+1 != len(part) || negative {
+			return 0, false
+		}
+		return 0, true
+	}
+	if part[i] < '1' || part[i] > '9' {
+		return 0, false
+	}
+	var n int64
+	for ; i < len(part); i++ {
+		c := part[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := int64(c - '0')
+		if n > (9223372036854775807-d)/10 {
+			return 0, false
+		}
+		n = n*10 + d
+	}
+	if negative {
+		n = -n
+	}
+	return n, true
+}
+
+// JsonAt is json.at: follow path parts through objects (field names) and
+// lists (places, negative from the end), None when a part finds no value.
+func JsonAt(v *Json, path *List[string]) Option[*Json] {
+	cur := v
+	for _, part := range path.Items {
+		switch cur.Kind {
+		case 5:
+			found := MapLookup(cur.Object, part)
+			if !found.Some {
+				return None[*Json]()
+			}
+			cur = found.Value
+		case 4:
+			idx, ok := JsonPathIndex(part)
+			if !ok {
+				return None[*Json]()
+			}
+			n := int64(len(cur.List.Items))
+			if idx < 0 {
+				idx += n
+			}
+			if idx < 0 || idx >= n {
+				return None[*Json]()
+			}
+			cur = cur.List.Items[idx]
+		default:
+			return None[*Json]()
+		}
+	}
+	return Some(cur)
+}

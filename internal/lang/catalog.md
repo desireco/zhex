@@ -285,7 +285,10 @@ A `proc.spawn` child's stream or wait failed: `proc.write-line`, `proc.write-byt
 The text given to `text.to-int` is not a signed 128-bit decimal integer. It accepts only digits, with an optional sign; surrounding whitespace is ignored.
 
 ## replace-empty
-`text.replace` was called with an empty old text. Every position matches an empty string, so there is no sane result; this is a bug signal, not a recoverable case. Pass a nonempty old text.
+`text.replace`, `text.replace-once`, or `text.between` was called with an empty text to look for: `old` for the replace words, or `from` or `to` for `text.between`. Every position matches an empty string, so there is no sane result; this is a bug signal, not a recoverable case. Pass nonempty search text.
+
+## text-once
+`text.replace-once` found no occurrence of `old`, or more than one. It replaces exactly one place, so it needs `old` to occur once; the message says how many times it occurred and the `count` detail holds the number. The failure lives inside the `Result` and surfaces through `try` or `catch`. Check with `text.contains` or use `text.replace` to change every occurrence.
 
 ## text-code-point
 `text.from-code-points` received a code point that is not valid Unicode: negative, above U+10FFFF, or a surrogate half (U+D800..U+DFFF). Strings are UTF-8 text, so those values have no encoding; this is a bug signal, not a recoverable case. Check the numbers before building the list.

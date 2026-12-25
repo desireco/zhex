@@ -39,6 +39,7 @@ A record with no defaults value at its place — an item of a list or a map, or 
 | `json.parse(raw)` | `(String) -> Result<Json, Error>` | Parse any JSON document into a `Json` tree for documents whose shape is not known ahead of time. |
 | `json.text(value, name)` and `int`, `bool`, `list`, `object` | `(Json, String) -> Result<T, Error>` | Read one member of an object; see [Read one field](#read-one-field). |
 | `json.field(value, name)` | `(Json, String) -> Option<Json>` | The member, if any, whatever its kind. |
+| `json.at(doc, path)` | `(Json, List<String>) -> Option<Json>` | The value some fields and list places down; see [Read a path](#read-a-path). |
 | `json.encode(value)` | `(T) -> Result<String, Error>` | Encode a supported value or a `Json` tree as compact JSON. |
 
 The decoder checks every supplied value. It rejects unknown fields, duplicate JSON object keys, wrong types, and missing fields with no default; it never substitutes a default for an invalid supplied value. A JSON `null` is valid only for `Option<T>` and produces `Option.None`. An omitted `Option<T>` field uses the default value, so `null` and omission have different meanings. `Option.Some(record)` can provide a default record for a non-null Option value; `Option.None` cannot provide inner defaults. A list or map item's record and the record inside an `Option.None` default use the defaults their types declare; a field whose type declares no default is still required, and a `missing required field` failure names its path.
@@ -124,6 +125,23 @@ JSON field "stop" is null, not a string
 ```
 
 In a flow step, the `try` after a bare literal argument is the step's own.
+
+## Read a path
+
+`json.at(doc, path: List<String>) -> Option<Json>` follows a path of parts through a tree. In an object, a part is a field name, even when it looks like a number (`"0"` reads the member named `"0"`). In a list, a part is a place from `0`, with negative places counting from the end; `01`, `+1`, ` 1`, and `-0` are not places. An empty path returns the document itself. `Option.None` means no such value, while a present `Json.Null` is a value: `Option.Some(Json.Null)`.
+
+It replaces a chain of `json.object`, `json.list`, and index lookups:
+
+```zhex
+let doc = json.parse("{\"data\":{\"items\":[{\"title\":\"first\"},{\"title\":\"second\"}]}}") try
+match json.at(doc, ["data", "items", "-1", "title"])
+    case Option.Some(title)
+        print(json.encode(title) try)
+    case Option.None
+        print("missing")
+```
+
+This prints `"second"`.
 
 Compiled WebAssembly carries these words and their errors; `Int` is 64 bits there.
 

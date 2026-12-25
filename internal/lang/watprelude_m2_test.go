@@ -41,7 +41,7 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 	for _, w := range []string{
 		watTextReverse, watTextSlice, watTextIndexOf, watTextContains,
 		watTextUpper, watTextLower, watTextTrim, watTextJoin,
-		watTextReplace, watTextStartsWith, watTextEndsWith, watTextLineCount,
+		watTextReplace, watTextReplaceOnce, watTextBetween, watTextStartsWith, watTextEndsWith, watTextLineCount,
 		watTextWordCount, watStrLt,
 	} {
 		pinned = append(pinned, "(func "+w+" ")
@@ -55,6 +55,7 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 				"(func "+watMapLookup(k, v)+" ",
 				"(func "+watMapRemove(k, v)+" ",
 				"(func "+watMapContains(k, v)+" ",
+				"(func "+watMapGet(k, v)+" ",
 				"(func "+watMapLength(k, v)+" ",
 				"(func "+watMapMerge(k, v)+" ",
 			)

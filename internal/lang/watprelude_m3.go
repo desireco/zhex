@@ -39,6 +39,7 @@ var watPreludeM3 = strings.Join([]string{
 	watM3JsonEncode,
 	watM3JsonDecode,
 	watM3JsonFields,
+	watPreludeSmallJson,
 }, "")
 
 // watM3Literals renders the message fragments the M3 helpers share as tiny

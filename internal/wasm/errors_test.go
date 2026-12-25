@@ -16,7 +16,7 @@ import (
 // and each detail key any failure carries (#378).
 const errorShow = `word show(e: Error) -> Unit
     var out = error.code(e) + " | " + error.message(e) + " | " + error.operation(e) + " | " + error.file(e) + ":" + error.line(e) + ":" + error.column(e)
-    for key in ["path", "target", "reason", "phase", "expected", "actual", "offset", "line", "column", "index", "length", "line-count", "field"]
+    for key in ["path", "target", "reason", "phase", "expected", "actual", "offset", "line", "column", "index", "length", "line-count", "field", "count"]
         let v = error.detail(e, key)
         if v != ""
             out = out + " | " + key + "=" + v
@@ -172,6 +172,12 @@ word number(raw: String) -> Unit
     let n = text.to-int(raw) catch e
         show(e)
         0
+
+word once(raw: String, old: String, new: String) -> Unit
+    let changed = text.replace-once(raw, old, new) catch e
+        show(e)
+        ""
+    print(changed)
 
 word duration-of(raw: String) -> Unit
     let d = duration.parse(raw) catch e
@@ -391,6 +397,8 @@ line("")
 line("")
 number("x1")
 number("é\"")
+once("banana", "a", "o")
+once("abc", "x", "y")
 duration-of("")
 duration-of("5 parsecs")
 read("absent.txt")

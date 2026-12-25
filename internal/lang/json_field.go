@@ -38,6 +38,47 @@ func jsonFieldOption(v value, name string) value {
 	return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{member}}}
 }
 
+func jsonNoneOption() value {
+	return value{choice: &choiceValue{name: "Option.None", variant: 0}}
+}
+
+func jsonSomeOption(item value) value {
+	return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{item}}}
+}
+
+// jsonAtValue is json.at over the interpreter's Json choice values.
+func jsonAtValue(v value, path *listValue) value {
+	cur := v
+	for _, item := range path.items {
+		switch cur.choice.variant {
+		case 5:
+			m := cur.choice.fields[0].mapping
+			i, ok := m.index[mapKey{text: item.text}]
+			if !ok {
+				return jsonNoneOption()
+			}
+			cur = m.entries[i].value
+		case 4:
+			idx, ok := zhexrt.JsonPathIndex(item.text)
+			if !ok {
+				return jsonNoneOption()
+			}
+			items := cur.choice.fields[0].list.items
+			n := int64(len(items))
+			if idx < 0 {
+				idx += n
+			}
+			if idx < 0 || idx >= n {
+				return jsonNoneOption()
+			}
+			cur = items[idx]
+		default:
+			return jsonNoneOption()
+		}
+	}
+	return jsonSomeOption(cur)
+}
+
 // readJSONMember is the member as the wanted type, when it is one.
 func readJSONMember(op string, member value) (value, bool) {
 	payload := member.choice.fields

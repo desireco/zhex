@@ -31,7 +31,7 @@ match scores["Ada"]
         print("No score")
 ```
 
-Bracket assignment sets a value and returns `Unit`; it does not produce a `Result`. `map.remove(map, key)` removes a key and returns the same map; removing an absent key does nothing. `map.contains(map, key)` returns `Bool`, and `map.length(map)` returns the number of entries.
+Bracket assignment sets a value and returns `Unit`; it does not produce a `Result`. `map.remove(map, key)` removes a key and returns the same map; removing an absent key does nothing. `map.contains(map, key)` returns `Bool`, `map.length(map)` returns the number of entries, and `map.get(map, key, fallback)` returns the value under `key` or `fallback` when the key is absent without changing the map. The fallback is always evaluated, has the map's value type, and an empty list literal takes its element type from the map.
 
 `map.put(map, key, value)` inserts or replaces an entry and returns the same map. `map.merge(target, source)` merges the entries of `source` into `target`, changing `target` and returning it. Both preserve insertion order: replacing an existing key keeps its position, and new keys append in source order. Removing a key and inserting it again puts it at the end. `map.merge` applies its changes atomically; using the same map as source and target is a no-op unless that map is being traversed.
 
@@ -41,6 +41,7 @@ Bracket assignment sets a value and returns `Unit`; it does not produce a `Resul
 | --- | --- | --- |
 | `map.length(map)` | `Int` | Number of entries. |
 | `map.contains(map, key)` | `Bool` | Whether the key is present. |
+| `map.get(map, key, fallback)` | `V` | The value under `key`, or `fallback` when absent; the map is unchanged and `fallback` is always evaluated. |
 | `map[key]` | `Option<V>` | Value wrapped in `Option.Some`, or `Option.None` when absent. |
 | `map[key] = value` | `Unit` | Insert or replace a value. |
 | `map.remove(map, key)` | `Map<K, V>` | Remove the key and return the same map; absent keys are a no-op. |
@@ -48,6 +49,15 @@ Bracket assignment sets a value and returns `Unit`; it does not produce a `Resul
 | `map.merge(target, source)` | `Map<K, V>` | Merge the source's entries into the target atomically and return the target. |
 | `map.keys(map)` | `List<K>` | Fresh list of the keys in insertion order. |
 | `map.values(map)` | `List<V>` | Fresh list of the values in insertion order. |
+
+`map.get` replaces a `match` on `map[key]` when the question is only the value or a default:
+
+```zhex
+print(map.get(scores, "Ada", 0))
+print(map.get(scores, "Zoe", 0))
+```
+
+This prints `11` and `0`. It is a read, not a mutation, and the fallback expression runs even when the key is present.
 
 Maps cannot be printed or compared directly. Their values cannot contain `Result`; a caught error is an ordinary `Error` value and stores as an `Error` value directly. See [results and error handling](results.html) for the error rule.
 

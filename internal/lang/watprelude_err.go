@@ -23,6 +23,7 @@ var watErrorCodes = []Code{
 	CodeBufferUTF8, CodeBufferRange,
 	CodeJSONSyntax, CodeJSONType, CodeJSONField, CodeJSONRange, CodeJSONDepth,
 	CodeXMLSyntax, CodeXMLType, CodeXMLField, CodeXMLRange, CodeXMLDepth,
+	CodeTextOnce,
 }
 
 // watErrorCodeFunc is the literal function of a code: file-open is $ec_file_open.
@@ -85,6 +86,9 @@ var watErrorStrings = map[string]string{
 	"$ek_actual":            "actual",
 	"$ek_index":             "index",
 	"$ek_length":            "length",
+	"$ek_count":             "count",
+	"$m508_once_pre":        "text.replace-once old text occurs ",
+	"$m508_once_suf":        " times",
 	"$ev_open":              "open",
 	"$ev_not_found":         "not-found",
 	"$ev_permission_denied": "permission-denied",
