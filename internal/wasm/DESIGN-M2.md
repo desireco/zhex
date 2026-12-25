@@ -138,7 +138,7 @@ value ∈ {i64, i32, ref} — named `$zhex_map_<k>_<v>`:
 
 ```wat
 (type $zhex_map_i64_ref
-  (struct (field $buckets (mut (ref null $zhex_arr_i32)))  ;; 64 heads, -1 = empty
+  (struct (field $buckets (mut (ref null $zhex_arr_i32)))  ;; bucket heads, -1 = empty
           (field $next   (mut (ref null $zhex_arr_i32)))   ;; per-entry chain links
           (field $keys   (mut (ref null <k-array>)))       ;; entry keys, insertion order
           (field $vals   (mut (ref null <v-array>)))       ;; entry values, positional with keys
@@ -150,10 +150,9 @@ Amendment: the sketch originally showed 4 fields; the emitted shape (see
 link to the next entry in its bucket. Traversal order remains insertion order
 — hash-independent, as below.
 
-Chained hash map, fixed 64 buckets, no resizing (correctness is unaffected —
-traversal order never depends on the hash; upgrade only for speed). Hash:
+Chained hash map, starting with 64 buckets and doubling as the map grows. Hash:
 splitmix64 finalizer of the i64/i32 key; FNV-1a over the string's code points
-then the same finalizer; bucket = `hash & 63`. Deterministic and unseeded — no
+then the same finalizer; bucket = `hash & (bucket-count - 1)`. Deterministic and unseeded — no
 observable dependence. **There is no element limit on map growth** (the
 interpreter has none; only `text.split`/list/array hit 1,000,000).
 
@@ -166,10 +165,14 @@ from `maps.go`/`host.go`):
   receiver, key, value (M1 §7 order).
 - `m[k]` (index read) = lookup → `$zhex_some_<v>` / `$zhex_none` (Option, M1
   §2); plain value, never a Result, and `try` on it is a checker error already.
-- `map.remove(m, k)` → guard, then if present: allocate fresh keys/vals arrays
-  of len−1, copy the prefix/suffix (shift), rebuild buckets/next entirely from
-  the surviving entries in array order. Absent key: no-op. Returns Unit.
-- `map.contains(m, k)` → Bool lookup. `map.length(m)` = `array.len $keys`.
+- `map.remove(m, k)` → guard, then if present: unlink its chain entry, shift
+  keys/vals/next left in place, clear the last reference slots, and decrement
+  indexes above the removed position in next and buckets. Surviving keys are
+  not rehashed and no removal-time arrays are allocated. Absent key: no-op.
+  Returns the same map ref.
+- `map.keys(m)` and `map.values(m)` → fresh lists in insertion order.
+- `map.contains(m, k)` → Bool lookup. `map.length(m)` reads the map's live
+  `$len`, which can be smaller than the retained key-array capacity.
 - `map.merge(source, target)` → guard **target only** (an iterated *source* is
   legal), then merge source entries in source order (overwrite-in-place or
   append); `map.merge(m, m)` self-merge is a guarded no-op. Returns target.
@@ -381,7 +384,7 @@ run it with zhex run instead` (fence tests assert the new string). Fenced:
 
 ## 9. Default choices taken (not pinned by #95/DESIGN.md)
 
-- Fixed 64 buckets, no resize; splitmix64/FNV-1a hashes — traversal order is
+- 64 buckets, doubled as the map grows; splitmix64/FNV-1a hashes — traversal order is
   hash-independent, so any deterministic hash is correct.
 - Insertion sort for stable sorts (O(n²) accepted; parity over speed).
 - Closure = uniform `{fn: (ref func), env: eqref array}` + per-site thunks with

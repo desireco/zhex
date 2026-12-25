@@ -3796,6 +3796,14 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0]) // target (only the target is guarded)
 		e.expr(x.args[1])
 		e.line("call " + watMapMerge(k, v)) // returns the target
+	case "map.keys":
+		k, v := e.mapSpecs(x)
+		e.expr(x.args[0])
+		e.line("call " + watMapKeys(k, v))
+	case "map.values":
+		k, v := e.mapSpecs(x)
+		e.expr(x.args[0])
+		e.line("call " + watMapValues(k, v))
 	case "set.new":
 		// A zero-arg word has no inputType; the result type names the domain.
 		elemType, _ := setTypes(x.typ)

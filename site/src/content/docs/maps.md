@@ -31,7 +31,7 @@ match scores["Ada"]
         print("No score")
 ```
 
-Bracket assignment sets a value and returns `Unit`; it does not produce a `Result`. `map.remove(map, key)` removes a key and returns the same map; removing an absent key does nothing. `map.contains(map, key)` returns `Bool`, `map.length(map)` returns the number of entries, and `map.get(map, key, fallback)` returns the value under `key` or `fallback` when the key is absent without changing the map. The fallback is always evaluated, has the map's value type, and an empty list literal takes its element type from the map.
+Bracket assignment sets a value and returns `Unit`; it does not produce a `Result`. `map.remove(map, key)` removes a key and returns the same map; removing an absent key does nothing. Compiled WebAssembly keeps the remaining entries in order while shifting its arrays in place and repairing hash-chain indexes. `map.contains(map, key)` returns `Bool`, `map.length(map)` returns the number of entries, and `map.get(map, key, fallback)` returns the value under `key` or `fallback` when the key is absent without changing the map. The fallback is always evaluated, has the map's value type, and an empty list literal takes its element type from the map.
 
 `map.put(map, key, value)` inserts or replaces an entry and returns the same map. `map.merge(target, source)` merges the entries of `source` into `target`, changing `target` and returning it. Both preserve insertion order: replacing an existing key keeps its position, and new keys append in source order. Removing a key and inserting it again puts it at the end. `map.merge` applies its changes atomically; using the same map as source and target is a no-op unless that map is being traversed.
 

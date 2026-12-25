@@ -970,12 +970,13 @@ const watM2Text = `
 `
 
 // watM2Maps: the §3 Map runtime — one family per key/value repr pair (9
-// families). Chained hash (64 buckets + a per-entry $next chain array),
-// insertion-order keys/vals arrays; remove shifts and rebuilds the chains;
+// families). Chained hash (64 buckets, doubled as the map grows, + a per-entry $next chain array),
+// insertion-order keys/vals arrays; remove shifts in place and repairs links;
 // put/remove/into guard $active before the operation, contains/length/
 // lookup never do (host.go parity). Overwrite keeps the entry's position; a
 // new key appends at the end; a re-put after remove moves to the end.
-const watM2Maps = ` 
+const watM2MapsWritten = `
+(global $zhex_empty_map_key (ref $zhex_string) (array.new_fixed $zhex_string 0))
 
 (func $zhex_mix64 (param $z i64) (result i32)
   ;; shortcut: wasm-tools 1.263 validates shifts with same-typed counts only, keep i64 counts
@@ -1128,71 +1129,6 @@ const watM2Maps = `
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
   (local.get $m))
-(func $zhex_map_remove_i64_i64 (param $m (ref $zhex_map_i64_i64)) (param $k i64) (result (ref $zhex_map_i64_i64))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_i64))
-  (local $vals (ref null $zhex_arr_i64))
-  (local $nk (ref null $zhex_arr_i64))
-  (local $nv (ref null $zhex_arr_i64))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_i64_i64 $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_i64 (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_i64_i64 $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_i64_i64 $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i64_i64 $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (i64.eq (array.get $zhex_arr_i64 (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i64_i64 $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_i64_i64 $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_i64_i64 $vals (local.get $m)))
-  (local.set $nk (array.new_default $zhex_arr_i64 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_i64 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_i64 (local.get $nk) (local.get $i) (array.get $zhex_arr_i64 (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_i64 (local.get $nv) (local.get $i) (array.get $zhex_arr_i64 (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_i64 (local.get $nk) (local.get $i) (array.get $zhex_arr_i64 (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i64 (local.get $nv) (local.get $i) (array.get $zhex_arr_i64 (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_i64_i64 $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_i64 (array.get $zhex_arr_i64 (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_i64_i64 $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_i64_i64 $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_i64_i64 $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_i64_i64 $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_i64_i64 $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
-  (local.get $m))
 (func $zhex_map_merge_i64_i64 (param $tgt (ref $zhex_map_i64_i64)) (param $src (ref $zhex_map_i64_i64)) (result (ref $zhex_map_i64_i64))
   (local $n i32)
   (local $i i32)
@@ -1332,71 +1268,6 @@ const watM2Maps = `
       (array.set $zhex_arr_i32 (struct.get $zhex_map_i64_i32 $next (local.get $m)) (local.get $n)
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
-  (local.get $m))
-(func $zhex_map_remove_i64_i32 (param $m (ref $zhex_map_i64_i32)) (param $k i64) (result (ref $zhex_map_i64_i32))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_i64))
-  (local $vals (ref null $zhex_arr_i32))
-  (local $nk (ref null $zhex_arr_i64))
-  (local $nv (ref null $zhex_arr_i32))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_i64_i32 $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_i64 (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_i64_i32 $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_i64_i32 $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i64_i32 $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (i64.eq (array.get $zhex_arr_i64 (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i64_i32 $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_i64_i32 $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_i64_i32 $vals (local.get $m)))
-  (local.set $nk (array.new_default $zhex_arr_i64 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_i64 (local.get $nk) (local.get $i) (array.get $zhex_arr_i64 (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_i32 (local.get $nv) (local.get $i) (array.get $zhex_arr_i32 (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_i64 (local.get $nk) (local.get $i) (array.get $zhex_arr_i64 (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nv) (local.get $i) (array.get $zhex_arr_i32 (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_i64_i32 $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_i64 (array.get $zhex_arr_i64 (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_i64_i32 $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_i64_i32 $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_i64_i32 $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_i64_i32 $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_i64_i32 $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
   (local.get $m))
 (func $zhex_map_merge_i64_i32 (param $tgt (ref $zhex_map_i64_i32)) (param $src (ref $zhex_map_i64_i32)) (result (ref $zhex_map_i64_i32))
   (local $n i32)
@@ -1538,71 +1409,6 @@ const watM2Maps = `
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
   (local.get $m))
-(func $zhex_map_remove_i64_ref (param $m (ref $zhex_map_i64_ref)) (param $k i64) (result (ref $zhex_map_i64_ref))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_i64))
-  (local $vals (ref null $zhex_arr_ref))
-  (local $nk (ref null $zhex_arr_i64))
-  (local $nv (ref null $zhex_arr_ref))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_i64_ref $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_i64 (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_i64_ref $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_i64_ref $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i64_ref $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (i64.eq (array.get $zhex_arr_i64 (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i64_ref $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_i64_ref $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_i64_ref $vals (local.get $m)))
-  (local.set $nk (array.new_default $zhex_arr_i64 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_ref (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_i64 (local.get $nk) (local.get $i) (array.get $zhex_arr_i64 (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_ref (local.get $nv) (local.get $i) (array.get $zhex_arr_ref (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_i64 (local.get $nk) (local.get $i) (array.get $zhex_arr_i64 (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_ref (local.get $nv) (local.get $i) (array.get $zhex_arr_ref (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_i64_ref $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_i64 (array.get $zhex_arr_i64 (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_i64_ref $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_i64_ref $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_i64_ref $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_i64_ref $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_i64_ref $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
-  (local.get $m))
 (func $zhex_map_merge_i64_ref (param $tgt (ref $zhex_map_i64_ref)) (param $src (ref $zhex_map_i64_ref)) (result (ref $zhex_map_i64_ref))
   (local $n i32)
   (local $i i32)
@@ -1742,71 +1548,6 @@ const watM2Maps = `
       (array.set $zhex_arr_i32 (struct.get $zhex_map_i32_i64 $next (local.get $m)) (local.get $n)
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
-  (local.get $m))
-(func $zhex_map_remove_i32_i64 (param $m (ref $zhex_map_i32_i64)) (param $k i32) (result (ref $zhex_map_i32_i64))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_i32))
-  (local $vals (ref null $zhex_arr_i64))
-  (local $nk (ref null $zhex_arr_i32))
-  (local $nv (ref null $zhex_arr_i64))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_i32_i64 $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_i32 (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_i32_i64 $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_i32_i64 $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i32_i64 $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (i32.eq (array.get $zhex_arr_i32 (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i32_i64 $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_i32_i64 $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_i32_i64 $vals (local.get $m)))
-  (local.set $nk (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_i64 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_i32 (local.get $nk) (local.get $i) (array.get $zhex_arr_i32 (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_i64 (local.get $nv) (local.get $i) (array.get $zhex_arr_i64 (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nk) (local.get $i) (array.get $zhex_arr_i32 (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i64 (local.get $nv) (local.get $i) (array.get $zhex_arr_i64 (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_i32_i64 $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_i32 (array.get $zhex_arr_i32 (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_i32_i64 $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_i32_i64 $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_i32_i64 $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_i32_i64 $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_i32_i64 $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
   (local.get $m))
 (func $zhex_map_merge_i32_i64 (param $tgt (ref $zhex_map_i32_i64)) (param $src (ref $zhex_map_i32_i64)) (result (ref $zhex_map_i32_i64))
   (local $n i32)
@@ -1948,71 +1689,6 @@ const watM2Maps = `
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
   (local.get $m))
-(func $zhex_map_remove_i32_i32 (param $m (ref $zhex_map_i32_i32)) (param $k i32) (result (ref $zhex_map_i32_i32))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_i32))
-  (local $vals (ref null $zhex_arr_i32))
-  (local $nk (ref null $zhex_arr_i32))
-  (local $nv (ref null $zhex_arr_i32))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_i32_i32 $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_i32 (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_i32_i32 $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_i32_i32 $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i32_i32 $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (i32.eq (array.get $zhex_arr_i32 (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i32_i32 $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_i32_i32 $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_i32_i32 $vals (local.get $m)))
-  (local.set $nk (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_i32 (local.get $nk) (local.get $i) (array.get $zhex_arr_i32 (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_i32 (local.get $nv) (local.get $i) (array.get $zhex_arr_i32 (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nk) (local.get $i) (array.get $zhex_arr_i32 (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nv) (local.get $i) (array.get $zhex_arr_i32 (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_i32_i32 $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_i32 (array.get $zhex_arr_i32 (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_i32_i32 $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_i32_i32 $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_i32_i32 $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_i32_i32 $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_i32_i32 $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
-  (local.get $m))
 (func $zhex_map_merge_i32_i32 (param $tgt (ref $zhex_map_i32_i32)) (param $src (ref $zhex_map_i32_i32)) (result (ref $zhex_map_i32_i32))
   (local $n i32)
   (local $i i32)
@@ -2152,71 +1828,6 @@ const watM2Maps = `
       (array.set $zhex_arr_i32 (struct.get $zhex_map_i32_ref $next (local.get $m)) (local.get $n)
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
-  (local.get $m))
-(func $zhex_map_remove_i32_ref (param $m (ref $zhex_map_i32_ref)) (param $k i32) (result (ref $zhex_map_i32_ref))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_i32))
-  (local $vals (ref null $zhex_arr_ref))
-  (local $nk (ref null $zhex_arr_i32))
-  (local $nv (ref null $zhex_arr_ref))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_i32_ref $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_i32 (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_i32_ref $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_i32_ref $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i32_ref $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (i32.eq (array.get $zhex_arr_i32 (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_i32_ref $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_i32_ref $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_i32_ref $vals (local.get $m)))
-  (local.set $nk (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_ref (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_i32 (local.get $nk) (local.get $i) (array.get $zhex_arr_i32 (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_ref (local.get $nv) (local.get $i) (array.get $zhex_arr_ref (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nk) (local.get $i) (array.get $zhex_arr_i32 (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_ref (local.get $nv) (local.get $i) (array.get $zhex_arr_ref (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_i32_ref $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_i32 (array.get $zhex_arr_i32 (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_i32_ref $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_i32_ref $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_i32_ref $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_i32_ref $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_i32_ref $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
   (local.get $m))
 (func $zhex_map_merge_i32_ref (param $tgt (ref $zhex_map_i32_ref)) (param $src (ref $zhex_map_i32_ref)) (result (ref $zhex_map_i32_ref))
   (local $n i32)
@@ -2358,71 +1969,6 @@ const watM2Maps = `
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
   (local.get $m))
-(func $zhex_map_remove_str_i64 (param $m (ref $zhex_map_str_i64)) (param $k (ref $zhex_string)) (result (ref $zhex_map_str_i64))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_str))
-  (local $vals (ref null $zhex_arr_i64))
-  (local $nk (ref null $zhex_arr_str))
-  (local $nv (ref null $zhex_arr_i64))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_str_i64 $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_str (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_str_i64 $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_str_i64 $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_str_i64 $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (call $zhex_str_eq (array.get $zhex_arr_str (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_str_i64 $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_str_i64 $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_str_i64 $vals (local.get $m)))
-  (local.set $nk (array.new $zhex_arr_str (array.new_fixed $zhex_string 0) (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_i64 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_str (local.get $nk) (local.get $i) (array.get $zhex_arr_str (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_i64 (local.get $nv) (local.get $i) (array.get $zhex_arr_i64 (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_str (local.get $nk) (local.get $i) (array.get $zhex_arr_str (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i64 (local.get $nv) (local.get $i) (array.get $zhex_arr_i64 (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_str_i64 $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_str (array.get $zhex_arr_str (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_str_i64 $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_str_i64 $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_str_i64 $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_str_i64 $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_str_i64 $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
-  (local.get $m))
 (func $zhex_map_merge_str_i64 (param $tgt (ref $zhex_map_str_i64)) (param $src (ref $zhex_map_str_i64)) (result (ref $zhex_map_str_i64))
   (local $n i32)
   (local $i i32)
@@ -2562,71 +2108,6 @@ const watM2Maps = `
       (array.set $zhex_arr_i32 (struct.get $zhex_map_str_i32 $next (local.get $m)) (local.get $n)
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
-  (local.get $m))
-(func $zhex_map_remove_str_i32 (param $m (ref $zhex_map_str_i32)) (param $k (ref $zhex_string)) (result (ref $zhex_map_str_i32))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_str))
-  (local $vals (ref null $zhex_arr_i32))
-  (local $nk (ref null $zhex_arr_str))
-  (local $nv (ref null $zhex_arr_i32))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_str_i32 $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_str (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_str_i32 $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_str_i32 $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_str_i32 $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (call $zhex_str_eq (array.get $zhex_arr_str (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_str_i32 $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_str_i32 $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_str_i32 $vals (local.get $m)))
-  (local.set $nk (array.new $zhex_arr_str (array.new_fixed $zhex_string 0) (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_str (local.get $nk) (local.get $i) (array.get $zhex_arr_str (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_i32 (local.get $nv) (local.get $i) (array.get $zhex_arr_i32 (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_str (local.get $nk) (local.get $i) (array.get $zhex_arr_str (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nv) (local.get $i) (array.get $zhex_arr_i32 (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_str_i32 $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_str (array.get $zhex_arr_str (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_str_i32 $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_str_i32 $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_str_i32 $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_str_i32 $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_str_i32 $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
   (local.get $m))
 (func $zhex_map_merge_str_i32 (param $tgt (ref $zhex_map_str_i32)) (param $src (ref $zhex_map_str_i32)) (result (ref $zhex_map_str_i32))
   (local $n i32)
@@ -2768,71 +2249,6 @@ const watM2Maps = `
         (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
       (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $n))))
   (local.get $m))
-(func $zhex_map_remove_str_ref (param $m (ref $zhex_map_str_ref)) (param $k (ref $zhex_string)) (result (ref $zhex_map_str_ref))
-  (local $b i32)
-  (local $e i32)
-  (local $n i32)
-  (local $i i32)
-  (local $j i32)
-  (local $keys (ref null $zhex_arr_str))
-  (local $vals (ref null $zhex_arr_ref))
-  (local $nk (ref null $zhex_arr_str))
-  (local $nv (ref null $zhex_arr_ref))
-  (local $nn (ref null $zhex_arr_i32))
-  (local $nb (ref null $zhex_arr_i32))
-  (if (i32.ne (struct.get $zhex_map_str_ref $active (local.get $m)) (i32.const 0))
-    (then (call $zhex_fail (i32.const 10))))
-  (local.set $b (i32.and (call $zhex_hash_str (local.get $k))
-    (i32.sub (array.len (struct.get $zhex_map_str_ref $buckets (local.get $m))) (i32.const 1))))
-  (local.set $keys (struct.get $zhex_map_str_ref $keys (local.get $m)))
-  (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_str_ref $buckets (local.get $m)) (local.get $b)))
-  (block $found
-    (block $absent
-      (loop $probe
-        (br_if $absent (i32.eq (local.get $e) (i32.const -1)))
-        (br_if $found (call $zhex_str_eq (array.get $zhex_arr_str (local.get $keys) (local.get $e)) (local.get $k)))
-        (local.set $e (array.get $zhex_arr_i32 (struct.get $zhex_map_str_ref $next (local.get $m)) (local.get $e)))
-        (br $probe)))
-    (return (local.get $m)))
-  (local.set $n (struct.get $zhex_map_str_ref $len (local.get $m)))
-  (local.set $vals (struct.get $zhex_map_str_ref $vals (local.get $m)))
-  (local.set $nk (array.new $zhex_arr_str (array.new_fixed $zhex_string 0) (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nv (array.new_default $zhex_arr_ref (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $nn (array.new_default $zhex_arr_i32 (i32.sub (local.get $n) (i32.const 1))))
-  (local.set $i (i32.const 0))
-  (block $pfx
-    (loop $p
-      (br_if $pfx (i32.ge_u (local.get $i) (local.get $e)))
-      (array.set $zhex_arr_str (local.get $nk) (local.get $i) (array.get $zhex_arr_str (local.get $keys) (local.get $i)))
-      (array.set $zhex_arr_ref (local.get $nv) (local.get $i) (array.get $zhex_arr_ref (local.get $vals) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $p)))
-  (local.set $i (local.get $e))
-  (block $sfx
-    (loop $s
-      (br_if $sfx (i32.ge_u (local.get $i) (i32.sub (local.get $n) (i32.const 1))))
-      (array.set $zhex_arr_str (local.get $nk) (local.get $i) (array.get $zhex_arr_str (local.get $keys) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_ref (local.get $nv) (local.get $i) (array.get $zhex_arr_ref (local.get $vals) (i32.add (local.get $i) (i32.const 1))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $s)))
-  (local.set $nb (array.new $zhex_arr_i32 (i32.const -1)
-    (array.len (struct.get $zhex_map_str_ref $buckets (local.get $m)))))
-  (local.set $j (i32.const 0))
-  (block $rebuilt
-    (loop $rb
-      (br_if $rebuilt (i32.ge_u (local.get $j) (i32.sub (local.get $n) (i32.const 1))))
-      (local.set $b (i32.and (call $zhex_hash_str (array.get $zhex_arr_str (local.get $nk) (local.get $j)))
-        (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $nn) (local.get $j) (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-      (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $j))
-      (local.set $j (i32.add (local.get $j) (i32.const 1)))
-      (br $rb)))
-  (struct.set $zhex_map_str_ref $buckets (local.get $m) (local.get $nb))
-  (struct.set $zhex_map_str_ref $next (local.get $m) (local.get $nn))
-  (struct.set $zhex_map_str_ref $keys (local.get $m) (local.get $nk))
-  (struct.set $zhex_map_str_ref $vals (local.get $m) (local.get $nv))
-  (struct.set $zhex_map_str_ref $len (local.get $m) (i32.sub (local.get $n) (i32.const 1)))
-  (local.get $m))
 (func $zhex_map_merge_str_ref (param $tgt (ref $zhex_map_str_ref)) (param $src (ref $zhex_map_str_ref)) (result (ref $zhex_map_str_ref))
   (local $n i32)
   (local $i i32)
@@ -2904,6 +2320,128 @@ const watM2Maps = `
       (br $member)))
   (struct.new $zhex_list_ref (local.get $arr) (local.get $n) (i32.const 0)))
 `
+
+var watM2Maps = watM2MapsWritten + watMapFamilies()
+
+// watMapFamilies writes the words that are the same for every kind of key and
+// value: remove, keys and values.
+func watMapFamilies() string {
+	var out strings.Builder
+	for _, key := range []struct {
+		name, repr, hash, equal, array, listArray string
+	}{
+		{"i64", "i64", "$zhex_hash_i64", "(i64.eq (array.get $zhex_arr_i64 (local.get $keys) (local.get $e)) (local.get $k))", "$zhex_arr_i64", "$zhex_arr_i64"},
+		{"i32", "i32", "$zhex_hash_i32", "(i32.eq (array.get $zhex_arr_i32 (local.get $keys) (local.get $e)) (local.get $k))", "$zhex_arr_i32", "$zhex_arr_i32"},
+		{"str", "(ref $zhex_string)", "$zhex_hash_str", "(call $zhex_str_eq (array.get $zhex_arr_str (local.get $keys) (local.get $e)) (local.get $k))", "$zhex_arr_str", "$zhex_arr_ref"},
+	} {
+		for _, value := range []struct{ name, array, blank string }{
+			{"i64", "$zhex_arr_i64", ""}, {"i32", "$zhex_arr_i32", ""}, {"ref", "$zhex_arr_ref", "(ref.null eq)"},
+		} {
+			mapType := "$zhex_map_" + key.name + "_" + value.name
+			out.WriteString(watMapRemoveWat(key.name, key.repr, key.hash, key.equal, key.array, value.name, value.array, value.blank))
+			out.WriteString(watMapListExtract("keys", key.name, value.name, mapType, key.array, key.listArray, "$zhex_list_"+mapListRepr(key.name)))
+			out.WriteString(watMapListExtract("values", key.name, value.name, mapType, value.array, value.array, "$zhex_list_"+mapListRepr(value.name)))
+		}
+	}
+	return out.String()
+}
+
+func mapListRepr(repr string) string {
+	if repr == "str" {
+		return "ref"
+	}
+	return repr
+}
+
+func watMapListExtract(kind, keyName, valueName, mapType, sourceArray, listArray, listType string) string {
+	field := kind
+	if kind == "values" {
+		field = "vals"
+	}
+	return fmt.Sprintf(`
+(func $zhex_map_%s_%s_%s (param $m (ref %s)) (result (ref %s))
+  (local $source (ref null %s)) (local $out (ref null %s)) (local $n i32) (local $i i32)
+  (local.set $source (struct.get %s $%s (local.get $m)))
+  (local.set $n (struct.get %s $len (local.get $m)))
+  (local.set $out (array.new_default %s (local.get $n)))
+  (block $copied
+    (loop $copy
+      (br_if $copied (i32.ge_u (local.get $i) (local.get $n)))
+      (array.set %s (local.get $out) (local.get $i) (array.get %s (local.get $source) (local.get $i)))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $copy)))
+  (struct.new %s (local.get $out) (local.get $n) (i32.const 0)))
+`, kind, keyName, valueName, mapType, listType, sourceArray, listArray, mapType, field, mapType, listArray, listArray, sourceArray, listType)
+}
+
+// watMapRemoveWat takes an entry out in place: it leaves its chain, what is
+// behind it moves one place down, and every number of a place above it
+// becomes one less. No key is hashed again and nothing is allocated.
+func watMapRemoveWat(keyName, keyType, hash, equal, keyArray, valueName, valueArray, blankValue string) string {
+	blank := ""
+	if keyName == "str" {
+		blank += "\n  (array.set $zhex_arr_str (local.get $keys) (local.get $last) (global.get $zhex_empty_map_key))"
+	}
+	if blankValue != "" {
+		blank += "\n  (array.set " + valueArray + " (local.get $vals) (local.get $last) " + blankValue + ")"
+	}
+	return strings.NewReplacer(
+		"MAP", "$zhex_map_"+keyName+"_"+valueName,
+		"NAME", "$zhex_map_remove_"+keyName+"_"+valueName,
+		"KEYTYPE", keyType, "KEYS", keyArray, "VALS", valueArray,
+		"HASH", hash, "EQUAL", equal, "BLANK", blank,
+	).Replace(`
+(func NAME (param $m (ref MAP)) (param $k KEYTYPE) (result (ref MAP))
+  (local $b i32) (local $e i32) (local $prev i32) (local $last i32) (local $i i32) (local $x i32) (local $size i32)
+  (local $keys (ref null KEYS)) (local $vals (ref null VALS))
+  (local $next (ref null $zhex_arr_i32)) (local $buckets (ref null $zhex_arr_i32))
+  (if (i32.ne (struct.get MAP $active (local.get $m)) (i32.const 0)) (then (call $zhex_fail (i32.const 10))))
+  (local.set $keys (struct.get MAP $keys (local.get $m)))
+  (local.set $vals (struct.get MAP $vals (local.get $m)))
+  (local.set $next (struct.get MAP $next (local.get $m)))
+  (local.set $buckets (struct.get MAP $buckets (local.get $m)))
+  (local.set $size (array.len (local.get $buckets)))
+  (local.set $b (i32.and (call HASH (local.get $k)) (i32.sub (local.get $size) (i32.const 1))))
+  (local.set $e (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
+  (local.set $prev (i32.const -1))
+  (block $found
+    (loop $probe
+      (if (i32.eq (local.get $e) (i32.const -1)) (then (return (local.get $m))))
+      (br_if $found EQUAL)
+      (local.set $prev (local.get $e))
+      (local.set $e (array.get $zhex_arr_i32 (local.get $next) (local.get $e)))
+      (br $probe)))
+  (local.set $x (array.get $zhex_arr_i32 (local.get $next) (local.get $e)))
+  (if (i32.eq (local.get $prev) (i32.const -1))
+    (then (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $x)))
+    (else (array.set $zhex_arr_i32 (local.get $next) (local.get $prev) (local.get $x))))
+  (local.set $last (i32.sub (struct.get MAP $len (local.get $m)) (i32.const 1)))
+  (array.copy KEYS KEYS (local.get $keys) (local.get $e) (local.get $keys) (i32.add (local.get $e) (i32.const 1)) (i32.sub (local.get $last) (local.get $e)))
+  (array.copy VALS VALS (local.get $vals) (local.get $e) (local.get $vals) (i32.add (local.get $e) (i32.const 1)) (i32.sub (local.get $last) (local.get $e)))BLANK
+  (struct.set MAP $len (local.get $m) (local.get $last))
+  ;; A link points to an entry that was put in earlier, so the links in front
+  ;; of $e stay as they are.
+  (local.set $i (local.get $e))
+  (block $shifted
+    (loop $shift
+      (br_if $shifted (i32.ge_u (local.get $i) (local.get $last)))
+      (local.set $x (array.get $zhex_arr_i32 (local.get $next) (i32.add (local.get $i) (i32.const 1))))
+      (array.set $zhex_arr_i32 (local.get $next) (local.get $i) (i32.sub (local.get $x) (i32.gt_s (local.get $x) (local.get $e))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $shift)))
+  (local.set $i (i32.const 0))
+  (block $corrected
+    (loop $correct
+      (br_if $corrected (i32.ge_u (local.get $i) (local.get $size)))
+      (local.set $x (array.get $zhex_arr_i32 (local.get $buckets) (local.get $i)))
+      (if (i32.gt_s (local.get $x) (local.get $e))
+        (then (array.set $zhex_arr_i32 (local.get $buckets) (local.get $i) (i32.sub (local.get $x) (i32.const 1)))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $correct)))
+  (local.get $m))
+`)
+}
+
 const watM2ClosureTypes = ` 
 (type $zhex_clo_i64_r_i64 (func (param (ref $zhex_closure)) (param i64) (result i64)))
 (type $zhex_clo_i64_r_i32 (func (param (ref $zhex_closure)) (param i64) (result i32)))

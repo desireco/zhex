@@ -4,6 +4,10 @@ Binding inputs: `docs/wasm-plan.md` decisions D1–D7, ticket #92, `AGENTS.md` (
 This document pins every interface three parallel builders share. Where a section contradicts
 `docs/wasm-plan.md`, the Surprises section below is the reason and this document wins for M1.
 
+Map removal in the M2 prelude unlinks the entry, shifts the key, value, and chain arrays in place,
+then repairs later indexes without rehashing surviving keys or allocating removal-time arrays.
+`map.keys`/`map.values` return fresh lists.
+
 ## Surprises (read first)
 
 1. **wat2wasm cannot assemble WasmGC.** Verified on the installed wabt 1.0.42 (2026-11-14):

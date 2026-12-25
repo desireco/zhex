@@ -1615,11 +1615,9 @@ func TestM3Fences(t *testing.T) {
 }
 
 // TestJSONRPCWasmFence pins #353's compiled-wasm ruling: the embedded
-// std/jsonrpc module is pure Zhex but walks a parsed object with map.keys,
-// which compiled WebAssembly does not compile. The program typechecks — a
-// deliberately mistyped variant fails with a type error before any fence —
-// and the well-typed program fails emission with the cataloged
-// not-available-in-build diagnostic naming map.keys, in both skins.
+// std/jsonrpc module reaches the list.contains fence after map.keys. The
+// program typechecks — a deliberately mistyped variant fails with a type
+// error before any fence — and the well-typed parser call names list.contains.
 func TestJSONRPCWasmFence(t *testing.T) {
 	source := "use std/jsonrpc\n" + `let m = jsonrpc.parse("[]") catch problem
     print(error.code(problem))
@@ -1636,8 +1634,8 @@ print("done")
 		if err == nil {
 			t.Fatalf("std/jsonrpc compiled without a fence")
 		}
-		if !strings.Contains(err.Error(), "map.keys is not available in this build") {
-			t.Fatalf("fence does not name map.keys: %v", err)
+		if !strings.Contains(err.Error(), "list.contains is not available in this build") {
+			t.Fatalf("fence does not name list.contains after map.keys: %v", err)
 		}
 		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
 			t.Fatalf("fence hint missing: %v", err)
@@ -1645,12 +1643,9 @@ print("done")
 	}
 }
 
-// TestHTTPWasmFence pins std/http's compiled-wasm ruling (#343): the module
-// does not compile for WebAssembly. A program whose code reaches the Body
-// values fences at the pre-existing resource-type fence — the module's
-// Body.Stream carries a NetStream — and even a Headers-only program fences
-// later on header-names' map.keys, which the compiled subset does not
-// carry. The program typechecks first: a deliberately mistyped variant
+// TestHTTPWasmFence pins std/http's compiled-wasm ruling (#343): programs
+// reaching Body.Stream fence at NetStream, while pure Headers programs now
+// compile. The program typechecks first: a deliberately mistyped variant
 // fails with a type error, not a fence.
 func TestHTTPWasmFence(t *testing.T) {
 	source := "use std/http\n" + `let m = http.body-read-line(http.body-from-text("x")) catch problem
@@ -1675,8 +1670,8 @@ print(text.join(http.header-names(h), ","))
 			t.Fatalf("fence hint missing: %v", err)
 		}
 		err = Compile("http-pure.zhex", pure, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-		if err == nil || !strings.Contains(err.Error(), "map.keys is not available in this build") {
-			t.Fatalf("headers-only program must fence at map.keys: %v", err)
+		if err != nil {
+			t.Fatalf("headers-only program should compile after map.keys support: %v", err)
 		}
 	}
 }

@@ -7,7 +7,7 @@ order: 112
 
 `std/http` is an embedded pure-Zhex standard module (`use std/http`, #343) providing the fetch-shaped HTTP model over the thin `net.*` host seams (#331, #332, #341). The host owns only TLS/HTTP transport and streaming sockets; every model value and law here is pure Zhex — case-insensitive `Headers`, `Request`/`Response` records with lazy defaults, the `Body` choice, the `http.fetch` client, and whole-body plus flushed-streaming server responses. It adds no host words.
 
-The module is carried by the interpreter, the native target, and the browser engine — where the `net.*` words it builds on fence at the engine's `not-available-in-build` boundary, catchable inside their own Results. Compiled WebAssembly (browser and WASI) fences the module entirely: its `Body.Stream` variant carries a `NetStream` resource, which the compiled subset does not carry, so an importing program fails `zhex compile` with `not-available-in-build` naming `NetStream` (a Headers-only program still fences later at `map.keys`). Run HTTP programs with `zhex run` or the native target.
+The module is carried by the interpreter, the native target, and the browser engine — where the `net.*` words it builds on fence at the engine's `not-available-in-build` boundary, catchable inside their own Results. Compiled WebAssembly (browser and WASI) supports pure Headers operations. Programs that reach the `Body.Stream` variant still fail `zhex compile` with `not-available-in-build` naming its unsupported `NetStream` resource. Run HTTP programs with `zhex run` or the native target.
 
 ## Types
 
