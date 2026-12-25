@@ -753,6 +753,12 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 			nested[x.text] = namedType("Error")
 			nested["\x00error:"+x.text] = family
 		}
+		if inner.root().name == string(unitType) {
+			// A handler for a Unit Result gives no value, as the checker has
+			// it: its last line is an ordinary line, of any type.
+			s.block(x.handler, nested, false, false)
+			return inner
+		}
 		fallback := s.block(x.handler, nested, true, false)
 		if fallback.root().name != string(neverType) {
 			before := s.err

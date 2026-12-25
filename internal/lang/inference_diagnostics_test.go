@@ -172,3 +172,28 @@ func TestInferenceNarratesCallableBindingArgumentMismatch(t *testing.T) {
 		t.Fatalf("generic inference diagnostic survived: %q", got)
 	}
 }
+
+// A catch handler for a Unit Result gives no value, with an inferred word
+// result as with a declared one (#475): its last line may be a call of any
+// type, a computed value fails unused-value, and a handler that has to give a
+// value keeps its diagnostic.
+func TestInferenceUnitCatchHandlerGivesNoValue(t *testing.T) {
+	helpers := "word fail() -> Result<Unit, Error>\n    err(error.new(\"x\", \"boom\"))\nword inferred-fail()\n    fail() try\n"
+	for _, result := range []string{"", " -> Unit"} {
+		for _, call := range []string{"fail()", "inferred-fail()"} {
+			head := helpers + "word g()" + result + "\n    " + call + " catch problem\n"
+			out, err := runDefer(t, head+"        list.append([\"a\"], \"b\")\n    print(\"after\")\ng()\n")
+			if err != nil || out != "after\n" {
+				t.Errorf("g()%s, %s, a call: %q, %v", result, call, out, err)
+			}
+			got := runError(t, head+"        error.code(problem) + \"!\"\n    print(\"after\")\ng()\n")
+			if !strings.Contains(got, "this value is not used") {
+				t.Errorf("g()%s, %s, a computed value: %q", result, call, got)
+			}
+		}
+		got := runError(t, "word h(raw: String)"+strings.Replace(result, "Unit", "Int", 1)+"\n    text.to-int(raw) catch problem\n        list.append([\"a\"], \"b\")\nprint(h(\"x\"))\n")
+		if strings.Contains(got, "not used") || got == "" {
+			t.Errorf("h(raw)%s must keep its own diagnostic: %q", result, got)
+		}
+	}
+}
