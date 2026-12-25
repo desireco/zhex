@@ -33,7 +33,7 @@ print(character-count("hello"))
 print(identity(7))
 ```
 
-This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)). An `if`, `match`, or `flow` can produce a value, and a `collect` block or comprehension `[element for ...]` builds a list as a word's final expression. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
+This prints `5` and `7`. `text.length` constrains `character-count`'s parameter to `String`; the call to `identity(7)` supplies the constraint for `identity`. Explicit and inferred parameter types can be mixed, as in `word count-down(n, prefix: String)`. If a parameter remains unconstrained, add its type annotation; conflicting calls are type errors, and a word parameter cannot have a `Result` type. Bindings, assignments, and loops have type `Unit`; an explicit return type must match the final line's type, except in a word declared `-> Unit`, whose last line is an ordinary line like its other lines (see [control flow](control-flow.html)), where a computed value nobody uses fails `unused-value`. An `if`, `match`, or `flow` can produce a value, and a `collect` block or comprehension `[element for ...]` builds a list as a word's final expression. Escaping failures can give a user word an inferred effective `Result` signature; see [results and error handling](results.html).
 
 A contiguous block of `##` comments directly above a `word` or `const` declaration attaches as its doc (see [syntax](syntax.html)); for words, `words` prints it indented four spaces beneath the signature:
 
@@ -114,6 +114,8 @@ Definitions are top-level. Words may call later definitions in the same file, an
 ## Give a result
 
 The last line of a word is its result, and that is the normal way to give one. `return value` leaves early, and a bare `return` leaves a word that returns nothing; see [control flow](control-flow.html).
+
+A line whose value nothing uses must be a call or a `Unit` value. A literal, name, field, index, operator, comparison, record, list or map, partial, comprehension, or flow whose last step is one of these fails `unused-value` (`this value is not used`), with the caret under the whole expression. The hint is `write \`return …\` to answer here, or remove the line` in a word that answers that type, and `bind it with \`let\`, or remove the line` elsewhere. Calls stay allowed whatever they return, including with `try` or `catch` behind them. A word's last line, the right side of a `let`, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
 
 ## Call a word
 
@@ -278,7 +280,7 @@ with list
 print(kept)
 ```
 
-This prints `3`: `append(3)` grows the shared seed list, and `length` measures that same list — the block's value is the last step's. A naked expression anywhere else keeps its discarded no-op meaning, and a `with` with no expression line above it fails `with-location` at the `with` line. In the REPL, expression entries submit immediately, so write the explicit `flow` form there.
+This prints `3`: `append(3)` grows the shared seed list, and `length` measures that same list — the block's value is the last step's. A naked expression anywhere else is an ordinary line, where a call or `Unit` value drops its result and any other computed value fails `unused-value`; a `with` with no expression line above it fails `with-location` at the `with` line. In the REPL, expression entries submit immediately, so write the explicit `flow` form there.
 
 An ordinary result type such as `Int` names a word's success value. If a `try` inside the word can fail, the checker infers the escaping error family and exposes an effective `Result` signature. Mark the call with `try` at each caller:
 

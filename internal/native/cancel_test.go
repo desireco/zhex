@@ -189,7 +189,7 @@ func TestNativeSecondSignalWhilePendingForceExits(t *testing.T) {
 	requireForceExitSignal(t)
 	binary := compileAndBuild(t, "cancelspin", `print("spin")
 while true
-    1 + 1
+    pass
 `)
 	for _, sig := range []os.Signal{os.Interrupt, termSignal()} {
 		t.Run(sig.String(), func(t *testing.T) {
@@ -236,7 +236,7 @@ func TestNativeSignalOutsideBlockingReadStaysPending(t *testing.T) {
 	binary := compileAndBuild(t, "cancelpending", fmt.Sprintf(`let marker = %q
 print("spin")
 while not file.exists(marker)
-    1 + 1
+    pass
 let line = read-line("") catch e
     print(error.code(e))
     ""

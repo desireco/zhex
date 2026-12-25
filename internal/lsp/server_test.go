@@ -446,6 +446,58 @@ func TestLSPServerUTF16Positions(t *testing.T) {
 	}
 }
 
+func TestLSPServerUnusedValueDiagnostic(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	srv := NewServer(inR, outW)
+	done := make(chan serveResult, 1)
+	go func() {
+		exitWithoutShutdown, err := srv.Serve()
+		done <- serveResult{exitWithoutShutdown, err}
+		_ = outW.Close()
+	}()
+
+	client := newTestClient(t, inW, outR)
+	client.request("initialize", map[string]any{"capabilities": map[string]any{}})
+	_ = client.read()
+	client.notify("initialized", map[string]any{})
+
+	dir := t.TempDir()
+	mainURI := pathToURI(filepath.Join(dir, "main.zhex"))
+	src := "word f(n: Int) -> Int\n    1 + 1\n    n\n"
+	client.notify("textDocument/didOpen", didOpenParams{
+		TextDocument: textDocumentItem{URI: mainURI, LanguageID: "zhex", Version: 1, Text: src},
+	})
+	notif := client.read()
+	if notif.Method != "textDocument/publishDiagnostics" {
+		t.Fatalf("expected publishDiagnostics, got %q", notif.Method)
+	}
+	var diagParams publishDiagnosticsParams
+	if err := json.Unmarshal(notif.Params, &diagParams); err != nil {
+		t.Fatalf("unmarshal diagnostics: %v", err)
+	}
+	if len(diagParams.Diagnostics) != 1 {
+		t.Fatalf("expected 1 diagnostic, got %+v", diagParams.Diagnostics)
+	}
+	d := diagParams.Diagnostics[0]
+	if d.Code != "unused-value" || d.Message != "this value is not used\nHint: write `return …` to answer here, or remove the line" ||
+		d.Range.Start.Line != 1 || d.Range.Start.Character != 4 ||
+		d.Range.End.Line != 1 || d.Range.End.Character != 9 ||
+		d.CodeDescription == nil || !strings.Contains(d.CodeDescription.Href, "#unused-value") {
+		t.Fatalf("unexpected diagnostic: %+v", d)
+	}
+
+	client.request("shutdown", nil)
+	_ = client.read()
+	client.notify("exit", nil)
+	_ = inW.Close()
+	res := <-done
+	if res.err != nil || res.exitWithoutShutdown {
+		t.Fatalf("Serve returned %+v", res)
+	}
+}
+
 func TestLSPServerErrorRepliesAndSurvives(t *testing.T) {
 	// A body that is not a JSON-RPC message earns one -32700 parse-error
 	// response and the message loop keeps serving.

@@ -362,7 +362,7 @@ func TestNativeBranchStatementOrdinaryLines(t *testing.T) {
 	diffCase(t, "branch-nested",
 		"let total = 0\nfor n in [1, 2, 3]\n    if n > 1\n        if n > 2\n            print(int.to-string(n))\n        else\n            print(\"small\")\n    else\n        print(\"first\")\n", "")
 	diffCase(t, "branch-unit-words",
-		"word store(xs: List<Int>, keep: Bool) -> Unit\n    if keep\n        list.append(xs, 7)\n    else\n        print(\"dropped\")\n\nlet xs = [1]\nstore(xs, true)\nstore(xs, false)\nword fill(xs: List<Int>) -> Unit\n    list.append(xs, 5)\nfill(xs)\nword unit() -> Unit\n    1 + 1\nunit()\nprint(int.to-string(list.length(xs)))\n", "")
+		"word store(xs: List<Int>, keep: Bool) -> Unit\n    if keep\n        list.append(xs, 7)\n    else\n        print(\"dropped\")\n\nlet xs = [1]\nstore(xs, true)\nstore(xs, false)\nword fill(xs: List<Int>) -> Unit\n    list.append(xs, 5)\nfill(xs)\nword unit() -> Unit\n    int.to-string(1)\nunit()\nprint(int.to-string(list.length(xs)))\n", "")
 	diffCase(t, "branch-match-statement",
 		"type Shape = choice\n    Dot\n    Ring(radius: Int)\n\nlet shapes = [Shape.Dot, Shape.Ring(3)]\nlet seen: List<Shape> = []\nfor s in shapes\n    match s\n        case Shape.Dot\n            print(\"dot\")\n        case Shape.Ring(radius)\n            list.append(seen, Shape.Dot)\n            print(int.to-string(radius))\nprint(int.to-string(list.length(seen)))\n", "")
 	diffCase(t, "branch-map-statement",

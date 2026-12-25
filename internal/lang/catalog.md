@@ -126,6 +126,9 @@ Importing the same module name from both the embedded standard library and a sib
 ## duplicate-word
 A word with this name already exists, or it collides with a host word. Rename one of them.
 
+## unused-value
+A line computes a value that nothing uses. Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
+
 ## word-result
 The word's final statement produces a different type than its declared result. Make the last statement's type match the signature, or fix the signature.
 A `return` fails the same way when its value is not the word's result type, when it carries a value out of a word that returns nothing, when it is bare in a word that returns a value, or when it stands at the top level. In a word with no declared result, the message names the two places that disagree.

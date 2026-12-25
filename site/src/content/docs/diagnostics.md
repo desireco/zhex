@@ -44,6 +44,7 @@ Each of these has a `hint:` line that names the fix. The first line of each mess
 | `... does not support type Result<...>` | Handle the Result with postfix `try` or `catch`. |
 | `print does not support type Buffer` | Convert first: `buffer.to-text(b) try`. |
 | `branch result types must match: X and Y` | Give both arms one type, or put the block on an ordinary line to drop the values. |
+| `this value is not used` | Write `return …` in a word that answers that type, bind it with `let`, or remove the line; calls stay allowed for their effects. |
 
 Unknown names that look like a visible name or word also get a did-you-mean suggestion.
 

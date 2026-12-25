@@ -69,12 +69,12 @@ func TestFlowCannotLaunderCaughtErrorIntoGenericChoice(t *testing.T) {
 }
 
 func TestNonFinalFlowDoesNotInheritWordReturnContext(t *testing.T) {
-	source := "type Maybe<T> = choice\n    Some(value: T)\nword demo() -> Maybe<String>\n    flow 7\n        Maybe.Some\n    Maybe.Some(\"ok\")\nmatch demo()\n    case Maybe.Some(value)\n        print(value)\n"
+	source := "type Maybe<T> = choice\n    Some(value: T)\nword demo() -> Maybe<String>\n    let inferred = flow 7\n        Maybe.Some\n    match inferred\n        case Maybe.Some(value)\n            Maybe.Some(int.to-string(value))\nmatch demo()\n    case Maybe.Some(value)\n        print(value)\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "ok\n" {
+	if out.String() != "7\n" {
 		t.Fatal(out.String())
 	}
 }

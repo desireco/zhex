@@ -71,6 +71,7 @@ const (
 	CodeDuplicateName   Code = "duplicate-name"
 	CodeDuplicateWord   Code = "duplicate-word"
 	CodeWordResult      Code = "word-result"
+	CodeUnusedValue     Code = "unused-value"
 	CodeImmutableName   Code = "immutable-name"
 	CodeAssignmentType  Code = "assignment-type"
 	CodeConditionType   Code = "condition-type"
@@ -178,7 +179,7 @@ var diagnosticCodes = []Code{
 	CodeExpectedToken, CodeExpectedName, CodeUnknownType, CodeInlineRecordArity, CodeExpectedIndent, CodeEmptyBlock, CodeNestingLimit,
 	CodeLoopControl, CodeDeferLocation, CodeDeferResult, CodeIntegerLiteralRange, CodeIntegerLiteral, CodeExpectedExpression, CodeFlowStep, CodeFlowLocation,
 	CodeWithLocation, CodeWithSeed, CodeWithStep,
-	CodeUnknownName, CodeDuplicateName, CodeDuplicateWord, CodeWordResult, CodeImmutableName, CodeAssignmentType,
+	CodeUnknownName, CodeDuplicateName, CodeDuplicateWord, CodeWordResult, CodeUnusedValue, CodeImmutableName, CodeAssignmentType,
 	CodeConditionType, CodeBranchType, CodeRangeType, CodeTryInput, CodeUnhandledResult, CodeUnaryType, CodeOperandTypes, CodeBoolOperand,
 	CodeCompareType, CodeOrderingType, CodeAdditionType, CodeArithmeticType, CodeArgumentCount, CodeArgumentType,
 	CodeUnknownWord, CodePrintType, CodeRangeContext, CodeMainParameters,

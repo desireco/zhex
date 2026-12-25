@@ -17,7 +17,7 @@ func TestEngineACPServer(t *testing.T) {
 	source := `use std/acp
 
 word _nothing() -> Unit
-    0
+    pass
 
 word _chunk(text: String) -> Json
     var fields: Map<String, Json> = {}

@@ -53,7 +53,7 @@ word fill(xs: List<Int>) -> Unit
 fill(xs)
 
 word unit() -> Unit
-    1 + 1
+    int.to-string(1)
 
 unit()
 

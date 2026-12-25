@@ -67,6 +67,7 @@ type checker struct {
 	valueReads     bool // the statement or expression being checked feeds a reader
 	inferenceBody  []*statement
 	inferenceScope *scope
+	unused         []error // unused-value diagnostics, returned after other errors
 }
 
 var hostWords = []string{
@@ -362,7 +363,11 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 	if err = c.checkRecordDefaults(p.records); err != nil {
 		return nil, annotateSource(err, sources)
 	}
-	if _, err = c.block(p.body, newScope(nil), false); err != nil {
+	entryReads := entryPath == "repl" // a REPL entry echoes its last value
+	if _, err = c.block(p.body, newScope(nil), entryReads); err != nil {
+		return nil, annotateSource(err, sources)
+	}
+	if err = c.unusedValueError(); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	p.sources = sources
@@ -617,6 +622,7 @@ func annotateSource(err error, sources map[string]string) error {
 // replaces redefined words instead of rejecting them, so adoption collisions
 // were resolved before this runs; word bodies never see the top-level scope.
 func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
+	c.unused = nil
 	if err := c.registerRecords(p.records); err != nil {
 		return "", err
 	}
@@ -641,7 +647,14 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 	if err := c.checkRecordDefaults(p.records); err != nil {
 		return "", err
 	}
-	return c.block(p.body, top, true)
+	typ, err := c.block(p.body, top, true)
+	if err != nil {
+		return "", err
+	}
+	if err := c.unusedValueError(); err != nil {
+		return "", err
+	}
+	return typ, nil
 }
 
 // define binds a local name in s, rejecting shadowing of any module constant.
@@ -1346,6 +1359,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	}
 	switch s.kind {
 	case "expression":
+		if !c.valueReads && typ != unitType && unusedExpressionShape(s.expr) {
+			c.recordUnused(unusedExpressionStart(s.expr), unusedExpressionEnd(s.expr), typ)
+		}
 		return typ, nil
 	case "let-pattern":
 		if err := c.checkLetPattern(s, typ, env); err != nil {
@@ -1592,6 +1608,12 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				typ = stepTyp
 			}
 			result = stepTyp
+		}
+		if !c.valueReads && len(s.steps) > 0 {
+			last := s.steps[len(s.steps)-1]
+			if result != unitType && unusedExpressionShape(last) {
+				c.recordUnused(s.pos, unusedExpressionEnd(last), result)
+			}
 		}
 		return result, nil
 	}
@@ -2259,20 +2281,24 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 		oldExpected := c.blockExpected
 		c.blockExpected = inner
-		fallback, err := c.block(x.handler, handler, true)
+		// A handler for a Unit Result gives no value: its last line is an
+		// ordinary line like the rest of its body.
+		fallback, err := c.block(x.handler, handler, inner != unitType)
 		c.blockExpected = oldExpected
 		if err != nil {
 			return "", err
 		}
-		if fallback == errorType && blockReturnsConcreteError(x.handler) {
-			return "", errorAt(x.pos, CodeBranchType, "convert the concrete error explicitly with error.wrap before using it as Error")
-		}
-		if fallback != inner && fallback != neverType {
-			err := errorAt(x.pos, CodeBranchType, "catch fallback must have type %s, found %s", inner, fallback)
-			if fallback == unitType && endsInPass(x.handler) {
-				return "", withHint(err, passHint(inner))
+		if inner != unitType {
+			if fallback == errorType && blockReturnsConcreteError(x.handler) {
+				return "", errorAt(x.pos, CodeBranchType, "convert the concrete error explicitly with error.wrap before using it as Error")
 			}
-			return "", err
+			if fallback != inner && fallback != neverType {
+				err := errorAt(x.pos, CodeBranchType, "catch fallback must have type %s, found %s", inner, fallback)
+				if fallback == unitType && endsInPass(x.handler) {
+					return "", withHint(err, passHint(inner))
+				}
+				return "", err
+			}
 		}
 		typ = inner
 	case "unary":

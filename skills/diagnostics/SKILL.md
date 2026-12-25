@@ -1064,6 +1064,14 @@ Fix: Close it on the same line; strings do not continue across newlines.
 
 Learn: https://desireco.github.io/zhex/errors.html#unterminated-string
 
+## unused-value
+
+A line computes a value that nothing uses.
+
+Fix: Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
+
+Learn: https://desireco.github.io/zhex/errors.html#unused-value
+
 ## use-cycle
 
 Modules import each other in a circle; the message spells the files in the cycle.

@@ -61,6 +61,7 @@ An empty list or map and a bare `Option.None` need a type from context. See [val
 ### Words and results
 
 The last line is the word's value; `return` leaves early. A word that returns nothing says `-> Unit` when its last `if` or `match` arms differ.
+An ordinary line whose value nothing uses must be a call or a `Unit` value; a computed value nobody uses fails `unused-value` (`this value is not used`), hinting `return …` in a word that answers that type and `let` elsewhere. Calls stay allowed, also with `try` or `catch` behind them; a word's last line, a binding right side, a `collect` block, a doctest, and a REPL entry are read and stay allowed. `if`/`match` arms, `for`/`while` bodies, and a `catch` handler that gives no value look at their last line arm by arm.
 Every fallible call returns `Result<T, Error>` and must be handled where it is bound with `try` or `catch`. A binding cannot hold a Result.
 `try` passes the failure to the caller, so the word becomes fallible and its callers handle it too. Parameters are never `Result`.
 

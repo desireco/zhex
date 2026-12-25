@@ -160,7 +160,7 @@ func TestNativeSleepPendingSignalConsumedByZeroSleep(t *testing.T) {
 	binary := compileAndBuild(t, "sleeppending", fmt.Sprintf(`let marker = %q
 print("spin")
 while not file.exists(marker)
-    1 + 1
+    pass
 duration.sleep(duration.new(0)) catch problem
     print(error.code(problem))
     print(error.operation(problem))

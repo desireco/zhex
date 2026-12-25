@@ -583,6 +583,9 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 			return nil, annotateSource(err, sources)
 		}
 	}
+	if err := c.unusedValueError(); err != nil {
+		return nil, annotateSource(err, sources)
+	}
 	for _, u := range fresh {
 		m := modules[u.key()]
 		for _, w := range m.order {

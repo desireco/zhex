@@ -165,15 +165,15 @@ net.close(s)
 let s = net.response-stream(r)
 match net.read-line(s, 1000, 4096) try
     case Option.None
-        true
+        pass
     case Option.Some(text)
-        true
+        pass
 print(net.used(s))
 match net.read-chunk(s, 1000, 4096) try
     case Option.None
-        true
+        pass
     case Option.Some(data)
-        true
+        pass
 net.close(s)
 `
 	mainGo, err = lang.CompileNativeSource("netexplicit.zhex", explicit, nil)

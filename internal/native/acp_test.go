@@ -50,7 +50,7 @@ print(acp.update-kind(acp.SessionUpdate("s1", json.parse("{\"sessionUpdate\":\"t
 const nativeACPServer = `use std/acp
 
 word _nothing() -> Unit
-    0
+    pass
 
 word _chunk(text: String) -> Json
     var fields: Map<String, Json> = {}

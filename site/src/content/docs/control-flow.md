@@ -25,7 +25,7 @@ word fizzbuzz(n: Int) -> String
 
 An `if` whose value is used must have branches that all return the same type. Its value is used when it is the last line of a word that returns a value, as in `fizzbuzz`, or when it stands after `let`, `var`, or `=`. Without `else`, the missing branch supplies `Unit`, so every present branch must also return `Unit`; an `if` that produces a value needs an `else`.
 
-An `if` on its own line drops what its branches return, because nothing reads it. There each branch may end with any type, and `else` is optional. Such a line is an ordinary line: every line of a program's top level and of a loop body is one.
+An `if` on its own line is an ordinary line: its branches' values are not read, so each arm's last line must be a call or a `Unit` value, and `else` is optional. The arms may return different types. A literal, name, field, index, operator, comparison, record, collection, partial, comprehension, or flow ending in one fails `unused-value` (`this value is not used`); a call stays allowed for what it does. Every line of a program's top level and of a loop body is an ordinary line, and the same arm-by-arm rule holds there and in a `catch` handler that gives no value.
 
 ```zhex
 let xs: List<Int> = []
@@ -38,7 +38,7 @@ print(xs[1])
 
 This prints `2` and `3`. `list.append` returns the list it changed, and no other branch has to return the same type.
 
-The last line of a word declared `-> Unit` is an ordinary line too, like the word's other lines:
+The last line of a word declared `-> Unit` is an ordinary line too, like the word's other lines, so a computed value such as `1 + 1` there fails `unused-value`; end it in a call or `pass`:
 
 ```zhex
 word seed(xs: List<Int>) -> Unit

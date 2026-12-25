@@ -81,7 +81,7 @@ word short-label(status: Status) -> String
 print(short-label(Status.Failed("network unavailable")))
 ```
 
-`match` can stand on its own line, be the final statement of a word, or be the entire right-hand expression of a `let` or `var` binding. It evaluates the matched value once. Payload names are immutable bindings scoped to their case body. A `match` on its own line drops what its arms return, so its arms may end with different types. A `match` whose value is used — as a word's result or as a binding's value — must have arms that all end with the same type; a case body can end in a `flow`. A branch that does not return can participate in a value-producing match; for example, `console.exit(1)` or `console.fail(message)` can end one branch while the other branches return a value. See [console](console.html) for those operations.
+`match` can stand on its own line, be the final statement of a word, or be the entire right-hand expression of a `let` or `var` binding. It evaluates the matched value once. Payload names are immutable bindings scoped to their case body. A `match` on its own line does not read its arms' values, so each arm's last line must be a call or a `Unit` value (`unused-value` refuses a computed value) and the arms may end with different types. A `match` whose value is used — as a word's result or as a binding's value — must have arms that all end with the same type; a case body can end in a `flow`. A branch that does not return can participate in a value-producing match; for example, `console.exit(1)` or `console.fail(message)` can end one branch while the other branches return a value. See [console](console.html) for those operations.
 
 ```zhex
 let xs = [1]
@@ -93,7 +93,7 @@ match Option.Some(3)
 print(list.length(xs))
 ```
 
-This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the list from `list.append` and the other with `print`.
+This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the call `list.append` and the other with `print`.
 
 Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values. The built-in `Option` is the one exception for comparison.
 

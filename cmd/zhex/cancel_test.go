@@ -190,7 +190,7 @@ func TestRunSecondSignalWhilePendingForceExits(t *testing.T) {
 			dir := t.TempDir()
 			file := writeZhex(t, dir, "spin.zhex", `print("spin")
 while true
-    1 + 1
+    pass
 `)
 			p := startCancelProc(t, "run", file)
 			waitForProcOutput(t, p.out, "spin\n")
@@ -214,7 +214,7 @@ func TestRunSignalOutsideBlockingReadStaysPending(t *testing.T) {
 	file := writeZhex(t, dir, "pending.zhex", fmt.Sprintf(`let marker = %q
 print("spin")
 while not file.exists(marker)
-    1 + 1
+    pass
 let line = read-line("") catch e
     print(error.code(e))
     ""
@@ -328,7 +328,7 @@ func TestReplSecondSignalWhilePendingForceExits(t *testing.T) {
 	waitForProcOutput(t, p.out, "zhex> ")
 	// The looping entry prints the marker itself: a signal between two entries
 	// is cleared at the boundary.
-	p.write("word spin() -> Unit\n    print(\"spin\")\n    while true\n        1 + 1\n\nspin()\n")
+	p.write("word spin() -> Unit\n    print(\"spin\")\n    while true\n        pass\n\nspin()\n")
 	waitForProcOutput(t, p.out, "spin\n")
 	p.signal(os.Interrupt)
 	if !p.stillRunning(300 * time.Millisecond) {
@@ -385,7 +385,7 @@ func TestReplPendingCancellationClearedAtEntryBoundary(t *testing.T) {
 	waitForProcOutput(t, p.out, "wait> ")
 	p.signal(os.Interrupt)
 	waitForProcOutput(t, p.out, "caught:cancelled")
-	p.write(fmt.Sprintf("let marker = %q\nprint(\"spin\")\nwhile not file.exists(marker)\n    1 + 1\nprint(\"done\")\n\n", marker))
+	p.write(fmt.Sprintf("let marker = %q\nprint(\"spin\")\nwhile not file.exists(marker)\n    pass\nprint(\"done\")\n\n", marker))
 	waitForProcOutput(t, p.out, "spin\n")
 	// Signal during the pure loop: cancellation stays pending as the entry
 	// finishes, and the REPL entry boundary must clear it.

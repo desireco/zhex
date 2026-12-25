@@ -117,7 +117,7 @@ word _run(url: String) -> Result<Unit, Error>
     ok(_done())
 
 word _done() -> Unit
-    0
+    pass
 
 word main()
     _run("https://mcp.example.com/mcp") catch problem

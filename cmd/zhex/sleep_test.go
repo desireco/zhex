@@ -101,7 +101,7 @@ func TestRunPendingSignalConsumedByZeroSleep(t *testing.T) {
 			file := writeZhex(t, dir, "pending.zhex", fmt.Sprintf(`let marker = %q
 print("spin")
 while not file.exists(marker)
-    1 + 1
+    pass
 %s
     print(error.code(problem))
     print(error.operation(problem))
@@ -199,7 +199,7 @@ duration.sleep(duration.from-milliseconds(5000)) catch problem
 let marker = %q
 print("spin")
 while not file.exists(marker)
-    1 + 1
+    pass
 duration.sleep(duration.from-milliseconds(5000)) catch problem
     print("caught2:" + error.code(problem))
 print("done")
@@ -295,7 +295,7 @@ func TestRunSleepSurvivesLateSignalAfterElapsed(t *testing.T) {
 duration.sleep(duration.from-milliseconds(20)) try
 print("slept")
 while not file.exists(marker)
-    1 + 1
+    pass
 duration.sleep(duration.new(0)) catch problem
     print("next:" + error.code(problem))
 print("done")

@@ -40,7 +40,7 @@ func TestWhileLoops(t *testing.T) {
 
 func TestWhileRuntimeErrorPropagates(t *testing.T) {
 	var out bytes.Buffer
-	err := Run("boom.zhex", "var i = 0\nwhile i < 3\n    i = i + 1\n    print(i)\n    1 / 0\n", strings.NewReader(""), &out)
+	err := Run("boom.zhex", "var i = 0\nwhile i < 3\n    i = i + 1\n    print(i)\n    print(1 / 0)\n", strings.NewReader(""), &out)
 	if err == nil || !strings.Contains(err.Error(), "division or remainder by zero") || !strings.Contains(err.Error(), "boom.zhex:5:") {
 		t.Fatalf("wanted runtime error, got %v", err)
 	}
@@ -98,7 +98,7 @@ func TestWhileSessionRuntimeErrorKeepsEffects(t *testing.T) {
 	if _, err := session.Enter("var i = 0"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.Enter("while i < 3\n    i = i + 1\n    print(i)\n    1 / 0\n"); err == nil || err.(*diagnostic).code != CodeDivisionZero {
+	if _, err := session.Enter("while i < 3\n    i = i + 1\n    print(i)\n    print(1 / 0)\n"); err == nil || err.(*diagnostic).code != CodeDivisionZero {
 		t.Fatalf("wanted division-zero, got %v", err)
 	}
 	if out.String() != "1\n" {

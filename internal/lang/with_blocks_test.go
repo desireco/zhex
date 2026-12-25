@@ -74,8 +74,14 @@ func TestWithSugarFusesLetAssignmentAndPlainStatements(t *testing.T) {
 	}
 }
 
-func TestNakedExpressionElsewhereStaysADiscardedNoOp(t *testing.T) {
+func TestNakedExpressionElsewhereIsRefusedUnlessCall(t *testing.T) {
+	// A naked name computes an unused value (#475); a call is still dropped
+	// for its effect, and a with line that does not fuse stays an error.
 	source := "let values = [1, 2]\nvalues\nprint(list.length(values))\n"
+	if _, err := Compile("test.zhex", source); err == nil || !strings.Contains(err.Error(), "this value is not used") {
+		t.Fatalf("naked name: got %v, want unused-value", err)
+	}
+	source = "let values = [1, 2]\ntext.length(\"x\")\nprint(list.length(values))\n"
 	var out bytes.Buffer
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)

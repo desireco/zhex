@@ -140,7 +140,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"process-spawn", "let none: List<String> = []\nproc.spawn(none, \".\", true, {\"A\": \"1\"}, \"inherit\") try\n", "", nil, nil},
 		{"process-io", "let child = proc.spawn([\"true\"], \".\", true, {\"A\": \"1\"}, \"discard\") try\nproc.wait(child, -1) try\n", "", nil, nil},
 		{"text-range", "print(text.insert(\"ab\", 3, \"x\"))\n", "", nil, nil},
-		{"list-range", "let items = [1]\nitems[3] try\n", "", nil, nil},
+		{"list-range", "let items = [1]\nprint(items[3] try)\n", "", nil, nil},
 		{"source-utf8", "\xff print(1)\n", "", nil, nil},
 		{"tab-character", "\tprint(1)\n", "", nil, nil},
 		{"indentation", "     print(1)\n", "", nil, nil},
@@ -217,6 +217,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{code: "const-cycle", source: "const a = b\nconst b = a\nprint(a)\n"},
 		{code: "const-expr", source: "word f() -> Int\n    1\nconst x = f()\nprint(x)\n"},
 		{code: "const-type", source: "const xs: List<Int> = [1]\nprint(1)\n"},
+		{code: "unused-value", source: "1 + 1\nprint(1)\n"},
 		{code: "defer-location", source: "defer 1 + 2\n"},
 		{code: "defer-result", source: "defer text.to-int(\"1\")\n"},
 	} {

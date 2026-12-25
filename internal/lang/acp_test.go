@@ -29,7 +29,7 @@ func acpArgvExpr() string {
 const acpPreamble = `use std/acp
 
 word _skip-update(update: acp.SessionUpdate) -> Unit
-    update
+    pass
 
 word _reject-reverse(request: acp.ReverseRequest) -> acp.Reply
     acp.reject-reverse(request)
@@ -1290,7 +1290,7 @@ word _cwd(params: Json) -> String
             ""
 
 word _nothing() -> Unit
-    0
+    pass
 
 word _chunk(text: String) -> Json
     var fields: Map<String, Json> = {}

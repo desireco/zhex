@@ -91,10 +91,10 @@ func TestUnitWordTailIsOrdinary(t *testing.T) {
 	if got != "1, 5\n" {
 		t.Fatalf("output %q, want 1, 5", got)
 	}
-	// a plain value tail
-	got = runOK(t, "word f() -> Unit\n    1 + 1\nf()\nprint(\"ran\")\n")
-	if got != "ran\n" {
-		t.Fatalf("output %q, want ran", got)
+	// a plain value tail computes an unused value and is refused (#475)
+	got = runError(t, "word f() -> Unit\n    1 + 1\nf()\nprint(\"ran\")\n")
+	if !strings.Contains(got, "this value is not used") {
+		t.Fatalf("Unit tail value: %q", got)
 	}
 }
 

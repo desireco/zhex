@@ -5,9 +5,11 @@ import (
 	"testing"
 )
 
-// TestNativeDroppedValueAtBlockEnd pins #430. A value nothing reads may end
-// a block; Go rejects a bare value as a statement, so the emitter must not
-// write a record constructor (or any other non-call) on a line of its own.
+// TestNativeDroppedValueAtBlockEnd pins #430. A call whose value nothing
+// reads may end a block; Go rejects a bare value as a statement, so the
+// emitter must not write a call returning a value on a line of its own as a
+// bare expression. Non-call values on ordinary lines are refused by the
+// checker (#475); the helpers keep each result type reachable through a call.
 func TestNativeDroppedValueAtBlockEnd(t *testing.T) {
 	const prelude = `type S = record
     a: Int
@@ -17,6 +19,39 @@ type C = choice
 
 const fixed: S = S(7)
 
+word make-s() -> S
+    S(1)
+
+word make-s-named() -> S
+    S(a: 1)
+
+word make-inline() -> (a: Int, b: Int)
+    (a: 1, b: 2)
+
+word make-list() -> List<Int>
+    [1, 2]
+
+word make-option() -> Option<Int>
+    Option.Some(1)
+
+word make-json() -> Json
+    Json.Number("1")
+
+word make-choice() -> C
+    C.One(1)
+
+word make-bare-choice() -> C
+    C.Two
+
+word make-const() -> S
+    fixed
+
+word make-field() -> Int
+    fixed.a
+
+word make-sum() -> Int
+    1 + 2
+
 word f(n: Int) -> $T
     if n > 0
         return err(error.new("no", "failed"))
@@ -24,19 +59,19 @@ word f(n: Int) -> $T
 
 `
 	for _, tc := range []struct{ name, typ, value string }{
-		{"record", "S", "S(1)"},
-		{"named-record", "S", "S(a: 1)"},
-		{"inline-record", "(a: Int, b: Int)", "(a: 1, b: 2)"},
-		{"int", "Int", "1"},
-		{"string", "String", "\"s\""},
-		{"list", "List<Int>", "[1, 2]"},
-		{"option", "Option<Int>", "Option.Some(1)"},
-		{"json", "Json", "Json.Number(\"1\")"},
-		{"choice", "C", "C.One(1)"},
-		{"bare-choice", "C", "C.Two"},
-		{"const", "S", "fixed"},
-		{"field", "Int", "fixed.a"},
-		{"sum", "Int", "1 + 2"},
+		{"record", "S", "make-s()"},
+		{"named-record", "S", "make-s-named()"},
+		{"inline-record", "(a: Int, b: Int)", "make-inline()"},
+		{"int", "Int", "text.length(\"x\")"},
+		{"string", "String", "text.upper(\"s\")"},
+		{"list", "List<Int>", "make-list()"},
+		{"option", "Option<Int>", "make-option()"},
+		{"json", "Json", "make-json()"},
+		{"choice", "C", "make-choice()"},
+		{"bare-choice", "C", "make-bare-choice()"},
+		{"const", "S", "make-const()"},
+		{"field", "Int", "make-field()"},
+		{"sum", "Int", "make-sum()"},
 	} {
 		source := strings.NewReplacer("$T", tc.typ, "$V", tc.value).Replace(prelude)
 		handler := "word go-on() -> Unit\n    defer f(1) catch problem\n        print(\"handled\")\n"

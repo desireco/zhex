@@ -263,14 +263,14 @@ func TestDurationSleepPendingCancellationConsumesBeforeEarlyReturn(t *testing.T)
     print("zero:" + error.code(problem))
 print("spin")
 while not file.exists(%q)
-    1 + 1
+    pass
 duration.sleep(duration.from-milliseconds(-5)) catch problem
     print("neg:" + error.code(problem))
 duration.sleep(duration.new(0)) try
 print("third ok")
 print("spin2")
 while not file.exists(%q)
-    1 + 1
+    pass
 duration.sleep(duration.from-milliseconds(5000)) catch problem
     print("pos:" + error.code(problem))
 print("done")
@@ -449,7 +449,7 @@ func TestDurationSleepTypingAndPartials(t *testing.T) {
 		{"from-milliseconds of a String", "duration.from-milliseconds(\"1\")\n", "argument 1 of duration.from-milliseconds requires type Int, found String"},
 		{"from-milliseconds with two arguments", "duration.from-milliseconds(1, 2)\n", "duration.from-milliseconds requires 1 argument, found 2"},
 		{"from-milliseconds with no arguments", "duration.from-milliseconds()\n", "duration.from-milliseconds requires 1 argument, found 0"},
-		{"catch fallback must be Unit", "duration.sleep(duration.new(0)) catch 5\n", "catch fallback must have type Unit, found Int"},
+		{"catch fallback gives no value", "duration.sleep(duration.new(0)) catch 5\n", "this value is not used"},
 		{"sleep result is Unit", "let unit: Int = duration.sleep(duration.new(0)) try\n", "binding unit has type Unit; declared Int"},
 		{"from-milliseconds result is Duration", "let d: Int = duration.from-milliseconds(1)\n", "binding d has type Duration; declared Int"},
 		{"double try", "duration.sleep(duration.new(0)) try try\n", "try requires a Result, found Unit"},

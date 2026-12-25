@@ -95,6 +95,8 @@
 - A word declaring `Result<T, Error>` returns `ok(...)` or `err(...)`.
 - `ok()` is success for `Result<Unit, Error>`.
 - `pass` is a statement that does nothing, for an empty branch or body; it is never a value.
+- An ordinary line whose value nothing uses must be a call or a `Unit` value; a literal, name, field, index, operator, comparison, record, list or map, partial, comprehension, or flow whose last step is one of these fails `unused-value` (`this value is not used`), with the caret under the whole expression.
+- Calls stay allowed whatever they return, also with `try` or `catch` behind them; the hint names `return …` in a word that answers that type and `let` elsewhere. `if`/`match` statements and `for`/`while` bodies look at their last line arm by arm; a word's last line, a binding right side, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
 
 ## Block values
 
@@ -113,7 +115,7 @@
 - The namespace is built-in or a used module.
 - A step resolving nowhere fails `with-step` naming both tries, a `Result` seed must be handled first, a Unit seed fails `with-seed`, and an unfusable `with` line fails `with-location`.
 - The `flow` keyword may be dropped exactly on the seed line above `with` (a fused `let`/`var`/assignment right-hand side receives the block's value).
-- A naked expression elsewhere stays a discarded no-op, `with` is a reserved keyword, and the REPL takes the explicit `flow` form.
+- A naked expression elsewhere is an ordinary line: a call or `Unit` value drops its result, any other computed value fails `unused-value`; `with` is a reserved keyword, and the REPL takes the explicit `flow` form.
 - List construction: `collect` is a reserved keyword and statement-boundary block — the whole right-hand side of `let`, `var`, or assignment, a word tail, or a REPL entry, never a nested expression, operator operand, `return` expression, or call argument (nested `collect` is rejected).
 - Entries are expressions (append one value), `...expr` splices (evaluate once, require `List<T>`, append its elements in source order; the formatter prints `...expr`), `if`/`elif`/`else` entries (Bool conditions; no `else` contributes nothing when false), and collection `for` entries over `List`, `Array`, or `Map` with single or dual bindings (never `range` or `file.stream`, which fail `range-type`).
 - Entries are expressions, not statements: `let`, `var`, assignments, `while`, `return`, `const`, `use`, `with`, `flow`, and nested `collect` are rejected.
@@ -867,6 +869,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [unknown-word](https://desireco.github.io/zhex/errors.html#unknown-word): No word with this name exists.
 - [unsupported-code](https://desireco.github.io/zhex/errors.html#unsupported-code): An internal invariant failed: the checker approved something the evaluator cannot run.
 - [unterminated-string](https://desireco.github.io/zhex/errors.html#unterminated-string): A string literal has no closing quote before the end of the line.
+- [unused-value](https://desireco.github.io/zhex/errors.html#unused-value): A line computes a value that nothing uses.
 - [use-cycle](https://desireco.github.io/zhex/errors.html#use-cycle): Modules import each other in a circle; the message spells the files in the cycle.
 - [use-location](https://desireco.github.io/zhex/errors.html#use-location): A `use` appears inside a word body or another block.
 - [use-missing](https://desireco.github.io/zhex/errors.html#use-missing): A `use` names a module that could not be loaded.

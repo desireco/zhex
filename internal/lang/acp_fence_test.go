@@ -87,7 +87,7 @@ word _on-prompt(turn: acp.Turn, params: Json) -> acp.Reply
     acp.Reply.Ok(acp.prompt-result("end_turn", Option.None))
 
 word _nothing() -> Unit
-    0
+    pass
 
 word _on-load(turn: acp.Turn, params: Json) -> acp.Reply
     acp.Reply.Ok(Json.Object({}))

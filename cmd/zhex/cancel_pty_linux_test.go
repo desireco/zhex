@@ -139,7 +139,7 @@ func TestInteractiveReplPendingSignalConsumedBeforeReadLine(t *testing.T) {
 	s := startSignalsPTY(t)
 	s.send(t, "let m = \""+marker+"\"\r")
 	s.until(t, "zhex> ")
-	s.send(t, "word spin(path: String) -> String\rprint(\"spinning\")\rwhile not file.exists(path)\r1 + 1\r\x7f\x7f\x7f\x7fread-line(\"after> \") catch e\r\"caught:\" + error.code(e)\r\r")
+	s.send(t, "word spin(path: String) -> String\rprint(\"spinning\")\rwhile not file.exists(path)\rpass\r\x7f\x7f\x7f\x7fread-line(\"after> \") catch e\r\"caught:\" + error.code(e)\r\r")
 	s.until(t, "zhex> ")
 	s.send(t, "print(spin(m))\r")
 	s.until(t, "spinning\r\n")
