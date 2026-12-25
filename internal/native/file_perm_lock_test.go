@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -81,6 +82,33 @@ func TestNativeFileMakeFolderPrivate(t *testing.T) {
 	if got := nativePerm(t, deep); got != 0o700 {
 		t.Fatalf("deep mode %o, want 700", got)
 	}
+}
+
+func TestNativeFileMakeTempFolder(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("TMPDIR", base)
+	t.Setenv("TMP", base)
+	t.Setenv("TEMP", base)
+	source := `word probe() -> String
+    let folder = file.make-temp-folder("native-tmp-") try
+    defer file.delete-tree(folder) catch problem
+        console.err(error.message(problem))
+    print(file.exists(folder))
+    print(text.starts-with(file.base(folder), "native-tmp-"))
+    print(list.length(file.list(folder) try))
+    print(file.directory-of(folder) == ` + strconv.Quote(base) + `)
+    folder
+
+let folder = probe() try
+print(file.exists(folder))
+file.make-temp-folder("bad/prefix") catch problem
+    print(error.code(problem))
+    print(error.detail(problem, "reason"))
+    print(error.operation(problem))
+    print(error.message(problem))
+    ""
+`
+	diffCase(t, "make-temp-folder", source, "")
 }
 
 func TestNativeFileLock(t *testing.T) {

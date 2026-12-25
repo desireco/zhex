@@ -134,6 +134,40 @@ func finishReadLine(pos Pos, line string, err error) Result[string] {
 	return Ok(line)
 }
 
+// ConsoleReadAll is console.read-all: all remaining standard input as one
+// text. Empty input is "". Invalid UTF-8 fails console-utf8 and a read failure
+// fails console-input with reason read-failed. After it, ReadLine and
+// ConsoleLine find the end. A pending cancellation consumes and fails with the
+// cataloged cancelled error for console.read-all.
+func ConsoleReadAll(pos Pos) Result[string] {
+	if activeCancel != nil && activeCancel.Pending() {
+		activeCancel.Consume()
+		return CancelledResult[string](pos, "console.read-all")
+	}
+	if activeCancel != nil || stdinPump != nil {
+		data, err, cancelled := inputPump().ReadAll(activeCancel)
+		if cancelled {
+			if activeCancel != nil {
+				activeCancel.Consume()
+			}
+			return CancelledResult[string](pos, "console.read-all")
+		}
+		return finishReadAll(pos, data, err)
+	}
+	data, err := io.ReadAll(stdin)
+	return finishReadAll(pos, data, err)
+}
+
+func finishReadAll(pos Pos, data []byte, err error) Result[string] {
+	if err != nil {
+		return ErrAt[string](pos, "console-input", fmt.Sprintf("console input failed: %v", err), map[string]string{"reason": "read-failed"})
+	}
+	if !utf8.Valid(data) {
+		return ErrAt[string](pos, "console-utf8", "console input is not valid UTF-8", nil)
+	}
+	return Ok(string(data))
+}
+
 // InputLine turns one raw read into a console.lines pass: the chomped line, or
 // ok false at end of input. A failed read and text that is not UTF-8 give the
 // diagnostics read-line gives, which the loop cannot catch.

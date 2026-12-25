@@ -1067,6 +1067,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{text: filepath.Dir(args[0].text)}, nil
 	case "file.make-folder":
 		return createFolder(x.pos, args[0].text, args[1].boolean), nil
+	case "file.make-temp-folder":
+		res := zhexrt.FileMakeTempFolder(rtPos(x.pos), args[0].text)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{text: res.Value}}}, nil
 	case "file.delete":
 		return deletePath(x.pos, args[0].text), nil
 	case "file.delete-tree":
@@ -1149,6 +1155,23 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{}, errorAt(x.pos, CodeExitStatus, "console.exit status must be between 0 and 255, found %s", zhexrt.Str(status))
 		}
 		return value{}, &ExitError{Status: int(status.AsInt64())}
+	case "console.read-all":
+		if r.cancel != nil && r.cancel.Pending() {
+			return r.cancelledResult(x), nil
+		}
+		data, err, cancelled := r.readAllInput(x)
+		if cancelled {
+			return r.cancelledResult(x), nil
+		}
+		if err != nil {
+			e := errorAt(x.pos, CodeConsoleInput, "console input failed: %v", err).(*diagnostic)
+			e.details = map[string]string{"reason": "read-failed"}
+			return value{result: &inputResult{err: e}}, nil
+		}
+		if !utf8.Valid(data) {
+			return value{result: &inputResult{err: errorAt(x.pos, CodeConsoleUTF8, "console input is not valid UTF-8")}}, nil
+		}
+		return value{result: &inputResult{value: value{text: string(data)}}}, nil
 	case "console.arg":
 		i := args[0].number
 		if !i.Fits64() || i.AsInt64() < 0 || i.AsInt64() >= int64(len(r.args)) {
@@ -1157,7 +1180,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
 	case "console.args-count":
 		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
-	case "env.all", "proc.open-url", "proc.run", "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.kill":
+	case "env.all", "proc.open-url", "proc.run", "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill":
 		return r.processBuiltin(x, args)
 	case "env.get":
 		if text, ok := os.LookupEnv(args[0].text); ok {

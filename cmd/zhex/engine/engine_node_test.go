@@ -562,6 +562,7 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"file.set-mode":            `let v = file.set-mode("x", 0o600) try`,
 		"file.write-private":       `let v = file.write-private("c", "x") try`,
 		"file.make-folder-private": `let v = file.make-folder-private("x") try`,
+		"file.make-temp-folder":    `let v = file.make-temp-folder("p-") try`,
 		"file.lock":                `let l = file.lock("x") try`,
 		// file.unlock cannot be reached at runtime here: file.lock fences
 		// first, so no Lock value can exist in this build — the word stays
@@ -584,6 +585,8 @@ let v = proc.write-bytes(child, bytes.from-list([1]) try) try`,
 let v = proc.read-line(child) try`,
 		"proc.wait": `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
 let v = proc.wait(child) try`,
+		"proc.ended": `let child = proc.spawn(["true"], ".", true, {"A": "1"}, "discard") try
+let v = proc.ended(child)`,
 		// #335 byte reads: no byte-read host subset in the engine build. A
 		// File can only come from a fenced opener, so the read-chunk row
 		// opens through one; the pinned boundary list proves each name.

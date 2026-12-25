@@ -2,6 +2,7 @@ package lang
 
 import (
 	"errors"
+	"io"
 
 	"zhex/internal/zhexrt"
 )
@@ -61,6 +62,26 @@ func (r *runtime) readInput(wait *expression) (line string, err error, cancelled
 	}
 	line, err = r.input.ReadString('\n')
 	return line, err, errors.Is(err, zhexrt.ErrInputCancelled)
+}
+
+// readAllInput reads all remaining standard input through the same reader
+// read-line and console.lines share. A pump carries the read once one exists
+// or a cancellation is installed. cancelled reports a signal that arrived
+// before or during the read, which the caller consumes.
+func (r *runtime) readAllInput(wait *expression) (data []byte, err error, cancelled bool) {
+	if r.heartbeat != nil {
+		r.heartbeat.beginWait(wait)
+		defer r.heartbeat.endWait()
+	}
+	pump := r.currentPump()
+	if pump == nil && r.cancel != nil && !r.syncInput {
+		pump = r.ensurePump()
+	}
+	if pump != nil {
+		return pump.ReadAll(r.cancel)
+	}
+	data, err = io.ReadAll(r.input)
+	return data, err, false
 }
 
 // cancelChan returns the active cancellation wait channel, or nil when no

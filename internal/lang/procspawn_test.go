@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -350,6 +351,74 @@ print(int.to-string(proc.wait(child) try))
 	}
 }
 
+// TestProcEndedBeforeAndAfterExit: a child waits for a release file; proc.ended
+// answers Option.None while it runs and Option.Some with its exit status once
+// it ends, and proc.wait then agrees at once. No fixed time is assumed.
+func TestProcEndedBeforeAndAfterExit(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	source := procProgram(t, `let child = `+procSpawnExpr("wait-file", ".", "discard",
+		"ZHEX_PROC_READY", ready, "ZHEX_PROC_WAITFILE", release, "ZHEX_PROC_EXIT", "7")+`
+while not file.exists(`+strconv.Quote(ready)+`)
+    pass
+let before = proc.ended(child)
+match before
+    case Option.Some(n)
+        print("before-some " + int.to-string(n))
+    case Option.None
+        print("before-none")
+file.write("", `+strconv.Quote(release)+`) try
+var code = -99
+while code == -99
+    match proc.ended(child)
+        case Option.Some(n)
+            code = n
+        case Option.None
+            pass
+print("after " + int.to-string(code))
+print("wait " + int.to-string(proc.wait(child) try))
+`)
+	out, err := runFile(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "before-none\nafter 7\nwait 7\n"; out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}
+
+// TestProcEndedAfterKillMatchesWait: proc.kill reaps the child, so proc.ended
+// reports the same status proc.wait reports at once.
+func TestProcEndedAfterKillMatchesWait(t *testing.T) {
+	source := procProgram(t, `let child = `+procSpawnExpr("sleep", ".", "inherit")+`
+proc.kill(child)
+let ended = match proc.ended(child)
+    case Option.Some(n)
+        n
+    case Option.None
+        -99
+let waited = proc.wait(child) try
+print(int.to-string(ended))
+print(int.to-string(waited))
+print(ended == waited)
+`)
+	out, err := runFile(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "-1\n-1\ntrue\n"
+	if goruntime.GOOS == "windows" {
+		want = ""
+	}
+	if want != "" && out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+	if goruntime.GOOS == "windows" && !strings.HasSuffix(out, "true\n") {
+		t.Fatalf("output = %q, want ended and wait to agree", out)
+	}
+}
+
 func procWaitTreePIDFile(t *testing.T, path string) int {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -500,12 +569,18 @@ print(option-text(proc.read-line(child, 2000) try, "<none>"))
 let stop = proc.kill _
 stop(child)
 print(option-text(proc.read-line(child) try, "<eof>"))
+let ended = proc.ended _
+match ended(child)
+    case Option.Some(n)
+        print("ended " + int.to-string(n))
+    case Option.None
+        print("ended none")
 `)
 	out, err := runFile(t, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "echo:partial\n<eof>\n"; out != want {
+	if want := "echo:partial\n<eof>\nended -1\n"; out != want {
 		t.Fatalf("output = %q, want %q", out, want)
 	}
 }

@@ -181,6 +181,9 @@ const (
 // chomp strips one "\n" then one "\r" only when the newline was present.
 const (
 	watReadLine = "$zhex_read_line" // (prompt) -> Result<String, Error>
+	// console.read-all drains the same pending buffer and the host input
+	// until EOF, returning Result<String, Error>.
+	watReadAll = "$zhex_read_all" // () -> Result<String, Error>
 	// console.lines reads through the same pending buffer; null is end of
 	// input, and a failure is a hard code-17 error.
 	watConsoleLine = "$zhex_console_line" // () -> (ref null String)

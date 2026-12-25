@@ -68,6 +68,12 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
 		return value{result: &inputResult{value: value{number: res.Value}}}, nil
+	case "proc.ended":
+		res := zhexrt.ProcEnded(args[0].proc)
+		if res.Some {
+			return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{number: res.Value}}}}, nil
+		}
+		return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
 	case "proc.run":
 		argv := make([]string, len(args[0].list.items))
 		for i, item := range args[0].list.items {

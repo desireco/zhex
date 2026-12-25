@@ -24,6 +24,7 @@ func TestWatFencesProcWordsAndEnvAll(t *testing.T) {
 		{"proc.close-stdin", "word finish(child: Proc) -> Unit\n    proc.close-stdin(child)\n\nlet n = 1\nprint(\"x\")\n"},
 		{"proc.read-line", "word read(child: Proc) -> Int\n    let v = proc.read-line(child) try\n    1\n\nprint(\"x\")\n"},
 		{"proc.wait", "word join(child: Proc) -> Int\n    let v = proc.wait(child) try\n    1\n\nprint(\"x\")\n"},
+		{"proc.ended", "word check(child: Proc) -> Int\n    match proc.ended(child)\n        case Option.Some(n)\n            n\n        case Option.None\n            0\n\nprint(\"x\")\n"},
 		{"proc.kill", "word stop(child: Proc) -> Unit\n    proc.kill(child)\n\nlet n = 1\nprint(\"x\")\n"},
 	}
 	for _, skin := range []struct {
@@ -57,6 +58,7 @@ func TestWatFencesProcWordsAndEnvAll(t *testing.T) {
 			{"proc.spawn", "let f = proc.spawn _, _, _, _, _\nprint(\"x\")\n"},
 			{"proc.read-line", "let f = proc.read-line _, 100\nprint(\"x\")\n"},
 			{"proc.wait", "let f = proc.wait _, 100\nprint(\"x\")\n"},
+			{"proc.ended", "let f = proc.ended _\nprint(\"x\")\n"},
 			{"proc.kill", "let f = proc.kill _\nprint(\"x\")\n"},
 		} {
 			_, err := CompileWat("main.zhex", tc.source, nil, WatSkinBrowser)

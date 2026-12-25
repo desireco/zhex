@@ -3274,6 +3274,8 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			"int.shift-left":  "ShiftLeft",
 			"int.shift-right": "ShiftRight",
 		}[x.text], pos, args[0], args[1])
+	case "console.read-all":
+		return fmt.Sprintf("zhexrt.ConsoleReadAll(%s)", pos)
 	case "console.arg":
 		need(1)
 		return fmt.Sprintf("zhexrt.ArgsAt(%s, %s)", pos, args[0])
@@ -3415,6 +3417,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			return fmt.Sprintf("zhexrt.ProcWaitActive(%s, %s, zhexrt.I64(0))", pos, args[0])
 		}
 		return fmt.Sprintf("zhexrt.ProcWaitActive(%s, %s, %s)", pos, args[0], args[1])
+	case "proc.ended":
+		need(1)
+		return fmt.Sprintf("zhexrt.ProcEnded(%s)", args[0])
 	case "proc.kill":
 		need(1)
 		return fmt.Sprintf("zhexrt.ProcKill(%s)", args[0])
@@ -4069,6 +4074,11 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			return fmt.Sprintf("zhexrt.FileMakeFolder(%s, %s, false)", pos, args[0])
 		}
 		return fmt.Sprintf("zhexrt.FileMakeFolder(%s, %s, %s)", pos, args[0], args[1])
+	case "file.make-temp-folder":
+		if len(args) == 0 {
+			return fmt.Sprintf("zhexrt.FileMakeTempFolder(%s, \"zhex-\")", pos)
+		}
+		return fmt.Sprintf("zhexrt.FileMakeTempFolder(%s, %s)", pos, args[0])
 	case "file.delete":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileDelete(%s, %s)", pos, args[0])

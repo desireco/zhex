@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -87,6 +89,153 @@ func TestFileMakeFolder(t *testing.T) {
 	}
 	if out != "true\n" {
 		t.Fatalf("flow: got %q", out)
+	}
+}
+
+// setTempBase points os.TempDir at the test's own temporary folder, so the
+// temp folders these tests create live inside it and nothing outside is
+// touched.
+func setTempBase(t *testing.T) string {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("TMPDIR", base)
+	t.Setenv("TMP", base)
+	t.Setenv("TEMP", base)
+	return base
+}
+
+func TestFileMakeTempFolder(t *testing.T) {
+	base := setTempBase(t)
+	out, err := runFile(t, `word probe() -> String
+    let folder = file.make-temp-folder() try
+    defer file.delete-tree(folder) catch problem
+        console.err(error.message(problem))
+    print(file.exists(folder))
+    print(text.starts-with(file.base(folder), "zhex-"))
+    print(list.length(file.list(folder) try))
+    print(file.directory-of(folder) == `+strconv.Quote(base)+`)
+    folder
+
+let folder = probe() try
+print(file.exists(folder))
+print(text.starts-with(file.base(folder), "zhex-"))
+print(file.directory-of(folder) == `+strconv.Quote(base)+`)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "true\ntrue\n0\ntrue\nfalse\ntrue\ntrue\n"
+	if out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+
+	out, err = runFile(t, `word probe() -> Unit
+    let folder = file.make-temp-folder("my-app-") try
+    defer file.delete-tree(folder) catch problem
+        console.err(error.message(problem))
+    print(text.starts-with(file.base(folder), "my-app-"))
+    print(file.directory-of(folder) == `+strconv.Quote(base)+`)
+
+probe() try
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "true\ntrue\n" {
+		t.Fatalf("explicit prefix output = %q", out)
+	}
+
+	// A star in the prefix is a letter like any other.
+	out, err = runFile(t, "let folder = file.make-temp-folder(\"a*b-\") try\nprint(text.starts-with(file.base(folder), \"a*b-\"))\nfile.delete-tree(folder) try\n")
+	if err != nil || out != "true\n" {
+		t.Fatalf("prefix with a star: output %q, error %v", out, err)
+	}
+
+	// The folder is empty and only this user can read it (mode 0700 on Unix).
+	out, err = runFile(t, "let folder = file.make-temp-folder(\"mode-\") try\nprint(folder)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := strings.TrimSpace(out)
+	if !strings.HasPrefix(folder, base+string(filepath.Separator)) {
+		t.Fatalf("temp folder %q is not under the test temp base %q", folder, base)
+	}
+	info, err := os.Stat(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("%q is not a folder", folder)
+	}
+	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("temp folder mode = %o, want 700", info.Mode().Perm())
+	}
+	if err := os.Remove(folder); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFileMakeTempFolderRefusesSlashPrefix(t *testing.T) {
+	base := setTempBase(t)
+	out, err := runFile(t, `let folder = file.make-temp-folder("bad/prefix") catch problem
+    print(error.code(problem))
+    print(error.detail(problem, "reason"))
+    print(error.operation(problem))
+    print(error.message(problem))
+    ""
+print(folder == "")
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 5 || lines[0] != "file-make-folder" || lines[1] != "invalid-argument" || lines[2] != "file.make-temp-folder" || !strings.Contains(lines[3], "must not contain") || lines[4] != "true" {
+		t.Fatalf("output = %q", out)
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("refused prefix created entries: %v", entries)
+	}
+}
+
+func TestFileMakeTempFolderDefaultsAndPartials(t *testing.T) {
+	base := setTempBase(t)
+	out, err := runFile(t, `word probe() -> Unit
+    let mk = file.make-temp-folder _
+    let folder = mk("partial-") try
+    defer file.delete-tree(folder) catch problem
+        console.err(error.message(problem))
+    print(text.starts-with(file.base(folder), "partial-"))
+    print(file.directory-of(folder) == `+strconv.Quote(base)+`)
+
+word starts-flow(name: String) -> Bool
+    text.starts-with(name, "flow-")
+
+probe() try
+flow "flow-"
+    file.make-temp-folder try
+    file.base
+    starts-flow
+    print
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "true\ntrue\ntrue\n" {
+		t.Fatalf("output = %q", out)
+	}
+	// The flow step's folder is left; clean it up inside the test base.
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(base, entry.Name())); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

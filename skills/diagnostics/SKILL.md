@@ -142,7 +142,7 @@ Learn: https://desireco.github.io/zhex/errors.html#bytes-utf8
 
 A blocking host operation was interrupted by SIGINT or SIGTERM.
 
-Fix: The `operation` names the interrupted word and the message repeats it (`read-line was cancelled`, `proc.wait was cancelled`, and so on): `read-line`, a `console.lines` loop, `terminal.read-key`, `duration.sleep`, a blocking `file.lock`, `proc.run`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.read-line`, `proc.wait`, `net.fetch`, `net.read-line`, `net.read-chunk`, `net.accept`, `net.respond`, `net.respond-stream`, and `net.write-chunk`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when one of these words is called fails it at once (a blocking `file.lock` notices it only while it waits) — even for a zero or negative `duration.sleep`, before `proc.run` or `proc.spawn` launches a child, and before `proc.write-line` or `proc.write-bytes` writes a byte (those two writes are never interrupted midway). A `console.lines()` loop is the exception to handling it: a cancelled loop stops the program after its defers run. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. A cancelled `proc.run` kills the whole process group before returning the error, and so does a `proc.wait` cancelled mid-wait — unless the child already exited, in which case its status wins — while a cancellation already pending when `proc.wait` is called fails without waiting or killing, leaving cleanup to the caller's `defer proc.kill`. A cancelled `proc.read-line` never kills the child or touches the pipes: the stream stays open, a partial line is kept for the retry, and a line already buffered wins over the signal. Compiled browser and WASI builds have no OS signal handling and never raise this error (every word in that list except `read-line` and the `console.lines` loop is fenced there). Local `file.*` reads and writes and `proc.open-url` are not interruptible in v1.
+Fix: The `operation` names the interrupted word and the message repeats it (`read-line was cancelled`, `proc.wait was cancelled`, and so on): `read-line`, `console.read-all`, a `console.lines` loop, `terminal.read-key`, `duration.sleep`, a blocking `file.lock`, `proc.run`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.read-line`, `proc.wait`, `net.fetch`, `net.read-line`, `net.read-chunk`, `net.accept`, `net.respond`, `net.respond-stream`, and `net.write-chunk`. It is an ordinary catchable `Result` error in the common `Error` family: handle it with `catch`, clean up, and continue; the next blocking call can be cancelled again because consuming the error resets the pending flag. A cancellation already pending when one of these words is called fails it at once (a blocking `file.lock` notices it only while it waits) — even for a zero or negative `duration.sleep`, before `proc.run` or `proc.spawn` launches a child, and before `proc.write-line` or `proc.write-bytes` writes a byte (those two writes are never interrupted midway). A `console.lines()` loop is the exception to handling it: a cancelled loop stops the program after its defers run. An unhandled cancellation prints this diagnostic and exits nonzero. A second signal while a cancellation is still pending (for example in a pure-Zhex loop that never reaches a blocking word) terminates immediately with default signal behavior. A cancelled `proc.run` kills the whole process group before returning the error, and so does a `proc.wait` cancelled mid-wait — unless the child already exited, in which case its status wins — while a cancellation already pending when `proc.wait` is called fails without waiting or killing, leaving cleanup to the caller's `defer proc.kill`. A cancelled `proc.read-line` never kills the child or touches the pipes: the stream stays open, a partial line is kept for the retry, and a line already buffered wins over the signal. Compiled browser and WASI builds have no OS signal handling and never raise this error (every word in that list except `read-line`, `console.read-all`, and the `console.lines` loop is fenced there). Local `file.*` reads and writes and `proc.open-url` are not interruptible in v1.
 
 Learn: https://desireco.github.io/zhex/errors.html#cancelled
 
@@ -228,9 +228,9 @@ Learn: https://desireco.github.io/zhex/errors.html#console-exit-status
 
 ## console-input
 
-Reading a line from the input stream failed, usually because the input ended.
+Reading from the input stream failed.
 
-Fix: The `reason` detail is `end-of-file` when the input ended (Ctrl-D or piped EOF; an empty line is a success, not this error) and `read-failed` for a read failure; read it with `error.detail` to tell them apart. The failure propagates through `try` and exits the program; check that input is available. A `console.lines()` loop treats the end of input as its normal end; for it only a failed read raises this code, with operation `console.lines`, and `catch` cannot handle it.
+Fix: For `read-line`, end of input fails with `reason` `end-of-file` (Ctrl-D or piped EOF; an empty line is a success, not this error) and a genuine read failure carries `read-failed`; for `console.read-all`, end of input is success (empty input is `""`) and only a read failure raises this code with `reason` `read-failed`. Read the detail with `error.detail` to tell them apart. The failure propagates through `try` and exits the program; check that input is available. A `console.lines()` loop treats the end of input as its normal end; for it only a failed read raises this code, with operation `console.lines`, and `catch` cannot handle it.
 
 Learn: https://desireco.github.io/zhex/errors.html#console-input
 
@@ -244,7 +244,7 @@ Learn: https://desireco.github.io/zhex/errors.html#console-output
 
 ## console-utf8
 
-The line read from the input stream is not valid UTF-8.
+The input read from standard input is not valid UTF-8: a line from `read-line`, or all remaining input from `console.read-all`.
 
 Fix: Zhex reads UTF-8 text; supply the input as UTF-8. From a `console.lines()` loop the failure stops the program, and `catch` cannot handle it.
 
@@ -464,9 +464,9 @@ Learn: https://desireco.github.io/zhex/errors.html#file-lock
 
 ## file-make-folder
 
-`file.make-folder` could not create the folder: a parent is missing (pass `parents: true` to create ancestors), or the target already exists (the default one-level form refuses it; `parents: true` tolerates an existing folder), or the process may not write the parent.
+`file.make-folder` or `file.make-temp-folder` could not create the folder.
 
-Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`. For a race-free `0o700` folder, use `file.make-folder-private`.
+Fix: For `file.make-folder`: a parent is missing (pass `parents: true` to create ancestors), or the target already exists (the default one-level form refuses it; `parents: true` tolerates an existing folder), or the process may not write the parent. For `file.make-temp-folder`: the prefix contains a path separator or NUL (`reason` `invalid-argument`, rejected before anything is created), or the system temporary folder could not be used (`reason` `not-found`/`permission-denied`/`other`). The message names the path or prefix and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`. For a race-free `0o700` folder, use `file.make-folder-private`; for a private temporary folder, use `file.make-temp-folder`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-make-folder
 

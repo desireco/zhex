@@ -46,6 +46,33 @@ print(int.to-string(proc.wait(child) try))
 	diffCase(t, "native-proc-echo", source, "")
 }
 
+func TestNativeProcEndedBeforeAndAfterExit(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("wait-file", ".", "discard",
+		"ZHEX_PROC_READY", ready, "ZHEX_PROC_WAITFILE", release, "ZHEX_PROC_EXIT", "7") + `
+while not file.exists(` + strconv.Quote(ready) + `)
+    pass
+match proc.ended(child)
+    case Option.Some(n)
+        print("before-some " + int.to-string(n))
+    case Option.None
+        print("before-none")
+file.write("", ` + strconv.Quote(release) + `) try
+var code = -99
+while code == -99
+    match proc.ended(child)
+        case Option.Some(n)
+            code = n
+        case Option.None
+            pass
+print("after " + int.to-string(code))
+print("wait " + int.to-string(proc.wait(child) try))
+`)
+	diffCase(t, "native-proc-ended", source, "")
+}
+
 func TestNativeProcSpawnStrictLFSplitsOnlyOnByte0A(t *testing.T) {
 	lines := "a\u2028b\x1fc\u2029d\x1f\r\n\x1f\x1fx\rY\x1fz\r"
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("stream-lines", ".", "inherit", "ZHEX_PROC_LINES", lines) + `

@@ -46,6 +46,22 @@ print(header())
 `, "head\r\none\n\nrl\nskip\na\nb\nup\nc\r\ntail\r")
 }
 
+func TestNativeConsoleReadAll(t *testing.T) {
+	diffCase(t, "consolereadall", `let first = read-line("") try
+print(first)
+let all = console.read-all() try
+print(all == "a\nb\n")
+print(text.length(all))
+let next = read-line("") catch problem
+    error.code(problem) + ":" + error.detail(problem, "reason")
+print(next)
+for line in console.lines()
+    print("unexpected " + line)
+let empty = console.read-all() try
+print(empty == "")
+`, "first\na\nb\n")
+}
+
 func TestNativeConsoleLinesFailures(t *testing.T) {
 	diffCase(t, "consolelinesutf8", nativeEcho, "a\n\xff\nb\n")
 

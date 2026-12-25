@@ -3,6 +3,7 @@
 Zhex is a Forth-inspired language with named values and checked composition.
 A Go interpreter runs a checked syntax tree. `zhex compile` builds the same checked programs to WebAssembly or to a native binary.
 Write small words, name important values, and let the checker find mistakes before anything runs.
+Logic in the shell is written in Zhex first ([Zhex in the shell](site/src/content/docs/shell.md)).
 
 This file holds rules. Each contract lives on a linked page. Put new detail there, not here.
 A test keeps this file under 20,000 bytes and every line at 600 characters or fewer.

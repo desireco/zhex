@@ -212,11 +212,25 @@ See the [paths example](../examples/paths.html), which composes report paths and
 | Signature | Result and behavior |
 | --- | --- |
 | `file.make-folder(String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the folder exists. The optional second argument creates missing ancestors. |
+| `file.make-temp-folder(String = "zhex-") -> Result<String, Error>` | On success, the whole path of a new, empty folder only this user can read in the system's temporary folder. |
 | `file.delete(String) -> Result<Unit, Error>` | On success, `Unit`: a file or an empty folder was removed. |
 | `file.delete-tree(String) -> Result<Unit, Error>` | On success, `Unit`: a file, or a folder with everything in it, was removed, or there was nothing at the path. |
 | `file.move(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the source was renamed to the target, file or folder. The optional third argument replaces an existing target file. |
 
 `file.make-folder(path, parents)` creates one level and fails on an existing target; `parents = true` creates every missing ancestor and tolerates a folder that already exists. The trailing mode arguments are built-in constant defaults, like `file.write`'s `append`: calls may omit them, and partials keep them deferred.
+
+`file.make-temp-folder(prefix = "zhex-")` creates a new, empty folder in the system's temporary folder whose name starts with `prefix` and returns its whole path. Only this user can read it (mode `0o700`). A `prefix` containing `/` is refused with `file-make-folder` `reason` `invalid-argument` before anything is created; the name after it is not guessed. The program deletes the folder itself, idiomatically with `defer file.delete-tree(folder) catch problem`. The interpreter and native target carry the word; compiled WebAssembly and the browser engine fence it with `not-available-in-build`.
+
+```zhex
+word scratch() -> Unit
+    let folder = file.make-temp-folder("job-") catch problem
+        console.fail(error.message(problem))
+    defer file.delete-tree(folder) catch problem
+        console.err(error.message(problem))
+    file.write("work", file.join(folder, "data.txt")) try
+
+scratch() try
+```
 
 `file.delete(path)` removes a file or an empty folder. It fails on a missing path and on a folder that holds entries, so use it when you expect one thing to go. `file.delete-tree(path)` removes a folder with everything in it; use it only when the whole tree should go.
 

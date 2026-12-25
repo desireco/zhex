@@ -1,0 +1,2 @@
+let s = console.read-all() try
+print(s)

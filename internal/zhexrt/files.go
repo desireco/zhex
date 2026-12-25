@@ -435,6 +435,23 @@ func FileMakeFolder(pos Pos, path string, parents bool) Result[Unit] {
 	return Ok(Unit{})
 }
 
+// FileMakeTempFolder is file.make-temp-folder: a new, empty folder that only
+// the current user can read (os.MkdirTemp creates it at 0o700) in the system's
+// temporary directory, with a name starting with prefix. A prefix containing a
+// path separator or NUL is refused before anything is created.
+func FileMakeTempFolder(pos Pos, prefix string) Result[string] {
+	if strings.ContainsRune(prefix, '/') || (filepath.Separator != '/' && strings.ContainsRune(prefix, filepath.Separator)) || strings.ContainsRune(prefix, 0) {
+		return Result[string]{Err: fileErr(pos, "file-make-folder", "", "invalid-argument", "file.make-temp-folder prefix %q must not contain a path separator or NUL", prefix)}
+	}
+	// The random part goes where the last * is: at the end, whatever the
+	// prefix holds.
+	path, err := os.MkdirTemp("", prefix+"*")
+	if err != nil {
+		return Result[string]{Err: fileErr(pos, "file-make-folder", "", osFailureReason(err), "cannot create temporary folder: %v", err)}
+	}
+	return Ok(path)
+}
+
 // osRemove and osRemoveAll are the destructive-side seam: production uses the
 // real os functions; tests swap them to keep the filesystem out of a refusal
 // test.

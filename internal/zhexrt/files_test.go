@@ -3,6 +3,7 @@ package zhexrt
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -83,6 +84,52 @@ func TestFileDeleteTreeRefusesLastPartAndTrailingSlash(t *testing.T) {
 	}
 	if res := FileDeleteTree(pos, folder+"/"); res.Err != nil {
 		t.Errorf("folder with trailing slash: %v", res.Err)
+	}
+}
+
+func TestFileMakeTempFolder(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("TMPDIR", base)
+	t.Setenv("TMP", base)
+	t.Setenv("TEMP", base)
+	pos := At("f.zhex", 1, 1)
+
+	res := FileMakeTempFolder(pos, "zhex-")
+	if res.Err != nil {
+		t.Fatalf("make temp folder: %v", res.Err)
+	}
+	folder := res.Value
+	if !strings.HasPrefix(folder, base+string(filepath.Separator)) || !strings.HasPrefix(filepath.Base(folder), "zhex-") {
+		t.Fatalf("temp folder %q is not a zhex- folder under %q", folder, base)
+	}
+	info, err := os.Stat(folder)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("temp folder stat: %v %v", info, err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("temp folder mode = %o, want 700", info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("temp folder entries = %v, err %v", entries, err)
+	}
+	if del := FileDeleteTree(pos, folder); del.Err != nil {
+		t.Fatalf("delete temp folder: %v", del.Err)
+	}
+
+	for _, prefix := range []string{"bad/prefix", "a/b/c", "/abs"} {
+		bad := FileMakeTempFolder(pos, prefix)
+		if bad.Err == nil || bad.Err.Code != "file-make-folder" || bad.Err.Details["reason"] != "invalid-argument" || !strings.Contains(bad.Err.Message, "must not contain") {
+			t.Fatalf("prefix %q: %v", prefix, bad.Err)
+		}
+	}
+
+	empty := FileMakeTempFolder(pos, "")
+	if empty.Err != nil {
+		t.Fatalf("empty prefix: %v", empty.Err)
+	}
+	if del := FileDeleteTree(pos, empty.Value); del.Err != nil {
+		t.Fatalf("delete empty-prefix folder: %v", del.Err)
 	}
 }
 

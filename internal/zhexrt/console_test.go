@@ -91,6 +91,40 @@ func TestConsoleWriteFailureIsConsoleOutput(t *testing.T) {
 	}
 }
 
+func TestConsoleReadAll(t *testing.T) {
+	installTestStdin(t, strings.NewReader("a\nb\r\n"))
+	pos := At("f.zhex", 2, 3)
+	res := ConsoleReadAll(pos)
+	if res.Err != nil || res.Value != "a\nb\r\n" {
+		t.Fatalf("read-all = %q / %v", res.Value, res.Err)
+	}
+	next := ReadLine(pos, "")
+	if next.Err == nil || next.Err.Code != "console-input" || next.Err.Details["reason"] != "end-of-file" {
+		t.Fatalf("read-line after read-all = %v, want console-input end-of-file", next.Err)
+	}
+	again := ConsoleReadAll(pos)
+	if again.Err != nil || again.Value != "" {
+		t.Fatalf("second read-all = %q / %v, want empty", again.Value, again.Err)
+	}
+
+	installTestStdin(t, strings.NewReader("ok\xff"))
+	bad := ConsoleReadAll(pos)
+	if bad.Err == nil || bad.Err.Code != "console-utf8" || bad.Err.Message != "console input is not valid UTF-8" {
+		t.Fatalf("invalid UTF-8 = %+v", bad.Err)
+	}
+
+	c := installTestStdin(t, strings.NewReader("kept\n"))
+	c.Signal()
+	cancelled := ConsoleReadAll(pos)
+	if cancelled.Err == nil || cancelled.Err.Code != "cancelled" || cancelled.Err.Operation != "console.read-all" || cancelled.Err.Message != "console.read-all was cancelled" {
+		t.Fatalf("cancelled = %v", cancelled.Err)
+	}
+	line := ReadLine(pos, "")
+	if line.Err != nil || line.Value != "kept" {
+		t.Fatalf("read-line after cancelled read-all = %q / %v", line.Value, line.Err)
+	}
+}
+
 // TestConsoleWritePromptHandshakeWithReadLine pins the flush contract end to
 // end: a console.write prompt is on stdout before read-line consumes its
 // input.

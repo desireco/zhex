@@ -1205,6 +1205,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "readline-detail", stdin: "Ada\n\nGrace\n"},
 		{name: "readline-long", stdin: strings.Repeat("a", 5000) + "\nshort\n"},
 		{name: "console-lines", stdin: "head\r\n" + strings.Repeat("é", 100000) + "\none\n\nrl\nskip\na\nb\nup\nc\r\ntail\r"},
+		{name: "console-read-all", stdin: "first\na\nb\n"},
 		{name: "grow-stream", stdin: "\r\n" + strings.Repeat("é", 5000) + "\r\npartial\r"},
 		{name: "buffers"},
 		{name: "buffer-bytes"},
@@ -1354,6 +1355,7 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "stream-fail"},
 		{name: "readline-eof", stdin: ""},
 		{name: "console-lines-utf8", stdin: "ok\n\xff\nnever\n"},
+		{name: "console-read-all-utf8", stdin: "\xff"},
 		{name: "buffer-fail"},
 		{name: "buffer-utf8-fail"},
 		{name: "buffer-limit-fail"},
@@ -1386,7 +1388,7 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: cannot open \"folder\": read folder: is a directory\n"
 	case "stream-fail":
 		return "runtime error: cannot open \"missing.txt\": open missing.txt: no such file or directory\n"
-	case "console-lines-utf8":
+	case "console-lines-utf8", "console-read-all-utf8":
 		return "runtime error: console input is not valid UTF-8\n"
 	case "readline-eof":
 		return "runtime error: end of input\n"
@@ -1558,6 +1560,7 @@ func TestM3Fences(t *testing.T) {
 		{"file-set-mode", "file.set-mode(\"x\", 0o600) try\nprint(\"ok\")\n", "file.set-mode"},
 		{"file-write-private", "file.write-private(\"c\", \"x\") try\nprint(\"ok\")\n", "file.write-private"},
 		{"file-make-folder-private", "file.make-folder-private(\"x\") try\nprint(\"ok\")\n", "file.make-folder-private"},
+		{"file-make-temp-folder", "let folder = file.make-temp-folder(\"p-\") try\nprint(\"ok\")\n", "file.make-temp-folder"},
 		{"file-lock", "let l = file.lock(\"x\") try\nprint(\"ok\")\n", "file.lock"},
 		{"file-lock-partial", "let grab = file.lock _\nlet l = grab(\"x\") try\nprint(\"ok\")\n", "file.lock"},
 		{"file-set-mode-partial", "let chmod = file.set-mode(_, 0o600)\nchmod(\"x\") try\nprint(\"ok\")\n", "file.set-mode"},

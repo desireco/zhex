@@ -679,6 +679,24 @@ func ProcWait(pos Pos, p *Proc, timeoutMs Int, cancel *Cancel) Result[Int] {
 	}
 }
 
+// ProcEnded is proc.ended: the recorded exit status as Option.Some once the
+// child has ended, or Option.None while it runs. It never waits and never
+// stops the child; after Some, ProcWait gives the same status at once.
+func ProcEnded(p *Proc) Option[Int] {
+	if p == nil {
+		return Some(I64(-1))
+	}
+	select {
+	case <-p.exitDone:
+		p.mu.Lock()
+		code := p.exitCode
+		p.mu.Unlock()
+		return Some(I64(code))
+	default:
+		return None[Int]()
+	}
+}
+
 // ProcKill kills the child's whole process group and releases the pipes.
 // Idempotent; the recorded exit code (or -1 for a signal kill) stays
 // readable through proc.wait.

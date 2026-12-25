@@ -37,6 +37,21 @@ Use `console.lines` to process every line, and `read-line` to ask for one value 
 
 A failed read (`console-input`), a line that is not UTF-8 (`console-utf8`), and a cancellation (`cancelled`), each with operation `console.lines`, stop the program. A `for` loop has no `catch`, so these cannot be handled; active `defer` calls still run, except in compiled WebAssembly, where the failure is a trap. A program that must recover from them reads with `read-line`. Pressing Ctrl-C on a pipeline such as `producer | zhex run app.zhex` stops both sides, and the loop then reports the cancellation, so cut-off input is not taken for complete input.
 
+## Read all input
+
+`console.read-all() -> Result<String, Error>` reads everything that is left of standard input as one `String`, including its line endings. Empty input is `""`. It validates UTF-8 as `file.read` does, failing `console-utf8` on invalid bytes, and has the same limit as `file.read` (no smaller cap); a read failure is `console-input` with `reason` `read-failed`. It reads the same input as `read-line` and `console.lines()`: after it, both find the end at once.
+
+```zhex
+let raw = console.read-all() try
+print(text.word-count(raw))
+```
+
+```sh
+printf 'one two\nthree\n' | zhex run count.zhex
+```
+
+`console.read-all` works in the interpreter, native target, compiled WebAssembly (WASI and browser), and browser engine. A pending cancellation fails it with `cancelled`, operation `console.read-all`, like `read-line`.
+
 ## Write raw text without a newline
 
 `console.write(text) -> Unit` writes the exact text to standard output with no trailing newline and flushes a buffered output stream before returning, so a prompt is visible before `read-line` reads:
@@ -59,7 +74,7 @@ A failed or short write through `console.write` raises the hard `console-output`
 
 ## Interrupt a blocked read
 
-Under `zhex run` and while a REPL entry executes, a first `SIGINT` (Ctrl-C in a cooked terminal) or `SIGTERM` marks cooperative cancellation pending and wakes an interruptible blocking host word — `read-line`, and `duration.sleep`. A `console.lines()` loop is interrupted the same way, but cannot catch it: see [Read every line](#read-every-line). A pending signal before `read-line` is consumed without writing its prompt or reading; a signal while `read-line` is blocked makes it fail with the cataloged `cancelled` code, operation `read-line`, and message `read-line was cancelled`:
+Under `zhex run` and while a REPL entry executes, a first `SIGINT` (Ctrl-C in a cooked terminal) or `SIGTERM` marks cooperative cancellation pending and wakes an interruptible blocking host word — `read-line`, `console.read-all`, and `duration.sleep`. A `console.lines()` loop is interrupted the same way, but cannot catch it: see [Read every line](#read-every-line). A pending signal before `read-line` is consumed without writing its prompt or reading; a signal while `read-line` is blocked makes it fail with the cataloged `cancelled` code, operation `read-line`, and message `read-line was cancelled`:
 
 ```zhex
 let line = read-line("wait> ") catch problem
@@ -85,7 +100,7 @@ A signal that arrived while the program was between blocking calls is consumed b
 
 A second `SIGINT` or `SIGTERM` while a cancellation is still pending — for example inside a pure-Zhex `while` loop that never reaches a blocking word, or a hung cleanup — force-exits immediately with default signal behavior: on Unix the default disposition is restored and the signal is re-delivered (a shell sees `130` for `SIGINT`, `143` for `SIGTERM`); on Windows only Ctrl-C (`os.Interrupt`) is delivered, `SIGTERM` is not, and a second Ctrl-C exits with status `130`. Force-exit does not unwind and runs no cleanup or `defer`.
 
-Signals are installed by `zhex run` and around each REPL entry only; `zhex test`, doctests, `zhex bench`, and the language server do not install this handler. In cooked terminal mode Ctrl-C delivers `SIGINT` to a blocked `read-line`; in raw terminal mode Ctrl-C arrives as the key byte `"\x03"` instead (program `read-line` in the interactive REPL editor keeps its existing key handling). Piped REPL sessions use the interruptible line pump for prompts and program reads; in an interactive terminal the editor owns the reader synchronously, so an external signal during a blocked program `read-line` marks cancellation pending without waking that read (the typed line still returns, and a second signal force-exits), while a `duration.sleep` still wakes — Ctrl-C reaches it as `SIGINT` because the terminal is back in cooked mode while the entry runs — and a signal arriving as a REPL entry finishes is cleared at the entry boundary. Compiled browser and WASI builds have no OS signal API: they install no handler and `read-line` and `console.lines` stay blocking there (the browser playground's Stop ends the Worker; under WASI the host terminates the process on Ctrl-C). Local `file.*` reads and writes are not interruptible in v1.
+Signals are installed by `zhex run` and around each REPL entry only; `zhex test`, doctests, `zhex bench`, and the language server do not install this handler. In cooked terminal mode Ctrl-C delivers `SIGINT` to a blocked `read-line`; in raw terminal mode Ctrl-C arrives as the key byte `"\x03"` instead (program `read-line` in the interactive REPL editor keeps its existing key handling). Piped REPL sessions use the interruptible line pump for prompts and program reads; in an interactive terminal the editor owns the reader synchronously, so an external signal during a blocked program `read-line` marks cancellation pending without waking that read (the typed line still returns, and a second signal force-exits), while a `duration.sleep` still wakes — Ctrl-C reaches it as `SIGINT` because the terminal is back in cooked mode while the entry runs — and a signal arriving as a REPL entry finishes is cleared at the entry boundary. Compiled browser and WASI builds have no OS signal API: they install no handler and `read-line`, `console.read-all`, and `console.lines` stay blocking there (the browser playground's Stop ends the Worker; under WASI the host terminates the process on Ctrl-C). Local `file.*` reads and writes are not interruptible in v1.
 
 ## Program arguments
 
@@ -96,6 +111,12 @@ zhex run examples/text-stats.zhex examples/text-stats-sample.txt
 ```
 
 In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(0) -> Result<String, Error>` returns a result containing the sample file path. Use `try` with `console.arg`; a negative or out-of-range index fails with `argument-missing`.
+
+`zhex run -` reads the program itself from standard input instead of a file. It is called `-` in messages, arguments after it pass to the program as always, and `console.lines()` in such a program finds the end at once because the input was the program (`console.read-all()` returns `""`). `zhex run /dev/stdin` still names a path and goes on to work:
+
+```sh
+printf 'print(console.arg(0) try)\n' | zhex run - hello
+```
 
 These signatures show built-in return values. User words can omit a return annotation when the body determines one concrete success type; an escaping `try` also makes the checker infer the effective Result signature. Explicit return and `Result<T, Error>` signatures remain supported; see [Results and error handling](results.html).
 

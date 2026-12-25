@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"zhex/internal/lang"
 )
@@ -35,6 +37,79 @@ func TestRunCommand(t *testing.T) {
 				t.Fatalf("unexpected stderr %q", diagnostics.String())
 			}
 		})
+	}
+}
+
+func TestRunStdinProgram(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		args         []string
+		want         string
+	}{
+		{"simple", "print(\"hi\")\n", nil, "hi\n"},
+		{"arguments after dash", "print(console.args-count())\nprint(console.arg(0) try)\nprint(console.arg(1) try)\n", []string{"alpha", "beta"}, "2\nalpha\nbeta\n"},
+		{"double dash literal arguments", "print(console.args-count())\nprint(console.arg(0) try)\nprint(console.arg(1) try)\n", []string{"--", "--home", "x"}, "2\n--home\nx\n"},
+		{"console.lines finds end at once", "for line in console.lines()\n    print(\"line \" + line)\nprint(\"end\")\n", nil, "end\n"},
+		{"read-all finds end at once", "let rest = console.read-all() try\nprint(rest == \"\")\n", nil, "true\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, diagnostics bytes.Buffer
+			args := append([]string{"run", "-"}, tc.args...)
+			code := run(args, strings.NewReader(tc.source), &out, &diagnostics)
+			if code != 0 || out.String() != tc.want || diagnostics.Len() != 0 {
+				t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
+			}
+		})
+	}
+}
+
+func TestHelpMentionsStdinProgram(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"--help"}, strings.NewReader(""), &out, &diagnostics)
+	if code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("code %d, stderr %q", code, diagnostics.String())
+	}
+	for _, want := range []string{"zhex run <file.zhex|->", "(- reads the program from standard input)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("help %q misses %q", out.String(), want)
+		}
+	}
+}
+
+func TestRunStdinProgramNamedDashInMessages(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"run", "-"}, strings.NewReader("print(1)\nmissing(2)\n"), &out, &diagnostics)
+	if code != 1 || out.Len() != 0 {
+		t.Fatalf("code %d, output %q, stderr %q", code, out.String(), diagnostics.String())
+	}
+	if !strings.HasPrefix(diagnostics.String(), "-:2:1: unknown word \"missing\"") {
+		t.Fatalf("stderr %q, want it to name the program as -", diagnostics.String())
+	}
+
+	out.Reset()
+	diagnostics.Reset()
+	code = run([]string{"run", "-", "--report=json"}, strings.NewReader("print(1 / 0)\n"), &out, &diagnostics)
+	if code != 1 || !strings.Contains(diagnostics.String(), `"file":"-"`) {
+		t.Fatalf("json report: code %d, stderr %q", code, diagnostics.String())
+	}
+}
+
+func TestRunDevStdinStillWorks(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("/dev/stdin is a Unix path")
+	}
+	p := startCancelProc(t, "run", "/dev/stdin")
+	if _, err := p.stdin.Write([]byte("print(\"dev\")\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitExit(10 * time.Second); err != nil {
+		t.Fatalf("exit: %v\n%s", err, p.diag.String())
+	}
+	if got := p.out.String(); got != "dev\n" {
+		t.Fatalf("stdout = %q, want %q", got, "dev\n")
 	}
 }
 

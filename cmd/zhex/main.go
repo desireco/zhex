@@ -32,7 +32,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -164,10 +164,13 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
-	file = resolveRunFile(file)
-	if strings.HasSuffix(file, ".test.zhex") && os.Getenv("ZHEX_INTERNAL_LEGACY_TEST") != "1" {
-		fmt.Fprintf(diagnostics, "%s is a test file; run it with:\n  zhex test %s\n", file, file)
-		return 2
+	stdinProgram := file == "-"
+	if !stdinProgram {
+		file = resolveRunFile(file)
+		if strings.HasSuffix(file, ".test.zhex") && os.Getenv("ZHEX_INTERNAL_LEGACY_TEST") != "1" {
+			fmt.Fprintf(diagnostics, "%s is a test file; run it with:\n  zhex test %s\n", file, file)
+			return 2
+		}
 	}
 	var pprofFile *os.File
 	if pprofOutPath != "" {
@@ -179,7 +182,13 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 		defer pprofFile.Close()
 		profile = pprofFile
 	}
-	source, err := os.ReadFile(file)
+	var source []byte
+	var err error
+	if stdinProgram {
+		source, err = io.ReadAll(input)
+	} else {
+		source, err = os.ReadFile(file)
+	}
 	if err != nil {
 		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err)
 	}

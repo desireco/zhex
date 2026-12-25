@@ -20,6 +20,7 @@ var ErrInputCancelled = errors.New("zhexrt: input cancelled")
 
 type pumpResult struct {
 	line string
+	data []byte
 	b    byte
 	ok   bool
 	err  error
@@ -29,6 +30,7 @@ type pumpRequest struct {
 	ch        chan pumpResult
 	abandoned bool // protected by LinePump.mu
 	isByte    bool
+	isAll     bool
 	deadline  time.Time // byte requests only
 }
 
@@ -124,6 +126,39 @@ func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled b
 	}
 }
 
+// ReadAll reads all remaining bytes through the pump, including any bytes
+// buffered ahead of the request. A pending cancellation returns cancelled=true
+// without issuing a read; while waiting, the cancellation's wait channel is
+// selected against the read and an abandoned read's bytes are retained for the
+// next live request. ReadAll does not consume the cancellation.
+func (p *LinePump) ReadAll(cancel *Cancel) (data []byte, err error, cancelled bool) {
+	select {
+	case <-p.closeCh:
+		return nil, ErrPumpClosed, false
+	default:
+	}
+	if cancel != nil && cancel.Pending() {
+		return nil, nil, true
+	}
+	p.startOnce.Do(func() { go p.run() })
+	req := &pumpRequest{ch: make(chan pumpResult, 1), isAll: true}
+	p.enqueue(req)
+	var wait <-chan struct{}
+	if cancel != nil {
+		wait = cancel.Wait()
+	}
+	select {
+	case res := <-req.ch:
+		return res.data, res.err, false
+	case <-wait:
+		p.abandon(req)
+		return nil, nil, true
+	case <-p.closeCh:
+		p.abandon(req)
+		return nil, ErrPumpClosed, false
+	}
+}
+
 // ReadByteTimeout waits up to timeout for one byte from the stream. ok=false
 // reports the timeout with no byte ready; a closed pump reports
 // ErrPumpClosed.
@@ -163,16 +198,25 @@ func (p *LinePump) abandon(req *pumpRequest) {
 	req.abandoned = true
 	select {
 	case res := <-req.ch:
-		p.requeueLocked(req.isByte, res)
+		p.requeueLocked(req, res)
 	default:
 	}
 	p.mu.Unlock()
 }
 
 // requeueLocked prepends a delivered result's bytes to the stream buffer.
-func (p *LinePump) requeueLocked(isByte bool, res pumpResult) {
+func (p *LinePump) requeueLocked(req *pumpRequest, res pumpResult) {
 	p.scanned = 0
-	if isByte {
+	if req.isAll {
+		if len(res.data) > 0 {
+			p.buf = append(append([]byte{}, res.data...), p.buf...)
+		}
+		if res.err != nil {
+			p.readErr = res.err
+		}
+		return
+	}
+	if req.isByte {
 		if res.ok {
 			p.buf = append([]byte{res.b}, p.buf...)
 		}
@@ -192,7 +236,7 @@ func (p *LinePump) deliver(req *pumpRequest, res pumpResult) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if req.abandoned {
-		p.requeueLocked(req.isByte, res)
+		p.requeueLocked(req, res)
 		return
 	}
 	req.ch <- res
@@ -259,6 +303,15 @@ func (p *LinePump) serve(req *pumpRequest) {
 				p.deliver(req, pumpResult{ok: false})
 				return
 			}
+			if req.isAll {
+				prefix := append([]byte(nil), p.buf...)
+				p.buf = nil
+				p.scanned = 0
+				p.mu.Unlock()
+				rest, err := io.ReadAll(p.reader)
+				p.deliver(req, pumpResult{data: append(prefix, rest...), err: err})
+				return
+			}
 			p.mu.Unlock()
 			line, err := p.reader.ReadString('\n')
 			p.deliver(req, pumpResult{line: line, err: err})
@@ -283,6 +336,19 @@ func (p *LinePump) serve(req *pumpRequest) {
 
 // serveLocked reports whether the stream buffer can satisfy req now.
 func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
+	if req.isAll {
+		if p.readErr != nil {
+			data := append([]byte(nil), p.buf...)
+			p.buf = nil
+			p.scanned = 0
+			err := p.readErr
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+			return pumpResult{data: data, err: err}, true
+		}
+		return pumpResult{}, false
+	}
 	if req.isByte {
 		if len(p.buf) > 0 {
 			b := p.buf[0]

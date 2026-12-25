@@ -1026,6 +1026,77 @@ const watM3Readline = `
         (then (local.set $m (i32.sub (local.get $m) (i32.const 1)))))))
   (global.set $zhex_stdin_bufpos (i32.add (local.get $k) (i32.const 1)))
   (call $m3_stdin_deliver (local.get $base) (local.get $m)))
+
+(func $zhex_read_all (result (ref $zhex_result))
+  (local $buf (ref null $zhex_arr_i32))
+  (local $len i32)
+  (local $cap i32)
+  (local $fresh (ref null $zhex_arr_i32))
+  (local $i i32)
+  (local $got i32)
+  (if (ref.is_null (global.get $zhex_stdin_buf))
+    (then (global.set $zhex_stdin_buf
+      (array.new_default $zhex_arr_i32 (global.get $zhex_stdin_cap)))))
+  (local.set $buf (global.get $zhex_stdin_buf))
+  (local.set $len (i32.sub (global.get $zhex_stdin_buflen) (global.get $zhex_stdin_bufpos)))
+  (if (i32.gt_u (local.get $len) (i32.const 0))
+    (then
+      (array.copy $zhex_arr_i32 $zhex_arr_i32 (ref.as_non_null (local.get $buf)) (i32.const 0)
+        (ref.as_non_null (local.get $buf)) (global.get $zhex_stdin_bufpos) (local.get $len))))
+  (global.set $zhex_stdin_bufpos (i32.const 0))
+  (global.set $zhex_stdin_buflen (local.get $len))
+  (local.set $cap (global.get $zhex_stdin_cap))
+  (block $done
+    (loop $again
+      (if (i32.ge_u (local.get $len) (local.get $cap))
+        (then
+          (local.set $cap (i32.add (local.get $cap) (local.get $cap)))
+          (local.set $fresh (array.new_default $zhex_arr_i32 (local.get $cap)))
+          (array.copy $zhex_arr_i32 $zhex_arr_i32 (ref.as_non_null (local.get $fresh)) (i32.const 0)
+            (ref.as_non_null (local.get $buf)) (i32.const 0) (local.get $len))
+          (local.set $buf (local.get $fresh))
+          (global.set $zhex_stdin_buf (local.get $buf))
+          (global.set $zhex_stdin_cap (local.get $cap))))
+      (call $m3_stdin_ensure (i32.add (i32.const 65536) (i32.sub (local.get $cap) (local.get $len))))
+      (local.set $got (call $zhex_host_stdin_read (i32.const 65536)
+        (i32.sub (local.get $cap) (local.get $len))))
+      (if (i32.eq (local.get $got) (i32.const -1))
+        (then
+          (global.set $zhex_stdin_bufpos (i32.const 0))
+          (global.set $zhex_stdin_buflen (i32.const 0))
+          (return (struct.new $zhex_result (i32.const 1)
+            (call $zhex_errv_pair (call $ec_console_input) (call $m3_input_failed)
+              (call $m3_d_reason) (call $m3_d_read_failed))))))
+      (if (i32.eqz (local.get $got))
+        (then (br $done)))
+      (local.set $i (i32.const 0))
+      (block $copied
+        (loop $copy
+          (br_if $copied (i32.ge_u (local.get $i) (local.get $got)))
+          (array.set $zhex_arr_i32 (ref.as_non_null (local.get $buf))
+            (i32.add (local.get $len) (local.get $i))
+            (i32.load8_u (i32.add (i32.const 65536) (local.get $i))))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br $copy)))
+      (local.set $len (i32.add (local.get $len) (local.get $got)))
+      (br $again)))
+  (global.set $zhex_stdin_bufpos (i32.const 0))
+  (global.set $zhex_stdin_buflen (i32.const 0))
+  (call $m3_stdin_ensure (i32.add (i32.const 65536) (local.get $len)))
+  (local.set $i (i32.const 0))
+  (block $staged
+    (loop $stage
+      (br_if $staged (i32.ge_u (local.get $i) (local.get $len)))
+      (i32.store8 (i32.add (i32.const 65536) (local.get $i))
+        (array.get $zhex_arr_i32 (ref.as_non_null (local.get $buf)) (local.get $i)))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $stage)))
+  (if (i32.eqz (call $zhex_bytes_utf8_ok (i32.const 65536) (local.get $len)))
+    (then
+      (return (struct.new $zhex_result (i32.const 1)
+        (call $zhex_errv (call $ec_console_utf8) (call $m3_input_utf8))))))
+  (struct.new $zhex_result (i32.const 0)
+    (call $zhex_bytes_to_string (i32.const 65536) (local.get $len))))
 `
 
 // watM3ErrorInspect (#135): the error.* inspection readers over the §2 err

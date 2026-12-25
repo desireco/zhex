@@ -94,6 +94,21 @@ func TestNativeProcHelper(t *testing.T) {
 	case "create-marker":
 		_ = os.WriteFile(os.Getenv("ZHEX_PROC_MARKER"), []byte("launched"), 0o600)
 		os.Exit(0)
+	case "wait-file":
+		_ = os.WriteFile(os.Getenv("ZHEX_PROC_READY"), []byte("ready"), 0o600)
+		for {
+			if _, err := os.Stat(os.Getenv("ZHEX_PROC_WAITFILE")); err == nil {
+				break
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		code := 0
+		if raw := os.Getenv("ZHEX_PROC_EXIT"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil {
+				code = n
+			}
+		}
+		os.Exit(code)
 	// #352 streaming modes: the same interactive stdio exchanges the
 	// interpreter tests drive through proc.spawn.
 	case "argv":

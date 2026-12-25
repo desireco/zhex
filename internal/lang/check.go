@@ -88,16 +88,16 @@ var hostWords = []string{
 	"random.secure-bytes", "random.secure-int", "random.uuid",
 	"file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.modified", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
-	"file.make-folder", "file.delete", "file.delete-tree", "file.move", "file.sync",
+	"file.make-folder", "file.make-temp-folder", "file.delete", "file.delete-tree", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
-	"console.arg", "console.args-count", "console.lines", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
+	"console.arg", "console.args-count", "console.lines", "console.read-all", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
 	"net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
 	"net.read-line", "net.read-chunk", "net.used", "net.close",
 	"env.get", "env.load", "env.all",
 	"proc.run", "proc.open-url",
 	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
-	"proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.kill",
+	"proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
 }
 
@@ -122,16 +122,17 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"error.wrap": {arity: 4, values: []value{{mapping: &mapValue{keyType: stringType}}}, kind: errorDetailsType},
 	// #335: the first Int defaults — file.read-bytes' 64 MiB bound and
 	// file.read-chunk's 64 KiB chunk.
-	"file.read-bytes":   {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.MaxBytes)}}, kind: intType},
-	"file.read-chunk":   {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.DefaultReadChunkBytes)}}, kind: intType},
-	"env.load":          {arity: 1, values: []value{{text: ".env"}}, kind: stringType},
-	"text.pad-left":     {arity: 3, values: []value{{text: " "}}, kind: stringType},
-	"text.pad-right":    {arity: 3, values: []value{{text: " "}}, kind: stringType},
-	"check.equal":       {arity: 3, values: []value{{text: ""}}, kind: stringType},
-	"check.not-equal":   {arity: 3, values: []value{{text: ""}}, kind: stringType},
-	"check.true":        {arity: 2, values: []value{{text: ""}}, kind: stringType},
-	"check.false":       {arity: 2, values: []value{{text: ""}}, kind: stringType},
-	"terminal.read-key": {arity: 1, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
+	"file.read-bytes":       {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.MaxBytes)}}, kind: intType},
+	"file.read-chunk":       {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.DefaultReadChunkBytes)}}, kind: intType},
+	"env.load":              {arity: 1, values: []value{{text: ".env"}}, kind: stringType},
+	"file.make-temp-folder": {arity: 1, values: []value{{text: "zhex-"}}, kind: stringType},
+	"text.pad-left":         {arity: 3, values: []value{{text: " "}}, kind: stringType},
+	"text.pad-right":        {arity: 3, values: []value{{text: " "}}, kind: stringType},
+	"check.equal":           {arity: 3, values: []value{{text: ""}}, kind: stringType},
+	"check.not-equal":       {arity: 3, values: []value{{text: ""}}, kind: stringType},
+	"check.true":            {arity: 2, values: []value{{text: ""}}, kind: stringType},
+	"check.false":           {arity: 2, values: []value{{text: ""}}, kind: stringType},
+	"terminal.read-key":     {arity: 1, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 	// #331: net.fetch's request timeout in milliseconds.
 	"net.fetch": {arity: 5, values: []value{{number: zhexrt.I64(300000)}}, kind: intType},
 	// #341: net.accept's wait timeout in milliseconds.
@@ -3446,6 +3447,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "file.make-folder":
 			params = []valueType{stringType, boolType}
 			result = unitFileResultType
+		case "file.make-temp-folder":
+			params = []valueType{stringType}
+			result = stringFileResultType
 		case "file.move":
 			params = []valueType{stringType, stringType, boolType}
 			result = unitFileResultType
@@ -3523,6 +3527,8 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "console.arg":
 			params = []valueType{intType}
 			result = stringResultType
+		case "console.read-all":
+			result = stringResultType
 		case "console.args-count":
 			result = intType
 		case "env.get":
@@ -3596,6 +3602,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "proc.wait":
 			params = []valueType{procType, intType}
 			result = intResultType
+		case "proc.ended":
+			params = []valueType{procType}
+			result = valueType("Option<Int>")
 		case "check.equal", "check.not-equal":
 			if len(args) < 2 || len(args) > 3 {
 				return "", withSpan(errorAt(x.pos, CodeArgumentCount, "%s requires 2 to 3 arguments, found %d", x.text, len(args)), x)

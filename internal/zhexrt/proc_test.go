@@ -598,6 +598,30 @@ func TestProcWaitExitCodesSticky(t *testing.T) {
 	}
 }
 
+func TestProcEndedNonBlocking(t *testing.T) {
+	p := spawnHelper(t, "sleep-long", nil, "inherit")
+	defer ProcKill(p)
+	if got := ProcEnded(p); got.Some {
+		t.Fatalf("running child ended = Some(%d), want None", got.Value.AsInt64())
+	}
+	done := spawnHelper(t, "exit-fast", map[string]string{"ZHEX_PROC_EXIT": "7"}, "inherit")
+	waitFor(t, func() bool {
+		got := ProcEnded(done)
+		return got.Some && got.Value.AsInt64() == 7
+	}, "ended status 7")
+	// After Some, wait gives the same status at once.
+	res := ProcWait(Pos{}, done, I64(0), nil)
+	if res.Err != nil || res.Value.AsInt64() != 7 {
+		t.Fatalf("wait after ended = %v / %v", res.Value, res.Err)
+	}
+	// Kill reaps the child, so ended matches wait.
+	ProcKill(p)
+	ended := ProcEnded(p)
+	if !ended.Some || ended.Value.AsInt64() != -1 {
+		t.Fatalf("ended after kill = %+v, want Some(-1)", ended)
+	}
+}
+
 func TestProcWaitTimeoutKillsGroup(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("process-tree rows use Unix shell semantics")

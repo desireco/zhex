@@ -666,6 +666,8 @@ print(1)
 		{"file-set-mode", `file.set-mode("x", 0o600) try`, "file.set-mode is not available in this build"},
 		{"file-write-private", `file.write-private("c", "x") try`, "file.write-private is not available in this build"},
 		{"file-make-folder-private", `file.make-folder-private("x") try`, "file.make-folder-private is not available in this build"},
+		{"file-make-temp-folder", `let folder = file.make-temp-folder("p-") try`, "file.make-temp-folder is not available in this build"},
+		{"file-make-temp-folder-partial", `let make = file.make-temp-folder _`, "file.make-temp-folder is not available in this build"},
 		{"file-lock", `let l = file.lock("x") try`, "file.lock is not available in this build"},
 		{"file-lock-partial", `let grab = file.lock _`, "file.lock is not available in this build"},
 		{"file-unlock", `word release(l: Lock) -> Unit

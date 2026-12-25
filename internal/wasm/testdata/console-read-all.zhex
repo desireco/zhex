@@ -1,0 +1,12 @@
+let first = read-line("") try
+print(first)
+let all = console.read-all() try
+print(all == "a\nb\n")
+print(text.length(all))
+let next = read-line("") catch problem
+    error.code(problem) + ":" + error.detail(problem, "reason")
+print(next)
+for line in console.lines()
+    print("unexpected " + line)
+let empty = console.read-all() try
+print(empty == "")

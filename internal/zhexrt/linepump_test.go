@@ -57,7 +57,7 @@ func TestLinePumpSearchRestartsWhenTheFrontMoves(t *testing.T) {
 	}
 	p.buf = []byte("tail")
 	line()
-	p.requeueLocked(false, pumpResult{line: "back\n"})
+	p.requeueLocked(&pumpRequest{}, pumpResult{line: "back\n"})
 	if res, done := line(); !done || res.line != "back\n" {
 		t.Fatalf("after a put-back: %+v", res)
 	}

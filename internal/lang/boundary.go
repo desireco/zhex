@@ -8,7 +8,7 @@ package lang
 // interrupt it), the terminal.* vocabulary (#338 — a browser tab owns
 // no tty), and the net.* HTTP client seam with its streaming body readers
 // (#331, #332 — a compiled browser build has no networking path). The pure lexical path words (file.join,
-// file.base, file.extension, file.directory-of), read-line against the
+// file.base, file.extension, file.directory-of), read-line and console.read-all against the
 // supplied stdin, console.write and console.err-write against the engine's
 // output streams,
 // console.args-count (always 0), env.get (always Option.None), and the pure
@@ -37,6 +37,7 @@ var engineBoundaryWords = map[string]bool{
 	"file.set-mode":            true,
 	"file.write-private":       true,
 	"file.make-folder-private": true,
+	"file.make-temp-folder":    true,
 	"file.lock":                true,
 	"file.unlock":              true,
 	"console.arg":              true,
@@ -50,6 +51,7 @@ var engineBoundaryWords = map[string]bool{
 	"proc.close-stdin":         true,
 	"proc.read-line":           true,
 	"proc.wait":                true,
+	"proc.ended":               true,
 	"proc.kill":                true,
 	"duration.sleep":           true,
 	"terminal.stdin-is-tty":    true,

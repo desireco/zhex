@@ -3395,6 +3395,8 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "read-line":
 		e.expr(x.args[0])
 		e.line("call " + watReadLine)
+	case "console.read-all":
+		e.line("call " + watReadAll)
 	case "error.new", "error.wrap", "error.cause", "error.code", "error.message",
 		"error.detail", "error.operation", "error.file", "error.line", "error.column":
 		for _, a := range x.args {
@@ -3483,12 +3485,12 @@ func (e *watEmitter) builtinCall(x *expression) {
 		}
 		e.pushBuiltinDefaults(x)
 		e.line("call " + watFileMove)
-	case "file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock":
+	case "file.set-mode", "file.write-private", "file.make-folder-private", "file.make-temp-folder", "file.lock", "file.unlock":
 		// Deliberate browser/WASI fence (#340): permission bits and advisory
 		// locking ship on the interpreter and native targets only — no
 		// fs_chmod/fs_lock host imports are added to this build.
 		watFence(x.pos, x.text)
-	case "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.kill":
+	case "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill":
 		// Deliberate browser/WASI fence (#352): child processes ship on the
 		// interpreter and native targets only — no process host imports are
 		// added to this build, and no Proc value can exist here.

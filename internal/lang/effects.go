@@ -68,11 +68,11 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 		return []string{"Error"}
 	case "call":
 		switch x.text {
-		case "read-line", "console.arg", "duration.sleep":
+		case "read-line", "console.arg", "console.read-all", "duration.sleep":
 			return []string{"Error"}
 		case "text.to-int", "text.replace-once":
 			return []string{"Error"}
-		case "file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.write", "file.write-bytes", "file.list", "file.exists", "file.size", "file.modified", "file.free-space", "file.make-folder", "file.delete", "file.delete-tree", "file.move", "file.sync", "file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "net.listen", "net.accept", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response":
+		case "file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.write", "file.write-bytes", "file.list", "file.exists", "file.size", "file.modified", "file.free-space", "file.make-folder", "file.make-temp-folder", "file.delete", "file.delete-tree", "file.move", "file.sync", "file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "net.listen", "net.accept", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response":
 			return []string{"Error"}
 		case "buffer.to-text":
 			return []string{"Error"}
