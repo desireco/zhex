@@ -217,12 +217,12 @@ See [diagnostics](site/src/content/docs/diagnostics.md) and the [diagnostics pla
 
 ## Ticket workflow
 
-File every new ticket into the board's **Inbox** bucket with no status — never straight into Todo; triage promotes Inbox cards. Work on tracked tickets (issues on the project board) in this order:
+File every new ticket into the board's **Inbox**. From there the owner moves it: to **Ready** when it may be built, to Backlog or Future when it has to wait. **Ready means go, and no agent moves a card there.** Take work from Ready, or what the owner asks for in words. Work on tracked tickets (issues on the project board) in this order:
 
 1. **Analyze first.** Read the ticket and study the relevant code or docs. If it is unclear or incomplete, update its title and description so it states the goal, scope and acceptance criteria accurately.
 2. **Claim before working.** Post your plan as a comment, then move the card to In Progress. A ticket must be In Progress while anyone works on it, so nobody else starts the same work. If nobody has claimed it, claim it before you start. Keep little work open: finish and merge what is In Progress before starting the next ticket. Prefer a few tickets done well over many started.
 3. **Follow the plan** until every part is done; keep scope to what the ticket describes.
-4. **Return unfinished tickets.** If you cannot finish, stop, comment with what is done and what remains, and move the card back to Todo. Never leave a ticket In Progress unattended.
+4. **Return unfinished tickets.** If you cannot finish, stop, comment with what is done and what remains, and move the card to Backlog. Never leave a ticket In Progress unattended.
 5. **Verify and record.** Make it work (tests, build, deploy checks), then update everything that records truth: website docs, repository docs, AGENTS.md, ROADMAP.md and the board. A new word, signature change, rename or removal follows the [vocabulary checklist](docs/vocabulary-checklist.md), tests first.
 6. **Close last, after the merge.** A ticket stays open and In Progress until its work is merged into `main`. A green branch, a passing review or a local commit is not enough. Let the pull request close it (`Closes #NNN`), or close it by hand once the commit is on `main`. Then move the card to Done with a short ship note naming the pull request or commit. If the work is finished but not merged, say so in a comment with the branch name, and push the branch so it is not only on one machine.
 

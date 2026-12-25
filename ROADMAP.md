@@ -190,7 +190,7 @@ Grow the language's reach: funding. This is the proposed order; each step needs 
 
 - Standard library: the researched inventory ships — 246 registered host words (the `hostWords` list in `internal/lang/check.go`); what remains is small and triaged.
   - The proposals and dependency order live in `docs/standard-library-plan.md` (#30).
-  - Open gap ticket in Todo: #232 (map keys decision), awaiting the owner design call; #231's bitwise words and #236's stack words shipped (the stack words retired in #316).
+  - Open gap ticket: #232 (map keys decision), awaiting the owner design call; #231's bitwise words and #236's stack words shipped (the stack words retired in #316).
 - WebAssembly: the A3 WASI runner runs a compiled module under a standalone wasm runtime.
   - `file.*` words work against one preopened directory.
   - Compiled WASI modules run under the wasmtime CLI inside `just test` (since 2026-11-15): the gates in `internal/wasm` compare stdout, stderr, and exit status against the interpreter, skipping only when wasmtime is absent from PATH (CI installs it). What they do not cover: environment variables need wasmtime's `--env`, and there is no networking path; `docs/wasm-plan.md` records the status.
