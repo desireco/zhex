@@ -128,6 +128,94 @@ func endsInLoop(s *statement) bool {
 	return false
 }
 
+// whileNeverEnds reports whether s is `while true` with no break belonging
+// to it: the loop never ends, so nothing after it is needed and, as a last
+// line, it counts like return (#492). Only the literal `true` counts.
+func whileNeverEnds(s *statement) bool {
+	return s != nil && s.kind == "while" && s.expr != nil && s.expr.kind == "bool" && s.expr.text == "true" && !loopOwnBreak(s.body)
+}
+
+// endsInEndlessLoop reports whether a body's last line is a loop that never
+// ends, or an if or match with an arm that ends in one.
+func endsInEndlessLoop(body []*statement) bool {
+	if len(body) == 0 {
+		return false
+	}
+	last := body[len(body)-1]
+	if whileNeverEnds(last) || (last.kind == "if" && (endsInEndlessLoop(last.body) || endsInEndlessLoop(last.otherwise))) {
+		return true
+	}
+	x := last.expr
+	if x != nil && x.kind == "statement-value" && x.statement != nil {
+		return endsInEndlessLoop([]*statement{x.statement})
+	}
+	if x != nil && x.kind == "match" {
+		for _, arm := range x.arms {
+			if endsInEndlessLoop(arm.body) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// loopOwnBreak reports whether a break in the loop body belongs to this
+// loop. A break inside a nested loop targets that loop, so its body is not
+// searched.
+func loopOwnBreak(body []*statement) bool {
+	for _, s := range body {
+		if s == nil {
+			continue
+		}
+		if s.kind == "break" {
+			return true
+		}
+		if endsInLoop(s) {
+			continue
+		}
+		if loopOwnBreak(s.body) || loopOwnBreak(s.otherwise) {
+			return true
+		}
+		for _, step := range s.steps {
+			if exprHasBreak(step) {
+				return true
+			}
+		}
+		if exprHasBreak(s.expr) || exprHasBreak(s.end) {
+			return true
+		}
+	}
+	return false
+}
+
+func exprHasBreak(x *expression) bool {
+	if x == nil {
+		return false
+	}
+	if x.statement != nil && !endsInLoop(x.statement) {
+		if x.statement.kind == "break" || loopOwnBreak(x.statement.body) || loopOwnBreak(x.statement.otherwise) {
+			return true
+		}
+	}
+	if exprHasBreak(x.left) || exprHasBreak(x.right) {
+		return true
+	}
+	for _, arg := range x.args {
+		if exprHasBreak(arg) {
+			return true
+		}
+	}
+	if x.kind == "catch" && loopOwnBreak(x.handler) {
+		return true
+	}
+	for _, arm := range x.arms {
+		if loopOwnBreak(arm.body) {
+			return true
+		}
+	}
+	return false
+}
+
 // statementsHaveReturn looks for a return among a body's statements and the
 // blocks they nest directly.
 func statementsHaveReturn(body []*statement) bool {

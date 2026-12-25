@@ -1535,6 +1535,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if err == nil && isResult(bodyType) {
 			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
 		}
+		if err == nil && whileNeverEnds(s) {
+			return neverType, nil
+		}
 		return unitType, err
 	case "flow":
 		if isResult(typ) {

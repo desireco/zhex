@@ -1,0 +1,60 @@
+# #492: a word may end with `while true` when only return leaves it - the
+# loop never ends, so nothing after it is needed. Only the literal `true`
+# counts, and a break of the loop's own lets it end; a break inside a
+# nested loop belongs to that loop.
+word first() -> Int
+    var n = 0
+    while true
+        n = n + 1
+        if n > 3
+            return n
+
+word inferred(n: Int)
+    var i = n
+    while true
+        i = i + 1
+        if i > 5
+            return i
+
+word inner-break() -> Int
+    var n = 0
+    while true
+        n = n + 1
+        var j = 0
+        while true
+            j = j + 1
+            if j > 2
+                break
+        if n > 2
+            return n * 10 + j
+
+word arm(b: Bool) -> Int
+    if b
+        while true
+            return 7
+    else
+        9
+
+word matched(o: Option<Int>) -> String
+    match o
+        case Option.Some(n)
+            while true
+                return "some " + n
+        case Option.None
+            "none"
+
+word caught(s: String) -> Int
+    let n = text.to-int(s) catch
+        while true
+            return -1
+    n * 2
+
+print(first())
+print(inferred(2))
+print(inner-break())
+print(arm(true))
+print(arm(false))
+print(matched(Option.Some(3)))
+print(matched(Option.None))
+print(caught("4"))
+print(caught("x"))

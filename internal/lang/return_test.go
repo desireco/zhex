@@ -48,6 +48,13 @@ func TestEarlyReturn(t *testing.T) {
 		{"flow", "word f(n: Int) -> String\n    return n |> int.to-string\n\nprint(f(3))\n", "3\n"},
 		{"main", "word main()\n    for i in range(0, 3)\n        if i == 1\n            return\n        print(i)\n", "0\n"},
 		{"binding-arm", "word f(n: Int) -> Int\n    let v = if n > 0\n        return 100\n    else\n        n\n    v + 1\n\nprint(f(1))\nprint(f(-1))\n", "100\n0\n"},
+		{"while-true-declared", "word first() -> Int\n    var n = 0\n    while true\n        n = n + 1\n        if n > 3\n            return n\n\nprint(first())\n", "4\n"},
+		{"while-true-inferred", "word first(n: Int)\n    var i = 0\n    while true\n        i = i + 1\n        if i > n\n            return i\n\nprint(first(2))\n", "3\n"},
+		{"while-true-inner-break", "word first() -> Int\n    var n = 0\n    while true\n        n = n + 1\n        var j = 0\n        while true\n            j = j + 1\n            if j > 2\n                break\n        if n > 2\n            return n * 10 + j\n\nprint(first())\n", "33\n"},
+		{"while-true-if-arm", "word pick(b: Bool) -> Int\n    if b\n        while true\n            return 7\n    else\n        9\n\nprint(pick(true))\nprint(pick(false))\n", "7\n9\n"},
+		{"while-true-match-arm", "word label(o: Option<Int>) -> String\n    match o\n        case Option.Some(n)\n            while true\n                return \"some \" + n\n        case Option.None\n            \"none\"\n\nprint(label(Option.Some(3)))\nprint(label(Option.None))\n", "some 3\nnone\n"},
+		{"while-true-catch-handler", "word double(s: String) -> Int\n    let n = text.to-int(s) catch\n        while true\n            return -1\n    n * 2\n\nprint(double(\"4\"))\nprint(double(\"x\"))\n", "8\n-1\n"},
+		{"while-true-made-up-tail", "word first() -> Int\n    var n = 0\n    while true\n        n = n + 1\n        if n > 3\n            return n\n    0\n\nprint(first())\n", "4\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := runProgram(t, tc.source); got != tc.want {
@@ -93,7 +100,10 @@ func TestReturnMisuse(t *testing.T) {
 		{"inferred-bare-value", "word f(n: Int)\n    if n > 0\n        return\n    n\n\nprint(f(1))\n", `word "f" gives no value at line 3 and Int at line 4`, "give every return a value, or declare `-> Unit` and use a bare `return`"},
 		{"inferred-value-bare", "word f(n: Int)\n    if n > 1\n        return n\n    if n > 0\n        return\n    n\n\nprint(f(1))\n", `word "f" gives Int at line 3 and no value at line 5`, "give every return a value, or declare `-> Unit` and use a bare `return`"},
 		{"inferred-loop-last", "word f(n)\n    for i in range(0, n)\n        return i\n\nprint(f(1))\n", `word "f" gives Int at line 3 and no value at line 2`, "end the word with a value, or declare `-> Unit` and use a bare `return`"},
-		{"declared-loop-last", "word f(n: Int) -> Int\n    while true\n        return n\n\nprint(f(1))\n", `word "f" return type is Unit; declared Int`, "the last line is the word's result; end the word with a value after the loop"},
+		{"declared-loop-last", "word f(n: Int) -> Int\n    while true\n        if n < 0\n            break\n        return n\n\nprint(f(1))\n", `word "f" return type is Unit; declared Int`, "the last line is the word's result; end the word with a value after the loop"},
+		{"while-true-own-break", "word f() -> Int\n    while true\n        break\n\nprint(f(1))\n", `word "f" return type is Unit; declared Int`, ""},
+		{"while-true-break-in-match", "word f(n: Int) -> Int\n    while true\n        match Option.Some(n)\n            case Option.Some(v)\n                if v > 0\n                    break\n            case Option.None\n                pass\n        return n\n\nprint(f(1))\n", `word "f" return type is Unit; declared Int`, "the last line is the word's result; end the word with a value after the loop"},
+		{"while-condition-not-literal", "word f(n: Int) -> Int\n    var go = true\n    while go\n        return n\n\nprint(f(1))\n", `word "f" return type is Unit; declared Int`, "the last line is the word's result; end the word with a value after the loop"},
 		{"defer", "word f(s: String)\n    defer text.to-int(s) catch\n        return\n    print(1)\n\nf(\"1\")\n", "return is not allowed inside a defer", "let the deferred call finish normally"},
 		{"collect", "word f() -> List<Int>\n    let xs = collect\n        return 1\n    xs\n\nprint(f())\n", "collect entries must be expressions, not statements", ""},
 		{"collect-catch", "word f() -> Int\n    let xs = collect\n        text.to-int(\"x\") catch\n            return 1\n    list.length(xs)\n\nprint(f())\n", "return cannot leave a word from inside collect", "handle the failure with a value here, or move the return out of the collect block"},

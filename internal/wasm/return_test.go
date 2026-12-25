@@ -14,7 +14,7 @@ import (
 // agree with the interpreter under both skins.
 func TestDifferentialReturnPass(t *testing.T) {
 	requireTool(t, "wasm-tools")
-	for _, name := range []string{"return-early", "return-stream", "pass"} {
+	for _, name := range []string{"return-early", "return-stream", "pass", "while-true-return"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join("testdata", name+".zhex")
 			source, err := os.ReadFile(path)

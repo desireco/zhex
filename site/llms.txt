@@ -44,6 +44,7 @@
 ## Language notes
 
 - While loops: `while condition` repeats an indented body while its `Bool` condition holds, evaluated before each pass. It is a statement of type `Unit` — never a binding or assignment right-hand side — and its body may use `break` or `continue`; it may run forever by design with no iteration limit, and the word-call depth limit does not apply to loop iterations.
+- A literal `while true` with no `break` of its own never ends, so as a last line it counts like `return`: a word (declared, or inferred from the `return`s inside the loop; when none gives a value the word is `Unit`), an `if`/`match` arm that gives a value, or a `catch` handler may end with it and need nothing after it. A `break` inside a nested loop belongs to that loop and does not count; a `break` of the loop's own lets it end, any other condition is unchanged, and a line after such a loop is checked as a line after `return`.
 - Multiline syntax: expressions may continue inside `()`, `[]`, and `{}`, including multiline comprehensions; blank and comment-only lines are allowed while a delimiter is open. A trailing comma is allowed before the closing delimiter of a comma-separated list, and `<...>` type arguments do not open a continuation.
 
 ## Agent workflow
@@ -89,7 +90,7 @@
 
 ## Return and pass
 
-- The last line is the normal way to give a word its result; `return value` is for leaving early.
+- The last line is the normal way to give a word its result; `return value` is for leaving early, and a literal `while true` with no `break` of its own counts like `return` as a last line wherever a value is asked for.
 - It takes a value of the word's success type and works inside `if`, `match`, loops, and `catch` handlers (where the handler then needs no fallback); a bare `return` leaves a `Unit` word; `defer` still runs.
 - It is rejected at the top level, inside `collect`, and inside a `defer`.
 - A word with no declared result takes its type from its last line and returns together.

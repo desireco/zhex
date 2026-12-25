@@ -10,7 +10,7 @@ import (
 // Early return (#406) and pass with ok() (#398) agree with the interpreter:
 // the fixtures the WebAssembly gate runs.
 func TestNativeReturnPass(t *testing.T) {
-	for _, name := range []string{"return-early", "return-stream", "pass"} {
+	for _, name := range []string{"return-early", "return-stream", "pass", "while-true-return"} {
 		source, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", name+".zhex"))
 		if err != nil {
 			t.Fatal(err)

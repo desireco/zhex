@@ -283,6 +283,9 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		}
 		s.equal(condition, namedType("Bool"), stmt.pos)
 		s.block(stmt.body, copyInferScope(env), false, false)
+		if whileNeverEnds(stmt) {
+			return namedType(string(neverType))
+		}
 		return namedType(string(unitType))
 	case "for", "for-lines", "for-collection", "for-console":
 		var first *typeConstraint
@@ -513,6 +516,11 @@ func (s *returnInference) infer(words []*word) error {
 			}
 		}
 		value := s.block(w.body, env, wordBodyReads(w), true)
+		if _, gives := s.returns[w]; !gives && w.result == "" && value.root().name == string(neverType) && endsInEndlessLoop(w.body) {
+			// No return gives a value, so the word gives none: a server's
+			// loop needs no annotation (#492).
+			value = namedType(string(unitType))
+		}
 		if value.root().name != string(neverType) && wordBodyReads(w) {
 			if w.result != "" && isInlineRecordType(w.result) && len(w.body) > 0 && w.body[len(w.body)-1].kind == "expression" {
 				if tail := w.body[len(w.body)-1].expr; tail != nil && tail.kind == "inline-record" {

@@ -236,3 +236,25 @@ func TestInferredNeverTailNeedsUnitAnnotation(t *testing.T) {
 		t.Fatalf("annotated form must run: %q", out)
 	}
 }
+
+// A literal `while true` with no break counts like return (#492). A word with
+// no declared result takes its type from the returns inside the loop; when
+// none gives a value it is Unit, as before, so a server's loop needs no
+// annotation, and neither does the word that calls it.
+func TestInferredEndlessLoopWithoutAValueIsUnit(t *testing.T) {
+	for _, body := range []string{
+		"    while true\n        console.exit(0)\n",
+		"    file.exists(\"x\") try\n    while true\n        console.exit(0)\n",
+		"    while true\n        return\n",
+		"    if n > 0\n        while true\n            console.exit(0)\n    else\n        while true\n            console.exit(0)\n",
+		"    match Option.Some(n)\n        case Option.Some(_)\n            while true\n                console.exit(0)\n        case Option.None\n            console.exit(1)\n",
+	} {
+		source := "word spin(n: Int)\n" + body + "\nword main()\n    spin(1)\n"
+		if strings.Contains(body, " try\n") {
+			source = strings.Replace(source, "    spin(1)\n", "    spin(1) try\n", 1)
+		}
+		if _, err := Compile("spin.zhex", source); err != nil {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}

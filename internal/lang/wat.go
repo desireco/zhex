@@ -1125,6 +1125,10 @@ func (e *watEmitter) statementValueType(s *statement) valueType {
 		return last.typ
 	case "return", "break", "continue":
 		return neverType
+	case "while":
+		if whileNeverEnds(s) {
+			return neverType
+		}
 	}
 	return unitType
 }
@@ -1235,6 +1239,11 @@ func (e *watEmitter) statementValue(s *statement) {
 		e.forConsole(s)
 	case "while":
 		e.whileStatement(s)
+		if whileNeverEnds(s) {
+			// The loop never ends; unreachable satisfies the value a reader
+			// expects from this block, as in ifStatement.
+			e.line("unreachable")
+		}
 	default:
 		watFence(s.pos, s.kind)
 	}

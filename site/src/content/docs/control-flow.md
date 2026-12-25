@@ -133,6 +133,8 @@ word first-negative(values: List<Int>) -> Int
 
 `return value` takes a value of the word's success type, and a bare `return` leaves a word whose result is `Unit`. It works inside `if`, `match`, loops, and `catch` handlers, and deferred calls still run. It is rejected at the top level, inside `collect`, and inside a `defer`. A word with no declared result takes its type from its last line and its returns together.
 
+A `while true` loop with no `break` of its own never ends, so as a last line it counts like `return`: a word, an `if` or `match` arm that gives a value, or a `catch` handler that gives a value may end with it and needs nothing after it. A word with no declared result takes its type from the `return`s inside the loop; when none gives a value, the word is `Unit`, as for a server's loop. Only the literal `true` counts; any other condition is an ordinary `Unit` loop. A `break` that belongs to the loop lets it end, so the line after is needed as usual; a `break` inside a nested loop belongs to that loop and does not count. A line after such a loop is checked exactly as a line after `return` is checked.
+
 ## Do nothing with pass
 
 `pass` is a statement that does nothing. Use it where a block has to be there but has nothing to do:
@@ -197,6 +199,6 @@ while n <= 4
     n = n + 1
 ```
 
-This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. Use `break` to leave the loop early or `continue` to skip to the next pass. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations. While a program runs under `zhex run` or the REPL, a first SIGINT or SIGTERM marks cooperative cancellation pending and a second signal while it is still pending force-exits with default signal behavior; a pure `while` loop never reaches a blocking host word, so it stops on the second signal, while an interruptible `read-line` raises the catchable `cancelled` error instead.
+This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. Use `break` to leave the loop early or `continue` to skip to the next pass. A `while true` loop with no `break` of its own never ends, and as a word's last line it counts like `return`, so nothing after it is needed. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations. While a program runs under `zhex run` or the REPL, a first SIGINT or SIGTERM marks cooperative cancellation pending and a second signal while it is still pending force-exits with default signal behavior; a pure `while` loop never reaches a blocking host word, so it stops on the second signal, while an interruptible `read-line` raises the catchable `cancelled` error instead.
 
 Loops and branches can contain calls and flows. See [words and flows](words-and-flows.html) and [values](values.html) for the related type and scope rules.
