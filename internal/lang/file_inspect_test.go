@@ -308,6 +308,138 @@ func TestFileSize(t *testing.T) {
 	}
 }
 
+// makeLockedPathFixture builds the shared path-inspection tree: an unreadable
+// file and folder, readable entries, links to a file, a folder, and nowhere,
+// and a plain file used for a path below it. The shared fixture is
+// ../wasm/testdata/path-inspect-locked.zhex.
+func makeLockedPathFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, folder := range []string{"locked-dir", "open-dir"} {
+		if err := os.Mkdir(filepath.Join(dir, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range map[string]string{
+		"locked.txt":            "locked\n",
+		"locked-dir/inside.txt": "inside\n",
+		"open.txt":              "hello\n",
+		"open-dir/child.txt":    "child\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{
+		"link-file":   "open.txt",
+		"link-dir":    "open-dir",
+		"link-broken": "missing.txt",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Skipf("symbolic links are not available: %v", err)
+		}
+	}
+	lockedFile := filepath.Join(dir, "locked.txt")
+	lockedDir := filepath.Join(dir, "locked-dir")
+	if err := os.Chmod(lockedFile, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(lockedDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		os.Chmod(lockedDir, 0o755)
+		os.Chmod(lockedFile, 0o600)
+	})
+	return dir
+}
+
+// The shared path-inspection fixture (#474): path-only words ask without
+// opening a file, so an unreadable file and folder, links, a missing path,
+// and a path below a plain file answer as the interpreter does; a word that
+// reads still opens the file, and a folder one may not enter keeps the
+// interpreter's error. Root reads everything, so the case is skipped there.
+func TestFileInspectPermissionsFixture(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a 000 file, so the permission edge does not exist")
+	}
+	source, err := os.ReadFile("../wasm/testdata/path-inspect-locked.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(makeLockedPathFixture(t))
+	out, err := runFile(t, string(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `locked file exists=true
+locked dir exists=true
+open file exists=true
+open dir exists=true
+link file exists=true
+link dir exists=true
+broken link exists=false
+missing exists=false
+locked file size=7
+locked dir size=0
+open file size=6
+open dir size=0
+link file size=6
+link dir size=0
+broken link size error=file-size/not-found cannot get the size of "link-broken": stat link-broken: no such file or directory
+missing size error=file-size/not-found cannot get the size of "missing.txt": stat missing.txt: no such file or directory
+below plain size error=file-size/other cannot get the size of "open.txt/below": stat open.txt/below: not a directory
+below locked dir size error=file-size/permission-denied cannot get the size of "locked-dir/inside.txt": stat locked-dir/inside.txt: permission denied
+locked dir list error=file-list/permission-denied cannot list "locked-dir": open locked-dir: permission denied
+locked dir inside list error=file-list/permission-denied cannot list "locked-dir/inside.txt": open locked-dir/inside.txt: permission denied
+open dir list=child.txt
+link dir list=child.txt
+link file list error=file-list/other cannot list "link-file": open link-file: not a directory
+broken link list error=file-list/not-found cannot list "link-broken": open link-broken: no such file or directory
+missing list error=file-list/not-found cannot list "missing.txt": open missing.txt: no such file or directory
+below plain list error=file-list/other cannot list "open.txt/below": open open.txt/below: not a directory
+locked file read error=file-open/permission-denied cannot open "locked.txt": open locked.txt: permission denied
+locked dir read error=file-open/permission-denied cannot open "locked-dir": open locked-dir: permission denied
+locked dir inside read error=file-open/permission-denied cannot open "locked-dir/inside.txt": open locked-dir/inside.txt: permission denied
+open file read=hello
+
+link file read=hello
+
+link dir read error=file-open/other cannot open "link-dir": read link-dir: is a directory
+broken link read error=file-open/not-found cannot open "link-broken": open link-broken: no such file or directory
+missing read error=file-open/not-found cannot open "missing.txt": open missing.txt: no such file or directory
+below plain read error=file-open/other cannot open "open.txt/below": open open.txt/below: not a directory
+locked dir parents mkdir ok
+locked dir plain mkdir error=file-make-folder/other cannot create folder "locked-dir": mkdir locked-dir: file exists
+link dir parents mkdir ok
+below locked dir mkdir error=file-make-folder/permission-denied cannot create folder "locked-dir/new": mkdir locked-dir/new: permission denied
+below locked dir parents mkdir error=file-make-folder/permission-denied cannot create folder "locked-dir/new": mkdir locked-dir/new: permission denied
+onto locked file move error=file-move/other cannot move "open.txt" to "locked.txt": the target exists
+onto locked dir move error=file-move/other cannot move "open.txt" to "locked-dir": the target is a folder
+`
+	if out != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// The WASI host's recursive removal opens folders without following links
+// (#474): unlink can refuse a link in a shared folder, and the walk must fail
+// there rather than empty the folder the link points to.
+func TestWASIRecursiveRemovalNeverFollowsLinks(t *testing.T) {
+	start := strings.Index(watWasiCore, "(func $wasi_rmrf")
+	if start < 0 {
+		t.Fatal("no $wasi_rmrf in the WASI host")
+	}
+	body := watWasiCore[start:]
+	body = body[:strings.Index(body, "\n(func ")+1]
+	if n := strings.Count(body, "$wasi.path_open"); n != 1 {
+		t.Fatalf("$wasi_rmrf opens %d times, want 1", n)
+	}
+	if !strings.Contains(body, "(call $wasi.path_open (i32.const 3) (i32.const 0) ") {
+		t.Fatal("$wasi_rmrf must open with lookupflags 0, so that it never follows a link")
+	}
+}
+
 func TestFileFreeSpace(t *testing.T) {
 	dir := makeFolder(t, "a.txt")
 

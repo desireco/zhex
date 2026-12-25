@@ -171,6 +171,8 @@ Each write opens and closes the target, and a failure part way leaves a partial 
 
 `file.size(path)` returns a regular file's size in bytes; a directory reports `0`, and nothing is summed recursively. `file.free-space(path)` accepts any existing path, file or folder, and reports the bytes available to the process on the volume containing it; it works on Unix and Windows, and other platforms fail `file-free-space` inside the result.
 
+Inspection asks what a path is without opening it, so a file or folder whose permissions forbid reading still answers `file.exists` and `file.size`, and symbolic links are followed. A word that reads a file or lists a folder still opens the path, and a folder one may not enter fails with the operating system's reason.
+
 ```zhex
 let names = file.list("examples") try
 print(names)

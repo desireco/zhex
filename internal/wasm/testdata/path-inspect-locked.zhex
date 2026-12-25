@@ -1,0 +1,91 @@
+# Path inspection on an unreadable file and folder, links, and missing or
+# blocked paths (#474). The test creates this tree in a temporary folder:
+# locked.txt (mode 000), locked-dir (mode 000) holding inside.txt, open.txt,
+# open-dir/child.txt, link-file -> open.txt, link-dir -> open-dir, and
+# link-broken -> missing.txt. Every path is relative so the interpreter,
+# native, and WASI targets see the same tree. A word that reads a file still
+# opens it; path-only inspection asks without opening.
+
+word show-exists(label: String, path: String) -> Unit
+    if file.exists(path)
+        print(label + " exists=true")
+    else
+        print(label + " exists=false")
+
+word show-size(label: String, path: String) -> Unit
+    let n = file.size(path) catch problem
+        print(label + " size error=" + error.code(problem) + "/" + error.detail(problem, "reason") + " " + error.message(problem))
+        return
+    print(label + " size=" + n)
+
+word show-list(label: String, path: String) -> Unit
+    let names = file.list(path) catch problem
+        print(label + " list error=" + error.code(problem) + "/" + error.detail(problem, "reason") + " " + error.message(problem))
+        return
+    print(label + " list=" + text.join(names, ","))
+
+word show-read(label: String, path: String) -> Unit
+    let content = file.read(path) catch problem
+        print(label + " read error=" + error.code(problem) + "/" + error.detail(problem, "reason") + " " + error.message(problem))
+        return
+    print(label + " read=" + content)
+
+word show-make-folder(label: String, path: String, parents: Bool) -> Unit
+    file.make-folder(path, parents) catch problem
+        print(label + " mkdir error=" + error.code(problem) + "/" + error.detail(problem, "reason") + " " + error.message(problem))
+        return
+    print(label + " mkdir ok")
+
+word show-move(label: String, source: String, target: String) -> Unit
+    file.move(source, target) catch problem
+        print(label + " move error=" + error.code(problem) + "/" + error.detail(problem, "reason") + " " + error.message(problem))
+        return
+    print(label + " move ok")
+
+show-exists("locked file", "locked.txt")
+show-exists("locked dir", "locked-dir")
+show-exists("open file", "open.txt")
+show-exists("open dir", "open-dir")
+show-exists("link file", "link-file")
+show-exists("link dir", "link-dir")
+show-exists("broken link", "link-broken")
+show-exists("missing", "missing.txt")
+
+show-size("locked file", "locked.txt")
+show-size("locked dir", "locked-dir")
+show-size("open file", "open.txt")
+show-size("open dir", "open-dir")
+show-size("link file", "link-file")
+show-size("link dir", "link-dir")
+show-size("broken link", "link-broken")
+show-size("missing", "missing.txt")
+show-size("below plain", "open.txt/below")
+show-size("below locked dir", "locked-dir/inside.txt")
+
+show-list("locked dir", "locked-dir")
+show-list("locked dir inside", "locked-dir/inside.txt")
+show-list("open dir", "open-dir")
+show-list("link dir", "link-dir")
+show-list("link file", "link-file")
+show-list("broken link", "link-broken")
+show-list("missing", "missing.txt")
+show-list("below plain", "open.txt/below")
+
+show-read("locked file", "locked.txt")
+show-read("locked dir", "locked-dir")
+show-read("locked dir inside", "locked-dir/inside.txt")
+show-read("open file", "open.txt")
+show-read("link file", "link-file")
+show-read("link dir", "link-dir")
+show-read("broken link", "link-broken")
+show-read("missing", "missing.txt")
+show-read("below plain", "open.txt/below")
+
+show-make-folder("locked dir parents", "locked-dir", true)
+show-make-folder("locked dir plain", "locked-dir", false)
+show-make-folder("link dir parents", "link-dir", true)
+show-make-folder("below locked dir", "locked-dir/new", false)
+show-make-folder("below locked dir parents", "locked-dir/new", true)
+
+show-move("onto locked file", "open.txt", "locked.txt")
+show-move("onto locked dir", "open.txt", "locked-dir")

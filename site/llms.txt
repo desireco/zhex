@@ -405,6 +405,7 @@
 - Path inspection: `file.list(folder)` returns a fresh `List<String>` of one folder level's bare entry names (not paths) in sorted order, dot entries included, inside `Result<List<String>, Error>`, failing the shared `collection-limit` past one million entries before materializing.
 - `file.exists(path)` is a plain `Bool` where a missing path is `false` and any other stat failure is a runtime diagnostic, with `try`/`catch` selecting the checked `Result<Bool, Error>` form.
 - `file.size(path)` returns a regular file's bytes (directories report `0`, no recursion) inside `Result<Int, Error>`.
+- Path inspection asks what a path is without opening it (so an unreadable file or folder still answers) and follows symbolic links; a word that reads a file or lists a folder still opens the path, and a folder one may not enter fails with the operating system's reason.
 - `file.free-space(path)` accepts any existing path, file or folder, and returns the bytes available on its volume inside `Result<Int, Error>` (Unix and Windows; other platforms fail inside the Result).
 - Lexical path words compose and decompose without touching the disk, returning plain `String` (no Result, no `try`/`catch`): `file.join(base, child)` concatenates with the native separator and cleans (`..` resolves lexically, no containment guarantee) and an absolute child replaces the base (`file.join("a/b", "/c")` → `/c`).
 - `file.base(path)` is the final element (trailing separators removed, the root is its own base, the empty path yields `.`).

@@ -65,7 +65,7 @@ numbering, 0 = success):
 | `fs_open_read` | `(pptr, plen) -> i32` | `>=0` handle, `<0` = `-errno` |
 | `fs_read_line` | `(handle) -> i32` | `1` line (raw bytes incl. trailing `"\n"`) → scratch; `0` clean EOF; `<0` = `-errno` |
 | `fs_close` | `(handle) -> errno` | idempotent |
-| `fs_stat` | `(pptr, plen) -> errno` | scratch: `[u32 kind][i64 size]`, kind 0 file / 1 dir |
+| `fs_stat` | `(pptr, plen) -> errno` | scratch: `[u32 kind][i64 size]`, kind 0 file / 1 dir; WASI asks `path_filestat_get` with lookupflags 1 without opening the path (`#474`) |
 | `fs_list` | `(pptr, plen) -> errno` | scratch: `[u32 count]` then per entry `[u32 len][bytes]`; sorted, dotfiles included, no `.`/`..` |
 | `fs_make_folder` | `(pptr, plen, parents) -> errno` | one level; `parents` creates ancestors, tolerates existing |
 | `fs_delete` | `(pptr, plen) -> errno` | file or *empty* folder (os.Remove); below a plain file or ending in `/`/`/.` → ENOTDIR; trailing `.` → EINVAL, trailing `..` → ENOTEMPTY |
@@ -146,7 +146,9 @@ ENOENT, and `fs_delete_tree` of a missing path is a no-op, as `os.RemoveAll` is 
 goes through a missing folder included); `fs_list` returns bare names in byte-sorted order;
 `fs_read_line`
 returns raw bytes through the next `"\n"` (partial final line included). No permissions are
-modeled (EACCES unreachable on this skin; WASI shares the fixture set). Open handles read live
+modeled on the browser skin (EACCES unreachable there); WASI uses the real filesystem, asks path
+kind with `path_filestat_get` and follows links on `path_open` (dirflags 1), and shares
+`path-inspect-locked.zhex` (skipped as root) with the interpreter and native target. Open handles read live
 node contents; delete-then-read-into-an-open-handle is excluded by fixture discipline
 (documented limit). The prelude checks `file.list`'s 1,000,000-entry limit on `fs_list`'s count
 (Result, family 3, `file.list exceeds element limit`). **Portable-path discipline:** every shared
@@ -178,9 +180,11 @@ delete-tree's last-part and trailing-slash refusals.
   newline was present) is prelude-side, once, for console and file reads alike. `file.move`
   pre-checks with `fs_stat` (module-side, the interpreter's check-then-act shape): target dir →
   `cannot move <q> to <q>: the target is a folder`; existing target without overwrite → `… the
-  target exists`. Plain `file.exists`: ENOENT yields `false`; any other errno is a **hard**
-  staged failure (code 18, `cannot check <q>: stat <path>: <err>`; unreachable in fixtures). The
-  `try`/`catch` checked form stays fenced (§8).
+  target exists`. `fs_stat` and `$wasi_is_dir` ask with `path_filestat_get` (lookupflags 1,
+  following links), so an unreadable file or folder still answers; `path_open` follows links
+  (dirflags 1) for the words that open the path, but never while deleting a tree. Plain `file.exists`: ENOENT yields `false`; any
+  other errno is a **hard** staged failure (code 18, `cannot check <q>: stat <path>: <err>`).
+  The `try`/`catch` checked form stays fenced (§8).
 - **`for line in file.stream(path)`**: open → `fs_read_line` until `0` → close on every exit
   (early word `return` via the M1 `watCleanup` list). Open, read, and UTF-8 failures are hard
   staged errors (code 17): `cannot open <q>: open <path>: <err>`, `reading <q> failed: read
@@ -379,7 +383,12 @@ is fenced, §8; the fixture renders with `duration.to-string`).
     `zhex-run.mjs`. `delete-tree-edge.zhex` (#444) — shared by all three targets: `file.delete-tree`
     refuses a last part of `.` or `..` (trailing slashes included) with one message and removes
     nothing, a plain file named `ok.txt/` is ENOTDIR, and a folder named `a/` is deleted as
-    before.
+    before. `path-inspect-locked.zhex` (#474) — shared by the interpreter, native target, and
+    WASI in a temporary folder, skipped as root and not run on the permissionless browser skin:
+    `file.exists`/`file.size`/`file.list`/`file.read` on an unreadable file and folder, missing
+    paths, links to a file, folder, and nowhere, and a path below a plain file or unreadable
+    folder; path-only words ask with `path_filestat_get`, links are followed, and a word that
+    reads still opens the file.
 
 ## 10. Builder split (3-way, disjoint files; names first)
 

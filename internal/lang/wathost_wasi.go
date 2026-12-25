@@ -12,8 +12,12 @@ import (
 // messages under the wasmtime CLI) and the _start export. Guest paths
 // resolve against the first preopen (fd 3) with any leading "/" stripped;
 // shortcut: the single-preopen assumption is fixed (upgrade: a preopen
-// table) per DESIGN-M3 §1c. Errno values cross unchanged in WASI preview 1
-// numbering, compared as literals below: EACCES=2, EEXIST=20, EINVAL=28,
+// table) per DESIGN-M3 §1c. path_open and path_filestat_get
+// pass lookupflags 1, following links as Go does, except in $wasi_rmrf,
+// which deletes and never follows one; path-only words ask the
+// kind with path_filestat_get without opening the path (#474). Errno values
+// cross unchanged in WASI preview 1 numbering, compared as literals below:
+// EACCES=2, EEXIST=20, EINVAL=28,
 // EISDIR=31, ENOENT=44, ENOTDIR=54, EPERM=63 (the root-refusal code) —
 // pinned from the wasi-sysroot headers; every rights/oflags combination
 // below was verified against wasmtime 50 on Linux (read/dir opens with
@@ -121,17 +125,12 @@ const watWasiCore = `
     (then (return (i32.lt_u (local.get $ca) (local.get $cb)))))
   (return (i32.lt_u (local.get $alen) (local.get $blen))))
 
-;; $wasi_is_dir stats a path by opening it (oflags 0 works on files and
-;; directories alike) and reading the filestat type; any failure is "not a
-;; directory".
+;; $wasi_is_dir asks what a path is without opening it: path_filestat_get
+;; follows links (lookupflags 1, as Go's os.Stat does), so a mode that
+;; forbids reading the path still answers; any failure is "not a directory".
 (func $wasi_is_dir (param $ptr i32) (param $len i32) (result i32)
   (local $e i32)
-  ;; oflags DIRECTORY: only a directory opens; files fail ENOTDIR
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (local.get $ptr) (local.get $len)
-    (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
-  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (i32.const 0))))
-  (local.set $e (call $wasi.fd_filestat_get (i32.load (i32.const 8448)) (i32.const 8192)))
-  (drop (call $wasi.fd_close (i32.load (i32.const 8448))))
+  (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (local.get $ptr) (local.get $len) (i32.const 8192)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (i32.const 0))))
   (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 3)))
 
@@ -201,7 +200,9 @@ const watWasiCore = `
 ;; folder itself. Child paths are built in the second work slot; shortcut:
 ;; 2KB path cap per level (upgrade: dynamic buffers). Every level shares
 ;; one listing buffer, so after removing a subfolder the folder is listed
-;; again from the start.
+;; again from the start. A folder is opened with lookupflags 0, so a link is
+;; never followed: unlink can refuse a link (EPERM in a shared folder), and
+;; what it points to is not this tree.
 (func $wasi_rmrf (param $ptr i32) (param $len i32) (result i32)
   (local $e i32) (local $fd i32) (local $off i32) (local $nl i32)
   (local $child i32) (local $type i32)
@@ -341,7 +342,7 @@ const watWasiCore = `
   ;; rights are enforced at use), so: open dir-capable, let the filestat
   ;; decide — a directory fails at Go's read stage with EISDIR (Surprises 3)
   ;; — and a regular file reopens with read rights below
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
     (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
@@ -351,7 +352,7 @@ const watWasiCore = `
   (if (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 3))
     (then (drop (call $wasi.fd_close (local.get $fd))) (return (i32.const 31))))
   (drop (call $wasi.fd_close (local.get $fd)))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
     (i32.const 0) (i64.const 0x40006) (i64.const 0x40006) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
@@ -374,7 +375,7 @@ const watWasiCore = `
 (func $zhex_host_fs_write_file (param $pptr i32) (param $plen i32) (param $dptr i32) (param $dlen i32) (param $append i32) (result i32)
   (local $e i32) (local $fd i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
     (select (i32.const 9) (i32.const 1) (i32.eqz (local.get $append)))
     (i64.const 0x40084) (i64.const 0x40084)
     (select (i32.const 1) (i32.const 0) (local.get $append))
@@ -411,7 +412,7 @@ const watWasiCore = `
         (ref.as_non_null (local.get $old)) (i32.const 0) (local.get $oldlen))
       (local.set $slot (local.get $oldlen))))
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
     (i32.const 0) (i64.const 0x40006) (i64.const 0x40006) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (i32.sub (i32.const 0) (local.get $e)))))
   (array.set $wasi_file_slots (ref.as_non_null (global.get $wasi_files)) (local.get $slot)
@@ -510,15 +511,13 @@ const watWasiCore = `
   (drop (call $wasi.fd_close (struct.get $wasi_file_slot $fd (ref.as_non_null (local.get $slot)))))
   (i32.const 0))
 
+;; fs_stat asks with path_filestat_get instead of opening the path, so a
+;; file or folder that cannot be read still answers; lookupflags 1 follows
+;; links as Go's os.Stat does.
 (func $zhex_host_fs_stat (param $pptr i32) (param $plen i32) (result i32)
-  (local $e i32) (local $fd i32)
+  (local $e i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
-    (i32.const 0) (i64.const 0x40006) (i64.const 0x40006) (i32.const 0) (i32.const 8448)))
-  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
-  (local.set $fd (i32.load (i32.const 8448)))
-  (local.set $e (call $wasi.fd_filestat_get (local.get $fd) (i32.const 8192)))
-  (drop (call $wasi.fd_close (local.get $fd)))
+  (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen) (i32.const 8192)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (if (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 3))
     (then
@@ -536,7 +535,7 @@ const watWasiCore = `
   (local $count i32) (local $tbase i32) (local $cursor i32) (local $i i32) (local $j i32)
   (local $total i32) (local $tmp i32) (local $src i32)
   (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
     (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))

@@ -1,8 +1,7 @@
 # A plain file named with a trailing slash is not a directory, even when its
 # permissions forbid reading it: the kind is asked for without opening the
 # file (#444). locked.txt is created and chmod 000 by the test, which also
-# checks the file is still there afterwards (file.exists cannot stat it on
-# WASI, where the stat opens the file).
+# checks the file is still there afterwards.
 file.delete-tree("locked.txt/") catch problem
     print(error.code(problem))
     print(error.message(problem))
