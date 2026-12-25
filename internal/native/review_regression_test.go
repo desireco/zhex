@@ -158,6 +158,60 @@ func TestNativeReviewImportedSignatureTypes(t *testing.T) {
 	}
 }
 
+func TestNativeReviewImportedRecordTypes(t *testing.T) {
+	const shapes = `type Leaf = record
+    n: Int
+
+type Item = record
+    leaf: Leaf
+
+type ListItem = record
+    leaves: List<Leaf>
+
+type MapItem = record
+    leaves: Map<String, Leaf>
+
+type OptionItem = record
+    leaf: Option<Leaf>
+
+type Box = choice
+    Empty
+    Full(leaf: Leaf)
+`
+	cases := []struct{ name, entry, want string }{
+		{"record-in-record", "use shapes\nprint(shapes.Item(shapes.Leaf(1)).leaf.n)\n", "1\n"},
+		{"record-in-list", "use shapes\nlet item = shapes.ListItem([shapes.Leaf(2)])\nprint(item.leaves[0].n)\n", "2\n"},
+		{"record-in-map", "use shapes\nlet item = shapes.MapItem({\"k\": shapes.Leaf(3)})\nmatch item.leaves[\"k\"]\n    case Option.Some(leaf)\n        print(leaf.n)\n    case Option.None\n        print(0)\n", "3\n"},
+		{"record-in-option", "use shapes\nlet item = shapes.OptionItem(Option.Some(shapes.Leaf(4)))\nmatch item.leaf\n    case Option.Some(leaf)\n        print(leaf.n)\n    case Option.None\n        print(0)\n", "4\n"},
+		{"choice-holds-record", "use shapes\nmatch shapes.Box.Full(shapes.Leaf(5))\n    case shapes.Box.Empty\n        print(0)\n    case shapes.Box.Full(leaf)\n        print(leaf.n)\n", "5\n"},
+	}
+	resolve := func(name string) (lang.ModuleSource, bool) {
+		if name == "shapes" {
+			return lang.ModuleSource{Path: "shapes.zhex", Source: shapes}, true
+		}
+		return lang.ModuleSource{}, false
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var interpreted strings.Builder
+			if err := lang.RunWithModules("main.zhex", tc.entry, strings.NewReader(""), &interpreted, nil, nil, resolve); err != nil {
+				t.Fatalf("interpret: %v", err)
+			}
+			if interpreted.String() != tc.want {
+				t.Fatalf("interpreted output = %q, want %q", interpreted.String(), tc.want)
+			}
+			outDir := filepath.Join(t.TempDir(), tc.name)
+			if err := Compile("main.zhex", tc.entry, outDir, resolve); err != nil {
+				t.Fatalf("Compile: %v", err)
+			}
+			out, stderr, code := runBinary(t, filepath.Join(outDir, binaryName(outDir)), "")
+			if code != 0 || stderr != "" || out != interpreted.String() {
+				t.Fatalf("native parity failed: code=%d stderr=%q\ncompiled: %q\ninterpreted: %q", code, stderr, out, interpreted.String())
+			}
+		})
+	}
+}
+
 func TestNativeReviewNestedDefaultCalls(t *testing.T) {
 	diffCase(t, "nested-default", "word f(a: Int, b: Int = 1) -> Int\n    a + b\nprint(f(f(1)))\n", "")
 }

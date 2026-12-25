@@ -65,6 +65,7 @@
 - The native target emits a self-contained, readable Go program directory (main.go, go.mod, zhexrt runtime sources), builds it with the Go toolchain when Go is present (otherwise it writes the sources with the one `go build` instruction), keeps the interpreter's full 128-bit integers, carries the same cooperative cancellation runtime (`zhexrt.Run` installs SIGINT/SIGTERM, `read-line` is interruptible, a second pending signal force-exits; browser and WASI have no OS signal handling and `read-line` stays blocking there), and fences generic choices, json.decode, xml.decode, file.free-space,
   constructor partials, recursive word defaults, and fallible callbacks.
 - Inline named records compile on both WebAssembly and native targets with no new fence.
+- A type in an imported file that names another type of its file compiles on both WebAssembly and native targets, including nested records, collections, `Option`, and choice payloads.
 - A construct the target does not cover yet fails the compile with `not-available-in-build` naming the construct — run that program with `zhex run` instead.
 - Native binaries measure a 10.6x geometric-mean speedup over the interpreter across the benchmark workloads (docs/measurements.md in the repository).
 - Explore interactively by piping entries to `zhex repl` standard input — words and values persist across entries, `words` lists effective signatures, and an error prints its diagnostic while the session survives.

@@ -811,6 +811,78 @@ word origin() -> Point
 	}
 }
 
+// TestWatModuleRecordTypesDeclareDependenciesFirst pins #495: a type in an
+// imported file that names another type of its file must be declared after
+// the type it stores, whatever order the entry's references collect them in.
+func TestWatModuleRecordTypesDeclareDependenciesFirst(t *testing.T) {
+	const shapes = `type Leaf = record
+    n: Int
+
+type Item = record
+    leaf: Leaf
+
+type ListItem = record
+    leaves: List<Leaf>
+
+type MapItem = record
+    leaves: Map<String, Leaf>
+
+type OptionItem = record
+    leaf: Option<Leaf>
+
+type Box = choice
+    Empty
+    Full(leaf: Leaf)
+`
+	cases := []struct{ name, entry, want string }{
+		{"record-in-record", "use shapes\nprint(shapes.Item(shapes.Leaf(1)).leaf.n)\n", "1\n"},
+		{"record-in-list", "use shapes\nlet item = shapes.ListItem([shapes.Leaf(2)])\nprint(item.leaves[0].n)\n", "2\n"},
+		{"record-in-map", "use shapes\nlet item = shapes.MapItem({\"k\": shapes.Leaf(3)})\nmatch item.leaves[\"k\"]\n    case Option.Some(leaf)\n        print(leaf.n)\n    case Option.None\n        print(0)\n", "3\n"},
+		{"record-in-option", "use shapes\nlet item = shapes.OptionItem(Option.Some(shapes.Leaf(4)))\nmatch item.leaf\n    case Option.Some(leaf)\n        print(leaf.n)\n    case Option.None\n        print(0)\n", "4\n"},
+		{"choice-holds-record", "use shapes\nmatch shapes.Box.Full(shapes.Leaf(5))\n    case shapes.Box.Empty\n        print(0)\n    case shapes.Box.Full(leaf)\n        print(leaf.n)\n", "5\n"},
+	}
+	resolve := mapResolver(map[string]string{"shapes.zhex": shapes})
+	typeDecl := regexp.MustCompile(`^\(type (\$zt_[A-Za-z0-9_]+) `)
+	typeRef := regexp.MustCompile(`\$zt_[A-Za-z0-9_]+`)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			if err := RunWithModules("main.zhex", tc.entry, strings.NewReader(""), &out, nil, nil, resolve); err != nil {
+				t.Fatalf("interpret: %v", err)
+			}
+			if out.String() != tc.want {
+				t.Fatalf("interpreted output = %q, want %q", out.String(), tc.want)
+			}
+			wat, err := CompileWat("main.zhex", tc.entry, resolve, WatSkinBrowser)
+			if err != nil {
+				t.Fatalf("CompileWat: %v", err)
+			}
+			start := strings.Index(wat, ";; program types\n")
+			if start < 0 {
+				t.Fatal("missing program types section")
+			}
+			section := wat[start:]
+			if end := strings.Index(section, "\n;; words\n"); end >= 0 {
+				section = section[:end]
+			}
+			declared := map[string]bool{}
+			for _, line := range strings.Split(section, "\n") {
+				m := typeDecl.FindStringSubmatch(line)
+				if m == nil {
+					continue
+				}
+				name := m[1]
+				for _, used := range typeRef.FindAllString(line, -1) {
+					if used != name && !declared[used] {
+						t.Errorf("%s uses %s before declaring it: %s", name, used, line)
+					}
+				}
+				declared[name] = true
+			}
+		})
+	}
+}
+
 // ------------------------------------------------------------- edge cases
 
 func TestWatUnitParamsAndResults(t *testing.T) {

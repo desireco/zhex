@@ -346,13 +346,7 @@ func (e *watEmitter) emit() string {
 	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8))
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
-	if len(e.inlineOrder) == 0 {
-		for _, r := range e.records {
-			e.emitRecordType(&out, r)
-		}
-	} else {
-		e.emitProgramTypesTopo(&out)
-	}
+	e.emitProgramTypesTopo(&out)
 	if len(e.inlineEqOrder) > 0 || len(e.inlinePrintOrd) > 0 {
 		out.WriteString("\n;; equality and inline record print helpers\n")
 		for _, t := range e.inlineEqOrder {
@@ -390,8 +384,7 @@ func (e *watEmitter) emit() string {
 
 // emitProgramTypesTopo emits nominal records and inline named record types in
 // dependency order (field types before the structs that store them), which
-// WasmGC type declarations require; existing programs without inline records
-// keep the original declaration order.
+// WasmGC type declarations require.
 func (e *watEmitter) emitProgramTypesTopo(out *strings.Builder) {
 	type node struct {
 		kind   string // "record" or "inline"
