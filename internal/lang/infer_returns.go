@@ -1286,7 +1286,9 @@ func (s *returnInference) match(x *expression, env inferScope) *typeConstraint {
 	normal := false
 	for _, arm := range x.arms {
 		nested := copyInferScope(env)
-		if arm.name != "_" {
+		if arm.isLiteral {
+			s.equal(subject, namedType(string(stringType)), arm.pos)
+		} else if arm.name != "_" {
 			choice, index := s.checker.resolveVariant(arm.name)
 			if choice == nil {
 				s.fail(arm.pos, "unknown choice variant %q", arm.name)

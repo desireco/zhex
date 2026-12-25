@@ -1417,9 +1417,14 @@ func (p *parser) parseMatch() *expression {
 	}
 	for !p.at("dedent") && !p.at("eof") {
 		c := p.require("case")
-		name := p.name()
-		arm := matchArm{pos: c.pos, name: name.text}
-		if p.accept("(") {
+		arm := matchArm{pos: c.pos}
+		if p.current().kind == "string" {
+			arm.literal = p.take().text
+			arm.isLiteral = true
+		} else {
+			arm.name = p.name().text
+		}
+		if !arm.isLiteral && p.accept("(") {
 			if !p.at(")") {
 				for {
 					arm.names = append(arm.names, p.name().text)

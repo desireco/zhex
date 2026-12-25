@@ -1025,7 +1025,8 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			return value{}, err
 		}
 		for _, arm := range x.arms {
-			if arm.variant < 0 || arm.variant == subject.choice.variant {
+			matched := (arm.name == "_" && !arm.isLiteral) || (arm.isLiteral && subject.text == arm.literal) || (!arm.isLiteral && arm.name != "_" && arm.variant == subject.choice.variant)
+			if matched {
 				for i, b := range arm.bindings {
 					if b != nil {
 						env[b] = subject.choice.fields[i]

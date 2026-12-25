@@ -2171,10 +2171,12 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			lookup = baseType
 		}
 		choice := c.types.all[lookup]
-		if choice == nil || !choice.choice {
-			return "", errorAt(x.pos, CodeArgumentType, "match requires a choice value")
+		textMatch := subject == stringType
+		if !textMatch && (choice == nil || !choice.choice) {
+			return "", errorAt(x.pos, CodeArgumentType, "match requires a choice or String value")
 		}
 		seen := make(map[int]bool)
+		seenText := make(map[string]bool)
 		hasDefault := false
 		branchType := valueType("")
 		passArm := false
@@ -2182,12 +2184,23 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			arm := &x.arms[i]
 			scope := newScope(env)
 			arm.variant = -1
-			if arm.name == "_" {
-				if len(arm.names) > 0 || hasDefault || i != len(x.arms)-1 || len(seen) == len(choice.variants) {
+			if arm.name == "_" && !arm.isLiteral {
+				if len(arm.names) > 0 || hasDefault || i != len(x.arms)-1 || (!textMatch && len(seen) == len(choice.variants)) {
 					return "", errorAt(arm.pos, CodeArgumentType, "default case must be last and reachable")
 				}
 				hasDefault = true
+			} else if textMatch {
+				if !arm.isLiteral {
+					return "", withHint(errorAt(arm.pos, CodeArgumentType, "case %s is not a String literal", arm.name), "write the text in double quotes: case \""+arm.name+"\"")
+				}
+				if seenText[arm.literal] {
+					return "", errorAt(arm.pos, CodeDuplicateName, "duplicate case %q", arm.literal)
+				}
+				seenText[arm.literal] = true
 			} else {
+				if arm.isLiteral {
+					return "", errorAt(arm.pos, CodeArgumentType, "case %q is not a variant of %s", arm.literal, subject)
+				}
 				candidate, index := c.resolveVariant(arm.name)
 				if candidate != choice || index < 0 {
 					return "", errorAt(arm.pos, CodeArgumentType, "case %q is not a variant of %s", arm.name, subject)
@@ -2249,7 +2262,10 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				armResult = result
 			}
 		}
-		if !hasDefault && len(seen) != len(choice.variants) {
+		if textMatch && !hasDefault {
+			return "", errorAt(x.pos, CodeArgumentType, "match on String must have a default case")
+		}
+		if !textMatch && !hasDefault && len(seen) != len(choice.variants) {
 			return "", errorAt(x.pos, CodeArgumentType, "match must cover every variant or have a default case")
 		}
 		if !matchReads {

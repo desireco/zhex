@@ -342,12 +342,14 @@ type choiceVariant struct {
 	fields []parameter
 }
 type matchArm struct {
-	pos      position
-	name     string
-	names    []string
-	bindings []*binding
-	variant  int
-	body     []*statement
+	pos       position
+	name      string
+	literal   string
+	isLiteral bool
+	names     []string
+	bindings  []*binding
+	variant   int
+	body      []*statement
 }
 
 // origin returns the record's unique module origin ("std/<name>" for embedded

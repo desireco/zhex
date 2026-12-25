@@ -1408,6 +1408,8 @@ func (e *nativeEmitter) emitMatch(x *expression, target string) {
 	e.linef("%s := %s", temp, subject)
 	subjectType := x.left.typ
 	switch {
+	case subjectType == stringType:
+		e.linef("switch %s {", temp)
 	case subjectType == jsonType:
 		e.linef("switch %s.Kind {", temp)
 	case e.optionInner(subjectType) != "":
@@ -1418,13 +1420,15 @@ func (e *nativeEmitter) emitMatch(x *expression, target string) {
 		nativeFence(x.pos, "match on "+string(subjectType))
 	}
 	for _, arm := range x.arms {
-		if arm.variant < 0 {
+		if arm.name == "_" && !arm.isLiteral {
 			e.depth--
 			e.line("default:")
 			e.depth++
 		} else {
 			e.depth--
 			switch {
+			case subjectType == stringType:
+				e.linef("case %s:", strconv.Quote(arm.literal))
 			case subjectType == jsonType:
 				e.linef("case %d:", arm.variant)
 			case e.optionInner(subjectType) != "":
@@ -1449,6 +1453,9 @@ func (e *nativeEmitter) emitMatch(x *expression, target string) {
 // emitMatchBindings assigns the arm's payload names from the subject.
 func (e *nativeEmitter) emitMatchBindings(x *expression, arm matchArm, temp string) {
 	subjectType := x.left.typ
+	if subjectType == stringType {
+		return
+	}
 	if subjectType == jsonType {
 		for _, b := range arm.bindings {
 			if b == nil || !e.fn.refs[b] {

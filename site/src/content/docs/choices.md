@@ -97,6 +97,27 @@ This prints `2`. The `match` stands on its own line, so nothing reads what its a
 
 Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values. The built-in `Option` is the one exception for comparison.
 
+## Match on text
+
+A `String` match compares each quoted case with the subject exactly. Include a final `case _` because a finite set of literals cannot cover every string. The subject is evaluated once, the first matching arm runs, and the default handles every other value.
+
+```zhex
+word describe(name: String) -> String
+    match name
+        case "Ada"
+            "found"
+        case "Bob"
+            "bob"
+        case _
+            "other"
+
+print(describe("Ada"))
+print(describe("Bob"))
+print(describe(""))
+```
+
+This prints `found`, `bob`, and `other`. Cases are string literals only; spaces and Unicode are preserved, and escapes are decoded before exact comparison. `case ""` matches empty text. Text cases bind no payload, and repeated literals are errors. `case _` may be the only arm and must be last. Used matches follow the same arm result rules as choice matches; a match on its own line follows the ordinary statement-arm rules.
+
 ## Comparing options
 
 `==` and `!=` work on `Option<T>` when they work on `T`: `Option.None` equals `Option.None` and differs from every `Option.Some`, and two `Option.Some`s compare their values. Options inside inline records, records inside options, and nested options compare the same way. Use it when the only question is whether an option holds a known value; keep `match` when you need the payload.

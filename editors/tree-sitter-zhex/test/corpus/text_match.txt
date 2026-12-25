@@ -1,0 +1,33 @@
+================================================================================
+text match
+================================================================================
+
+match name
+    case "Ada Lovelace"
+        print("found")
+    case """
+    two
+    lines
+    """
+        pass
+    case _
+        pass
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (match_expression
+      (identifier)))
+  (case_header
+    (string))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (string)))
+  (case_header
+    (text_block))
+  (pass_statement)
+  (case_header
+    (identifier))
+  (pass_statement))
