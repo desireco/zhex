@@ -2109,6 +2109,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "text_block"
+        },
+        {
+          "type": "SYMBOL",
           "name": "inline_record_literal"
         },
         {
@@ -3390,6 +3394,10 @@
     {
       "type": "SYMBOL",
       "name": "_string_close"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "text_block"
     },
     {
       "type": "SYMBOL",

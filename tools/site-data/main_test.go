@@ -33,6 +33,20 @@ func TestHighlightMarksUpZhexSourceWithTokenClasses(t *testing.T) {
 	}
 }
 
+// A text block is one string token, from its opening """ through its
+// closing line, so nothing inside — a #, a keyword, a quote — is
+// highlighted as program, and the text behind the closing marks is.
+func TestHighlightKeepsTextBlocksWhole(t *testing.T) {
+	source := "let old = \"\"\"\nword a() # not a comment\n    \"\"\"\nprint(old)\n"
+	got := string(highlight(source))
+	want := `<span class="tok-keyword">let</span> <span class="tok-variable">old</span> = ` +
+		`<span class="tok-string">&#34;&#34;&#34;` + "\n" + `word a() # not a comment` + "\n" + `    &#34;&#34;&#34;</span>` + "\n" +
+		`<span class="tok-function">print</span>(<span class="tok-variable">old</span>)` + "\n"
+	if got != want {
+		t.Fatalf("highlight text block = %s; want %s", got, want)
+	}
+}
+
 func TestRoadmapRejectsMissingOrRenamedMilestones(t *testing.T) {
 	for _, source := range []string{
 		"", "# Zhex roadmap\n\n## Done\n- Interpreter.\n",

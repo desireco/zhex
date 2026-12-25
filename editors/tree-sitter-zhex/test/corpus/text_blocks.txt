@@ -1,0 +1,75 @@
+==================
+Text blocks
+==================
+let old = """
+    word a()
+        print("x\n")
+    """
+print(old)
+let empty = """
+"""
+let body = """
+  say "hi" # not a comment """ mid-line too
+\backslash stays
+"""
+word banner() -> String
+    """
+    hi
+    """
+let joined = """
+first
+"""
+let other = """
+second
+"""
+print(joined + other)
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (text_block))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier)))
+  (binding
+    (identifier)
+    (text_block))
+  (binding
+    (identifier)
+    (text_block))
+  (word_definition
+    (identifier)
+    (type))
+  (expression_statement
+    (text_block))
+  (binding
+    (identifier)
+    (text_block))
+  (binding
+    (identifier)
+    (text_block))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (identifier)))))
+
+==================
+Text block with program text behind the marks
+==================
+let x = """
+t
+""" + true
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (binary_expression
+      (text_block)
+      (boolean))))

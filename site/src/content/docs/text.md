@@ -7,6 +7,20 @@ order: 70
 
 Zhex validates strings as UTF-8. Text length, reversal, indexing, and slicing use Unicode code points rather than bytes. In the signatures below, `Result<T, Error>` describes a built-in return value. User words may omit a return annotation when the body determines one concrete success type; an escaping `try` makes the checker infer the effective Result signature. Explicit return and `Result<T, Error>` word signatures remain supported; user-defined error types are not.
 
+## Text blocks
+
+A `String` of several lines is written as a text block between `"""` marks. The opening marks stand alone at the end of their line — only spaces or a comment may follow — and the block begins on the next line; it ends at the first line holding nothing but spaces before `"""`. The spaces before the closing marks are stripped from every line, and the line breaks after the opening marks and before the closing marks are not part of the text.
+
+```zhex
+let report = """
+    name  count
+    Ada   3
+    """
+print(report)
+```
+
+Nothing inside is escaped: `\n` is a backslash and an `n`, and `"` is a quote. A line of only spaces is an empty line, trailing spaces on other lines stay, `\r\n` becomes `\n`, and a tab inside the block is text. A line holding only spaces and `"""` cannot be in a block; join such a text with `+`. The value is an ordinary `String` — it works in a `const`, a default, an argument, a record field, a list, map, or comprehension — and `zhex fmt` leaves the block's lines unchanged. `"""abc"""` on one line is refused with a hint to write `"abc"`; an unclosed block is `unterminated-text-block`.
+
 ## Formatting and parsing
 
 | Signature | Behavior |

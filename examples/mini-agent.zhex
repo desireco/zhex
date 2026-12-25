@@ -28,7 +28,12 @@ word ask-for(tool: String, input: String) -> String
 word scripted-model(history: List<Message>) -> String
     let last = history[-1]
     if last.role == "user"
-        say("I will ") try + say("sort them.") try + ask-for("sort", "pear\napple\nfig\n") try
+        say("I will ") try + say("sort them.") try + ask-for("sort", """
+        pear
+        apple
+        fig
+
+        """) try
     else
         let names = text.replace(text.trim(last.content), "\n", ", ")
         say("In order: ") try + say(names + ".") try

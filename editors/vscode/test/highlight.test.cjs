@@ -83,6 +83,11 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('    |> text.length', 4, 'keyword.operator.zhex');
   expectScope('"if #', 1, 'string.quoted.double.zhex');
   expectScope('\\n"', 0, 'constant.character.escape.zhex');
+  // A text block (#507) is one string region: nothing inside is program.
+  expectScope('let block = """', 12, 'string.quoted.double.zhex');
+  expectScope('# not a comment in a block', 2, 'string.quoted.double.zhex');
+  expectScope('word not-a-keyword', 0, 'string.quoted.double.zhex');
+  expectScope('print(block)', 0, 'support.function.builtin.zhex');
 });
 
 test('unterminated strings stop at the end of their line', async () => {

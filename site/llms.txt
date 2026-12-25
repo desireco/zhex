@@ -7,7 +7,7 @@
 - [Manifesto](https://desireco.github.io/zhex/manifesto.html): the intentions behind Zhex — visible data, small composed words, a language machines can read, errors that teach, performance you can measure, and code humans enjoy reviewing. Full text at docs/manifesto.md; concrete goals at docs/language-goals.md.
 - [Docs](https://desireco.github.io/zhex/docs/tldr.html): the TL;DR-first guide — Zhex in a minute, then topic pages for language concepts, the standard library, and tools. Every docs page is also served as raw markdown at `docs/<slug>.md`, and the generated index-only [llms-index.txt](https://desireco.github.io/zhex/llms-index.txt) lists every page's title, one-line description, and markdown link.
 - [Getting started](https://desireco.github.io/zhex/docs/getting-started.html): install and run a first program.
-- [Language](https://desireco.github.io/zhex/docs/syntax.html): syntax, values, words, flows, control flow, Results, and modules.
+- [Language](https://desireco.github.io/zhex/docs/syntax.html): syntax, text blocks, values, words, flows, control flow, Results, and modules.
 - [Calls and defaults](https://desireco.github.io/zhex/docs/calls.html): simple comma-separated word-call syntax, zero-argument calls, flow arguments, and boundaries where parentheses remain necessary.
 - [Records and named types](https://desireco.github.io/zhex/docs/records.html): nominal record declarations, positional or named construction, field defaults, field updates with `.with(...)`, immutable fields, and explicit type annotations, plus structural inline named records with canonical field order, field reads, `let` destructuring, equality, and printing.
 - [Choices and matching](https://desireco.github.io/zhex/docs/choices.html): concrete named alternatives, payload binding, exhaustive cases, and a final `case _` default.
@@ -46,6 +46,7 @@
 - While loops: `while condition` repeats an indented body while its `Bool` condition holds, evaluated before each pass. It is a statement of type `Unit` — never a binding or assignment right-hand side — and its body may use `break` or `continue`; it may run forever by design with no iteration limit, and the word-call depth limit does not apply to loop iterations.
 - A literal `while true` with no `break` of its own never ends, so as a last line it counts like `return`: a word (declared, or inferred from the `return`s inside the loop; when none gives a value the word is `Unit`), an `if`/`match` arm that gives a value, or a `catch` handler may end with it and need nothing after it. A `break` inside a nested loop belongs to that loop and does not count; a `break` of the loop's own lets it end, any other condition is unchanged, and a line after such a loop is checked as a line after `return`.
 - Multiline syntax: expressions may continue inside `()`, `[]`, and `{}`, including multiline comprehensions; blank and comment-only lines are allowed while a delimiter is open. A trailing comma is allowed before the closing delimiter of a comma-separated list, and `<...>` type arguments do not open a continuation.
+- Text blocks: `"""` opens a `String` of several lines when only spaces or a comment follow it on its line, and the block ends at the first line holding nothing but spaces before `"""`; those leading spaces are stripped from every line, nothing inside is escaped, and the line breaks after the opening and before the closing marks are not part of the text. The value is an ordinary `String`, `zhex fmt` leaves its lines unchanged, the REPL waits for its end, and a doctest line cannot begin one.
 
 ## Agent workflow
 
@@ -864,6 +865,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [terminal-raw](https://desireco.github.io/zhex/errors.html#terminal-raw): A terminal operation failed: `terminal.enter-raw`, `terminal.leave-raw`, or `terminal.read-key`.
 - [terminal-size](https://desireco.github.io/zhex/errors.html#terminal-size): `terminal.size` could not read the terminal's dimensions.
 - [test-failed](https://desireco.github.io/zhex/errors.html#test-failed): A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of its own — a failed `test.check` label, a deliberate exit, or a crash.
+- [text-block](https://desireco.github.io/zhex/errors.html#text-block): A `"""` text block must open alone at the end of its line — nothing but spaces or a comment may follow the opening marks — and every line of the block needs at least the indentation of the closing `"""`: a line with fewer spaces, and not empty, is refused at that line.
 - [text-code-point](https://desireco.github.io/zhex/errors.html#text-code-point): `text.from-code-points` received a code point that is not valid Unicode: negative, above U+10FFFF, or a surrogate half (U+D800..U+DFFF).
 - [text-once](https://desireco.github.io/zhex/errors.html#text-once): `text.replace-once` found no occurrence of `old`, or more than one.
 - [text-pad-fill](https://desireco.github.io/zhex/errors.html#text-pad-fill): `text.pad-left` or `text.pad-right` received a fill that is not exactly one code point.
@@ -883,6 +885,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [unknown-word](https://desireco.github.io/zhex/errors.html#unknown-word): No word with this name exists.
 - [unsupported-code](https://desireco.github.io/zhex/errors.html#unsupported-code): An internal invariant failed: the checker approved something the evaluator cannot run.
 - [unterminated-string](https://desireco.github.io/zhex/errors.html#unterminated-string): A string literal has no closing quote before the end of the line.
+- [unterminated-text-block](https://desireco.github.io/zhex/errors.html#unterminated-text-block): A `"""` text block has no closing line — a line holding nothing but spaces before `"""`.
 - [unused-value](https://desireco.github.io/zhex/errors.html#unused-value): A line computes a value that nothing uses.
 - [use-cycle](https://desireco.github.io/zhex/errors.html#use-cycle): Modules import each other in a circle; the message spells the files in the cycle.
 - [use-location](https://desireco.github.io/zhex/errors.html#use-location): A `use` appears inside a word body or another block.

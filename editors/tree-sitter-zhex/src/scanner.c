@@ -1,6 +1,7 @@
 // Decides what a line break is, as internal/lang/lexer.go does: with a (, [ or
 // { open it is whitespace; otherwise it is the token that ends a statement. The
-// brackets are scanned here so that the open ones can be counted.
+// brackets are scanned here so that the open ones can be counted. It also
+// reads a whole """ text block as one token (#507).
 
 #include "tree_sitter/parser.h"
 
@@ -15,6 +16,7 @@ enum TokenType {
   OPEN_BRACE,
   CLOSE_BRACE,
   STRING_CLOSE,
+  TEXT_BLOCK,
   ERROR_SENTINEL,
 };
 
@@ -101,6 +103,55 @@ bool tree_sitter_zhex_external_scanner_scan(void *payload, TSLexer *lexer, const
   }
 
   while (is_blank(lexer->lookahead)) lexer->advance(lexer, true);
+
+  // A text block: """ with nothing but spaces or a comment behind it on its
+  // line opens one, and the token runs through the closing line — the first
+  // line holding nothing but whitespace before """ (#507). Everything in
+  // between is text, so newlines are content and no bracket counting
+  // applies. Reaching the end without the closing line keeps what was
+  // scanned: tree-sitter's error recovery shows the block as it is typed.
+  if (valid_symbols[TEXT_BLOCK] && !recovering && lexer->lookahead == '"') {
+    lexer->advance(lexer, false);
+    if (lexer->lookahead == '"') {
+      lexer->advance(lexer, false);
+      if (lexer->lookahead == '"') {
+        lexer->advance(lexer, false);
+        while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
+        if (lexer->lookahead == '#') {
+          while (lexer->lookahead != '\n' && lexer->lookahead != '\0') lexer->advance(lexer, false);
+        }
+        if (lexer->lookahead != '\n' && lexer->lookahead != '\0') return false;
+        bool blank_so_far = true;
+        for (;;) {
+          if (lexer->lookahead == '\n') {
+            lexer->advance(lexer, false);
+            blank_so_far = true;
+          } else if (lexer->lookahead == '\0') {
+            break;
+          } else if (is_blank(lexer->lookahead)) {
+            lexer->advance(lexer, false);
+          } else if (lexer->lookahead == '"' && blank_so_far) {
+            lexer->advance(lexer, false);
+            if (lexer->lookahead == '"') {
+              lexer->advance(lexer, false);
+              if (lexer->lookahead == '"') {
+                lexer->advance(lexer, false);
+                break;
+              }
+            }
+            blank_so_far = false;
+          } else {
+            lexer->advance(lexer, false);
+            blank_so_far = false;
+          }
+        }
+        lexer->mark_end(lexer);
+        lexer->result_symbol = TEXT_BLOCK;
+        return true;
+      }
+    }
+    return false;
+  }
 
   enum TokenType bracket;
   switch (lexer->lookahead) {

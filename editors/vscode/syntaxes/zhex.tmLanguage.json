@@ -9,6 +9,9 @@
       "include": "#comments"
     },
     {
+      "include": "#text-blocks"
+    },
+    {
       "include": "#strings"
     },
     {
@@ -87,6 +90,11 @@
       "name": "comment.line.number-sign.zhex",
       "begin": "#",
       "end": "$"
+    },
+    "text-blocks": {
+      "name": "string.quoted.double.zhex",
+      "begin": "\"\"\"(?=\\s*(?:#.*)?$)",
+      "end": "^\\s*\"\"\""
     },
     "strings": {
       "name": "string.quoted.double.zhex",

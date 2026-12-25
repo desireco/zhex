@@ -1,0 +1,53 @@
+# Text blocks (#507): one String over several lines, nothing escaped, the
+# closing line's indentation stripped from every line. This fixture runs
+# through the interpreter, the native target, and both WebAssembly skins.
+let old = """
+    word a()
+        print("x\n")
+    """
+print(old)
+
+let empty = """
+"""
+print("[" + empty + "]")
+
+let breaks = """
+a
+
+b
+
+"""
+print("[" + breaks + "]")
+
+let quotes = """
+say "hi" # no comment {brace} """ mid-line too
+back\slash n stays
+"""
+print(quotes)
+
+let deep = """
+    four
+        eight
+"""
+print("[" + deep + "]")
+
+let unicode = """
+héllo δ 卐
+"""
+print(unicode)
+
+word banner() -> String
+    """
+    ====
+    """
+print(banner())
+
+const rule = """
+---
+"""
+print(rule)
+let windows = """
+first
+second
+"""
+print("[" + windows + "]")

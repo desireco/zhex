@@ -14,6 +14,7 @@
 (integer) @number
 (boolean) @boolean
 (string) @string
+(text_block) @string
 (escape_sequence) @string.escape
 (comment) @comment
 

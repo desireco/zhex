@@ -6,7 +6,7 @@ This is a local package. It is not yet published to a Vim plugin registry; insta
 
 ## Features
 
-- Detects `.zhex` files and enables `zhex` syntax highlighting for current keywords, types, word definitions, calls, numbers, strings, escapes, and comments.
+- Detects `.zhex` files and enables `zhex` syntax highlighting for current keywords, types, word definitions, calls, numbers, strings, text blocks, escapes, and comments.
 - Sets four-space indentation (`expandtab`, `shiftwidth=4`, `softtabstop=4`, `tabstop=4`), `#` comment formatting, and hyphen/dot word characters.
 - Formats through `zhex fmt` with `formatprg`, so `gq` (for example `gggqG`) formats the buffer when the `zhex` CLI is on `PATH`.
 - Includes Vim help at `:help zhex`.

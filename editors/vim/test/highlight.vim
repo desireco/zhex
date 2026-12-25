@@ -73,6 +73,11 @@ call s:Check('reply.type', 6, 'zhexIdentifier')
 call s:Check('at.with(', 0, 'zhexFunction')
 call s:Check('made().with(', 7, 'zhexFunction')
 call s:Check('\n"', 0, 'zhexEscape')
+" A text block (#507) is one string region: nothing inside is program.
+call s:Check('let block = """', 12, 'zhexTextBlock')
+call s:Check('# not a comment in a block', 2, 'zhexTextBlock')
+call s:Check('word not-a-keyword', 0, 'zhexTextBlock')
+call s:Check('print(block)', 0, 'zhexBuiltin')
 
 call append('$', ['let broken = "unfinished', 'print(1)'])
 call assert_equal('zhexBuiltin', synIDattr(synID(line('$'), 1, 1), 'name'))

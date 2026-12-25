@@ -27,14 +27,51 @@ func Format(file, source string) (string, error) {
 		text    string // verbatim text for blank and comment-only lines
 		lead    string
 		comment string
-		start   int // flattened token range [start:end)
-		end     int
+		// verbatim marks a line of a text block's body, emitted exactly as
+		// written (a block's text must not change).
+		verbatim bool
+		start    int // flattened token range [start:end)
+		end      int
 	}
 	scanned := make([]scannedLine, 0, len(rawLines))
 	var flat []fmtToken
 	var openDelims []rune
+	inBlock := false
 	for _, rawLine := range rawLines {
 		line := strings.TrimSuffix(rawLine, "\r")
+		if inBlock {
+			s := 0
+			for s < len(line) && (line[s] == ' ' || line[s] == '\t') {
+				s++
+			}
+			if !strings.HasPrefix(line[s:], `"""`) {
+				// A body line: nothing inside a block changes, not even a
+				// blank one, so it is never collapsed away.
+				scanned = append(scanned, scannedLine{verbatim: true, text: line})
+				flat = append(flat, fmtToken{kind: eolSentinel(len(openDelims))})
+				continue
+			}
+			inBlock = false
+			toks, comment := scanFormatLine(line[s+3:])
+			toks = append([]fmtToken{{kind: "string", text: `"""`}}, toks...)
+			if last := toks[len(toks)-1]; last.kind == "string" && last.text == `"""` {
+				inBlock = true // the closing marks also open the next block
+			}
+			for _, tok := range toks {
+				switch tok.kind {
+				case "(", "[", "{":
+					openDelims = append(openDelims, rune(tok.kind[0]))
+				case ")", "]", "}":
+					if len(openDelims) > 0 {
+						openDelims = openDelims[:len(openDelims)-1]
+					}
+				}
+			}
+			scanned = append(scanned, scannedLine{lead: line[:s], comment: comment, start: len(flat), end: len(flat) + len(toks)})
+			flat = append(flat, toks...)
+			flat = append(flat, fmtToken{kind: eolSentinel(len(openDelims))})
+			continue
+		}
 		trimmedRight := strings.TrimRight(line, " \t")
 		if trimmedRight == "" {
 			scanned = append(scanned, scannedLine{blank: true})
@@ -58,6 +95,9 @@ func Format(file, source string) (string, error) {
 		}
 
 		toks, comment := scanFormatLine(rest)
+		if len(toks) > 0 && toks[len(toks)-1].kind == "string" && toks[len(toks)-1].text == `"""` {
+			inBlock = true // the block's body follows, verbatim
+		}
 		for _, tok := range toks {
 			switch tok.kind {
 			case "(", "[", "{":
@@ -79,6 +119,10 @@ func Format(file, source string) (string, error) {
 	prevExprEnd := false
 
 	for _, sl := range scanned {
+		if sl.verbatim {
+			out = append(out, sl.text)
+			continue
+		}
 		if sl.blank {
 			if sl.text == "" {
 				if len(out) > 0 && out[len(out)-1] != "" {
@@ -251,6 +295,20 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 			}
 			toks = append(toks, fmtToken{kind: "number", text: text})
 			continue
+		}
+		if c == '"' && i+2 < len(runes) && runes[i+1] == '"' && runes[i+2] == '"' {
+			// A text block's opening marks (parse has validated the source,
+			// so nothing but spaces or a comment may follow): the block's
+			// body is passed through verbatim, so the line ends here.
+			i += 3
+			toks = append(toks, fmtToken{kind: "string", text: `"""`})
+			for i < len(runes) && runes[i] == ' ' {
+				i++
+			}
+			if i < len(runes) && runes[i] == '#' {
+				comment = strings.TrimRight(string(runes[i:]), " \t")
+			}
+			return toks, comment
 		}
 		if c == '"' {
 			i++

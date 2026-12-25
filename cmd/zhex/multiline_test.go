@@ -28,6 +28,21 @@ func TestContinuationIndentAfterMultilineDelimiter(t *testing.T) {
 	}
 }
 
+func TestReplTextBlockWaitsForItsEnd(t *testing.T) {
+	script := "let text = \"\"\"\nfirst\n\nlast\n\"\"\"\nprint(text)\n"
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"repl"}, strings.NewReader(script), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "first\n\nlast\n") {
+		t.Fatalf("exit %d out %q stderr %q", code, out.String(), diagnostics.String())
+	}
+}
+
+func TestReplTextBlockAtPipedEOFDiagnoses(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"repl"}, strings.NewReader("let text = \"\"\"\nfirst\n"), &out, &diagnostics); code != 0 || !strings.Contains(diagnostics.String(), "unterminated text block") {
+		t.Fatalf("exit %d stderr %q", code, diagnostics.String())
+	}
+}
+
 func TestReplMultilineDelimiterCanFinishOnFinalLine(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	if code := run([]string{"repl"}, strings.NewReader("print(\n  2)"), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "2\n") {

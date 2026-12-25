@@ -173,6 +173,8 @@ func TestReplSeamProbes(t *testing.T) {
 		"let x = [1,\n",
 		"let x = [1]\n",
 		"word f() -> Int\n    42\n",
+		"let x = \"\"\"\n",
+		"let x = \"\"\"\ntext\n",
 	}
 	for _, src := range sources {
 		_, cerr := Compile("repl", src)

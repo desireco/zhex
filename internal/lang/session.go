@@ -11,16 +11,31 @@ import (
 	"zhex/internal/zhexrt"
 )
 
-// IsIncomplete reports a missing block or a still-open delimiter.
+// IsIncomplete reports a missing block, a still-open delimiter, or an
+// unterminated text block.
 func IsIncomplete(err error) bool {
 	d, ok := err.(*diagnostic)
-	return ok && (d.code == CodeExpectedIndent || d.code == CodeUnclosedDelimiter)
+	return ok && (d.code == CodeExpectedIndent || d.code == CodeUnclosedDelimiter || d.code == CodeUnterminatedTextBlock)
 }
 
-// DelimiterIndent reports the editable continuation indentation for an open delimiter.
+// DelimiterIndent reports the editable continuation indentation for an open
+// delimiter or an unterminated text block: the opening line's indentation,
+// one level deeper for a delimiter (its body indents) and unchanged for a
+// text block (whose lines carry their own).
 func DelimiterIndent(source string, err error) (int, bool) {
 	d, ok := err.(*diagnostic)
-	if !ok || d.code != CodeUnclosedDelimiter {
+	if !ok {
+		return 0, false
+	}
+	if d.code == CodeUnterminatedTextBlock {
+		lines := strings.Split(source, "\n")
+		if d.pos.line < 1 || d.pos.line > len(lines) {
+			return 0, false
+		}
+		line := lines[d.pos.line-1]
+		return len(line) - len(strings.TrimLeft(line, " ")), true
+	}
+	if d.code != CodeUnclosedDelimiter {
 		return 0, false
 	}
 	lines := strings.Split(source, "\n")

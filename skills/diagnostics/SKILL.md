@@ -930,6 +930,14 @@ Fix: Run `zhex run <file>` to see the failing check in place.
 
 Learn: https://desireco.github.io/zhex/errors.html#test-failed
 
+## text-block
+
+A `"""` text block must open alone at the end of its line — nothing but spaces or a comment may follow the opening marks — and every line of the block needs at least the indentation of the closing `"""`: a line with fewer spaces, and not empty, is refused at that line.
+
+Fix: Write `"abc"` for a one-line string, or indent the block's lines to the closing marks.
+
+Learn: https://desireco.github.io/zhex/errors.html#text-block
+
 ## text-code-point
 
 `text.from-code-points` received a code point that is not valid Unicode: negative, above U+10FFFF, or a surrogate half (U+D800..U+DFFF).
@@ -1079,6 +1087,14 @@ A string literal has no closing quote before the end of the line.
 Fix: Close it on the same line; strings do not continue across newlines.
 
 Learn: https://desireco.github.io/zhex/errors.html#unterminated-string
+
+## unterminated-text-block
+
+A `"""` text block has no closing line — a line holding nothing but spaces before `"""`.
+
+Fix: Close the block with such a line; the spaces in front of its closing marks are stripped from the front of every line of the block.
+
+Learn: https://desireco.github.io/zhex/errors.html#unterminated-text-block
 
 ## unused-value
 

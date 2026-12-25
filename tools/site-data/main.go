@@ -321,6 +321,36 @@ func highlight(source string) template.HTML {
 			}
 			writeToken("tok-comment", string(runes[i:j]))
 			i = j
+		case r == '"' && i+2 < len(runes) && runes[i+1] == '"' && runes[i+2] == '"' && textBlockOpenerAt(runes, i):
+			// A text block is one string token: from the opening marks
+			// through the first line holding nothing but whitespace before
+			// """ (#507). Nothing inside is highlighted as program.
+			j := i + 3
+			for j < len(runes) && runes[j] != '\n' {
+				j++
+			}
+			if j < len(runes) {
+				j++
+			}
+			for j < len(runes) {
+				k := j
+				for k < len(runes) && (runes[k] == ' ' || runes[k] == '\t') {
+					k++
+				}
+				if k+2 < len(runes) && runes[k] == '"' && runes[k+1] == '"' && runes[k+2] == '"' {
+					j = k + 3
+					break
+				}
+				for j < len(runes) && runes[j] != '\n' {
+					j++
+				}
+				if j >= len(runes) {
+					break
+				}
+				j++
+			}
+			writeToken("tok-string", string(runes[i:j]))
+			i = j
 		case r == '"':
 			j := i + 1
 			for j < len(runes) && runes[j] != '"' && runes[j] != '\n' {
@@ -375,6 +405,16 @@ func highlight(source string) template.HTML {
 		}
 	}
 	return template.HTML(out.String())
+}
+
+// textBlockOpenerAt reports whether the """ at runes[i] opens a text block:
+// nothing but spaces or a comment may follow it on its line.
+func textBlockOpenerAt(runes []rune, i int) bool {
+	j := i + 3
+	for j < len(runes) && (runes[j] == ' ' || runes[j] == '\t') {
+		j++
+	}
+	return j >= len(runes) || runes[j] == '\n' || runes[j] == '#'
 }
 
 // exampleSpecs is the human-facing manifest; its enforced twin is

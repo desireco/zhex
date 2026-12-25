@@ -23,6 +23,11 @@ syntax match zhexDelimiter /[()\[\]{},:]/
 " name, so it wins over the keyword.
 syntax match zhexFieldName /\%(^\s*\|[(,]\s*\)\%(and\|break\|case\|catch\|choice\|collect\|const\|continue\|defer\|elif\|else\|false\|flow\|for\|if\|in\|let\|match\|not\|or\|pass\|record\|return\|true\|try\|type\|use\|var\|while\|with\|word\)\ze\s*:/ contains=zhexDelimiter
 syntax region zhexString start=/"/ skip=/\\./ end=/"/ oneline contains=zhexEscape
+" A text block (#507) runs from """ alone at a line's end — a comment may
+" follow — through the first line holding nothing but whitespace before
+" """: nothing inside is escaped or highlighted. It is declared after the
+" string region, which starts at the same quote, so the block wins there.
+syntax region zhexTextBlock start=/"""\%(\s\|#.*\)*$/ end=/^\s*"""/
 syntax match zhexEscape /\\\%([abfnrtv\\"]\|[0-7]\{3}\|x[0-9A-Fa-f]\{2}\|u[0-9A-Fa-f]\{4}\|U[0-9A-Fa-f]\{8}\)/ contained
 syntax match zhexComment /#.*/ contains=@Spell
 
@@ -39,6 +44,7 @@ highlight default link zhexNumber Number
 highlight default link zhexOperator Operator
 highlight default link zhexDelimiter Delimiter
 highlight default link zhexString String
+highlight default link zhexTextBlock String
 highlight default link zhexEscape SpecialChar
 highlight default link zhexComment Comment
 

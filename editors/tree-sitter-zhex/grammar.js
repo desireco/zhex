@@ -22,9 +22,11 @@ module.exports = grammar({
   extras: $ => [/[ \t\r]/, $.comment, $._line_break],
   // Brackets are scanned externally so the scanner can count them.
   // `_string_close` is a string's closing quote: it tells the scanner it is
-  // inside a string, where a newline is never whitespace. `_error_sentinel` is
-  // used by no rule, so it is valid only during error recovery.
-  externals: $ => [$._newline, $._line_break, '(', ')', '[', ']', '{', '}', $._string_close, $._error_sentinel],
+  // inside a string, where a newline is never whitespace. `text_block` is a
+  // whole """ block, from its opening marks through its closing line (#507).
+  // `_error_sentinel` is used by no rule, so it is valid only during error
+  // recovery.
+  externals: $ => [$._newline, $._line_break, '(', ')', '[', ']', '{', '}', $._string_close, $.text_block, $._error_sentinel],
   inline: $ => [$._field_name],
   word: $ => $.identifier,
   conflicts: $ => [[$.type, $._expression], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow], [$.type, $.function_type], [$.inline_record_literal_field, $.named_argument]],
@@ -97,7 +99,7 @@ module.exports = grammar({
     expression_statement: $ => $._statement_value,
     _statement_value: $ => choice($._expression, $.bare_call),
     bare_call: $ => prec.dynamic(-1, seq(field('function', $.identifier), $._expression, repeat(seq(',', $._expression)))),
-    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
+    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
     collect_expression: _ => 'collect',
     splice_expression: $ => prec(10, seq('...', $._expression)),
     map_literal: $ => group('{', '}', seq($._expression, ':', $._expression)),

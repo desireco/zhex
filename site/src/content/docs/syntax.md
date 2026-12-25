@@ -60,6 +60,34 @@ let message = "first line\nsecond line"
 print(message)
 ```
 
+### Text blocks
+
+A text block writes a `String` of several lines between `"""` marks. The opening marks stand alone at the end of their line — nothing but spaces or a comment may follow — and the block begins on the next line. It ends at the first line that has nothing but spaces before `"""`; whatever follows the closing marks is program text again:
+
+```zhex
+let old = """
+    word a()
+        print("x\n")
+    """
+print(old)
+```
+
+It prints the two lines as written, `word a()` and `    print("x\n")`. The four spaces before the closing `"""` are taken from the front of every line; a line with fewer, and not empty, is refused at that line with both numbers in the hint. Nothing inside is escaped — `\n` is a backslash and an `n`, and `"` is a quote — so a line holding only spaces and `"""` cannot be in a block; join such a text with `+`. A line of only spaces is an empty line whatever its spaces are, trailing spaces on other lines stay, and `\r\n` line ends become `\n`. The line breaks after the opening marks and before the closing marks are not part of the text: `"""` directly followed by its closing line is the empty text, and a block whose text should end with a line break has an empty line at its end. A tab inside a block is part of the text; a tab in the indentation that is taken away is refused.
+
+The value is a `String` like any other — usable in a `const`, a default, a call argument, a record field, a list, map, or comprehension — and the indentation of its lines means nothing to the program around it. What follows the closing marks belongs to the program, so `""", b)` closes a block mid-call and `""" |> f` pipes its value:
+
+```zhex
+word pair(a: String, b: String) -> String
+    a + b
+print(pair("""
+one
+""", """
+two
+"""))
+```
+
+`"""abc"""` on one line is refused with a hint to write `"abc"`; an unclosed block is `unterminated-text-block`. In the REPL a block is entered until its closing line, a doctest line cannot begin one, and `zhex fmt` changes nothing inside a block.
+
 Zhex does not join arbitrary adjacent source lines into one expression. Only an indented block or an open `()`, `[]`, or `{}` continues across lines; keep ordinary expressions on one line.
 
 ## Inline named record syntax

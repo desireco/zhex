@@ -1,0 +1,13 @@
+let old = """
+    word a()
+    """
+# <- string
+print(old)
+# <- function
+let one = """
+"""
+# <- string
+let x = """
+t
+""" + true
+# <- string

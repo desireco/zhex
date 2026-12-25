@@ -94,3 +94,9 @@ type Land = record
 let at = Land(phase: "plan")
 let next = at.with(phase: "push")
 let later = made().with(step: "check")
+
+let block = """
+# not a comment in a block
+word not-a-keyword
+"""
+print(block)
