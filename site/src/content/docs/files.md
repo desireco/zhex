@@ -1,6 +1,6 @@
 ---
 title: Files
-description: Read and write UTF-8 text, lossy text, or raw bytes, stream lines or byte chunks with automatic loop cleanup, set permission bits, and coordinate processes with advisory locks.
+description: Read and write UTF-8 text, lossy text, or raw bytes, stream lines or byte chunks with automatic loop cleanup, inspect paths and when they changed, set permission bits, and coordinate processes with advisory locks.
 section: Standard library
 order: 90
 ---
@@ -163,22 +163,23 @@ Each write opens and closes the target, and a failure part way leaves a partial 
 | `file.list(String) -> Result<List<String>, Error>` | On success, the folder's entry names. |
 | `file.exists(String) -> Bool` | `true` when the path exists; `false` when it does not. |
 | `file.size(String) -> Result<Int, Error>` | On success, the size in bytes. |
+| `file.modified(String) -> Result<Instant, Error>` | On success, the time the path was last changed. |
 | `file.free-space(String) -> Result<Int, Error>` | On success, the bytes available on the volume containing the path. |
 
 `file.list(folder)` lists one level: bare entry names, not paths, in sorted order, dot entries included — filtering them is `list.filter` work — as a fresh list. A folder with more than one million entries fails `collection-limit` inside the result before the list is built.
 
 `file.exists(path)` is a plain `Bool`. A missing path is the answer `false`, not a failure; any other stat failure (a parent without permission, an invalid path) is a runtime diagnostic. Applying `try` or `catch` to the call selects the checked `Result<Bool, Error>` form. The checked form exists only on the direct call: a deferred partial such as `let f = file.exists _` locks the plain form, and `f(path) try` is rejected.
 
-`file.size(path)` returns a regular file's size in bytes; a directory reports `0`, and nothing is summed recursively. `file.free-space(path)` accepts any existing path, file or folder, and reports the bytes available to the process on the volume containing it; it works on Unix and Windows, and other platforms fail `file-free-space` inside the result.
+`file.size(path)` returns a regular file's size in bytes; a directory reports `0`, and nothing is summed recursively. `file.modified(path)` returns the path's last-change time as an `Instant`, at the filesystem's timestamp precision. It follows symbolic links and fails `file-modified` when the path is missing or a link points nowhere, with the same `not-found`/`permission-denied`/`other` reason taxonomy as `file.size`; unlike `file.size`, a directory reports its own last-change time rather than `0`. The interpreter and native target carry it; compiled WebAssembly (browser and WASI) and the browser engine fence it with `not-available-in-build`. `file.free-space(path)` accepts any existing path, file or folder, and reports the bytes available to the process on the volume containing it; it works on Unix and Windows, and other platforms fail `file-free-space` inside the result.
 
-Inspection asks what a path is without opening it, so a file or folder whose permissions forbid reading still answers `file.exists` and `file.size`, and symbolic links are followed. A word that reads a file or lists a folder still opens the path, and a folder one may not enter fails with the operating system's reason.
+Inspection asks what a path is without opening it, so a file or folder whose permissions forbid reading still answers `file.exists`, `file.size`, and `file.modified`, and symbolic links are followed. A word that reads a file or lists a folder still opens the path, and a folder one may not enter fails with the operating system's reason.
 
 ```zhex
 let names = file.list("examples") try
 print(names)
 ```
 
-A listing that cannot be read fails `file-list`; a stat failure behind `file.exists` fails `file-exists`; size and free-space failures use `file-size` and `file-free-space`. Each names the path and the operating system's reason.
+A listing that cannot be read fails `file-list`; a stat failure behind `file.exists` fails `file-exists`; size, modification-time, and free-space failures use `file-size`, `file-modified`, and `file-free-space`. Each names the path and the operating system's reason.
 
 ## Composing and decomposing paths
 

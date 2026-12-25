@@ -1512,6 +1512,7 @@ func TestCompiledDiagnosticsM3(t *testing.T) {
 func TestM3Fences(t *testing.T) {
 	for _, tc := range []struct{ name, source, construct string }{
 		{"free-space", "let free = file.free-space(\".\") try\nprint(int.to-string(free))\n", "file.free-space"},
+		{"file-modified", "let when = file.modified(\".\") try\nprint(instant.to-string(when))\n", "file.modified"},
 		{"err-write", "console.err-write(\"x\")\n", "console.err-write"},
 		{"file-sync", "file.sync(\"state.json\") try\nprint(\"ok\")\n", "file.sync"},
 		{"file-set-mode", "file.set-mode(\"x\", 0o600) try\nprint(\"ok\")\n", "file.set-mode"},

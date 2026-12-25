@@ -478,6 +478,14 @@ Fix: For `file.set-mode`: the mode is outside `0 .. 0o777` (`reason` `invalid-ar
 
 Learn: https://desireco.github.io/zhex/errors.html#file-mode
 
+## file-modified
+
+`file.modified` could not get the modification time of the path: it is missing, or the process may not stat it.
+
+Fix: The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+
+Learn: https://desireco.github.io/zhex/errors.html#file-modified
+
 ## file-move
 
 `file.move` could not rename the source to the target: the source is missing, the target exists (pass `overwrite: true` to replace an existing file), the target is a folder (never replaced in either mode), the two paths are on different devices (no copy fallback), or the process may not rename.

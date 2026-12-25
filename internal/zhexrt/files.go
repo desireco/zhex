@@ -399,6 +399,16 @@ func FileSize(pos Pos, path string) Result[Int] {
 	return Ok(I64(size))
 }
 
+// FileModified reports when the path was last changed; links are followed
+// and a folder reports its own last-change time.
+func FileModified(pos Pos, path string) Result[Instant] {
+	info, err := os.Stat(path)
+	if err != nil {
+		return Result[Instant]{Err: inspectErr(pos, "file-modified", "cannot get the modification time of %q: %v", path, err)}
+	}
+	return Ok(Instant(info.ModTime().UTC()))
+}
+
 // The pure lexical path words.
 func FileJoin(base, child string) string {
 	if filepath.IsAbs(child) {

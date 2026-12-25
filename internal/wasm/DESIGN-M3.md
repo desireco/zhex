@@ -190,6 +190,7 @@ delete-tree's last-part and trailing-slash refusals.
   staged errors (code 17): `cannot open <q>: open <path>: <err>`, `reading <q> failed: read
   <path>: <err>`, `file <q> is not valid UTF-8`.
 - **`file.free-space` stays fenced** (ticket default; claim explicitly to add).
+- **`file.modified` stays fenced** (#489): it returns `Instant`, outside the compiled temporal subset, so it fails with `not-available-in-build` naming the word on both skins.
 - **Byte reads stay fenced** (#335): `file.read-bytes`, `file.read-lossy`, `file.open-bytes`, and
   `file.read-chunk` fail with `not-available-in-build` naming the word, in every form (a direct
   call with the default or an explicit bound, a flow step, and a partial) and on both skins —
@@ -304,7 +305,7 @@ environ and earlier lines alike). Returns `ok(Unit)`.
 `buffer.*`; `json.parse`/`encode`/`decode`; `duration.*`; `env.get`/`env.load`. (2026-11-15
 amendment: `print` of a Duration stays FENCED — the language checker rejects it, and parity with
 the interpreter wins; it was wrongly listed as unfenced.) **Still fenced** (code `not-available-in-build`, M2's milestone-neutral hint):
-`file.free-space`; `file.read-bytes`, `file.read-lossy`, `file.open-bytes`, `file.read-chunk`
+`file.free-space`; `file.modified` (#489, returns `Instant`); `file.read-bytes`, `file.read-lossy`, `file.open-bytes`, `file.read-chunk`
 (#335, explicit emitter cases — no new fail codes, no runner changes); `xml.decode`; `date.* time.* instant.* timezone.* zoned.*` (D3); `console.arg
 args-count exit fail` (M4); all `error.*` (caught err values stay opaque `$zhex_err` refs);
 `file.set-mode file.write-private file.make-folder-private file.lock file.unlock` (#340 —

@@ -145,6 +145,7 @@ const (
 	CodeFileExists      Code = "file-exists"
 	CodeFileList        Code = "file-list"
 	CodeFileSize        Code = "file-size"
+	CodeFileModified    Code = "file-modified"
 	CodeFileFreeSpace   Code = "file-free-space"
 	CodeFileMakeFolder  Code = "file-make-folder"
 	CodeFileDelete      Code = "file-delete"
@@ -186,7 +187,7 @@ var diagnosticCodes = []Code{
 	CodeUseMissing, CodeUseCycle, CodeUseReserved, CodeUseLocation, CodeModuleBody, CodePrivateUse,
 	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
-	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeNetListen, CodeNetAccept, CodeNetRespond,
+	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileModified, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeNetListen, CodeNetAccept, CodeNetRespond,
 	CodeConsoleOutput, CodeConsoleInput, CodeTerminalRaw, CodeTerminalSize, CodeProcessRun, CodeProcessOpenURL, CodeProcessSpawn, CodeProcessIO, CodeNetRequest, CodeNetRead, CodeCancelled, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8, CodeBufferUTF8, CodeEncodingDecode, CodeRandomError,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
 	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,

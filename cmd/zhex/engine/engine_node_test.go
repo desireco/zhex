@@ -550,6 +550,7 @@ func TestEngineBoundaryWords(t *testing.T) {
 		"file.list":        `let v = file.list("x") try`,
 		"file.exists":      `let v = file.exists("x") try`,
 		"file.size":        `let v = file.size("x") try`,
+		"file.modified":    `let v = file.modified("x") try`,
 		"file.free-space":  `let v = file.free-space("x") try`,
 		"file.make-folder": `let v = file.make-folder("x") try`,
 		"file.delete":      `let v = file.delete("x") try`,

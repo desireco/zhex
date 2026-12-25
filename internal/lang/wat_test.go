@@ -638,6 +638,8 @@ type Pair<T> = choice
 print(1)
 `, "generic choice Pair is not available in this build"},
 		{"file-free-space", `print(file.free-space(".") try)`, "file.free-space is not available in this build"},
+		{"file-modified", "let when = file.modified(\".\") try\nprint(\"ok\")\n", "file.modified is not available in this build"},
+		{"file-modified-partial", `let when = file.modified _`, "file.modified is not available in this build"},
 		{"temporal", `print(date.to-string(date.new(2020, 1, 1)))`, "date.to-string is not available in this build"},
 		{"timezone-system", `let z = timezone.system() try`, "timezone.system is not available in this build"},
 		{"date-today", `let day = date.today _`, "date.today is not available in this build"},

@@ -248,6 +248,7 @@ const (
 	lockFileResultType        valueType = "Result<Lock, Error>"
 	boolFileResultType        valueType = "Result<Bool, Error>"
 	intFileResultType         valueType = "Result<Int, Error>"
+	instantFileResultType     valueType = "Result<Instant, Error>"
 	stringListFileResultType  valueType = "Result<List<String>, Error>"
 	terminalReadKeyResultType valueType = "Result<Option<String>, Error>"
 	procResultType            valueType = "Result<Proc, Error>"

@@ -3383,6 +3383,10 @@ func (e *watEmitter) builtinCall(x *expression) {
 	case "file.size":
 		e.expr(x.args[0])
 		e.line("call " + watFileSize)
+	case "file.modified":
+		// Deliberate browser/WASI fence: file.modified returns Instant, and
+		// the compiled subset carries no temporal types beyond Duration.
+		watFence(x.pos, x.text)
 	// #335 byte reads: a deliberate browser/WASI scope fence, spelled out
 	// beside the supported file words instead of left to the default. The
 	// wasm host subset has no byte-read imports yet (DESIGN-M3 §8), so the

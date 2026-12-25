@@ -27,6 +27,7 @@ var engineBoundaryWords = map[string]bool{
 	"file.list":                true,
 	"file.exists":              true,
 	"file.size":                true,
+	"file.modified":            true,
 	"file.free-space":          true,
 	"file.make-folder":         true,
 	"file.delete":              true,

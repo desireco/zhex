@@ -3979,6 +3979,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "file.size":
 		need(1)
 		return fmt.Sprintf("zhexrt.FileSize(%s, %s)", pos, args[0])
+	case "file.modified":
+		need(1)
+		return fmt.Sprintf("zhexrt.FileModified(%s, %s)", pos, args[0])
 	case "file.join":
 		need(2)
 		return fmt.Sprintf("zhexrt.FileJoin(%s, %s)", args[0], args[1])

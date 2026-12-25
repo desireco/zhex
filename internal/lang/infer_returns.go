@@ -1485,6 +1485,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("file.write-bytes", unitFileResultType, bytesType, stringType, boolType)
 	add("file.list", stringListFileResultType, stringType)
 	add("file.size file.free-space", intFileResultType, stringType)
+	add("file.modified", instantFileResultType, stringType)
 	add("file.join", stringType, stringType, stringType)
 	add("file.base file.extension file.directory-of", stringType, stringType)
 	add("file.delete file.delete-tree", unitFileResultType, stringType)

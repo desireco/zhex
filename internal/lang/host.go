@@ -1014,6 +1014,13 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			size = int64(info.Size())
 		}
 		return value{result: &inputResult{value: value{number: zhexrt.I64(size)}}}, nil
+	case "file.modified":
+		path := args[0].text
+		info, err := osStat(path)
+		if err != nil {
+			return value{result: &inputResult{err: inspectError(x.pos, CodeFileModified, "cannot get the modification time of %q: %v", path, err)}}, nil
+		}
+		return value{result: &inputResult{value: value{moment: info.ModTime().UTC()}}}, nil
 	case "file.free-space":
 		path := args[0].text
 		avail, err := osFreeSpace(path)

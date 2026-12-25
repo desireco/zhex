@@ -323,6 +323,9 @@ A file's content, or a line of it, is not valid UTF-8. Only the strict text read
 ## file-size
 `file.size` could not get the size of the path: it is missing, or the process may not stat it. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
 
+## file-modified
+`file.modified` could not get the modification time of the path: it is missing, or the process may not stat it. The message names the path and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`.
+
 ## file-free-space
 `file.free-space` could not report the bytes available on the volume containing the path: the path does not exist, or the platform cannot answer for it. The message names the path and the reason; the failure lives inside the `Result` and surfaces through `try`.
 

@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Vocabulary: `file.modified(path) -> Result<Instant, Error>` reports when a path was last changed (#489) — beside `file.size`, following symbolic links, failing `file-modified` with the shared `not-found`/`permission-denied`/`other` reasons on a missing path, and reporting a folder's own last-change time rather than `file.size`'s `0`; carried by the interpreter and native target and fenced with `not-available-in-build` in compiled WebAssembly and the browser engine.
 - Editors: the Tree-sitter grammar (Zed) accepts a line break exactly where the interpreter does (#417) — anywhere inside `()`, `[]`, and `{}`, and nowhere else — and a bracket left open no longer takes the next definition with it.
 - Laws: a law whose `requires` is never true no longer passes silently (#300) — a held `laws.json` entry can name an `example` input, every project run replays it through the interpreter and fails when `requires` is not true or `expects` does not pass, and a held law without one gets a note.
 - WebAssembly: compiled programs build and inspect errors as the interpreter does (#378) — `error.new`, `error.wrap`, `error.cause`, and every reader compile for browser and WASI, built-in failures carry their code, details, operation, and position, and the `html` module compiles; compiled `json.parse` messages that differed from the interpreter are corrected

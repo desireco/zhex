@@ -86,7 +86,7 @@ var hostWords = []string{
 	"encoding.base64-encode", "encoding.base64-decode", "encoding.base64url-encode", "encoding.base64url-decode", "encoding.hex-encode", "encoding.hex-decode", "encoding.url-encode", "encoding.url-decode", "encoding.form-encode", "encoding.form-decode",
 	"hash.sha256", "hash.hmac-sha256",
 	"random.secure-bytes", "random.secure-int", "random.uuid",
-	"file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.free-space",
+	"file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes", "file.read-line", "file.read-chunk", "file.close", "file.write", "file.write-bytes", "file.stream", "file.list", "file.exists", "file.size", "file.modified", "file.free-space",
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.delete", "file.delete-tree", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
@@ -3364,6 +3364,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "file.size", "file.free-space":
 			params = []valueType{stringType}
 			result = intFileResultType
+		case "file.modified":
+			params = []valueType{stringType}
+			result = instantFileResultType
 		case "file.join":
 			params = []valueType{stringType, stringType}
 			result = stringType

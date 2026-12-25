@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // makeFolder creates a real temp folder with the named entries: names ending
@@ -308,6 +309,126 @@ func TestFileSize(t *testing.T) {
 	}
 }
 
+func TestFileModified(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC)
+	if err := os.Chtimes(path, first, first); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runFile(t, "print(instant.to-string(file.modified(\""+path+"\") try))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "2024-05-06T07:08:09Z\n" {
+		t.Fatalf("file modified: got %q", out)
+	}
+
+	// A later change reads back as the new time.
+	second := first.Add(2 * time.Hour)
+	if err := os.Chtimes(path, second, second); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runFile(t, "print(instant.to-string(file.modified(\""+path+"\") try))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "2024-05-06T09:08:09Z\n" {
+		t.Fatalf("updated modified: got %q", out)
+	}
+
+	// The flow seed is the path.
+	out, err = runFile(t, "flow \""+path+"\"\n    file.modified try\n    instant.to-string\n    print\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "2024-05-06T09:08:09Z\n" {
+		t.Fatalf("flow: got %q", out)
+	}
+
+	// Unlike file.size, which reports 0 for a folder, file.modified reports
+	// the folder's own last-change time.
+	folder := filepath.Join(dir, "folder")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	folderAt := time.Date(2023, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(folder, folderAt, folderAt); err != nil {
+		t.Fatal(err)
+	}
+	out, err = runFile(t, "print(instant.to-string(file.modified(\""+folder+"\") try))\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "2023-01-02T03:04:05Z\n" {
+		t.Fatalf("folder modified: got %q", out)
+	}
+
+	// Symbolic links are followed like file.size.
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(path, link); err == nil {
+		out, err = runFile(t, "print(instant.to-string(file.modified(\""+link+"\") try))\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "2024-05-06T09:08:09Z\n" {
+			t.Fatalf("link modified: got %q", out)
+		}
+		broken := filepath.Join(dir, "broken")
+		if err := os.Symlink(filepath.Join(dir, "missing.txt"), broken); err == nil {
+			out, err = runFile(t, "let t = file.modified(\""+broken+"\") catch problem\n"+
+				"    print(error.code(problem))\n"+
+				"    print(error.detail(problem, \"reason\"))\n"+
+				"    instant.parse(\"2024-01-01T00:00:00Z\") try\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out != "file-modified\nnot-found\n" {
+				t.Fatalf("broken link: got %q", out)
+			}
+		}
+	}
+
+	// A missing path behaves as with file.size: file-modified, not-found,
+	// naming the path and the operating system's reason.
+	missing := filepath.Join(dir, "missing.txt")
+	_, err = runFile(t, "print(instant.to-string(file.modified(\""+missing+"\") try))\n")
+	code, message := codeOf(t, err)
+	if code != "file-modified" {
+		t.Fatalf("wanted file-modified, got %s", code)
+	}
+	if !strings.Contains(message, missing) || !strings.Contains(message, "no such file or directory") {
+		t.Fatalf("message must name the path and the OS error: %q", message)
+	}
+	out, err = runFile(t, "let t = file.modified(\""+missing+"\") catch problem\n"+
+		"    print(error.code(problem))\n"+
+		"    print(error.detail(problem, \"reason\"))\n"+
+		"    print(error.detail(problem, \"path\"))\n"+
+		"    instant.parse(\"2024-01-01T00:00:00Z\") try\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "file-modified\nnot-found\n"+missing+"\n" {
+		t.Fatalf("missing details: got %q", out)
+	}
+
+	origStat := osStat
+	osStat = func(string) (fs.FileInfo, error) { return nil, statDenied("locked") }
+	defer func() { osStat = origStat }()
+	out, err = runFile(t, "let t = file.modified(\"locked\") catch problem\n"+
+		"    print(error.detail(problem, \"reason\"))\n"+
+		"    instant.parse(\"2024-01-01T00:00:00Z\") try\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "permission-denied\n" {
+		t.Fatalf("permission reason: got %q", out)
+	}
+}
+
 // makeLockedPathFixture builds the shared path-inspection tree: an unreadable
 // file and folder, readable entries, links to a file, a folder, and nowhere,
 // and a plain file used for a path below it. The shared fixture is
@@ -532,6 +653,18 @@ func TestFileListInfersResultWord(t *testing.T) {
 	}
 }
 
+// TestFileModifiedInfersResultWord pins the inferred effective signature.
+func TestFileModifiedInfersResultWord(t *testing.T) {
+	var session strings.Builder
+	s := NewSession(strings.NewReader(""), &session, nil, nil)
+	if _, err := s.Enter("word changed(p: String)\n    file.modified(p) try\n\n"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(s.Words(), "\n"), "changed(p: String) -> Result<Instant, Error>") {
+		t.Fatalf("words %v", s.Words())
+	}
+}
+
 func TestFileInspectCallDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct{ source, want string }{
@@ -540,9 +673,12 @@ func TestFileInspectCallDiagnostics(t *testing.T) {
 		{"print(file.exists(1))\n", "argument 1 of file.exists requires type String, found Int"},
 		{"print(file.exists())\n", "file.exists requires 1 argument, found 0"},
 		{"print(file.size(1) try)\n", "argument 1 of file.size requires type String, found Int"},
+		{"print(file.modified(1) try)\n", "argument 1 of file.modified requires type String, found Int"},
+		{"print(file.modified() try)\n", "file.modified requires 1 argument, found 0"},
 		{"print(file.free-space(1) try)\n", "argument 1 of file.free-space requires type String, found Int"},
 		{"file.list(\"" + dir + "\")\n", "Result must be handled or propagated"},
 		{"file.size(\"" + dir + "\")\n", "Result must be handled or propagated"},
+		{"file.modified(\"" + dir + "\")\n", "Result must be handled or propagated"},
 		{"file.free-space(\"" + dir + "\")\n", "Result must be handled or propagated"},
 	} {
 		if got := runError(t, tc.source); !strings.Contains(got, tc.want) {
