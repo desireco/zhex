@@ -903,16 +903,53 @@ func TestDifferentialSort(t *testing.T) {
 	}
 }
 
-// mapBound is the wall-clock canary for the map fixture (#188): building
-// the fixture's 100k-entry maps with amortized storage finishes in about a
-// second under both skins, while the grow-by-one-entry puts this gate
-// caught copied ~1e10 words and blew far past the bound.
+// mapBound is the wall-clock canary for map growth (#188): building two
+// 100k-entry maps with amortized storage finishes in about a second under
+// both skins, while the grow-by-one-entry puts this gate caught copied ~1e10
+// words and blew far past the bound.
 const mapBound = 10 * time.Second
+
+// mapGrowth only puts, so that the bound measures growth and nothing else:
+// removing from a large map costs far more and hid what is left of the bound.
+const mapGrowth = `var words: Map<String, Int> = {}
+var numbers: Map<Int, Int> = {}
+for i in range(0, 100000)
+    map.put(words, int.to-string(i), i)
+    map.put(numbers, i, i)
+print(map.length(words) + map.length(numbers))
+`
+
+// TestMapGrowthIsNotQuadratic (#188): both skins build the maps inside
+// mapBound.
+func TestMapGrowthIsNotQuadratic(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	for _, skin := range []struct {
+		name string
+		skin lang.WatSkin
+		run  func(string) (string, string, int)
+	}{
+		{"browser", lang.WatSkinBrowser, func(path string) (string, string, int) { return runNode(t, path) }},
+		{"wasi", lang.WatSkinWASI, func(path string) (string, string, int) { return runWasmtime(t, path, t.TempDir(), "", nil) }},
+	} {
+		path := filepath.Join(t.TempDir(), "growth.wasm")
+		if err := Compile("growth.zhex", mapGrowth, path, nil, skin.skin); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		out, stderr, code := skin.run(path)
+		if elapsed := time.Since(start); elapsed > mapBound {
+			t.Errorf("%s skin took %s (bound %s): map growth is quadratic again", skin.name, elapsed, mapBound)
+		}
+		if out != "200000\n" || code != 0 {
+			t.Errorf("%s skin: code=%d, %q, %s", skin.name, code, out, stderr)
+		}
+	}
+}
 
 // TestDifferentialMaps (#188): the fixture builds 100k-entry String- and
 // Int-keyed maps by put, then exercises remove, re-put, into, and
 // insertion-order iteration. Both skins must match the interpreter byte
-// for byte and finish inside mapBound.
+// for byte.
 func TestDifferentialMaps(t *testing.T) {
 	requireTool(t, "wasm-tools")
 	path := filepath.Join("testdata", "grow-maps.zhex")
@@ -925,11 +962,7 @@ func TestDifferentialMaps(t *testing.T) {
 	wantOut, wantCode := interpreted.String(), exitCode(runErr)
 
 	browser := compileFixture(t, "grow-maps", lang.WatSkinBrowser)
-	start := time.Now()
 	out, _, code := runNode(t, browser)
-	if elapsed := time.Since(start); elapsed > mapBound {
-		t.Fatalf("browser skin took %s (bound %s): map growth is quadratic again", elapsed, mapBound)
-	}
 	if out != wantOut || code != wantCode {
 		t.Fatalf("browser skin: code=%d (want %d)\ninterpreted: %q\ncompiled:    %q", code, wantCode, wantOut, out)
 	}
@@ -940,11 +973,7 @@ func TestDifferentialMaps(t *testing.T) {
 	if err := os.WriteFile(stdinPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start = time.Now()
 	out, _, code = runWasmtime(t, wasi, t.TempDir(), stdinPath, nil)
-	if elapsed := time.Since(start); elapsed > mapBound {
-		t.Fatalf("wasi skin took %s (bound %s): map growth is quadratic again", elapsed, mapBound)
-	}
 	if out != wantOut || code != wantCode {
 		t.Fatalf("wasi skin: code=%d (want %d)\ninterpreted: %q\ncompiled:    %q", code, wantCode, wantOut, out)
 	}
