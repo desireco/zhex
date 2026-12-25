@@ -174,7 +174,7 @@ func decodeXMLText(text string, s *jsonSchema, def *value, memo *jsonClone, path
 	return value{}, &xmlFailure{path: path, message: "expected " + string(s.typ), code: CodeXMLType, expected: string(s.typ), actual: "text"}
 }
 
-func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, path string) (value, error) {
+func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, path string, eval jsonDefaultEval) (value, error) {
 	fail := func(msg, actual string) (value, error) {
 		return value{}, &xmlFailure{path: path, message: msg, code: CodeXMLType, expected: string(s.typ), actual: actual}
 	}
@@ -183,7 +183,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 		if def != nil && def.choice != nil && def.choice.variant == 1 {
 			inner = &def.choice.fields[0]
 		}
-		v, err := decodeXMLValue(n, s.element, inner, memo, path)
+		v, err := decodeXMLValue(n, s.element, inner, memo, path, eval)
 		if err != nil {
 			return value{}, err
 		}
@@ -212,7 +212,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 	if s.kind == "list" {
 		items := make([]value, len(n.children))
 		for i, child := range n.children {
-			v, err := decodeXMLValue(child, s.element, nil, memo, fmt.Sprintf("%s/%d", path, i))
+			v, err := decodeXMLValue(child, s.element, nil, memo, fmt.Sprintf("%s/%d", path, i), eval)
 			if err != nil {
 				return value{}, err
 			}
@@ -228,7 +228,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 				return value{}, &xmlFailure{path: xmlFieldPath(path, child.name), message: "duplicate map key", code: CodeXMLField, reason: "duplicate"}
 			}
 			seen[child.name] = true
-			v, err := decodeXMLValue(child, s.element, nil, memo, xmlFieldPath(path, child.name))
+			v, err := decodeXMLValue(child, s.element, nil, memo, xmlFieldPath(path, child.name), eval)
 			if err != nil {
 				return value{}, err
 			}
@@ -286,7 +286,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 			if f.schema.kind == "list" {
 				items := make([]value, len(children))
 				for j, child := range children {
-					v, err := decodeXMLValue(child, f.schema.element, nil, memo, fmt.Sprintf("%s/%d", p, j))
+					v, err := decodeXMLValue(child, f.schema.element, nil, memo, fmt.Sprintf("%s/%d", p, j), eval)
 					if err != nil {
 						return value{}, err
 					}
@@ -295,7 +295,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 				out.fields[i] = value{list: &listValue{items: items}}
 				continue
 			}
-			v, err := decodeXMLValue(children[0], f.schema, fallback, memo, p)
+			v, err := decodeXMLValue(children[0], f.schema, fallback, memo, p, eval)
 			if err != nil {
 				return value{}, err
 			}
@@ -303,6 +303,14 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 			continue
 		}
 		if fallback == nil {
+			if f.defExpr != nil && eval != nil {
+				v, err := eval(f.defExpr)
+				if err != nil {
+					return value{}, err
+				}
+				out.fields[i] = v
+				continue
+			}
 			return failField(f.name, fmt.Sprintf("missing required field %q", f.name), "missing")
 		}
 		out.fields[i] = memo.clone(*fallback)
@@ -340,17 +348,24 @@ func xmlError(pos position, op string, err error, raw string) value {
 	return failedCollection(pos, f.code, op, fmt.Sprintf("%s at %q", f.message, f.path), details)
 }
 
-func decodeXML(pos position, raw string, defaults value, s *jsonSchema) value {
+// decodeXML decodes raw into the schema's type with json.decode's rules: a
+// record with no defaults value of its own fills an absent field from its
+// type's declared default, evaluated afresh by eval (#488); a non-xmlFailure
+// error from eval is a runtime error, not a Result.
+func decodeXML(pos position, raw string, defaults value, s *jsonSchema, eval jsonDefaultEval) (value, error) {
 	if !utf8.ValidString(raw) {
-		return xmlError(pos, "xml.decode", &xmlFailure{message: "XML is not valid UTF-8", code: CodeXMLSyntax}, raw)
+		return xmlError(pos, "xml.decode", &xmlFailure{message: "XML is not valid UTF-8", code: CodeXMLSyntax}, raw), nil
 	}
 	root, err := parseXMLTree(raw)
 	if err != nil {
-		return xmlError(pos, "xml.decode", err, raw)
+		return xmlError(pos, "xml.decode", err, raw), nil
 	}
-	v, err := decodeXMLValue(root, s, &defaults, newJSONClone(), "")
+	v, err := decodeXMLValue(root, s, &defaults, newJSONClone(), "", eval)
 	if err != nil {
-		return xmlError(pos, "xml.decode", err, raw)
+		if _, ok := err.(*xmlFailure); !ok {
+			return value{}, err
+		}
+		return xmlError(pos, "xml.decode", err, raw), nil
 	}
-	return value{result: &inputResult{value: v}}
+	return value{result: &inputResult{value: v}}, nil
 }

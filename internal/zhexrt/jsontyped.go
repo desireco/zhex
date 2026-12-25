@@ -523,7 +523,10 @@ next:
 }
 
 // JsonMember reads one field; def points at it in the record's Defaults.
-func JsonMember[R, T any](r *JsonRecord[R], name string, def *T, read JsonRead[T]) T {
+// typeDefault, when non-nil, is the default the field's type declares: an
+// absent member with no defaults record of its own takes it, evaluated
+// afresh (#488).
+func JsonMember[R, T any](r *JsonRecord[R], name string, def *T, read JsonRead[T], typeDefault func() T) T {
 	r.d.path.key(name)
 	var node *JsonNode
 	if r.node != nil {
@@ -531,7 +534,11 @@ func JsonMember[R, T any](r *JsonRecord[R], name string, def *T, read JsonRead[T
 	}
 	if !r.has {
 		if node == nil {
-			r.d.fail(&jsonFailure{message: "missing required field", code: "json-field", reason: "missing"})
+			if typeDefault == nil {
+				r.d.fail(&jsonFailure{message: "missing required field", code: "json-field", reason: "missing"})
+			}
+			r.d.path.leave()
+			return typeDefault()
 		}
 		def = nil
 	}

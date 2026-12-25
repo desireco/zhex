@@ -31,6 +31,8 @@ true
 
 `json.decode(raw, defaults)` returns `Result<T, Error>`, with `T` inferred from the defaults value. Every missing record field uses its corresponding default, including fields in nested records when a matching default record is present. A supplied field replaces that default; present lists and maps replace their defaults instead of merging. Each decode gets fresh copies of mutable default values, while aliases within one decoded value still refer to the same copied collection.
 
+A record with no defaults value at its place — an item of a list or a map, or the value of an `Option` whose default is `Option.None` — uses the defaults its type declares instead. They are evaluated afresh for each record, exactly as the constructor evaluates them, so two items never share a mutable default. A defaults record at that place still wins: where it exists, its values go on filling the missing fields.
+
 | Operation | Signature | Behavior |
 | --- | --- | --- |
 | `json.decode(raw, defaults)` | `(String, T) -> Result<T, Error>` | Decode JSON using the defaults value to determine `T` and fill missing record fields. |
@@ -39,7 +41,7 @@ true
 | `json.field(value, name)` | `(Json, String) -> Option<Json>` | The member, if any, whatever its kind. |
 | `json.encode(value)` | `(T) -> Result<String, Error>` | Encode a supported value or a `Json` tree as compact JSON. |
 
-The decoder checks every supplied value. It rejects unknown fields, duplicate JSON object keys, wrong types, and missing fields with no default; it never substitutes a default for an invalid supplied value. A JSON `null` is valid only for `Option<T>` and produces `Option.None`. An omitted `Option<T>` field uses the default value, so `null` and omission have different meanings. `Option.Some(record)` can provide a default record for a non-null Option value; `Option.None` cannot provide inner defaults. Lists and maps of records do not provide a per-item default record: each supplied record item must include every field, even fields with constructor defaults.
+The decoder checks every supplied value. It rejects unknown fields, duplicate JSON object keys, wrong types, and missing fields with no default; it never substitutes a default for an invalid supplied value. A JSON `null` is valid only for `Option<T>` and produces `Option.None`. An omitted `Option<T>` field uses the default value, so `null` and omission have different meanings. `Option.Some(record)` can provide a default record for a non-null Option value; `Option.None` cannot provide inner defaults. A list or map item's record and the record inside an `Option.None` default use the defaults their types declare; a field whose type declares no default is still required, and a `missing required field` failure names its path.
 
 ## Supported values
 

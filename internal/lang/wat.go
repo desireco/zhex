@@ -93,6 +93,11 @@ type watEmitter struct {
 	placedPartials bool
 	partialThunk   bool // emitting a partial's thunk body
 
+	// jsonDefThunk is the depth of the json/xml field-default thunks being
+	// emitted (#488): a def thunk is the lazy boundary, so a constructor
+	// inside one expands omitted field defaults inline instead of fencing.
+	jsonDefThunk int
+
 	// per-function state
 	locals         []string
 	localCount     int
@@ -187,6 +192,9 @@ func (e *watEmitter) collect() {
 			ri++
 			for _, f := range r.fields {
 				e.addType(f.typ)
+				if f.defaultExpr != nil {
+					e.walkExpr(f.defaultExpr)
+				}
 			}
 			for _, v := range r.variants {
 				for _, f := range v.fields {
@@ -3210,11 +3218,19 @@ func (e *watEmitter) constructorCall(x *expression) {
 		return
 	}
 	if len(x.args) < len(r.fields) {
-		watFence(x.pos, "record field defaults")
+		if e.jsonDefThunk == 0 {
+			watFence(x.pos, "record field defaults")
+		}
+		// Inside a def thunk the thunk itself is the lazy boundary, so the
+		// omitted trailing fields take their type defaults here.
 	}
 	if len(x.argNames) == 0 {
 		for i := range r.fields {
-			e.expr(x.args[i])
+			if i < len(x.args) {
+				e.expr(x.args[i])
+			} else {
+				e.expr(r.fields[i].defaultExpr)
+			}
 			if r.fields[i].typ == unitType {
 				e.line("ref.null eq")
 			}
@@ -3244,7 +3260,11 @@ func (e *watEmitter) constructorCall(x *expression) {
 			e.line("ref.null eq")
 			continue
 		}
-		e.line("local.get " + tmps[i])
+		if tmps[i] != "" {
+			e.line("local.get " + tmps[i])
+		} else {
+			e.expr(r.fields[i].defaultExpr)
+		}
 	}
 	e.line("struct.new " + watRecordName(r))
 }
@@ -3895,6 +3915,13 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 		isMake bool
 		r      *recordType
 	}
+	// defs are the field defaults the types declare: one thunk each, so a
+	// decode fills an omitted field afresh per record (#488).
+	var defs []struct {
+		thunk string
+		expr  *expression
+		typ   valueType
+	}
 	nodes := 0
 	newLocal := func(typ string) string {
 		local := fmt.Sprintf("$sn%d", nodes)
@@ -3938,6 +3965,17 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 			for i, f := range s.fields {
 				e.stringConst(f.name)
 				e.line("local.get " + children[i])
+				if f.defExpr != nil {
+					defThunk := watJsonDefThunk(e.nextIDInt())
+					defs = append(defs, struct {
+						thunk string
+						expr  *expression
+						typ   valueType
+					}{defThunk, f.defExpr, r.fields[i].typ})
+					e.line("ref.func " + defThunk)
+				} else {
+					e.line("ref.null " + watTypeJsonDefFn)
+				}
 				e.line("struct.new " + watTypeJsonField)
 			}
 			e.linef("array.new_fixed %s %d", watTypeArrRef, len(s.fields))
@@ -4009,6 +4047,20 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 				[]string{"(type " + watTypeJsonGetFn + ")", "(param $v (ref null eq))"}, "(ref null "+watTypeArrRef+")"))
 		}
 		e.thunkNames = append(e.thunkNames, rec.thunk) // ref.func targets must be declared
+	}
+	for _, d := range defs {
+		// def: evaluate the type's field default, box it like a get-thunk
+		// field, and return it; the decode walk calls it per omitted field.
+		e.b.Reset()
+		e.locals = nil
+		e.bindings, e.temps = map[*binding]string{}, map[string]string{}
+		e.jsonDefThunk++
+		e.expr(d.expr)
+		e.jsonDefThunk--
+		e.boxEnv(d.typ)
+		e.thunks = append(e.thunks, e.funcText(d.thunk,
+			[]string{"(type " + watTypeJsonDefFn + ")"}, "(ref null eq)"))
+		e.thunkNames = append(e.thunkNames, d.thunk)
 	}
 }
 

@@ -131,6 +131,88 @@ func TestJSONCollectionRecordsRequireAllFields(t *testing.T) {
 	}
 }
 
+// TestJSONRecordInListUsesTypeDefaults: a record inside a list, map, or
+// Option uses the defaults its type declares (#488).
+func TestJSONRecordInListUsesTypeDefaults(t *testing.T) {
+	source := "type Item = record\n    id: Int = 0\n    note: String = \"\"\ntype State = record\n    items: List<Item> = []\nlet state = json.decode(\"{\\\"items\\\":[{\\\"id\\\":1}]}\", State()) try\nprint(state.items[0].id)\nprint(state.items[0].note)\nprint(json.encode(state) try)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "1\n\n{\"items\":[{\"id\":1,\"note\":\"\"}]}\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestJSONRecordInMapAndOptionUseTypeDefaults(t *testing.T) {
+	source := "type Item = record\n    id: Int = 7\n    note: String = \"d\"\nlet by-name: Map<String, Item> = json.decode(\"{\\\"a\\\":{}}\", {}) try\nfor key, item in by-name\n    print(key)\n    print(item.id)\n    print(item.note)\ntype Held = record\n    item: Option<Item>\nlet held = json.decode(\"{\\\"item\\\":{}}\", Held(Option.None)) try\nmatch held.item\n    case Option.None\n        print(\"none\")\n    case Option.Some(item)\n        print(item.id)\n        print(item.note)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "a\n7\nd\n7\nd\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestJSONRecordInRecordInListUsesTypeDefaults(t *testing.T) {
+	source := "type Inner = record\n    tag: String = \"t\"\ntype Mid = record\n    inner: Inner = Inner()\n    count: Int = 2\ntype State = record\n    mids: List<Mid> = []\nlet state = json.decode(\"{\\\"mids\\\":[{\\\"inner\\\":{}},{}]}\", State()) try\nprint(state.mids[0].inner.tag)\nprint(state.mids[0].count)\nprint(state.mids[1].inner.tag)\nprint(state.mids[1].count)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "t\n2\nt\n2\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestJSONTypeDefaultsEvaluateAfreshPerRecord(t *testing.T) {
+	source := "type Item = record\n    tags: List<String> = [\"t\"]\ntype State = record\n    items: List<Item> = []\nlet state = json.decode(\"{\\\"items\\\":[{},{}]}\", State()) try\nstate.items[0].tags[0] = \"x\"\nprint(state.items[0].tags[0] try)\nprint(state.items[1].tags[0] try)\nprint(json.encode(state) try)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "x\nt\n{\"items\":[{\"tags\":[\"x\"]},{\"tags\":[\"t\"]}]}\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestJSONTypeDefaultsKeepRequiredAndStrictFields(t *testing.T) {
+	source := "type Item = record\n    name: String\n    id: Int = 0\nlet defaults: List<Item> = []\nlet missing = json.decode(\"[{\\\"id\\\":1}]\", defaults) catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"path\"))\n    print(error.detail(problem, \"reason\"))\n    defaults\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "json-field\n/0/name\nmissing\n" {
+		t.Fatal(out.String())
+	}
+	for i, tc := range []struct{ raw, code string }{
+		{"[{\"name\":\"a\",\"extra\":true}]", "json-field"},
+		{"[{\"name\":\"a\",\"id\":null}]", "json-type"},
+		{"[{\"name\":\"a\",\"id\":\"1\"}]", "json-type"},
+	} {
+		src := "type Item = record\n    name: String\n    id: Int = 0\nlet defaults: List<Item> = []\nlet result = json.decode(\"" + strings.ReplaceAll(tc.raw, "\"", "\\\"") + "\", defaults) catch problem\n    print(error.code(problem))\n    defaults\n"
+		out.Reset()
+		if err := Run("test.zhex", src, strings.NewReader(""), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != tc.code+"\n" {
+			t.Fatalf("case %d: %q", i, out.String())
+		}
+	}
+}
+
+func TestJSONDefaultsValueStillWinsOverTypeDefaults(t *testing.T) {
+	source := "type Item = record\n    id: Int = 0\n    note: String = \"typed\"\ntype State = record\n    item: Item\nlet defaults = State(Item(9, \"given\"))\nlet state = json.decode(\"{}\", defaults) try\nprint(state.item.id)\nprint(state.item.note)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "9\ngiven\n" {
+		t.Fatal(out.String())
+	}
+}
+
 func TestJSONIntegerBoundariesAndTokenForm(t *testing.T) {
 	for _, tc := range []struct {
 		raw  string
@@ -179,14 +261,14 @@ func TestJSONRejectsAmbiguousNestedOption(t *testing.T) {
 
 func TestJSONRejectsLoneSurrogateEscapes(t *testing.T) {
 	for _, raw := range []string{`"\ud800"`, `"\udc00"`, `"\ud800x"`} {
-		v := decodeJSON(position{file: "test.zhex", line: 1, column: 1}, raw, value{text: ""}, &jsonSchema{typ: stringType, kind: "string"})
-		if v.result == nil || v.result.err == nil || v.result.err.(*diagnostic).code != CodeJSONSyntax {
-			t.Errorf("accepted malformed surrogate %q", raw)
+		v, err := decodeJSON(position{file: "test.zhex", line: 1, column: 1}, raw, value{text: ""}, &jsonSchema{typ: stringType, kind: "string"}, nil)
+		if err != nil || v.result == nil || v.result.err == nil || v.result.err.(*diagnostic).code != CodeJSONSyntax {
+			t.Errorf("accepted malformed surrogate %q (err %v)", raw, err)
 		}
 	}
-	v := decodeJSON(position{file: "test.zhex", line: 1, column: 1}, `"\ud83d\ude00"`, value{text: ""}, &jsonSchema{typ: stringType, kind: "string"})
-	if v.result.err != nil || v.result.value.text != "😀" {
-		t.Fatalf("valid surrogate pair: %+v", v.result)
+	v, err := decodeJSON(position{file: "test.zhex", line: 1, column: 1}, `"\ud83d\ude00"`, value{text: ""}, &jsonSchema{typ: stringType, kind: "string"}, nil)
+	if err != nil || v.result.err != nil || v.result.value.text != "😀" {
+		t.Fatalf("valid surrogate pair: %v %+v", err, v.result)
 	}
 }
 
@@ -204,8 +286,8 @@ func TestJSONOptionDoesNotConsumeWireNestingDepth(t *testing.T) {
 	if encoded.result.err != nil {
 		t.Fatalf("encode: %v", encoded.result.err)
 	}
-	decoded := decodeJSON(pos, encoded.result.value.text, v, schema)
-	if decoded.result.err != nil {
+	decoded, err := decodeJSON(pos, encoded.result.value.text, v, schema, nil)
+	if err != nil || decoded.result.err != nil {
 		t.Fatalf("decode: %v", decoded.result.err)
 	}
 }
@@ -234,12 +316,13 @@ func TestJSONSyntaxCases(t *testing.T) {
 	pos := position{file: "test.zhex", line: 1, column: 1}
 	schema := &jsonSchema{typ: intType, kind: "int"}
 	for _, raw := range jsonSyntaxCases(t) {
+		decoded, _ := decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema, nil)
 		for _, tc := range []struct {
 			name string
 			v    value
 		}{
 			{"parse", parseJSONTree(pos, raw)},
-			{"decode", decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema)},
+			{"decode", decoded},
 		} {
 			if tc.v.result == nil || tc.v.result.err == nil {
 				t.Errorf("%s(%q) parsed", tc.name, raw)
@@ -267,12 +350,13 @@ func TestJSONSyntaxCasesMatchScanner(t *testing.T) {
 		}
 		wantMessage := fmt.Sprintf("%s at %q", scan.Message, scan.Path)
 		wantOffset := strconv.FormatInt(scan.Offset, 10)
+		decoded, _ := decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema, nil)
 		for _, tc := range []struct {
 			name string
 			v    value
 		}{
 			{"parse", parseJSONTree(pos, raw)},
-			{"decode", decodeJSON(pos, raw, value{number: zhexrt.I64(0)}, schema)},
+			{"decode", decoded},
 		} {
 			if tc.v.result == nil || tc.v.result.err == nil {
 				continue

@@ -134,13 +134,13 @@ func TestXMLDepthLimit(t *testing.T) {
 	}
 	pos := position{file: "test.zhex", line: 1, column: 1}
 	raw := strings.Repeat("<a>", 256) + "x" + strings.Repeat("</a>", 256)
-	if v := decodeXML(pos, raw, value{}, schema); v.result.err != nil {
-		t.Fatalf("depth 256 rejected: %v", v.result.err)
+	if v, err := decodeXML(pos, raw, value{}, schema, nil); err != nil || v.result.err != nil {
+		t.Fatalf("depth 256 rejected: %v %v", err, v.result.err)
 	}
 	raw = strings.Repeat("<a>", 257) + strings.Repeat("</a>", 257)
-	v := decodeXML(pos, raw, value{}, schema)
-	if v.result == nil || v.result.err == nil || v.result.err.(*diagnostic).code != CodeXMLDepth {
-		t.Fatalf("depth 257 accepted: %v", v.result)
+	v, err := decodeXML(pos, raw, value{}, schema, nil)
+	if err != nil || v.result == nil || v.result.err == nil || v.result.err.(*diagnostic).code != CodeXMLDepth {
+		t.Fatalf("depth 257 accepted: %v %v", err, v.result)
 	}
 }
 
@@ -149,6 +149,75 @@ func TestXMLUnsupportedSchemaRejectedBeforeExecution(t *testing.T) {
 		if _, err := Compile("test.zhex", source); err == nil {
 			t.Errorf("accepted unsupported schema:\n%s", source)
 		}
+	}
+}
+
+// TestXMLRecordInListUsesTypeDefaults: xml.decode follows json.decode's
+// rule that a record with no default record of its own uses its type's
+// defaults (#488).
+func TestXMLRecordInListUsesTypeDefaults(t *testing.T) {
+	source := "type Item = record\n    id: Int = 0\n    note: String = \"d\"\ntype State = record\n    items: List<Item> = []\nlet state = xml.decode(\"<state><items><id>1</id></items></state>\", State()) try\nprint(state.items[0].id)\nprint(state.items[0].note)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "1\nd\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestXMLRecordInMapAndOptionUseTypeDefaults(t *testing.T) {
+	source := "type Item = record\n    id: Int = 7\n    note: String = \"d\"\nlet by-name: Map<String, Item> = xml.decode(\"<map><a><id>2</id></a></map>\", {}) try\nfor key, item in by-name\n    print(key)\n    print(item.id)\n    print(item.note)\ntype Held = record\n    item: Option<Item>\nlet held = xml.decode(\"<held><item><id>3</id></item></held>\", Held(Option.None)) try\nmatch held.item\n    case Option.None\n        print(\"none\")\n    case Option.Some(item)\n        print(item.id)\n        print(item.note)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "a\n2\nd\n3\nd\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestXMLRecordInRecordInListUsesTypeDefaults(t *testing.T) {
+	source := "type Inner = record\n    tag: String = \"t\"\ntype Mid = record\n    inner: Inner = Inner()\n    count: Int = 2\ntype State = record\n    mids: List<Mid> = []\nlet state = xml.decode(\"<state><mids><inner/><count>2</count></mids><mids/></state>\", State()) try\nprint(state.mids[0].inner.tag)\nprint(state.mids[0].count)\nprint(state.mids[1].inner.tag)\nprint(state.mids[1].count)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "t\n2\nt\n2\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestXMLTypeDefaultsEvaluateAfreshPerRecord(t *testing.T) {
+	source := "type Item = record\n    tags: List<String> = [\"t\"]\ntype State = record\n    items: List<Item> = []\nlet state = xml.decode(\"<state><items/><items/></state>\", State()) try\nstate.items[0].tags[0] = \"x\"\nprint(state.items[0].tags[0] try)\nprint(state.items[1].tags[0] try)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "x\nt\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestXMLTypeDefaultsKeepRequiredFields(t *testing.T) {
+	source := "type Item = record\n    name: String\n    id: Int = 0\nlet defaults: List<Item> = []\nlet result = xml.decode(\"<list><item><id>1</id></item></list>\", defaults) catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"path\"))\n    print(error.detail(problem, \"reason\"))\n    defaults\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "xml-field\n/0/name\nmissing\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestXMLDefaultsValueStillWinsOverTypeDefaults(t *testing.T) {
+	source := "type Item = record\n    id: Int = 0\n    note: String = \"typed\"\ntype State = record\n    item: Item\nlet defaults = State(Item(9, \"given\"))\nlet state = xml.decode(\"<state/>\", defaults) try\nprint(state.item.id)\nprint(state.item.note)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "9\ngiven\n" {
+		t.Fatal(out.String())
 	}
 }
 

@@ -2573,6 +2573,180 @@ greet("hi")
 	}
 }
 
+// TestWatJsonTypeDefaultsMatchInterpreter: a record with no defaults value
+// of its own — in a list, a map, an Option, or nested deeper — fills an
+// omitted field from its type's declared default, afresh per record, and a
+// defaults record at that place still wins (#488). Runs under Node against
+// the interpreter byte for byte.
+func TestWatJsonTypeDefaultsMatchInterpreter(t *testing.T) {
+	source := `
+type Item = record
+    id: Int = 0
+    note: String = "t"
+
+type Inner = record
+    tag: String = "x"
+
+type Mid = record
+    inner: Inner = Inner()
+    count: Int = 2
+
+type State = record
+    items: List<Item> = []
+    mids: List<Mid> = []
+    held: Option<Item> = Option.None
+
+type Held = record
+    item: Option<Item>
+
+let state = json.decode("{\"items\":[{\"id\":1}],\"mids\":[{\"inner\":{}},{}],\"held\":{}}", State([], [], Option.None)) try
+print(state.items[0].id)
+print(state.items[0].note)
+print(state.mids[0].inner.tag)
+print(state.mids[0].count)
+print(state.mids[1].inner.tag)
+print(state.mids[1].count)
+match state.held
+    case Option.None
+        print("none")
+    case Option.Some(item)
+        print(item.id)
+        print(item.note)
+
+type Tagged = record
+    tags: List<String> = ["t"]
+
+let fresh: List<Tagged> = json.decode("[{},{},{\"tags\":[\"own\"]}]", []) try
+fresh[0].tags[0] = "x"
+print(fresh[0].tags[0] try)
+print(fresh[1].tags[0] try)
+print(list.length(fresh[2].tags))
+print(json.encode(fresh) try)
+
+let by-name: Map<String, Tagged> = json.decode("{\"a\":{}}", {}) try
+for key, item in by-name
+    print(key)
+    print(item.tags[0] try)
+
+let held = json.decode("{\"item\":{}}", Held(Option.None)) try
+match held.item
+    case Option.None
+        print("none")
+    case Option.Some(item)
+        print(item.id)
+        print(item.note)
+
+type Named = record
+    name: String
+    id: Int = 0
+
+let names: List<Named> = []
+let missed = json.decode("[{\"id\":1}]", names) catch problem
+    print(error.code(problem))
+    print(error.detail(problem, "path"))
+    print(error.detail(problem, "reason"))
+    names
+print(list.length(missed))
+
+type Given = record
+    id: Int = 0
+    note: String = "typed"
+
+type Outer = record
+    item: Given
+
+let wins = json.decode("{}", Outer(Given(9, "given"))) try
+print(wins.item.id)
+print(wins.item.note)
+`
+	var interpreted bytes.Buffer
+	if err := Run("defaults.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatal(err)
+	}
+	want := "1\nt\nx\n2\nx\n2\n0\nt\nx\nt\n1\n[{\"tags\":[\"x\"]},{\"tags\":[\"t\"]},{\"tags\":[\"own\"]}]\na\nt\n0\nt\njson-field\n/0/name\nmissing\n0\n9\ngiven\n"
+	if interpreted.String() != want {
+		t.Fatalf("interpreter stdout = %q, want %q", interpreted.String(), want)
+	}
+	wat := watOf(t, source)
+	if !strings.Contains(wat, "ref.func $zjson_def") || !strings.Contains(wat, "call_ref "+watTypeJsonDefFn) {
+		t.Errorf("schema builders must emit field default thunks:\n%s", wat)
+	}
+	if got := assembleAndRun(t, wat); got != want {
+		t.Fatalf("wasm stdout = %q, want %q", got, want)
+	}
+}
+
+// TestWatM4XmlTypeDefaultsMatchInterpreter: xml.decode follows the same
+// type-defaults rule as json.decode on the compiled target (#488).
+func TestWatM4XmlTypeDefaultsMatchInterpreter(t *testing.T) {
+	source := `
+type Item = record
+    id: Int = 0
+    note: String = "d"
+
+type Inner = record
+    tag: String = "t"
+
+type Mid = record
+    inner: Inner = Inner()
+    count: Int = 2
+
+type State = record
+    items: List<Item>
+    mids: List<Mid>
+
+let state = xml.decode("<state><items><id>1</id></items><mids><inner/><count>2</count></mids><mids/></state>", State([], [])) try
+print(state.items[0].id)
+print(state.items[0].note)
+print(state.mids[0].inner.tag)
+print(state.mids[0].count)
+print(state.mids[1].inner.tag)
+print(state.mids[1].count)
+
+type Tagged = record
+    tags: List<String> = ["t"]
+
+let fresh: List<Tagged> = xml.decode("<list><item/><item/></list>", []) try
+fresh[0].tags[0] = "x"
+print(fresh[0].tags[0] try)
+print(fresh[1].tags[0] try)
+
+type Named = record
+    name: String
+    id: Int = 0
+
+let names: List<Named> = []
+let missed = xml.decode("<list><item><id>1</id></item></list>", names) catch problem
+    print(error.code(problem))
+    print(error.detail(problem, "path"))
+    print(error.detail(problem, "reason"))
+    names
+print(list.length(missed))
+
+type Given = record
+    id: Int = 0
+    note: String = "typed"
+
+type Outer = record
+    item: Given
+
+let wins = xml.decode("<outer/>", Outer(Given(9, "given"))) try
+print(wins.item.id)
+print(wins.item.note)
+`
+	var interpreted bytes.Buffer
+	if err := Run("defaults.zhex", source, strings.NewReader(""), &interpreted); err != nil {
+		t.Fatal(err)
+	}
+	want := "1\nd\nt\n2\nt\n2\nx\nt\nxml-field\n/0/name\nmissing\n0\n9\ngiven\n"
+	if interpreted.String() != want {
+		t.Fatalf("interpreter stdout = %q, want %q", interpreted.String(), want)
+	}
+	if got := assembleAndRun(t, watOf(t, source)); got != want {
+		t.Fatalf("wasm stdout = %q, want %q", got, want)
+	}
+}
+
 // TestWatM4NbspQuotingRegression pins the NBSP quoting fix (DESIGN-M4 §5)
 // with a real U+00A0 in the source literal: the staged message renders
 // "\u00a0x" exactly as the interpreter's %q does (the fixture byte is a

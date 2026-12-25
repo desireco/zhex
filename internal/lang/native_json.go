@@ -52,6 +52,11 @@ func jsonCodecKey(typ valueType, decode bool) string {
 	return "jsonWrite:" + string(typ)
 }
 
+// jsonDefaultName names one field default's thunk function.
+func (e *nativeEmitter) jsonDefaultName(s *jsonSchema, field string) string {
+	return e.packageName("jsonDefault:"+string(s.typ)+"."+field, "jsonDefault-"+goMangle(string(s.typ))+"-"+goMangle(field))
+}
+
 func (e *nativeEmitter) codecName(typ valueType, decode bool) string {
 	verb := "jsonWrite-"
 	if decode {
@@ -108,6 +113,15 @@ func (e *nativeEmitter) emitJSONCodecs() {
 			continue
 		}
 		e.linef("// %s is json.decode into %s: omitted fields come from def.", name, s.typ)
+		// Type defaults are thunks: JsonMember calls one only when the
+		// record has no defaults value and the member is absent, so each
+		// record evaluates its default afresh (#488).
+		thunks := make([]string, len(s.fields))
+		for i, field := range s.fields {
+			if field.defExpr != nil {
+				thunks[i] = e.emitJSONDefault(s, record, i)
+			}
+		}
 		e.linef("func %s(d *zhexrt.JsonDecoder, n *zhexrt.JsonNode, def *%s) %s {", name, goType, goType)
 		e.depth++
 		quoted := []string{"d", "n", "def", strconv.Quote(string(s.typ))}
@@ -118,7 +132,11 @@ func (e *nativeEmitter) emitJSONCodecs() {
 		e.line("if !r.Done {")
 		e.depth++
 		for i, field := range s.fields {
-			e.linef("r.Value.%s = zhexrt.JsonMember(&r, %q, &r.Defaults.%s, %s)", names[i], field.name, names[i], e.jsonCodecExpr(field.schema, true))
+			fallback := "nil"
+			if thunks[i] != "" {
+				fallback = thunks[i]
+			}
+			e.linef("r.Value.%s = zhexrt.JsonMember(&r, %q, &r.Defaults.%s, %s, %s)", names[i], field.name, names[i], e.jsonCodecExpr(field.schema, true), fallback)
 		}
 		e.depth--
 		e.line("}")
@@ -126,4 +144,24 @@ func (e *nativeEmitter) emitJSONCodecs() {
 		e.depth--
 		e.line("}")
 	}
+}
+
+// emitJSONDefault emits one record field default's thunk — a function so the
+// default is evaluated afresh per fill, and only when a record needs it.
+func (e *nativeEmitter) emitJSONDefault(s *jsonSchema, record *recordType, index int) string {
+	field := record.fields[index]
+	name := e.jsonDefaultName(s, field.name)
+	savedFn, savedDepth := e.fn, e.depth
+	e.fn = &nativeFunc{locals: map[string]string{}, localUsed: map[string]bool{}}
+	e.fn.pre = &strings.Builder{}
+	e.depth = 0
+	e.linef("func %s() %s {", name, e.goType(field.pos, field.typ))
+	e.depth++
+	v := e.expr(field.defaultExpr)
+	e.flushPre()
+	e.linef("return %s", v)
+	e.depth--
+	e.line("}")
+	e.fn, e.depth = savedFn, savedDepth
+	return name
 }

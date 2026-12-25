@@ -132,6 +132,7 @@ const (
 	watTypeJsonMemo   = "$zjson_memo"
 	watTypeJsonMakeFn = "$zjson_make_fn" // (func (param (ref $zhex_arr_ref)) (result (ref null eq)))
 	watTypeJsonGetFn  = "$zjson_get_fn"  // (func (param (ref null eq)) (result (ref null $zhex_arr_ref)))
+	watTypeJsonDefFn  = "$zjson_def_fn"  // (func (result (ref null eq)))
 )
 
 // Schema kinds for $zjson_schema nodes and the emitter's per-call-site
@@ -142,6 +143,9 @@ const (
 // $zjson_get_fn) — null for every kind except record. E's record schema
 // builders pass site thunks that convert between the record struct and an
 // eqref array of M1-boxed fields (Int as $zhex_some_i64, Bool as i31).
+// Each field node also carries $def (type $zjson_def_fn), the thunk that
+// evaluates the type's declared field default afresh (#488), null when the
+// field has no default.
 const (
 	watJsonSchemaInt    = 0
 	watJsonSchemaBool   = 1
@@ -155,6 +159,7 @@ const (
 func watJsonSchemaBuilder(n int) string { return "$zjson_schema" + itoa(n) }
 func watJsonMakeThunk(n int) string     { return "$zjson_make" + itoa(n) }
 func watJsonGetThunk(n int) string      { return "$zjson_get" + itoa(n) }
+func watJsonDefThunk(n int) string      { return "$zjson_def" + itoa(n) }
 
 // Print amendment (§1 Surprises 2): the module owns the newline.
 // $zhex_print_line(s) stages s + "\n" at offset 0 and calls

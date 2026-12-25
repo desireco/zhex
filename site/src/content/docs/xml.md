@@ -34,7 +34,7 @@ ingest
 1
 ```
 
-`xml.decode(text, defaults)` returns `Result<T, Error>`, with `T` inferred from the defaults value. The mapping is schema-directed, like `json.decode`: attributes map onto same-named record fields verbatim alongside child-element fields, repeated same-named child elements collect into a `List<T>` field in document order, and an absent element or attribute uses its corresponding default.
+`xml.decode(text, defaults)` returns `Result<T, Error>`, with `T` inferred from the defaults value. The mapping is schema-directed, like `json.decode`: attributes map onto same-named record fields verbatim alongside child-element fields, repeated same-named child elements collect into a `List<T>` field in document order, and an absent element or attribute uses its corresponding default — or, as in JSON, the field type's declared default when the record has no defaults value at its place.
 
 | Operation | Signature | Behavior |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ ingest
 
 - **Attributes are fields.** Each `attr="value"` on an element feeds the same-named record field. An attribute name colliding with a child element name in the same element fails the decode — strict, mirroring `json.decode`'s duplicate-key rule.
 - **Repeated elements are lists.** Sibling elements sharing a name feed a `List<T>` field in document order; two or more elements for a non-list field fail as duplicates.
-- **Absent means default.** An absent element or attribute uses the field's default from the defaults value. An `Option<T>` field with an `Option.None` default decodes as `Option.None` when absent and `Option.Some(...)` when present — XML has no null marker.
+- **Absent means default.** An absent element or attribute uses the field's default from the defaults value, or the field type's declared default evaluated afresh when the record has no defaults value at its place (a list or map item, or the value inside an `Option.None` default); a defaults record there still wins. An `Option<T>` field with an `Option.None` default decodes as `Option.None` when absent and `Option.Some(...)` when present — XML has no null marker.
 - **Text-only elements are scalars.** An element with only text decodes as `String` (exact text), `Int` (integer-form signed 128-bit, surrounding whitespace trimmed), or `Bool` (exactly `true` or `false`).
 - **Lists and maps nest by children.** For a `List<T>` target the element's children are the items; for a `Map<String, T>` each child element's name is the key and its content the value, in document order.
 - **Whitespace between elements is ignored**; non-whitespace text next to child elements is mixed content and fails.
@@ -55,7 +55,7 @@ Compiled WebAssembly reads documents with its own parser and accepts, refuses, a
 
 ## Supported values
 
-XML supports `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, and `Option<T>`, including nested combinations of those types. Direct `Option<Option<T>>` is rejected, as in JSON. Attributes can supply only scalar or `Option<T>` fields; structure comes from child elements. Lists and maps of records do not provide a per-item default record: each supplied record item must include every field.
+XML supports `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, and `Option<T>`, including nested combinations of those types. Direct `Option<Option<T>>` is rejected, as in JSON. Attributes can supply only scalar or `Option<T>` fields; structure comes from child elements. Lists and maps of records use the defaults each record type declares for absent fields, evaluated afresh per record; a field with no declared default is still required, and a defaults record at that place still wins.
 
 Namespaces are not supported in v1: namespace-prefixed names and a default `xmlns` (which qualifies its elements) are rejected rather than silently flattened. DTD and entity declarations are rejected at parse; the five predefined entities (`&amp;` `&lt;` `&gt;` `&quot;` `&apos;`) and numeric character references decode, and nothing is ever fetched from the network. Nesting is limited to 256 levels and a document to 1,000,000 elements.
 

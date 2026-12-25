@@ -15,6 +15,10 @@ import (
 type jsonField struct {
 	name   string
 	schema *jsonSchema
+	// defExpr is the default the record's type declares for the field, nil
+	// when it has none; decode evaluates it afresh for each record that
+	// omits the field and has no defaults value of its own (#488).
+	defExpr *expression
 }
 type jsonSchema struct {
 	typ        valueType
@@ -109,7 +113,7 @@ func (c *checker) buildJSONSchema(typ valueType, active map[valueType]bool, cach
 			if err != nil {
 				return nil, err
 			}
-			s.fields = append(s.fields, jsonField{field.name, f})
+			s.fields = append(s.fields, jsonField{field.name, f, field.defaultExpr})
 			s.fieldIndex[field.name] = i
 		}
 		return s, nil
@@ -312,7 +316,11 @@ func (m *jsonClone) clone(v value) value {
 	return v
 }
 
-func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, path string) (value, error) {
+// jsonDefaultEval evaluates a record type's field default at decode time,
+// afresh per fill, the way a constructor evaluates its omitted defaults.
+type jsonDefaultEval func(*expression) (value, error)
+
+func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, path string, eval jsonDefaultEval) (value, error) {
 	fail := func(msg string) (value, error) {
 		return value{}, &jsonFailure{path: path, message: msg, code: CodeJSONType, expected: string(s.typ), actual: n.kind}
 	}
@@ -324,7 +332,7 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 		if def != nil && def.choice != nil && def.choice.variant == 1 {
 			inner = &def.choice.fields[0]
 		}
-		v, err := decodeJSONValue(n, s.element, inner, memo, path)
+		v, err := decodeJSONValue(n, s.element, inner, memo, path, eval)
 		if err != nil {
 			return value{}, err
 		}
@@ -359,7 +367,7 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 		}
 		items := make([]value, len(n.array))
 		for i, item := range n.array {
-			v, err := decodeJSONValue(item, s.element, nil, memo, fmt.Sprintf("%s/%d", path, i))
+			v, err := decodeJSONValue(item, s.element, nil, memo, fmt.Sprintf("%s/%d", path, i), eval)
 			if err != nil {
 				return value{}, err
 			}
@@ -375,7 +383,7 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 		}
 		m := &mapValue{keyType: stringType, index: map[mapKey]int{}}
 		for _, item := range n.object {
-			v, err := decodeJSONValue(item.val, s.element, nil, memo, jsonPath(path, item.key))
+			v, err := decodeJSONValue(item.val, s.element, nil, memo, jsonPath(path, item.key), eval)
 			if err != nil {
 				return value{}, err
 			}
@@ -402,12 +410,20 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 			}
 			if !present {
 				if fallback == nil {
+					if f.defExpr != nil && eval != nil {
+						v, err := eval(f.defExpr)
+						if err != nil {
+							return value{}, err
+						}
+						out.fields[i] = v
+						continue
+					}
 					return value{}, &jsonFailure{path: jsonPath(path, f.name), message: "missing required field", code: CodeJSONField, reason: "missing"}
 				}
 				out.fields[i] = memo.clone(*fallback)
 				continue
 			}
-			v, err := decodeJSONValue(node, f.schema, fallback, memo, jsonPath(path, f.name))
+			v, err := decodeJSONValue(node, f.schema, fallback, memo, jsonPath(path, f.name), eval)
 			if err != nil {
 				return value{}, err
 			}
@@ -508,16 +524,23 @@ func parseJSONRoot(pos position, op, raw string) (*jsonNode, value, bool) {
 	return node, value{}, true
 }
 
-func decodeJSON(pos position, raw string, defaults value, s *jsonSchema) value {
+// decodeJSON decodes raw into the schema's type. A record with no defaults
+// value of its own fills an omitted field from its type's declared default,
+// evaluated afresh by eval (#488); a non-jsonFailure error from eval is a
+// runtime error, not a Result.
+func decodeJSON(pos position, raw string, defaults value, s *jsonSchema, eval jsonDefaultEval) (value, error) {
 	node, failed, ok := parseJSONRoot(pos, "json.decode", raw)
 	if !ok {
-		return failed
+		return failed, nil
 	}
-	v, err := decodeJSONValue(node, s, &defaults, newJSONClone(), "")
+	v, err := decodeJSONValue(node, s, &defaults, newJSONClone(), "", eval)
 	if err != nil {
-		return jsonError(pos, "json.decode", err)
+		if _, ok := err.(*jsonFailure); !ok {
+			return value{}, err
+		}
+		return jsonError(pos, "json.decode", err), nil
 	}
-	return value{result: &inputResult{value: v}}
+	return value{result: &inputResult{value: v}}, nil
 }
 
 // jsonTreeValue converts one parsed node into a Json choice value; the list

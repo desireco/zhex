@@ -1253,6 +1253,7 @@ const watM4XmlDecode = `
   (local $children (ref null $zhex_arr_ref))
   (local $fields (ref null $zhex_arr_ref))
   (local $deff (ref null $zhex_arr_ref))
+  (local $fdef (ref null $zjson_def_fn))
   (local $fresh (ref null $zhex_arr_ref))
   (local $items (ref null $zhex_arr_ref))
   (local $i64s (ref null $zhex_arr_i64))
@@ -1605,9 +1606,15 @@ const watM4XmlDecode = `
                   (then (return (local.get $r))))
                 (array.set $zhex_arr_ref (ref.as_non_null (local.get $fresh)) (local.get $i) (struct.get $zhex_result $payload (local.get $r))))))
           (else
-            ;; neither: the cloned default, or the missing-field failure
+            ;; neither: the cloned default, the type's default, or the
+            ;; missing-field failure
             (if (ref.is_null (local.get $v))
-              (then (return (call $zxml_field_err (call $zhex_str_concat (call $mx_missing) (call $zhex_quote (local.get $fname))) (call $zxml_field_path (local.get $path) (local.get $fname)) (call $ev_missing)))))
+              (then
+                (local.set $fdef (struct.get $zjson_field $def
+                  (ref.cast (ref $zjson_field) (array.get $zhex_arr_ref (ref.as_non_null (local.get $fields)) (local.get $i)))))
+                (if (ref.is_null (local.get $fdef))
+                  (then (return (call $zxml_field_err (call $zhex_str_concat (call $mx_missing) (call $zhex_quote (local.get $fname))) (call $zxml_field_path (local.get $path) (local.get $fname)) (call $ev_missing)))))
+                (local.set $v (call_ref $zjson_def_fn (ref.cast (ref $zjson_def_fn) (local.get $fdef))))))
             (array.set $zhex_arr_ref (ref.as_non_null (local.get $fresh)) (local.get $i)
               (call $zjson_clone (local.get $v) (local.get $fs) (local.get $m)))))))
     (local.set $i (i32.add (local.get $i) (i32.const 1)))

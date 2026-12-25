@@ -177,6 +177,7 @@ const watM3Types = `
 ;; and the binary encoding needs their indices to exist (wasm-tools)
 (type $zjson_make_fn (func (param (ref $zhex_arr_ref)) (result (ref null eq))))
 (type $zjson_get_fn (func (param (ref null eq)) (result (ref null $zhex_arr_ref))))
+(type $zjson_def_fn (func (result (ref null eq))))
 ;; internal parse nodes and decode schemas share one rec group (DESIGN-M3 6)
 (rec
   (type $zjson_node
@@ -195,7 +196,7 @@ const watM3Types = `
             (field $fields (ref null $zhex_arr_ref))
             (field $make (ref null $zjson_make_fn))
             (field $get (ref null $zjson_get_fn))))
-  (type $zjson_field (struct (field $name (ref $zhex_string)) (field $schema (ref null $zjson_schema))))
+  (type $zjson_field (struct (field $name (ref $zhex_string)) (field $schema (ref null $zjson_schema)) (field $def (ref null $zjson_def_fn))))
   (type $zjson_memo (struct (field $srcs (mut (ref null $zhex_refvec))) (field $dsts (mut (ref null $zhex_refvec))))))
 ;; Pending stdin lives in a GC array so unrelated linear-memory staging
 ;; cannot overwrite unread bytes. Positions advance per line; compaction
@@ -3703,10 +3704,8 @@ const watM3JsonDecode = `
           (ref.cast (ref $zjson_get_fn) (struct.get $zjson_schema $get (local.get $s)))))
       (local.set $n (array.len (ref.as_non_null (local.get $fresh))))
       (local.set $items (array.new_default $zhex_arr_ref (local.get $n)))
-      (local.set $r (call_ref $zjson_make_fn
-        (ref.as_non_null (local.get $items))
-        (ref.cast (ref $zjson_make_fn) (struct.get $zjson_schema $make (local.get $s)))))
-      (call $zjson_memo_push (local.get $m) (local.get $v) (local.get $r))
+      ;; fill the boxed fields first, then build: make reads every field, so
+      ;; building before the fill cast nulls (#488's defaults-value row)
       (block $cl
         (loop $clp
           (br_if $cl (i32.ge_u (local.get $i) (local.get $n)))
@@ -3718,6 +3717,10 @@ const watM3JsonDecode = `
               (local.get $m)))
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
           (br $clp)))
+      (local.set $r (call_ref $zjson_make_fn
+        (ref.as_non_null (local.get $items))
+        (ref.cast (ref $zjson_make_fn) (struct.get $zjson_schema $make (local.get $s)))))
+      (call $zjson_memo_push (local.get $m) (local.get $v) (local.get $r))
       (return (local.get $r))))
   (local.get $v))
 
@@ -3731,6 +3734,7 @@ const watM3JsonDecode = `
   (local $members (ref null $zhex_arr_ref))
   (local $fields (ref null $zhex_arr_ref))
   (local $deff (ref null $zhex_arr_ref))
+  (local $fdef (ref null $zjson_def_fn))
   (local $map (ref $zhex_map_str_ref))
   (local $key (ref $zhex_string))
   (local $r (ref $zhex_result))
@@ -3975,7 +3979,15 @@ const watM3JsonDecode = `
                     (ref.cast (ref $zjson_field) (array.get $zhex_arr_ref (ref.as_non_null (local.get $fields)) (local.get $i)))))
                   (local.get $m))))
             (else
-              (return (call $zjson_field_err (call $mj_missing) (call $zjson_path_key (local.get $path) (local.get $key)) (call $ev_missing))))))
+              ;; no defaults record here: the type's default, evaluated afresh
+              (local.set $fdef (struct.get $zjson_field $def
+                (ref.cast (ref $zjson_field) (array.get $zhex_arr_ref (ref.as_non_null (local.get $fields)) (local.get $i)))))
+              (if (i32.eqz (ref.is_null (local.get $fdef)))
+                (then
+                  (array.set $zhex_arr_ref (ref.as_non_null (local.get $fresh)) (local.get $i)
+                    (call_ref $zjson_def_fn (ref.cast (ref $zjson_def_fn) (local.get $fdef)))))
+                (else
+                  (return (call $zjson_field_err (call $mj_missing) (call $zjson_path_key (local.get $path) (local.get $key)) (call $ev_missing))))))))
         (else
           (local.set $r (call $zjson_decode_value
             (ref.as_non_null (struct.get $zjson_member $val

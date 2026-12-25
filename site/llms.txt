@@ -308,6 +308,7 @@
 
 - `json.decode(raw, defaults)` infers the target from a typed default and returns `Result<T, Error>`.
 - Missing record fields use defaults, invalid supplied fields do not.
+- A record with no defaults value at its place — a list or map item, or the value of an `Option.None` default — uses the defaults its type declares, evaluated afresh per record as the constructor does; a defaults record at that place still wins, and a field with no declared default stays required (its missing-field failure names the path).
 - Present Lists/Maps replace defaults, and each decoded value gets fresh copies of mutable defaults while aliases inside that value remain shared.
 - `json.encode(value)` returns compact JSON.
 - Record fields follow declaration order and Map keys follow insertion order.
@@ -328,7 +329,7 @@
 - `xml.decode(text, defaults)` infers the target from a typed default and returns `Result<T, Error>`, schema-directed exactly like `json.decode` (same supported types: `Int`, `Bool`, `String`, records, `List<T>`, `Map<String, T>`, `Option<T>` in nested combinations, except direct nested `Option<Option<T>>`; inline named records are unsupported at any nesting depth).
 - Mapping: element attributes map onto same-named record fields verbatim alongside child-element fields, and an attribute name colliding with a child element name fails the decode.
 - Repeated same-named child elements collect into a `List<T>` field in document order.
-- An absent element or attribute falls back to its default (so `Option.None` default plus absence yields `Option.None`, and a present element yields `Option.Some`).
+- An absent element or attribute falls back to its default — or, as `json.decode` does, the field type's declared default evaluated afresh when the record has no defaults value at its place (so `Option.None` default plus absence yields `Option.None`, and a present element yields `Option.Some`).
 - text-only elements decode as `String` or `Int` (`Bool` accepts exactly `true`/`false`).
 - For a `List` or `Map` target the element children are the items, keyed by child element name for maps.
 - Strictness: unknown elements and attributes fail, duplicate non-list elements fail, missing required fields without defaults fail, mixed content (non-whitespace text next to child elements) fails, namespace-prefixed or namespace-resolved names fail (including a default `xmlns`), DTD/entity declarations and undefined entities fail, and malformed XML fails — all before any substitution.

@@ -176,9 +176,9 @@ const watPreludeM4TestExports = `
   (call $t_reg (local.get $bool) (array.new_fixed $zhex_string 4 (i32.const 66) (i32.const 111) (i32.const 111) (i32.const 108)))
   (local.set $rec (struct.new $zjson_schema (i32.const 6) (ref.null $zjson_schema)
     (array.new_fixed $zhex_arr_ref 3
-      (struct.new $zjson_field (array.new_fixed $zhex_string 4 (i32.const 110) (i32.const 97) (i32.const 109) (i32.const 101)) (ref.as_non_null (local.get $str)))
-      (struct.new $zjson_field (array.new_fixed $zhex_string 7 (i32.const 114) (i32.const 101) (i32.const 116) (i32.const 114) (i32.const 105) (i32.const 101) (i32.const 115)) (ref.as_non_null (local.get $int)))
-      (struct.new $zjson_field (array.new_fixed $zhex_string 7 (i32.const 118) (i32.const 101) (i32.const 114) (i32.const 98) (i32.const 111) (i32.const 115) (i32.const 101)) (ref.as_non_null (local.get $bool))))
+      (struct.new $zjson_field (array.new_fixed $zhex_string 4 (i32.const 110) (i32.const 97) (i32.const 109) (i32.const 101)) (ref.as_non_null (local.get $str)) (ref.null $zjson_def_fn))
+      (struct.new $zjson_field (array.new_fixed $zhex_string 7 (i32.const 114) (i32.const 101) (i32.const 116) (i32.const 114) (i32.const 105) (i32.const 101) (i32.const 115)) (ref.as_non_null (local.get $int)) (ref.null $zjson_def_fn))
+      (struct.new $zjson_field (array.new_fixed $zhex_string 7 (i32.const 118) (i32.const 101) (i32.const 114) (i32.const 98) (i32.const 111) (i32.const 115) (i32.const 101)) (ref.as_non_null (local.get $bool)) (ref.null $zjson_def_fn)))
     (ref.func $t_srv_make) (ref.func $t_srv_get)))
   (call $t_reg (local.get $rec) (array.new_fixed $zhex_string 6 (i32.const 83) (i32.const 101) (i32.const 114) (i32.const 118) (i32.const 101) (i32.const 114)))
   (ref.as_non_null (local.get $rec)))
@@ -195,8 +195,8 @@ const watPreludeM4TestExports = `
   (call $t_reg (local.get $ints) (array.new_fixed $zhex_string 9 (i32.const 76) (i32.const 105) (i32.const 115) (i32.const 116) (i32.const 60) (i32.const 73) (i32.const 110) (i32.const 116) (i32.const 62)))
   (local.set $rec (struct.new $zjson_schema (i32.const 6) (ref.null $zjson_schema)
     (array.new_fixed $zhex_arr_ref 2
-      (struct.new $zjson_field (array.new_fixed $zhex_string 5 (i32.const 112) (i32.const 111) (i32.const 114) (i32.const 116) (i32.const 115)) (ref.as_non_null (local.get $ints)))
-      (struct.new $zjson_field (array.new_fixed $zhex_string 4 (i32.const 116) (i32.const 97) (i32.const 103) (i32.const 115)) (ref.as_non_null (local.get $mapi))))
+      (struct.new $zjson_field (array.new_fixed $zhex_string 5 (i32.const 112) (i32.const 111) (i32.const 114) (i32.const 116) (i32.const 115)) (ref.as_non_null (local.get $ints)) (ref.null $zjson_def_fn))
+      (struct.new $zjson_field (array.new_fixed $zhex_string 4 (i32.const 116) (i32.const 97) (i32.const 103) (i32.const 115)) (ref.as_non_null (local.get $mapi)) (ref.null $zjson_def_fn)))
     (ref.func $t_coll_make) (ref.func $t_coll_get)))
   (call $t_reg (local.get $rec) (array.new_fixed $zhex_string 4 (i32.const 67) (i32.const 111) (i32.const 108) (i32.const 108)))
   (ref.as_non_null (local.get $rec)))
@@ -212,7 +212,7 @@ const watPreludeM4TestExports = `
   (local.set $list (struct.new $zjson_schema (i32.const 4) (ref.as_non_null (local.get $srv)) (ref.null $zhex_arr_ref) (ref.null $zjson_make_fn) (ref.null $zjson_get_fn)))
   (struct.new $zjson_schema (i32.const 6) (ref.null $zjson_schema)
     (array.new_fixed $zhex_arr_ref 1
-      (struct.new $zjson_field (array.new_fixed $zhex_string 3 (i32.const 101) (i32.const 112) (i32.const 115)) (ref.as_non_null (local.get $list))))
+      (struct.new $zjson_field (array.new_fixed $zhex_string 3 (i32.const 101) (i32.const 112) (i32.const 115)) (ref.as_non_null (local.get $list)) (ref.null $zjson_def_fn)))
     (ref.func $t_eps_make) (ref.func $t_eps_get)))
 
 (func (export "t_xml_tag") (param $len i32) (result i32)

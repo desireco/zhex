@@ -464,6 +464,14 @@ func (e *nativeEmitter) collect() {
 	}
 	for _, codec := range e.codecs {
 		e.codecName(codec.schema.typ, codec.decode)
+		if codec.decode {
+			// reserve each field default's thunk name before any local
+			for _, field := range codec.schema.fields {
+				if field.defExpr != nil {
+					e.jsonDefaultName(codec.schema, field.name)
+				}
+			}
+		}
 	}
 }
 

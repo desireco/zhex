@@ -72,6 +72,17 @@ func bytesValue(v value) zhexrt.Bytes {
 	return zhexrt.BytesFromBytes(v.data)
 }
 
+// expressionDefault evaluates one record type default at decode time, afresh
+// for each record that omits the field, under the constructor's depth guard.
+func (r *runtime) expressionDefault(x *expression) (value, error) {
+	if r.defaultDepth >= 256 {
+		return value{}, errorAt(x.pos, CodeDepthLimit, "record default depth limit of 256 exceeded")
+	}
+	r.defaultDepth++
+	defer func() { r.defaultDepth-- }()
+	return r.expression(x, make(frame))
+}
+
 // builtin dispatches the built-in words. The pure text/int words call the
 // zhexrt implementations the native target shares (the M3 extraction);
 // operations over dynamic values (collections, buffers, files) or with
@@ -109,7 +120,11 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		"net.read-line", "net.read-chunk", "net.used", "net.close":
 		return r.netBuiltin(x, args)
 	case "json.decode":
-		return decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema), nil
+		v, err := decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema, r.expressionDefault)
+		if err != nil {
+			return value{}, err
+		}
+		return v, nil
 	case "json.encode":
 		if x.jsonSchema == nil {
 			return encodeJSONTree(x.pos, args[0]), nil
@@ -122,7 +137,11 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "json.parse":
 		return parseJSONTree(x.pos, args[0].text), nil
 	case "xml.decode":
-		return decodeXML(x.pos, args[0].text, args[1], x.jsonSchema), nil
+		v, err := decodeXML(x.pos, args[0].text, args[1], x.jsonSchema, r.expressionDefault)
+		if err != nil {
+			return value{}, err
+		}
+		return v, nil
 	case "map.length":
 		return value{number: zhexrt.I64(int64(len(args[0].mapping.entries)))}, nil
 	case "map.contains":

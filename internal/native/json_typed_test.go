@@ -454,6 +454,96 @@ func diffLines(t *testing.T, name, source string, lines []string) {
 	t.Fatal(report)
 }
 
+// TestNativeTypedJSONTypeDefaults: a record with no defaults value of its
+// own — in a list, a map, an Option, or nested deeper — fills an omitted
+// field from its type's declared default, afresh per record, and a defaults
+// record at that place still wins (#488). The runs must agree byte-for-byte.
+func TestNativeTypedJSONTypeDefaults(t *testing.T) {
+	diffCase(t, "typedjson-defaults", `type Item = record
+    id: Int = 0
+    note: String = ""
+
+type Inner = record
+    tag: String = "t"
+
+type Mid = record
+    inner: Inner = Inner()
+    count: Int = 2
+
+type State = record
+    items: List<Item> = []
+    mids: List<Mid> = []
+    held: Option<Item> = Option.None
+
+type Held = record
+    item: Option<Item>
+
+let state = json.decode("{\"items\":[{\"id\":1}],\"mids\":[{\"inner\":{}},{}],\"held\":{}}", State()) try
+print(state.items[0].id)
+print(state.items[0].note)
+print(state.mids[0].inner.tag)
+print(state.mids[0].count)
+print(state.mids[1].inner.tag)
+print(state.mids[1].count)
+match state.held
+    case Option.None
+        print("none")
+    case Option.Some(item)
+        print(item.id)
+        print(item.note)
+print(json.encode(state) try)
+
+type Tagged = record
+    tags: List<String> = ["t"]
+
+let fresh: List<Tagged> = json.decode("[{},{},{\"tags\":[\"own\"]}]", []) try
+fresh[0].tags[0] = "x"
+print(fresh[0].tags[0] try)
+print(fresh[1].tags[0] try)
+print(list.length(fresh[2].tags))
+print(json.encode(fresh) try)
+
+let by-name: Map<String, Tagged> = json.decode("{\"a\":{}}", {}) try
+for key, item in by-name
+    print(key)
+    print(item.tags[0] try)
+
+let held = json.decode("{\"item\":{}}", Held(Option.None)) try
+match held.item
+    case Option.None
+        print("none")
+    case Option.Some(item)
+        print(item.id)
+        print(item.note)
+
+type Named = record
+    name: String
+    id: Int = 0
+
+let names: List<Named> = []
+let missed = json.decode("[{\"id\":1}]", names) catch problem
+    print(error.code(problem))
+    print(error.detail(problem, "path"))
+    print(error.detail(problem, "reason"))
+    names
+let guarded = json.decode("[{\"name\":\"a\",\"id\":null}]", names) catch problem
+    print(error.code(problem))
+    names
+print(list.length(guarded))
+
+type Given = record
+    id: Int = 0
+    note: String = "typed"
+
+type Outer = record
+    item: Given
+
+let wins = json.decode("{}", Outer(Given(9, "given"))) try
+print(wins.item.id)
+print(wins.item.note)
+`, "")
+}
+
 // TestNativeTypedJSONCalls: when the codec runs and where its failures point,
 // through flows, function values, partials, and word defaults; the run ends on
 // an unhandled failure after its deferred encode.
