@@ -14,7 +14,7 @@ again: Pay rent +home due:2027-01-28 rec:+1m
 
 ## Install
 
-From this folder, build one program and put it on your path. Building needs Go; the program itself needs nothing but `cp` and `realpath`.
+From this folder, build one program and put it on your path. Building needs Go; the program itself needs nothing but `cp` and `realpath`. It takes today's date from your computer's time zone; on Windows, set `TZ`, such as `TZ=America/Chicago`.
 
 ```bash
 zhex compile --target=native -o build/todo todo.zhex && install -Dm755 build/todo/todo ~/.local/bin/todo

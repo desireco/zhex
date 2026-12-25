@@ -125,6 +125,26 @@ print(timezone.name(zone))
 	}
 }
 
+func TestNativeTemporalSystemZoneAndToday(t *testing.T) {
+	t.Setenv("TZ", "America/New_York")
+	diffCase(t, "temporal_system_zone", `let zone = timezone.system() try
+print(timezone.name(zone))
+let today = date.today(zone)
+let start = zoned.instant(zoned.new(today, time.new(0, 0, 0), zone))
+let next = date.add-days(today, 1)
+let end = zoned.instant(zoned.new(next, time.new(0, 0, 0), zone))
+let now = instant.now()
+print(duration.to-milliseconds(duration.between(start, now)) >= 0 and duration.to-milliseconds(duration.between(now, end)) > 0)
+`, "")
+	t.Setenv("TZ", "EST5EDT,M3.2.0")
+	diffCase(t, "temporal_system_broken_tz", `let zone = timezone.system() catch problem
+    print(error.code(problem) + "|" + error.operation(problem))
+    print(error.message(problem))
+    timezone.load("UTC") try
+print(timezone.name(zone))
+`, "")
+}
+
 func TestNativeTemporalValuesInAggregates(t *testing.T) {
 	diffCase(t, "temporal_aggregates", `type Stamp = record
     when: Instant

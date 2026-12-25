@@ -43,6 +43,8 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 			d := zhexrt.DateAddDays(pos, zhexrt.Date(args[0].moment), args[1].number)
 			return value{moment: time.Time(d)}
 		})
+	case "date.today":
+		return value{moment: time.Time(zhexrt.DateToday(zhexrt.TimeZoneAt(args[0].zone)))}, nil
 	case "time.new":
 		return hard(func() value {
 			t := zhexrt.TimeNew(pos, args[0].number, args[1].number, args[2].number)
@@ -98,6 +100,12 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 		})
 	case "timezone.load":
 		res := zhexrt.TimeZoneLoad(pos, args[0].text)
+		if res.Err != nil {
+			return result(res.Err, value{}), nil
+		}
+		return result(nil, value{zone: res.Value.Location()}), nil
+	case "timezone.system":
+		res := zhexrt.TimeZoneSystem(pos)
 		if res.Err != nil {
 			return result(res.Err, value{}), nil
 		}

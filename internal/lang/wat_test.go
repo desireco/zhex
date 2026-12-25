@@ -639,6 +639,8 @@ print(1)
 `, "generic choice Pair is not available in this build"},
 		{"file-free-space", `print(file.free-space(".") try)`, "file.free-space is not available in this build"},
 		{"temporal", `print(date.to-string(date.new(2020, 1, 1)))`, "date.to-string is not available in this build"},
+		{"timezone-system", `let z = timezone.system() try`, "timezone.system is not available in this build"},
+		{"date-today", `let day = date.today _`, "date.today is not available in this build"},
 		// duration.sleep needs a timer and OS-signal cancellation (#334); it
 		// stays fenced while the pure millisecond words compile
 		{"duration-sleep", `duration.sleep(duration.new(0)) try`, "duration.sleep is not available in this build"},

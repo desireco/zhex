@@ -36,7 +36,7 @@ func TestEngineBoundaryWordsPinned(t *testing.T) {
 			t.Errorf("%q is not a host word", name)
 		}
 	}
-	for _, working := range []string{"file.join", "file.base", "file.extension", "file.directory-of", "read-line", "console.write", "console.err-write", "console.args-count", "env.get", "file.read-line", "file.close", "duration.new", "duration.parse", "duration.to-string", "duration.from-milliseconds", "duration.to-milliseconds", "duration.between", "instant.now"} {
+	for _, working := range []string{"file.join", "file.base", "file.extension", "file.directory-of", "read-line", "console.write", "console.err-write", "console.args-count", "env.get", "file.read-line", "file.close", "duration.new", "duration.parse", "duration.to-string", "duration.from-milliseconds", "duration.to-milliseconds", "duration.between", "instant.now", "timezone.system", "date.today"} {
 		if engineBoundaryWords[working] {
 			t.Errorf("%q is fenced; it works in the browser engine build", working)
 		}

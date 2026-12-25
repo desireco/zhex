@@ -131,9 +131,10 @@ type nativeEmitter struct {
 	invokedKey  string
 	invokedUsed bool
 
-	// usesTZData is set when the program calls timezone.load; only then
-	// does the generated main.go blank-import time/tzdata, so non-zone
-	// programs do not pay for the bundled zone database.
+	// usesTZData is set when the program calls timezone.load or
+	// timezone.system; only then does the generated main.go blank-import
+	// time/tzdata, so non-zone programs do not pay for the bundled zone
+	// database.
 	usesTZData bool
 }
 
@@ -3419,6 +3420,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "date.add-days":
 		need(2)
 		return fmt.Sprintf("zhexrt.DateAddDays(%s, %s, %s)", pos, args[0], args[1])
+	case "date.today":
+		need(1)
+		return fmt.Sprintf("zhexrt.DateToday(%s)", args[0])
 	case "time.new":
 		need(3)
 		return fmt.Sprintf("zhexrt.TimeNew(%s, %s, %s, %s)", pos, args[0], args[1], args[2])
@@ -3467,6 +3471,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		need(1)
 		e.usesTZData = true
 		return fmt.Sprintf("zhexrt.TimeZoneLoad(%s, %s)", pos, args[0])
+	case "timezone.system":
+		e.usesTZData = true
+		return fmt.Sprintf("zhexrt.TimeZoneSystem(%s)", pos)
 	case "timezone.name":
 		need(1)
 		return fmt.Sprintf("zhexrt.TimeZoneName(%s)", args[0])

@@ -23,6 +23,7 @@ The first result is noon the next day; the second is 1 p.m. because the daylight
 | `date.parse(text)` | `Result<Date, Error>` | Parse `YYYY-MM-DD`. |
 | `date.to-string(date)` | `String` | Format a date. |
 | `date.add-days(date, days)` | `Date` | Move by calendar days. |
+| `date.today(zone)` | `Date` | The calendar day now in `zone`. |
 | `time.new(hour, minute, second)` | `Time` | Construct a local time; leap seconds are not supported. |
 | `time.parse(text)` | `Result<Time, Error>` | Parse `HH:MM:SS` with optional fractional seconds up to nine digits. |
 | `time.to-string(time)` | `String` | Format local time. |
@@ -38,6 +39,7 @@ The first result is noon the next day; the second is 1 p.m. because the daylight
 | `instant.to-string(instant)` | `String` | Format in UTC with nanosecond precision as needed. |
 | `instant.add-duration(instant, duration)` | `Instant` | Move by elapsed time. |
 | `timezone.load(name)` | `Result<TimeZone, Error>` | Load `UTC` or a named IANA zone. Empty and `Local` are rejected. |
+| `timezone.system()` | `Result<TimeZone, Error>` | The computer's own IANA zone: `TZ` when non-empty, the `/etc/localtime` link, then `/etc/timezone`. Windows reads `TZ` only. |
 | `timezone.name(zone)` | `String` | Return the zone name. |
 | `zoned.new(date, time, zone)` | `ZonedDateTime` | Resolve a local date and time in a zone. |
 | `zoned.to-string(value)` | `String` | Format local date, time, offset, and zone name. |
@@ -46,7 +48,9 @@ The first result is noon the next day; the second is 1 p.m. because the daylight
 | `zoned.add-days(value, days)` | `ZonedDateTime` | Move by local calendar days. |
 | `zoned.add-duration(value, duration)` | `ZonedDateTime` | Move by elapsed time. |
 
-When clocks repeat a local time, construction selects the earlier instant. When a local time falls in a gap, it shifts forward by the actual gap, including non-hour transitions. Adding zero calendar days preserves the original instant, including the later occurrence of a repeated time. Named-zone data is bundled as a fallback when system zone data is unavailable; native programs link that fallback only when they call `timezone.load`.
+When clocks repeat a local time, construction selects the earlier instant. When a local time falls in a gap, it shifts forward by the actual gap, including non-hour transitions. Adding zero calendar days preserves the original instant, including the later occurrence of a repeated time. Named-zone data is bundled as a fallback when system zone data is unavailable; native programs link that fallback only when they call `timezone.load` or `timezone.system`.
+
+`timezone.system()` looks for the computer's zone in order: a non-empty `TZ` (a name, an optional leading `:`, or a path into a `zoneinfo` folder), the `/etc/localtime` link by what comes after `zoneinfo/`, then the first line of `/etc/timezone`. The name must be one `timezone.load` takes. A `TZ` value it rejects, such as `EST5EDT,M3.2.0`, fails instead of falling through. When nothing is found it fails with code `timezone-load`, and the message names where it looked and says to name one with `timezone.load`. Windows reads `TZ` only. `date.today(zone)` returns the calendar day at the current instant in that zone.
 
 **Targets.** The interpreter and native target carry every temporal word. The browser engine carries every temporal word except `duration.sleep`. WebAssembly carries `duration.new`, `duration.from-milliseconds`, `duration.to-milliseconds`, `duration.parse`, and `duration.to-string` and fences `duration.sleep`, `date.*`, `time.*`, `instant.*`, `timezone.*`, and `zoned.*` with `not-available-in-build`. `instant.now` is a non-deterministic wall-clock read, so tests should check a relation rather than an exact value.
 

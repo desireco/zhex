@@ -70,8 +70,8 @@ type checker struct {
 }
 
 var hostWords = []string{
-	"date.new", "date.parse", "date.to-string", "date.add-days", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds", "duration.sleep",
-	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
+	"date.new", "date.parse", "date.to-string", "date.add-days", "date.today", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds", "duration.sleep",
+	"instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.system", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration",
 	"json.decode", "json.encode", "json.parse", "xml.decode",
 	"json.field", "json.text", "json.int", "json.bool", "json.list", "json.object",
 	"map.length", "map.contains", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
@@ -2707,6 +2707,8 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			}
 		case "date.add-days":
 			params, result = []valueType{dateType, intType}, dateType
+		case "date.today":
+			params, result = []valueType{timezoneType}, dateType
 		case "duration.new", "duration.from-milliseconds":
 			params, result = []valueType{intType}, durationType
 		case "duration.between":
@@ -2721,6 +2723,8 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params, result = []valueType{stringType}, "Result<Instant, Error>"
 		case "timezone.load":
 			params, result = []valueType{stringType}, "Result<TimeZone, Error>"
+		case "timezone.system":
+			params, result = nil, "Result<TimeZone, Error>"
 		case "instant.to-string":
 			params, result = []valueType{instantType}, stringType
 		case "instant.add-duration":

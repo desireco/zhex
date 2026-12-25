@@ -196,6 +196,7 @@ func TestNativeTemporalTZDataImportOnlyWhenNeeded(t *testing.T) {
 		want         bool
 	}{
 		{"zone program", "let z = timezone.load(\"UTC\") try\nprint(timezone.name(z))\n", true},
+		{"system zone program", "let z = timezone.system() try\nprint(timezone.name(z))\n", true},
 		{"date and duration", "let d = date.new(2024, 1, 1)\nprint(date.to-string(d))\nprint(duration.to-string(duration.parse(\"1h\") try))\n", false},
 		{"non-temporal", "print(int.to-string(1 + 2))\n", false},
 	} {

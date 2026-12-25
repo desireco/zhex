@@ -271,3 +271,61 @@ func TestDurationBetweenRange(t *testing.T) {
 		}
 	}
 }
+
+func TestTimezoneSystemAndDateTodayInInterpreter(t *testing.T) {
+	t.Setenv("TZ", "America/New_York")
+	source := `let zone = timezone.system() try
+print(timezone.name(zone))
+print(date.to-string(date.today(zone)))
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || lines[0] != "America/New_York" {
+		t.Fatalf("output %q", out.String())
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().In(ny).Format("2006-01-02")
+	after := time.Now().In(ny).Format("2006-01-02")
+	if lines[1] != before && lines[1] != after {
+		t.Fatalf("date.today = %q, want %q or %q", lines[1], before, after)
+	}
+
+	t.Setenv("TZ", "EST5EDT,M3.2.0")
+	source = `let zone = timezone.system() catch problem
+    print(error.code(problem) + "|" + error.operation(problem))
+    print(error.message(problem))
+    timezone.load("UTC") try
+print(timezone.name(zone))
+`
+	var broken bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &broken); err != nil {
+		t.Fatal(err)
+	}
+	brokenLines := strings.Split(strings.TrimSpace(broken.String()), "\n")
+	if len(brokenLines) != 3 || brokenLines[0] != "timezone-load|timezone.system" || brokenLines[1] != "unknown time zone" || brokenLines[2] != "UTC" {
+		t.Fatalf("broken TZ output %q", broken.String())
+	}
+
+	for _, source := range []string{
+		"print(date.today(\"UTC\"))\n",
+		"print(timezone.system(1))\n",
+	} {
+		if _, err := Compile("test.zhex", source); err == nil {
+			t.Errorf("accepted %s", source)
+		}
+	}
+	source = `let zone = timezone.load("UTC") try
+let d: Date = date.today(zone)
+print(date.to-string(date.add-days(d, 1)))
+`
+	var typed bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &typed); err != nil {
+		t.Fatal(err)
+	}
+}

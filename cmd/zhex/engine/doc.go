@@ -46,5 +46,7 @@
 // and env.get keep working. timezone.load is not fenced either — the
 // interpreter embeds the time database (internal/lang/temporal.go imports
 // time/tzdata), so zone names resolve without the operating system and an
-// unknown name fails inside its own Result with timezone-load.
+// unknown name fails inside its own Result with timezone-load. timezone.system
+// is not fenced either; it reads TZ and the host's /etc files and returns a
+// timezone-load Result error when the host exposes no zone.
 package main

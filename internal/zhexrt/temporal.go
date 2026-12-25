@@ -3,7 +3,10 @@ package zhexrt
 import (
 	"fmt"
 	"math"
+	"os"
+	"runtime"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -260,8 +263,18 @@ func DurationSleepActive(pos Pos, d Duration) Result[Unit] {
 	return DurationSleep(pos, d, activeCancel)
 }
 
+// The host seams behind the clock and timezone.system: tests swap them to
+// pin the clock and the environment/files the system zone comes from.
+var (
+	temporalNow      = time.Now
+	timeZoneGetenv   = os.Getenv
+	timeZoneReadlink = os.Readlink
+	timeZoneReadFile = os.ReadFile
+	timeZoneWindows  = runtime.GOOS == "windows"
+)
+
 // InstantNow is instant.now: the only impure temporal word.
-func InstantNow() Instant { return Instant(time.Now().UTC()) }
+func InstantNow() Instant { return Instant(temporalNow().UTC()) }
 
 // InstantParse is instant.parse.
 func InstantParse(pos Pos, text string) Result[Instant] {
@@ -304,8 +317,71 @@ func TimeZoneLoad(pos Pos, name string) Result[TimeZone] {
 	return Ok(TimeZoneAt(zone))
 }
 
+// zoneinfoName extracts the IANA name after the last "zoneinfo/" segment of
+// a zone path, or reports that the path does not name a zoneinfo folder.
+func zoneinfoName(path string) (string, bool) {
+	const marker = "zoneinfo/"
+	at := strings.LastIndex(path, marker)
+	if at < 0 {
+		return "", false
+	}
+	name := path[at+len(marker):]
+	return name, name != ""
+}
+
+// TimeZoneSystem is timezone.system: the computer's own zone by its IANA
+// name. TZ (when non-empty) is authoritative and a broken value fails
+// instead of being passed over; otherwise the /etc/localtime link and then
+// the first line of /etc/timezone are tried. Windows reads TZ only.
+func TimeZoneSystem(pos Pos) Result[TimeZone] {
+	if tz := timeZoneGetenv("TZ"); tz != "" {
+		name := tz
+		if strings.HasPrefix(name, ":") {
+			name = name[1:]
+		}
+		if suffix, ok := zoneinfoName(name); ok {
+			name = suffix
+		}
+		res := TimeZoneLoad(pos, name)
+		if res.Err != nil {
+			res.Err.Operation = "timezone.system"
+		}
+		return res
+	}
+	if !timeZoneWindows {
+		if target, err := timeZoneReadlink("/etc/localtime"); err == nil {
+			if suffix, ok := zoneinfoName(strings.TrimSpace(target)); ok {
+				if res := TimeZoneLoad(pos, suffix); res.Err == nil {
+					return res
+				}
+			}
+		}
+		if raw, err := timeZoneReadFile("/etc/timezone"); err == nil {
+			line := strings.TrimSpace(strings.SplitN(string(raw), "\n", 2)[0])
+			if line != "" {
+				if res := TimeZoneLoad(pos, line); res.Err == nil {
+					return res
+				}
+			}
+		}
+	}
+	places := "TZ"
+	if !timeZoneWindows {
+		places = "TZ, /etc/localtime, or /etc/timezone"
+	}
+	return temporalResultError[TimeZone](pos, "timezone-load", "timezone.system",
+		"no time zone found in "+places+"; name one with timezone.load")
+}
+
 // TimeZoneName is timezone.name.
 func TimeZoneName(z TimeZone) string { return z.Name() }
+
+// DateToday is date.today: the calendar day at the current instant in zone.
+func DateToday(zone TimeZone) Date {
+	now := temporalNow().In(zone.Location())
+	year, month, day := now.Date()
+	return Date(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
+}
 
 // ZonedNew is zoned.new.
 func ZonedNew(pos Pos, date Date, clock Time, zone TimeZone) ZonedDateTime {

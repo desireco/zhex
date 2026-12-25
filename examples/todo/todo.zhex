@@ -1,13 +1,13 @@
 # A todo.txt client: zhex run todo.zhex help
 
 use commands
-use std/process
 
 word main()
     let run-on = _file(_args()) catch problem
         console.fail(error.message(problem))
-    let today = _today() catch problem
-        console.fail("todo: " + error.message(problem))
+    let zone = timezone.system() catch
+        console.fail("todo: cannot tell which day it is here; set TZ to your time zone, such as TZ=America/Chicago")
+    let today = date.to-string(date.today(zone))
     let shown = commands.run(run-on.args, run-on.path, today) catch problem
         console.fail("todo: " + error.message(problem))
     print(shown)
@@ -38,24 +38,3 @@ word _file(args: List<String>) -> _Target
             _Target(file.join(home, ".todo.txt"), args)
         case Option.None
             return err(error.new("todo", "set HOME or TODO_FILE, or give -f <file>"))
-
-# Today's date where this computer is. Zhex has no word for it yet (#465), and
-# none that turns an instant into a date: the time since 1970 gives it.
-word _today() -> String
-    let utc = timezone.load("UTC") try
-    let zone = timezone.load(_zone-name()) catch (utc)
-    let start = zoned.new(date.new(1970, 1, 1), time.new(0, 0, 0), utc)
-    let now = zoned.add-duration(start, duration.between(zoned.instant(start), instant.now()))
-    text.slice(zoned.to-string(zoned.in-zone(now, zone)), 0, 10)
-
-word _zone-name() -> String
-    match env.get("TZ")
-        case Option.Some(name)
-            if name != ""
-                return name
-        case Option.None
-            pass
-    let link = process.run(["readlink", "-f", "/etc/localtime"]) catch problem
-        return "UTC"
-    let parts = text.split(text.trim(link.stdout), "/zoneinfo/")
-    parts[-1]

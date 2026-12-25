@@ -1,7 +1,9 @@
 package zhexrt
 
 import (
+	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -554,5 +556,122 @@ func TestTemporalDurationFromMillisecondsFailureShape(t *testing.T) {
 		if d := DurationFromMilliseconds(temporalPos, I64(ms)); d != Duration(ms*1_000_000) {
 			t.Errorf("boundary %d rejected or wrong: %d", ms, int64(d))
 		}
+	}
+}
+
+// withSystemZone swaps the timezone.system seams for one test: TZ, the
+// /etc/localtime link, the /etc/timezone file, and the platform check.
+func withSystemZone(t *testing.T, tz, link string, linkErr error, zoneFile string, fileErr error, windows bool) {
+	t.Helper()
+	oldGetenv, oldReadlink, oldReadFile, oldWindows := timeZoneGetenv, timeZoneReadlink, timeZoneReadFile, timeZoneWindows
+	t.Cleanup(func() {
+		timeZoneGetenv, timeZoneReadlink, timeZoneReadFile, timeZoneWindows = oldGetenv, oldReadlink, oldReadFile, oldWindows
+	})
+	timeZoneGetenv = func(key string) string {
+		if key == "TZ" {
+			return tz
+		}
+		return ""
+	}
+	timeZoneReadlink = func(path string) (string, error) {
+		if path != "/etc/localtime" {
+			return "", errors.New("unexpected readlink path")
+		}
+		return link, linkErr
+	}
+	timeZoneReadFile = func(path string) ([]byte, error) {
+		if path != "/etc/timezone" {
+			return nil, errors.New("unexpected read file path")
+		}
+		return []byte(zoneFile), fileErr
+	}
+	timeZoneWindows = windows
+}
+
+func TestTemporalTimeZoneSystemOrderAndFailures(t *testing.T) {
+	noLink := errors.New("no /etc/localtime")
+	noFile := errors.New("no /etc/timezone")
+	for _, tc := range []struct {
+		name      string
+		tz        string
+		link      string
+		linkErr   error
+		zoneFile  string
+		fileErr   error
+		windows   bool
+		want      string
+		wantErr   bool
+		wantParts []string
+	}{
+		{name: "TZ name wins", tz: "America/New_York", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "Asia/Tokyo\n", want: "America/New_York"},
+		{name: "TZ leading colon", tz: ":Europe/Paris", link: "/usr/share/zoneinfo/Asia/Tokyo", zoneFile: "America/New_York\n", want: "Europe/Paris"},
+		{name: "TZ zoneinfo path", tz: "/usr/share/zoneinfo/Asia/Tokyo", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "America/New_York\n", want: "Asia/Tokyo"},
+		{name: "TZ colon zoneinfo path", tz: ":/usr/share/zoneinfo/Asia/Tokyo", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "America/New_York\n", want: "Asia/Tokyo"},
+		{name: "localtime link before timezone file", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "Asia/Tokyo\n", want: "Europe/Paris"},
+		{name: "timezone file when link missing", linkErr: noLink, zoneFile: "Asia/Tokyo\nextra\n", want: "Asia/Tokyo"},
+		{name: "timezone file when link lacks zoneinfo", link: "/etc/localtime", zoneFile: "  Asia/Tokyo  \n", want: "Asia/Tokyo"},
+		{name: "timezone file when link zone is unknown", link: "/usr/share/zoneinfo/Not/AZone", zoneFile: "Asia/Tokyo\n", want: "Asia/Tokyo"},
+		{name: "broken TZ fails without fallback", tz: "EST5EDT,M3.2.0", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "Asia/Tokyo\n", wantErr: true, wantParts: []string{"unknown time zone"}},
+		{name: "Local TZ fails", tz: "Local", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "Asia/Tokyo\n", wantErr: true, wantParts: []string{"invalid time zone"}},
+		{name: "nothing found", linkErr: noLink, fileErr: noFile, wantErr: true, wantParts: []string{"TZ", "/etc/localtime", "/etc/timezone", "timezone.load"}},
+		{name: "windows ignores files", link: "/usr/share/zoneinfo/Europe/Paris", zoneFile: "Asia/Tokyo\n", windows: true, wantErr: true, wantParts: []string{"TZ", "timezone.load"}},
+		{name: "windows reads TZ", tz: "Europe/Paris", link: "/usr/share/zoneinfo/Asia/Tokyo", zoneFile: "America/New_York\n", windows: true, want: "Europe/Paris"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withSystemZone(t, tc.tz, tc.link, tc.linkErr, tc.zoneFile, tc.fileErr, tc.windows)
+			res := TimeZoneSystem(temporalPos)
+			if tc.wantErr {
+				if res.Err == nil {
+					t.Fatalf("TimeZoneSystem() = %q, want error", TimeZoneName(res.Value))
+				}
+				if res.Err.Code != "timezone-load" || res.Err.Operation != "timezone.system" {
+					t.Fatalf("error = code %q operation %q, want timezone-load/timezone.system", res.Err.Code, res.Err.Operation)
+				}
+				for _, part := range tc.wantParts {
+					if !strings.Contains(res.Err.Message, part) {
+						t.Errorf("message %q misses %q", res.Err.Message, part)
+					}
+				}
+				return
+			}
+			if res.Err != nil {
+				t.Fatalf("TimeZoneSystem() error = %v", res.Err)
+			}
+			if got := TimeZoneName(res.Value); got != tc.want {
+				t.Fatalf("TimeZoneSystem() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTemporalDateTodayUsesZoneAndClock(t *testing.T) {
+	oldNow := temporalNow
+	t.Cleanup(func() { temporalNow = oldNow })
+
+	fixed := time.Date(2024, 3, 10, 4, 30, 0, 0, time.UTC)
+	temporalNow = func() time.Time { return fixed }
+	ny := mustTemporalZone(t, "America/New_York")
+	utc := mustTemporalZone(t, "UTC")
+	tokyo := mustTemporalZone(t, "Asia/Tokyo")
+	if got := DateToString(DateToday(ny)); got != "2024-03-09" {
+		t.Errorf("date.today(New_York) = %q, want 2024-03-09", got)
+	}
+	if got := DateToString(DateToday(utc)); got != "2024-03-10" {
+		t.Errorf("date.today(UTC) = %q, want 2024-03-10", got)
+	}
+	if got := DateToString(DateToday(tokyo)); got != "2024-03-10" {
+		t.Errorf("date.today(Tokyo) = %q, want 2024-03-10", got)
+	}
+
+	fixed = time.Date(2024, 3, 10, 23, 30, 0, 0, time.UTC)
+	la := mustTemporalZone(t, "America/Los_Angeles")
+	if got := DateToString(DateToday(tokyo)); got != "2024-03-11" {
+		t.Errorf("date.today(Tokyo late UTC) = %q, want 2024-03-11", got)
+	}
+	if got := DateToString(DateToday(la)); got != "2024-03-10" {
+		t.Errorf("date.today(Los_Angeles late UTC) = %q, want 2024-03-10", got)
+	}
+	if got := InstantToString(InstantNow()); got != "2024-03-10T23:30:00Z" {
+		t.Errorf("instant.now uses the same clock = %q", got)
 	}
 }

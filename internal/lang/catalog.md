@@ -434,7 +434,7 @@ An instant string is invalid. Include a date, time, and explicit RFC 3339 offset
 
 ## timezone-load
 
-A named time zone is invalid or unavailable. Use UTC or an IANA time zone name.
+A named time zone is invalid or unavailable. Use UTC or an IANA time zone name. `timezone.system` also fails with this code when `TZ` names a zone `timezone.load` rejects or when no zone is found in `TZ`, `/etc/localtime`, or `/etc/timezone`; the message names where it looked and says to name one with `timezone.load`.
 
 ## unclosed-delimiter
 

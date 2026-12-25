@@ -982,7 +982,7 @@ Learn: https://desireco.github.io/zhex/errors.html#time-parse
 
 A named time zone is invalid or unavailable.
 
-Fix: Use UTC or an IANA time zone name.
+Fix: Use UTC or an IANA time zone name. `timezone.system` also fails with this code when `TZ` names a zone `timezone.load` rejects or when no zone is found in `TZ`, `/etc/localtime`, or `/etc/timezone`; the message names where it looked and says to name one with `timezone.load`.
 
 Learn: https://desireco.github.io/zhex/errors.html#timezone-load
 
