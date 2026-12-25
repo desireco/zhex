@@ -148,7 +148,7 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 		return procSpawnResult[*Proc](pos, "invalid-argument", "proc.spawn requires a non-empty argv[0]")
 	}
 	if env != nil {
-		for _, entry := range env.Entries {
+		for _, entry := range env.Rows() {
 			if entry.Key == "" || strings.ContainsAny(entry.Key, "=\x00") {
 				return procSpawnResult[*Proc](pos, "invalid-argument", "proc.spawn env key %q is empty or contains = or NUL", entry.Key)
 			}

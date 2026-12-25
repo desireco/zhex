@@ -254,7 +254,7 @@
 - Lists support half-open slicing `xs[start:end]` (optional bounds, negative bounds counting from the end, total clamping to `[0, length]`, returning a fresh shallow copy) and `list.slice(list, start[, end])` (total, never fails, `try`/`catch` rejected).
 - They are grow-only except `list.remove-at` (the #327 Phase A exception), and `list.select` is retired (#318), failing as an unknown word with a did-you-mean hint naming `list.filter`.
 - Arrays use explicit `List<Int>` shapes, rank 1..32, and at most 1,000,000 elements.
-- Mutation words return their receiver (`list.append`, `list.append-all`, `list.insert`, `list.remove-at`, `array.resize`, `map.put`, `map.remove`, `map.merge`, `buffer.add-line`, `buffer.append`, `buffer.append-bytes`, `buffer.clear`, `buffer.set-line` each return the collection they mutated, so flows thread them).
+- Mutation words return their receiver (`list.append`, `list.append-all`, `list.insert`, `list.remove-at`, `array.resize`, `map.put`, `map.remove`, `map.merge`, `buffer.add-line`, `buffer.append`, `buffer.append-bytes`, `buffer.clear`, `buffer.set-line` each return the collection they mutated, so flows thread them). Map removal preserves insertion order; ordered reads compact removed entries.
 - List/array reads, `array.new`, `list.append`, `list.insert`, `list.concat`, `list.append-all`, `list.remove-at`, and `array.resize` return ordinary values and diagnose invalid operations at runtime.
 - Direct `try` or `catch` selects a checked Result for that operation only.
 - `list.try-map` returns `Result<List<U>, Error>` directly.

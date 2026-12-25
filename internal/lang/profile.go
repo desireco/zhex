@@ -217,13 +217,13 @@ func allocValueBytes(v value) int64 {
 		return int64(len(v.list.items)) * slotBytes
 	}
 	if v.mapping != nil {
-		return int64(len(v.mapping.entries)) * mapEntry
+		return int64(len(v.mapping.index)) * mapEntry
 	}
 	if v.array != nil {
 		return int64(len(v.array.items)) * slotBytes
 	}
 	if v.set != nil {
-		return int64(len(v.set.entries)) * slotBytes
+		return int64(len(v.set.index)) * slotBytes
 	}
 	if v.record != nil {
 		return int64(len(v.record.fields)) * slotBytes

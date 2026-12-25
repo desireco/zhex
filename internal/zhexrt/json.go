@@ -228,7 +228,7 @@ func appendJSONTree(out *bytes.Buffer, v *Json, path string, depth int) error {
 		out.WriteByte(']')
 	default:
 		out.WriteByte('{')
-		for i, item := range v.Object.Entries {
+		for i, item := range v.Object.Rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}

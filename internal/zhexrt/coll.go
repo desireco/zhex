@@ -37,6 +37,7 @@ type Map[K comparable, V any] struct {
 	Entries []MapEntry[K, V]
 	index   map[K]int
 	Active  int
+	gaps    int
 }
 
 type MapEntry[K comparable, V any] struct {
@@ -49,12 +50,36 @@ func NewMap[K comparable, V any]() *Map[K, V] {
 }
 
 func (m *Map[K, V]) put(key K, item V) {
+	if m.gaps > len(m.Entries)/2 && len(m.Entries) > 32 {
+		m.Rows()
+	}
 	if i, ok := m.index[key]; ok {
 		m.Entries[i].Value = item
 		return
 	}
 	m.index[key] = len(m.Entries)
 	m.Entries = append(m.Entries, MapEntry[K, V]{Key: key, Value: item})
+}
+
+// Rows compacts removed entries and returns insertion order.
+func (m *Map[K, V]) Rows() []MapEntry[K, V] {
+	if m.gaps == 0 {
+		return m.Entries
+	}
+	out := m.Entries[:0]
+	for i, entry := range m.Entries {
+		// A removed entry is blank, and its key may be one that is there:
+		// 0 or "". The index tells which place is the real one.
+		if at, ok := m.index[entry.Key]; !ok || at != i {
+			continue
+		}
+		m.index[entry.Key] = len(out)
+		out = append(out, entry)
+	}
+	clear(m.Entries[len(out):])
+	m.Entries = out
+	m.gaps = 0
+	return m.Entries
 }
 
 // MapPut replaces or appends and returns the receiver; MapPutAt is the
@@ -88,12 +113,8 @@ func (m *Map[K, V]) remove(key K) {
 		return
 	}
 	delete(m.index, key)
-	copy(m.Entries[i:], m.Entries[i+1:])
-	m.Entries[len(m.Entries)-1] = MapEntry[K, V]{}
-	m.Entries = m.Entries[:len(m.Entries)-1]
-	for n := i; n < len(m.Entries); n++ {
-		m.index[m.Entries[n].Key] = n
-	}
+	m.Entries[i] = MapEntry[K, V]{}
+	m.gaps++
 }
 
 func (m *Map[K, V]) guard(pos Pos, operation string) *Error {
@@ -109,16 +130,42 @@ type Set[T comparable] struct {
 	Entries []T
 	index   map[T]int
 	Active  int
+	gone    []bool
+	gaps    int
 }
 
 func NewSet[T comparable]() *Set[T] { return &Set[T]{index: map[T]int{}} }
 
 func (s *Set[T]) put(item T) {
+	if s.gaps > len(s.Entries)/2 && len(s.Entries) > 32 {
+		s.Rows()
+	}
 	if _, ok := s.index[item]; ok {
 		return
 	}
 	s.index[item] = len(s.Entries)
 	s.Entries = append(s.Entries, item)
+	s.gone = append(s.gone, false)
+}
+
+// Rows compacts removed members and returns insertion order.
+func (s *Set[T]) Rows() []T {
+	if s.gaps == 0 {
+		return s.Entries
+	}
+	out := s.Entries[:0]
+	for i, item := range s.Entries {
+		if s.gone[i] {
+			continue
+		}
+		s.index[item] = len(out)
+		out = append(out, item)
+	}
+	clear(s.Entries[len(out):])
+	s.Entries = out
+	s.gone = make([]bool, len(out))
+	s.gaps = 0
+	return s.Entries
 }
 
 func (s *Set[T]) remove(item T) {
@@ -127,13 +174,9 @@ func (s *Set[T]) remove(item T) {
 		return
 	}
 	delete(s.index, item)
-	copy(s.Entries[i:], s.Entries[i+1:])
-	var zero T
-	s.Entries[len(s.Entries)-1] = zero
-	s.Entries = s.Entries[:len(s.Entries)-1]
-	for n := i; n < len(s.Entries); n++ {
-		s.index[s.Entries[n]] = n
-	}
+	s.Entries[i] = *new(T)
+	s.gone[i] = true
+	s.gaps++
 }
 
 func (s *Set[T]) guard(pos Pos, operation string) *Error {
@@ -167,15 +210,16 @@ func SetContains[T comparable](s *Set[T], item T) bool {
 	return ok
 }
 
-func SetLength[T comparable](s *Set[T]) Int { return I64(int64(len(s.Entries))) }
+func SetLength[T comparable](s *Set[T]) Int { return I64(int64(len(s.index))) }
 
 // SetValues extracts a fresh List in insertion order, the MapKeys shape.
 func SetValues[T comparable](pos Pos, operation string, s *Set[T]) *List[T] {
-	if len(s.Entries) > MaxElements {
+	rows := s.Rows()
+	if len(rows) > MaxElements {
 		Fail(pos, "collection-limit", "%s exceeds element limit", operation)
 	}
-	items := make([]T, len(s.Entries))
-	copy(items, s.Entries)
+	items := make([]T, len(rows))
+	copy(items, rows)
 	return &List[T]{Items: items}
 }
 
@@ -183,15 +227,15 @@ func SetValues[T comparable](pos Pos, operation string, s *Set[T]) *List[T] {
 // members in insertion order inside set braces, String members quoted so
 // the element type stays visible — the interpreter's renderSet.
 func SetStringInt(s *Set[Int]) string {
-	return setBraces(s.Entries, func(v Int) string { return Str(v) })
+	return setBraces(s.Rows(), func(v Int) string { return Str(v) })
 }
 
 func SetStringString(s *Set[string]) string {
-	return setBraces(s.Entries, func(v string) string { return strconv.Quote(v) })
+	return setBraces(s.Rows(), func(v string) string { return strconv.Quote(v) })
 }
 
 func SetStringBool(s *Set[bool]) string {
-	return setBraces(s.Entries, func(v bool) string { return strconv.FormatBool(v) })
+	return setBraces(s.Rows(), func(v bool) string { return strconv.FormatBool(v) })
 }
 
 func setBraces[T any](entries []T, show func(T) string) string {
@@ -211,7 +255,7 @@ func MapMerge[K comparable, V any](pos Pos, m *Map[K, V], source *Map[K, V]) *Ma
 	if m == source {
 		return m
 	}
-	for _, entry := range source.Entries {
+	for _, entry := range source.Rows() {
 		m.put(entry.Key, entry.Value)
 	}
 	return m
@@ -225,7 +269,7 @@ func MapLookup[K comparable, V any](m *Map[K, V], key K) Option[V] {
 // MapLength, MapContains, MapPutChecked, and MapSetHard are the map
 // words; put-shaped mutation refuses under traversal (hard, the plain
 // map.put contract).
-func MapLength[K comparable, V any](m *Map[K, V]) Int { return I64(int64(len(m.Entries))) }
+func MapLength[K comparable, V any](m *Map[K, V]) Int { return I64(int64(len(m.index))) }
 
 func MapContains[K comparable, V any](m *Map[K, V], key K) bool {
 	_, ok := m.index[key]
@@ -249,22 +293,24 @@ func MapSetHard[K comparable, V any](pos Pos, m *Map[K, V], key K, item V) {
 
 // MapKeys and MapValues extract fresh lists in insertion order.
 func MapKeys[K comparable, V any](pos Pos, operation string, m *Map[K, V]) *List[K] {
-	if len(m.Entries) > MaxElements {
+	rows := m.Rows()
+	if len(rows) > MaxElements {
 		Fail(pos, "collection-limit", "%s exceeds element limit", operation)
 	}
-	items := make([]K, len(m.Entries))
-	for i, entry := range m.Entries {
+	items := make([]K, len(rows))
+	for i, entry := range rows {
 		items[i] = entry.Key
 	}
 	return &List[K]{Items: items}
 }
 
 func MapValues[K comparable, V any](pos Pos, operation string, m *Map[K, V]) *List[V] {
-	if len(m.Entries) > MaxElements {
+	rows := m.Rows()
+	if len(rows) > MaxElements {
 		Fail(pos, "collection-limit", "%s exceeds element limit", operation)
 	}
-	items := make([]V, len(m.Entries))
-	for i, entry := range m.Entries {
+	items := make([]V, len(rows))
+	for i, entry := range rows {
 		items[i] = entry.Value
 	}
 	return &List[V]{Items: items}

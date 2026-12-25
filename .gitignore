@@ -18,3 +18,4 @@
 /aoc/*/data/
 .operator/
 nvim.log
+/.gocache/

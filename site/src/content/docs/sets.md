@@ -36,7 +36,7 @@ The flow prints `true`: `seen` is passed as the first argument to `set.add`, and
 
 ## Extract the members
 
-`set.values(set)` returns a fresh `List<T>` of the members in insertion order — the order removals and re-additions produced — so a set's data flows into the `list` composition words. The list is a copy: members added to the set afterwards do not appear in an extracted list. Adding members has no fixed limit; an extraction past the 1,000,000-member limit fails `collection-limit` before the list is materialized.
+`set.values(set)` returns a fresh `List<T>` of the members in insertion order — the order removals and re-additions produced — so a set's data flows into the `list` composition words. The list is a copy: members added to the set afterwards do not appear in an extracted list. Removing a member leaves its position available until an ordered read compacts the remaining members. Adding members has no fixed limit; an extraction past the 1,000,000-member limit fails `collection-limit` before the list is materialized.
 
 | Operation | Result | Behavior |
 | --- | --- | --- |

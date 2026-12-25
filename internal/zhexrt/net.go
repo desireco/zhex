@@ -432,7 +432,7 @@ func buildNetRequestHeaders(headers *Map[string, *List[string]]) (host string, o
 	if headers == nil {
 		return "", out, "", ""
 	}
-	for _, entry := range headers.Entries {
+	for _, entry := range headers.Rows() {
 		name, list := entry.Key, entry.Value
 		if !isHTTPToken(name) {
 			return "", out, "invalid-header", "invalid header name"

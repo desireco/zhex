@@ -22,7 +22,7 @@ func (r *runtime) netBuiltin(x *expression, args []value) (value, error) {
 	switch x.text {
 	case "net.fetch":
 		headers := zhexrt.NewMap[string, *zhexrt.List[string]]()
-		for _, entry := range args[2].mapping.entries {
+		for _, entry := range args[2].mapping.rows() {
 			items := make([]string, len(entry.value.list.items))
 			for i, item := range entry.value.list.items {
 				items[i] = item.text

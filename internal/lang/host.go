@@ -57,7 +57,7 @@ func headerMap(v value) *zhexrt.Map[string, *zhexrt.List[string]] {
 		return nil
 	}
 	out := zhexrt.NewMap[string, *zhexrt.List[string]]()
-	for _, e := range v.mapping.entries {
+	for _, e := range v.mapping.rows() {
 		list := &zhexrt.List[string]{}
 		for _, item := range e.value.list.items {
 			list.Items = append(list.Items, item.text)
@@ -143,7 +143,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		return v, nil
 	case "map.length":
-		return value{number: zhexrt.I64(int64(len(args[0].mapping.entries)))}, nil
+		return value{number: zhexrt.I64(int64(len(args[0].mapping.index)))}, nil
 	case "map.contains":
 		_, ok := args[0].mapping.index[args[0].mapping.key(args[1])]
 		return value{boolean: ok}, nil
@@ -169,11 +169,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		// A read, so the traversal guard does not apply: extraction completes
 		// before the fresh list escapes, the file.list shape.
 		m := args[0].mapping
-		if int64(len(m.entries)) > maxCollectionElements {
+		rows := m.rows()
+		if int64(len(rows)) > maxCollectionElements {
 			return value{}, errorAt(x.pos, CodeCollectionLimit, "%s exceeds element limit", x.text)
 		}
-		items := make([]value, len(m.entries))
-		for i, entry := range m.entries {
+		items := make([]value, len(rows))
+		for i, entry := range rows {
 			if x.text == "map.keys" {
 				items[i] = m.keyValue(entry.key)
 			} else {
@@ -199,15 +200,16 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "set.contains":
 		return value{boolean: args[0].set.has(args[1])}, nil
 	case "set.length":
-		return value{number: zhexrt.I64(int64(len(args[0].set.entries)))}, nil
+		return value{number: zhexrt.I64(int64(len(args[0].set.index)))}, nil
 	case "set.values":
 		// A read, so the traversal guard does not apply, the map.keys shape.
 		s := args[0].set
-		if int64(len(s.entries)) > maxCollectionElements {
+		rows := s.rows()
+		if int64(len(rows)) > maxCollectionElements {
 			return value{}, errorAt(x.pos, CodeCollectionLimit, "%s exceeds element limit", x.text)
 		}
-		items := make([]value, len(s.entries))
-		for i, k := range s.entries {
+		items := make([]value, len(rows))
+		for i, k := range rows {
 			items[i] = s.keyValue(k)
 		}
 		return value{list: &listValue{items: items}}, nil
@@ -1217,10 +1219,10 @@ func formatValue(v value, typ valueType) string {
 		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.moment))
 	}
 	if v.set != nil {
-		return fmt.Sprintf("set(%d members)", len(v.set.entries))
+		return fmt.Sprintf("set(%d members)", len(v.set.index))
 	}
 	if v.mapping != nil {
-		return fmt.Sprintf("map(%d entries)", len(v.mapping.entries))
+		return fmt.Sprintf("map(%d entries)", len(v.mapping.index))
 	}
 	if v.array != nil {
 		return fmt.Sprintf("array(%d elements)", len(v.array.items))
@@ -1273,8 +1275,9 @@ func formatInlineFieldValue(v value, typ valueType) string {
 // String members keep quotes so the element type stays visible, the shape
 // json.encode emits.
 func renderSet(typ valueType, s *setValue) string {
-	parts := make([]string, len(s.entries))
-	for i, k := range s.entries {
+	rows := s.rows()
+	parts := make([]string, len(rows))
+	for i, k := range rows {
 		switch typ {
 		case "Set<String>":
 			parts[i] = strconv.Quote(k.text)
@@ -1290,11 +1293,12 @@ func renderSet(typ valueType, s *setValue) string {
 // copyDetails snapshots the details map of error.new and error.wrap, so a
 // later write to the caller's map does not reach the Error.
 func copyDetails(m *mapValue) map[string]string {
-	if len(m.entries) == 0 {
+	rows := m.rows()
+	if len(rows) == 0 {
 		return nil
 	}
-	details := make(map[string]string, len(m.entries))
-	for _, entry := range m.entries {
+	details := make(map[string]string, len(rows))
+	for _, entry := range rows {
 		details[entry.key.text] = entry.value.text
 	}
 	return details

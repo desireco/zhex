@@ -169,14 +169,14 @@ func JsonWriteList[T any](item JsonWrite[T]) JsonWrite[*List[T]] {
 
 // JsonWriteSet writes a set as an array in insertion order.
 func JsonWriteSet[T comparable](item JsonWrite[T]) JsonWrite[*Set[T]] {
-	return func(w *JsonWriter, v *Set[T]) { jsonWriteArray(w, v.Entries, item) }
+	return func(w *JsonWriter, v *Set[T]) { jsonWriteArray(w, v.Rows(), item) }
 }
 
 func JsonWriteMap[T any](item JsonWrite[T]) JsonWrite[*Map[string, T]] {
 	return func(w *JsonWriter, v *Map[string, T]) {
 		w.enter()
 		w.out.WriteByte('{')
-		for i, entry := range v.Entries {
+		for i, entry := range v.Rows() {
 			if i > 0 {
 				w.out.WriteByte(',')
 			}
@@ -456,8 +456,8 @@ func JsonReadMap[T any](typ string, item JsonRead[T]) JsonRead[*Map[string, T]] 
 				return copied.(*Map[string, T])
 			}
 			d.keep(source, out)
-			for i := range source.Entries {
-				out.put(source.Entries[i].Key, item(d, nil, &source.Entries[i].Value))
+			for i := range source.Rows() {
+				out.put(source.Rows()[i].Key, item(d, nil, &source.Rows()[i].Value))
 			}
 			return out
 		}

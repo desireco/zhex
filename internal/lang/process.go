@@ -32,7 +32,7 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 		}
 		env := zhexrt.NewMap[string, string]()
 		if args[3].mapping != nil {
-			for _, entry := range args[3].mapping.entries {
+			for _, entry := range args[3].mapping.rows() {
 				zhexrt.MapPut(env, entry.key.text, entry.value.text)
 			}
 		}
@@ -75,7 +75,7 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 		}
 		env := zhexrt.NewMap[string, string]()
 		if args[7].mapping != nil {
-			for _, entry := range args[7].mapping.entries {
+			for _, entry := range args[7].mapping.rows() {
 				zhexrt.MapPut(env, entry.key.text, entry.value.text)
 			}
 		}

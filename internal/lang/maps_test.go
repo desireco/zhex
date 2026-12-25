@@ -2,8 +2,10 @@ package lang
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuiltinOptionChoice(t *testing.T) {
@@ -83,6 +85,74 @@ flow {"Ada": 1, "Cy": 2}
 	}
 	if out.String() != "false\n0\n0\n" {
 		t.Fatal(out.String())
+	}
+}
+
+func TestMapRemoveLeavesOrderedRows(t *testing.T) {
+	source := `var m: Map<String, Int> = {"a": 1, "b": 2, "c": 3}
+map.remove(m, "b")
+map.put(m, "b", 4)
+print(text.join(map.keys(m), ","))
+print(map.length(m))
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "a,c,b\n3\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestMapRemoveIsNotQuadratic(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("var seen: Map<String, Int> = {}\nfor i in range(0, 100000)\n    map.put(seen, int.to-string(i), i)\nfor r in range(0, 1000)\n    map.remove(seen, int.to-string(r * 40))\nprint(map.length(seen))\n")
+	start := time.Now()
+	var out bytes.Buffer
+	if err := Run("test.zhex", source.String(), strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("1000 removals took %s", elapsed)
+	}
+	if got := out.String(); got != fmt.Sprintln(99000) {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMapRemovalOrderDifferentialWasm(t *testing.T) {
+	programs := []struct{ name, source string }{
+		{"front", `var m: Map<String, Int> = {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}
+map.remove(m, "a")
+for k, v in m
+    print(k + ":" + v)
+print(map.length(m))
+`},
+		{"middle", `var m: Map<String, Int> = {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}
+map.remove(m, "c")
+for k, v in m
+    print(k + ":" + v)
+print(map.length(m))
+`},
+		{"end-and-readd", `var m: Map<String, Int> = {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}
+map.remove(m, "e")
+map.put(m, "e", 6)
+for k, v in m
+    print(k + ":" + v)
+print(map.length(m))
+`},
+	}
+	for _, tc := range programs {
+		t.Run(tc.name, func(t *testing.T) {
+			var interp bytes.Buffer
+			if err := Run("map.zhex", tc.source, strings.NewReader(""), &interp); err != nil {
+				t.Fatal(err)
+			}
+			got := assembleAndRun(t, watOf(t, tc.source))
+			if got != interp.String() {
+				t.Fatalf("WASM output %q, interpreter output %q", got, interp.String())
+			}
+		})
 	}
 }
 

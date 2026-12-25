@@ -276,10 +276,11 @@ func (m *jsonClone) clone(v value) value {
 			return v
 		}
 		src := v.mapping
-		dst := &mapValue{keyType: src.keyType, index: make(map[mapKey]int), entries: make([]mapEntry, len(src.entries))}
+		rows := src.rows()
+		dst := &mapValue{keyType: src.keyType, index: make(map[mapKey]int), entries: make([]mapEntry, len(rows))}
 		m.maps[src] = dst
 		v.mapping = dst
-		for i, e := range src.entries {
+		for i, e := range rows {
 			dst.entries[i] = mapEntry{key: e.key, value: m.clone(e.value)}
 			dst.index[e.key] = i
 		}
@@ -629,7 +630,7 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 		out.WriteByte(']')
 	case "set":
 		out.WriteByte('[')
-		for i, k := range v.set.entries {
+		for i, k := range v.set.rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -640,7 +641,7 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 		out.WriteByte(']')
 	case "map":
 		out.WriteByte('{')
-		for i, item := range v.mapping.entries {
+		for i, item := range v.mapping.rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -762,7 +763,7 @@ func appendJSONTree(out *bytes.Buffer, v value, path string, depth int) error {
 		out.WriteByte(']')
 	default:
 		out.WriteByte('{')
-		for i, item := range choice.fields[0].mapping.entries {
+		for i, item := range choice.fields[0].mapping.rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}

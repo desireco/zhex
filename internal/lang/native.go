@@ -1651,14 +1651,15 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 	}
 	// map: single binding iterates values, dual binding key then value
 	e.linef("%s.Active++", temp)
+	e.linef("%s.Rows()", temp)
 	e.pushCleanup(fmt.Sprintf("%s.Active--", temp))
 	if !e.fn.refs[binding] && (second == "" || !e.fn.refs[secondBinding]) {
 		e.emitLoopLabel(label)
-		e.linef("for range %s.Entries {", temp)
+		e.linef("for range %s.Rows() {", temp)
 		e.depth++
 	} else if second != "" {
 		e.emitLoopLabel(label)
-		e.linef("for _, __entry := range %s.Entries {", temp)
+		e.linef("for _, __entry := range %s.Rows() {", temp)
 		e.depth++
 		if e.fn.refs[binding] {
 			e.linef("%s := __entry.Key", local)
@@ -1668,7 +1669,7 @@ func (e *nativeEmitter) emitCollectionLoop(expr *expression, name, secondName st
 		}
 	} else {
 		e.emitLoopLabel(label)
-		e.linef("for _, __entry := range %s.Entries {", temp)
+		e.linef("for _, __entry := range %s.Rows() {", temp)
 		e.depth++
 		if e.fn.refs[binding] {
 			e.linef("%s := __entry.Value", local)

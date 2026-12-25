@@ -6,8 +6,10 @@ package lang
 type setValue struct {
 	elemType valueType
 	entries  []mapKey
+	gone     []bool
 	index    map[mapKey]int
 	active   int
+	gaps     int
 }
 
 func (s *setValue) key(v value) mapKey {
@@ -39,12 +41,35 @@ func (s *setValue) has(v value) bool {
 
 // add inserts a member; an existing member is a no-op.
 func (s *setValue) add(v value) {
+	if s.gaps > len(s.entries)/2 && len(s.entries) > 32 {
+		s.rows()
+	}
 	k := s.key(v)
 	if _, ok := s.index[k]; ok {
 		return
 	}
 	s.index[k] = len(s.entries)
 	s.entries = append(s.entries, k)
+	s.gone = append(s.gone, false)
+}
+
+func (s *setValue) rows() []mapKey {
+	if s.gaps == 0 {
+		return s.entries
+	}
+	out := s.entries[:0]
+	for i, entry := range s.entries {
+		if s.gone[i] {
+			continue
+		}
+		s.index[entry] = len(out)
+		out = append(out, entry)
+	}
+	clear(s.entries[len(out):])
+	s.entries = out
+	s.gone = make([]bool, len(out))
+	s.gaps = 0
+	return s.entries
 }
 
 // remove deletes a member, preserving order; an absent member is a no-op.
@@ -55,12 +80,8 @@ func (s *setValue) remove(v value) {
 		return
 	}
 	delete(s.index, k)
-	copy(s.entries[i:], s.entries[i+1:])
-	s.entries[len(s.entries)-1] = mapKey{}
-	s.entries = s.entries[:len(s.entries)-1]
-	for n := i; n < len(s.entries); n++ {
-		s.index[s.entries[n]] = n
-	}
+	s.gone[i] = true
+	s.gaps++
 }
 
 func (s *setValue) guard(pos position, operation string) error {

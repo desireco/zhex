@@ -677,7 +677,7 @@ func netValidateResponseHead(pos Pos, operation string, r *NetRequest, status In
 	}
 	if headers != nil {
 		total := 0
-		for _, entry := range headers.Entries {
+		for _, entry := range headers.Rows() {
 			if !validHTTPHeaderName(entry.Key) {
 				return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: invalid header name", operation)
 			}
@@ -707,7 +707,7 @@ func netWriteHead(conn net.Conn, status Int, statusText string, headers *Map[str
 	var head bytes.Buffer
 	head.WriteString("HTTP/1.1 " + strconv.FormatInt(status.AsInt64(), 10) + " " + statusText + "\r\n")
 	if headers != nil {
-		for _, entry := range headers.Entries {
+		for _, entry := range headers.Rows() {
 			name := textproto.CanonicalMIMEHeaderKey(entry.Key)
 			for _, v := range entry.Value.Items {
 				head.WriteString(name + ": " + v + "\r\n")

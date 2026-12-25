@@ -90,11 +90,11 @@ func ErrorWrap(pos Pos, code, message string, cause *Error, details *Map[string,
 // copyDetails snapshots the caller's map, so a later write does not reach the
 // Error. A nil map is the omitted default.
 func copyDetails(m *Map[string, string]) map[string]string {
-	if m == nil || len(m.Entries) == 0 {
+	if m == nil || len(m.Rows()) == 0 {
 		return nil
 	}
-	details := make(map[string]string, len(m.Entries))
-	for _, entry := range m.Entries {
+	details := make(map[string]string, len(m.Rows()))
+	for _, entry := range m.Rows() {
 		details[entry.Key] = entry.Value
 	}
 	return details

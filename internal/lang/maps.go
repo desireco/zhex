@@ -8,12 +8,14 @@ type mapKey struct {
 type mapEntry struct {
 	key   mapKey
 	value value
+	gone  bool
 }
 type mapValue struct {
 	keyType valueType
 	entries []mapEntry
 	index   map[mapKey]int
 	active  int
+	gaps    int
 }
 
 func (m *mapValue) key(v value) mapKey {
@@ -27,6 +29,9 @@ func (m *mapValue) key(v value) mapKey {
 	}
 }
 func (m *mapValue) put(key, item value) {
+	if m.gaps > len(m.entries)/2 && len(m.entries) > 32 {
+		m.rows()
+	}
 	k := m.key(key)
 	if i, ok := m.index[k]; ok {
 		m.entries[i].value = item
@@ -56,18 +61,32 @@ func (m *mapValue) remove(key value) {
 		return
 	}
 	delete(m.index, k)
-	copy(m.entries[i:], m.entries[i+1:])
-	m.entries[len(m.entries)-1] = mapEntry{}
-	m.entries = m.entries[:len(m.entries)-1]
-	for n := i; n < len(m.entries); n++ {
-		m.index[m.entries[n].key] = n
+	m.entries[i].gone = true
+	m.entries[i].value = value{}
+	m.gaps++
+}
+func (m *mapValue) rows() []mapEntry {
+	if m.gaps == 0 {
+		return m.entries
 	}
+	out := m.entries[:0]
+	for _, entry := range m.entries {
+		if entry.gone {
+			continue
+		}
+		m.index[entry.key] = len(out)
+		out = append(out, entry)
+	}
+	clear(m.entries[len(out):])
+	m.entries = out
+	m.gaps = 0
+	return m.entries
 }
 func (m *mapValue) merge(source *mapValue) {
 	if m == source {
 		return
 	}
-	for _, entry := range source.entries {
+	for _, entry := range source.rows() {
 		if i, ok := m.index[entry.key]; ok {
 			m.entries[i].value = entry.value
 		} else {

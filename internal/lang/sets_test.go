@@ -39,6 +39,17 @@ func TestSetValuesIsAFreshList(t *testing.T) {
 	}
 }
 
+func TestSetRemoveReaddKeepsLiveOrderIncludingZero(t *testing.T) {
+	source := "let s: Set<Int> = set.new\nset.add(s, 0)\nset.add(s, 1)\nset.add(s, 2)\nset.remove(s, 1)\nset.add(s, 1)\nlet xs = set.values(s)\nprint(xs[0])\nprint(xs[1])\nprint(xs[2])\nprint(set.length(s))\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "0\n2\n1\n3\n" {
+		t.Fatal(out.String())
+	}
+}
+
 func TestSetPrintBracesAndEcho(t *testing.T) {
 	source := "let s: Set<Int> = set.new\nset.add(s, 2)\nset.add(s, 1)\nset.add(s, 2)\nprint(s)\nlet names: Set<String> = set.new\nset.add(names, \"Ada\")\nset.add(names, \"Bo\")\nprint(names)\nlet flags: Set<Bool> = set.new\nset.add(flags, true)\nset.add(flags, false)\nprint(flags)\nlet empty: Set<Int> = set.new\nprint(empty)\n"
 	var out bytes.Buffer

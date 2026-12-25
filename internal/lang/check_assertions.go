@@ -332,13 +332,13 @@ func sameShape(a, b []int64) bool {
 }
 
 func diffSet(a, b *setValue, elemType valueType, path string) (bool, string) {
-	for _, k := range b.entries {
+	for _, k := range b.rows() {
 		if _, ok := a.index[k]; !ok {
 			msg := fmt.Sprintf("missing set member %s", renderMapKey(k, elemType))
 			return false, prependPath(path, msg)
 		}
 	}
-	for _, k := range a.entries {
+	for _, k := range a.rows() {
 		if _, ok := b.index[k]; !ok {
 			msg := fmt.Sprintf("unexpected set member %s", renderMapKey(k, elemType))
 			return false, prependPath(path, msg)
@@ -348,7 +348,7 @@ func diffSet(a, b *setValue, elemType valueType, path string) (bool, string) {
 }
 
 func diffMap(a, b *mapValue, keyType, valType valueType, records map[string]*recordType, path string) (bool, string) {
-	for _, entry := range b.entries {
+	for _, entry := range b.rows() {
 		idx, ok := a.index[entry.key]
 		if !ok {
 			msg := fmt.Sprintf("missing key %s", renderMapKey(entry.key, keyType))
@@ -362,7 +362,7 @@ func diffMap(a, b *mapValue, keyType, valType valueType, records map[string]*rec
 			return false, diff
 		}
 	}
-	for _, entry := range a.entries {
+	for _, entry := range a.rows() {
 		if _, ok := b.index[entry.key]; !ok {
 			msg := fmt.Sprintf("unexpected key %s", renderMapKey(entry.key, keyType))
 			return false, prependPath(path, msg)
@@ -511,7 +511,7 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 		case "Set":
 			var b strings.Builder
 			b.WriteByte('{')
-			for i, k := range v.set.entries {
+			for i, k := range v.set.rows() {
 				if i > 0 {
 					b.WriteString(", ")
 				}
@@ -528,7 +528,7 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 	if keyType, valType, ok := mapTypes(typ); ok {
 		var b strings.Builder
 		b.WriteByte('{')
-		for i, entry := range v.mapping.entries {
+		for i, entry := range v.mapping.rows() {
 			if i > 0 {
 				b.WriteString(", ")
 			}

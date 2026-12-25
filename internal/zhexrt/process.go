@@ -135,7 +135,7 @@ func buildProcessEnv(inherit bool, extra *Map[string, string]) []string {
 		}
 	}
 	if extra != nil {
-		for _, entry := range extra.Entries {
+		for _, entry := range extra.Rows() {
 			add(entry.Key, entry.Value)
 		}
 	}
@@ -170,7 +170,7 @@ func ProcRun(pos Pos, argv *List[string], workdir string, timeoutMS Int, stdin s
 	}
 	maxBytesN := maxBytes.AsInt64()
 	if env != nil {
-		for _, entry := range env.Entries {
+		for _, entry := range env.Rows() {
 			if entry.Key == "" {
 				return processResultError[*Json](pos, "process-run", "proc.run", "invalid-argument", "proc.run env key cannot be empty")
 			}

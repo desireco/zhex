@@ -396,7 +396,7 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			m := v.mapping
 			m.active++
 			defer func() { m.active-- }()
-			for _, entry := range m.entries {
+			for _, entry := range m.rows() {
 				first := entry.value
 				if s.secondBinding != nil {
 					first = m.keyValue(entry.key)
@@ -761,7 +761,7 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 		m := v.mapping
 		m.active++
 		defer func() { m.active-- }()
-		for _, entry := range m.entries {
+		for _, entry := range m.rows() {
 			first := entry.value
 			if e.secondBinding != nil {
 				first = m.keyValue(entry.key)
@@ -835,7 +835,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			m.put(k, v)
 		}
 		if r.prof != nil {
-			r.prof.alloc(1, int64(len(m.entries))*32)
+			r.prof.alloc(1, int64(len(m.index))*32)
 		}
 		return value{mapping: m}, nil
 	case "list":

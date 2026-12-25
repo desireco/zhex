@@ -289,8 +289,9 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		if v.mapping == nil {
 			return "", false
 		}
-		entries := make([]string, 0, len(v.mapping.entries))
-		for _, entry := range v.mapping.entries {
+		rows := v.mapping.rows()
+		entries := make([]string, 0, len(rows))
+		for _, entry := range rows {
 			key, okKey := s.literal(v.mapping.keyValue(entry.key), keyType)
 			element, okValue := s.literal(entry.value, elementType)
 			if !okKey || !okValue {
