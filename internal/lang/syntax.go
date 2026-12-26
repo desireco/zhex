@@ -312,6 +312,16 @@ type word struct {
 	doc                string   // ## doc lines directly above the word, for Words
 	host               hostFunc // per-run host-evaluated word (the #65 repl seam); nil for program words
 	hasDefer           bool     // the body contains a defer statement (#348)
+	field              string   // "_.name" when the parser made this word of it (#536); "" for a written word
+}
+
+// shown is the name to tell people: a word made of `_.name` shows what stands
+// in the program, not the key that keeps it apart from its like.
+func (w *word) shown() string {
+	if w.field != "" {
+		return w.field
+	}
+	return w.name
 }
 
 // origin returns the word's unique module origin ("std/<name>" for embedded
@@ -570,6 +580,7 @@ type expression struct {
 	sourceParams      []int         // parameter index filled by each sourceArgs entry
 	sourceNames       []string      // original source argument names ("" when positional)
 	sourceNamePos     []position    // original source argument name positions
+	fieldWord         bool          // a `_.name` the parser turned into a partial (#536)
 	normalized        bool          // call arguments already ordered into parameters
 	defaultIndex      int           // built-in parameter index of a default placeholder
 	typ               valueType

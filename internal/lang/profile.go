@@ -327,7 +327,7 @@ var allocatingBuiltins = map[string]bool{
 
 func wordProfileName(w *word) string {
 	if w.module != "" {
-		return w.module + "." + w.name
+		return w.module + "." + w.shown()
 	}
-	return w.name
+	return w.shown()
 }

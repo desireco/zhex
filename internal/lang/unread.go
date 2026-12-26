@@ -171,7 +171,7 @@ func (u *unreadFile) file(words []*word, consts []*constDecl, records []*recordT
 // public words another file may call, test words the runner invokes, and
 // the entry point.
 func (u *unreadFile) wordIsRoot(w *word) bool {
-	return !strings.HasPrefix(w.name, "_") || strings.HasPrefix(w.name, "test-") || w.name == "main"
+	return w.field != "" || !strings.HasPrefix(w.name, "_") || strings.HasPrefix(w.name, "test-") || w.name == "main"
 }
 
 func (u *unreadFile) param(p *parameter, w *word) {

@@ -137,8 +137,10 @@ func shippedModuleHint(name string) string {
 // module's name is missing.
 func (c *checker) unknownWordHint(name string, local func(string) bool) string {
 	own := make([]string, 0, len(c.words))
-	for word := range c.words {
-		own = append(own, word)
+	for word, w := range c.words {
+		if w.field == "" {
+			own = append(own, word)
+		}
 	}
 	if hint := suggestHint(name, own); hint != "" {
 		return hint

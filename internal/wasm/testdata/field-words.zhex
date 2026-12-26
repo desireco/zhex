@@ -1,0 +1,48 @@
+type Owner = record
+    name: String
+    size: (cols: Int, rows: Int)
+
+type Ticket = record
+    number: Int
+    open: Bool
+    owner: Owner
+
+type Column = record
+    title: String
+    read: (Ticket) -> String
+
+word apply(f: (Ticket) -> Int, ticket: Ticket) -> Int
+    f(ticket)
+
+word joined(list-of, f: (Ticket) -> String = _.owner.name) -> String
+    text.join(list.map(list-of, f), " ")
+
+word pick(name: Bool) -> (Ticket) -> String
+    if name
+        return _.owner.name
+    _shown(_)
+
+word _shown(ticket: Ticket) -> String
+    $"#{ticket.number}"
+
+let ada = Owner("Ada", (cols: 80, rows: 24))
+let bo = Owner("Bo", (cols: 100, rows: 30))
+let tickets = [Ticket(2, true, bo), Ticket(1, false, ada)]
+print(value.show(list.map(list.sort-by(tickets, _.number), _.owner.name)))
+print(value.show(list.sort-by(tickets, key: _.owner.size.cols) |> list.map(_.number)))
+print(list.length(list.filter(tickets, _.open)))
+print(value.show(list.any(tickets, _.open)))
+let key: (Ticket) -> Int = _.number
+print(key(tickets[0]))
+print(apply(_.number, tickets[1]))
+print(joined(tickets))
+print(value.show(list.map([(cols: 1, rows: 2)], _.rows)))
+let columns = [Column("owner", _.owner.name), Column("number", _shown(_))]
+for column in columns
+    let read = column.read
+    print(column.title + " " + read(tickets[0]))
+let first = pick(true)
+print(first(tickets[1]))
+let width = apply(_.owner.size.cols, _)
+print(width(tickets[0]))
+print(value.show([list.length(list.filter(tickets, _.open)) for _n in [1, 2]]))

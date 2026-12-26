@@ -197,8 +197,10 @@ func (c *checker) moduleOfRecord(record *recordType) *module {
 // suggestion hints draw from this list.
 func (c *checker) wordNames() []string {
 	names := append([]string{}, hostWords...)
-	for name := range c.words {
-		names = append(names, name)
+	for name, w := range c.words {
+		if w.field == "" {
+			names = append(names, name)
+		}
 	}
 	for name, record := range c.types.visible {
 		if !record.alias {
@@ -672,6 +674,10 @@ func (c *checker) define(s *scope, pos, namePos position, name string, typ value
 // duplicates and host collisions.
 func (c *checker) register(words []*word) error {
 	for _, w := range words {
+		if w.field != "" {
+			c.words[w.name] = w
+			continue
+		}
 		variant, _ := c.resolveVariant(w.name)
 		if c.words[w.name] != nil || c.consts[w.name] != nil || c.types.visible[w.name] != nil || variant != nil || HostWord(w.name) {
 			return errorAt(w.pos, CodeDuplicateWord, "word %q is already defined", w.name)
@@ -747,9 +753,14 @@ func (c *checker) checkWords(words []*word) error {
 					inference.params[w] = append(inference.params[w], termFromType(param.typ))
 				}
 			}
-			if w.result == "" {
+			switch {
+			case w.result == "":
 				inference.results[w] = freshType()
-			} else {
+			case w.inferred:
+				// The pass over all modules has found this word fallible: its
+				// body still gives the success type.
+				inference.results[w] = termFromType(w.success)
+			default:
 				inference.results[w] = termFromType(w.result)
 			}
 		}
@@ -825,7 +836,7 @@ func (c *checker) checkWords(words []*word) error {
 // constructor or host word keeps its own diagnostic.
 func (c *checker) checkWordNames(words []*word) error {
 	for _, w := range words {
-		if !strings.Contains(w.name, ".") {
+		if w.field != "" || !strings.Contains(w.name, ".") {
 			continue
 		}
 		if c.adopted(w.name) {

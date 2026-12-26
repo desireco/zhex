@@ -264,6 +264,8 @@ func (s *Session) Enter(source string) (string, error) {
 			redefined = append(redefined, w.name)
 		}
 	}
+	// The words made of `_.name` belong to their entry: they are called
+	// through what the entry keeps and never by name, so they do not join.
 	allUses := make([]use, 0, len(s.uses)+len(fresh))
 	allUses = append(allUses, s.uses...)
 	allUses = append(allUses, fresh...)
@@ -356,7 +358,7 @@ func (s *Session) Enter(source string) (string, error) {
 		}
 	}
 	for _, w := range p.words {
-		if !containsName(s.wordOrder, w.name) {
+		if w.field == "" && !containsName(s.wordOrder, w.name) {
 			s.wordOrder = append(s.wordOrder, w.name)
 		}
 	}
@@ -380,7 +382,9 @@ func (s *Session) mergeWords(p *Program, fresh []use, modules map[string]*module
 		merged[name] = w
 	}
 	for _, w := range p.words {
-		merged[w.name] = w
+		if w.field == "" {
+			merged[w.name] = w
+		}
 	}
 	for _, u := range fresh {
 		if m := modules[u.key()]; m != nil {

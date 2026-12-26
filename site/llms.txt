@@ -85,7 +85,7 @@
 ## What Zhex does not have
 
 - No method syntax — a dot qualifies a word name (`text.upper(text)`) or reads a record field (`customer.name`), never a method call (field and indexed reads do chain in one postfix expression, `space.bytes[i].x`).
-- No lambda or anonymous functions — callbacks are named words or partials built from `_` holes.
+- No lambda or anonymous functions — callbacks are named words or partials built from `_` holes, and `_.field` reads a field.
 - No anonymous positional tuples or width subtyping — inline named records always name 2+ fields (structural, canonical lexicographic order, full-field `let` destructuring only).
 - No generic words or records — only choices and `Option<T>` take a type parameter.
 - No iterator or lazy-sequence values — iteration exists as `for ... in` loops (range, list, array, map, file.stream), `while`, and eager list-comprehension clauses, with no generator expressions or lazy comprehensions.
@@ -193,6 +193,7 @@
 - A `try` or `catch` binds where written: postfix on a call guards that call.
 - Ungrouped on a bare call's argument it guards that argument — parenthesize the call to guard it whole.
 - A standalone `_` slot creates an explicit function value with required parameters in hole order.
+- `_.field` is a function of one record that gives its field (`list.sort-by(people, _.age)`, `list.map(tickets, _.owner.name)`); its type comes from where it goes, or from an annotation (`let key: (Person) -> Int = _.age`). It stands alone: `_.age + 1`, `_.name == "x"`, `_.items[0]` and `|> _.name` are refused.
 - Supported built-ins and user words can be partially applied, with named arguments and skipped defaults too (`greet(_, mark: "?")`, `greet("Ada", mark: _)`).
 - Overloaded built-ins need an annotation or sufficient call-site constraints, while constructors, loop-only operations, `fail`, `console.exit`, and `console.fail` are excluded.
 - Captured arguments evaluate once in source order at creation.

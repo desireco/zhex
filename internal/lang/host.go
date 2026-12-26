@@ -1236,7 +1236,8 @@ func (r *runtime) bufferMutation(x *expression, receiver value, mutate func(*zhe
 
 func formatValue(v value, typ valueType) string {
 	if v.function != nil {
-		return fmt.Sprintf("function(%s, %d remaining)", v.function.target.text, len(v.function.holes))
+		name, _, _ := strings.Cut(v.function.target.text, "@")
+		return fmt.Sprintf("function(%s, %d remaining)", name, len(v.function.holes))
 	}
 	if _, ok := inlineRecordFields(typ); ok {
 		return formatInlineRecordValue(v, typ)

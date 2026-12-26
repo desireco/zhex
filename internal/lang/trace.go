@@ -225,9 +225,9 @@ func (r *runtime) traceWordReturn(w *word, v value) {
 	if r.trace == nil {
 		return
 	}
-	name := w.name
+	name := w.shown()
 	if w.module != "" {
-		name = w.module + "." + w.name
+		name = w.module + "." + name
 	}
 	if r.traceMode == TraceCount {
 		r.countTraceEvent("word-return", name)
@@ -285,7 +285,10 @@ func (r *runtime) flushTraceCounts() {
 // its module prefix; everything else keeps the name as written.
 func qualifiedName(x *expression) string {
 	if x.word != nil && x.word.module != "" {
-		return x.word.module + "." + x.word.name
+		return x.word.module + "." + x.word.shown()
+	}
+	if x.word != nil && x.word.field != "" {
+		return x.word.field
 	}
 	return x.text
 }

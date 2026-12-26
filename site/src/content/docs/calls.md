@@ -107,6 +107,25 @@ flow 7
 
 This prints `1`, `1`, and `12`. Each invocation gets a new empty list because the default is evaluated when the partial is called. The [partial application example](../examples/partials.html) also shows a captured integer value: rebinding its original `var` does not change the value the partial captured.
 
+## Read a field
+
+`_.name` is a function of one record that gives its field. It saves a word of its own where only a field is read:
+
+```zhex
+type Owner = record
+    name: String
+
+type Ticket = record
+    number: Int
+    owner: Owner
+
+let tickets = [Ticket(2, Owner("Bo")), Ticket(1, Owner("Ada"))]
+let sorted = list.sort-by(tickets, _.number)
+print(text.join(list.map(sorted, _.owner.name), ", "))
+```
+
+This prints `Ada, Bo`. The type of the record comes from where the function goes; where nothing tells it, annotate the name: `let key: (Ticket) -> Int = _.number`. Nothing goes on from such a function: `_.number + 1` and `_.name == "x"` are refused, and need a word.
+
 ## Built-in calls and function types
 
 Built-ins with a fixed signature can also be partially applied. A contextual function annotation can resolve an overloaded operation such as `print`:

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // returnInference collects constraints on fresh terms, leaving the checked AST
@@ -333,7 +334,10 @@ func (s *returnInference) prepareEffects(words []*word) {
 		if !hasPropagation(w.body) {
 			continue
 		}
-		if isResult(w.result) {
+		if w.inferred {
+			s.families[w] = namedType(resultFamily(w.result))
+			s.fallible[w] = true
+		} else if isResult(w.result) {
 			s.families[w] = namedType(resultFamily(w.result))
 		} else {
 			s.families[w] = freshType()
@@ -829,6 +833,14 @@ func (s *returnInference) infer(words []*word) error {
 			}
 		}
 		if len(remaining) == len(s.pending) && s.err == nil {
+			for _, w := range words {
+				if w.field == "" || len(s.params[w]) != 1 {
+					continue
+				}
+				if _, ok := constraintType(s.params[w][0]); !ok {
+					return fieldWordType(w)
+				}
+			}
 			pos := position{}
 			if s.current != nil {
 				pos = s.current.pos
@@ -878,6 +890,9 @@ func (s *returnInference) infer(words []*word) error {
 				continue
 			}
 			typ, ok := constraintType(s.params[w][i])
+			if (!ok || typ == neverType || containsResultType(typ)) && w.field != "" {
+				return fieldWordType(w)
+			}
 			if !ok || typ == neverType || containsResultType(typ) {
 				return withHint(errorAt(param.pos, CodeArgumentType, "cannot infer type of parameter %q", param.name), "add an explicit parameter annotation")
 			}
@@ -1654,6 +1669,14 @@ func (s *returnInference) bindPatternNames(pattern *matchPattern, subject *typeC
 			s.bindPatternNames(&pattern.fields[i], templateTerm(choice.variants[index].fields[i].typ, choice.typeParam, param), nested)
 		}
 	}
+}
+
+// fieldWordType reports a `_.name` whose value nothing gives a type.
+func fieldWordType(w *word) error {
+	end := w.pos
+	end.column += utf8.RuneCountInString(w.field)
+	return withHint(withSpanRange(errorAt(w.pos, CodeArgumentType, "nothing tells which type %s reads", w.field), w.pos, end),
+		fmt.Sprintf("give the type where the function is kept, as in let key: (Ticket) -> Int = %s", w.field))
 }
 
 // termCall carries callable terms through inference without creating a runtime

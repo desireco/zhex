@@ -199,6 +199,9 @@ func (f *FileInfo) Symbols() []SymbolInfo {
 	}
 	var out []SymbolInfo
 	for _, w := range f.program.words {
+		if w.field != "" {
+			continue
+		}
 		endLine := f.declEndLine(w.pos.line, w.doc, w.source)
 		nameEnd := w.pos.column + utf8.RuneCountInString(w.name)
 		out = append(out, SymbolInfo{
@@ -361,6 +364,18 @@ func (f *FileInfo) HoverAt(line, col int) (HoverInfo, bool) {
 			}
 		}
 		for _, w := range f.program.words {
+			if w.field != "" {
+				if hitName(w.pos, w.field, line, col) && len(w.params) == 1 {
+					return HoverInfo{
+						Contents:    fmt.Sprintf("```zhex\n%s: %s\n```", w.field, functionType([]valueType{w.params[0].typ}, w.result)),
+						StartLine:   w.pos.line,
+						StartColumn: w.pos.column,
+						EndLine:     w.pos.line,
+						EndColumn:   w.pos.column + utf8.RuneCountInString(w.field),
+					}, true
+				}
+				continue
+			}
 			if hitName(w.pos, w.name, line, col) {
 				return HoverInfo{
 					Contents:    formatWordHover(w),
@@ -833,7 +848,7 @@ func (f *FileInfo) DefinitionAt(line, col int) (LocationInfo, bool) {
 		}
 		// 2. Walk declarations and bodies.
 		for _, w := range f.program.words {
-			if hitName(w.pos, w.name, line, col) {
+			if w.field == "" && hitName(w.pos, w.name, line, col) {
 				return locOf(w.pos, w.name), true
 			}
 			for _, p := range w.params {
@@ -1165,6 +1180,9 @@ func (f *FileInfo) callAt(line, col int) *expression {
 		return nil
 	}
 	for _, w := range f.program.words {
+		if w.field != "" {
+			continue
+		}
 		for _, p := range w.params {
 			if p.defaultExpr != nil {
 				if c := callInExpr(p.defaultExpr, line, col); c != nil {
@@ -1308,6 +1326,9 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 	}
 	if f.program != nil {
 		for _, w := range f.program.words {
+			if w.field != "" {
+				continue
+			}
 			add(CompletionItemInfo{
 				Label:  w.name,
 				Kind:   "function",
@@ -1608,6 +1629,9 @@ func (f *FileInfo) localBindingsAt(line int) []*binding {
 	}
 	var out []*binding
 	for _, w := range f.program.words {
+		if w.field != "" {
+			continue
+		}
 		endLine := f.declEndLine(w.pos.line, w.doc, w.source)
 		if line >= w.pos.line && line <= endLine {
 			for _, p := range w.params {

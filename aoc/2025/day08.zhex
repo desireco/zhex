@@ -33,9 +33,6 @@ word parse(text: String) -> List<Box>
             list.append(boxes, Box(x, y, z))
     boxes
 
-word _rank(connection: Connection) -> Int
-    connection.distance
-
 # Every candidate connection between two boxes, shortest first.
 word _connections(boxes: List<Box>) -> List<Connection>
     let pairs: List<Connection> = []
@@ -47,7 +44,7 @@ word _connections(boxes: List<Box>) -> List<Connection>
             let dy = first.y - second.y
             let dz = first.z - second.z
             list.append(pairs, Connection(dx * dx + dy * dy + dz * dz, a, b))
-    list.sort-by(pairs, _rank(_))
+    list.sort-by(pairs, _.distance)
 
 # The circuit a box belongs to; a box missing from the map is its own.
 word _circuit-of(owner: Map<Int, Int>, box: Int) -> Int

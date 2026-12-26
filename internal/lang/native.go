@@ -885,7 +885,7 @@ func (e *nativeEmitter) emitWord(w *word) {
 	name := e.packageName(wordKey(w), wordGoName(w))
 	resultType := e.wordHeader(w, name)
 	e.depth++
-	e.linef("zhexrt.EnterWord(__site, %q)", wordGoName(w))
+	e.linef("zhexrt.EnterWord(__site, %q)", wordProfileName(w))
 	e.line("defer zhexrt.LeaveWord()")
 	e.emitDeferFrame()
 	e.linef("var __result %s", resultType)

@@ -16,6 +16,7 @@ type parser struct {
 	// bracket-form hint (#223) because only the caller knows which token
 	// was expected there.
 	pendingTypeHint string
+	fieldWords      []*word // the words made of `_.name` (#536)
 }
 
 func (p *parser) lines() []string {
@@ -62,6 +63,7 @@ func parse(file, source string) (program *Program, err error) {
 			program.body = append(program.body, p.parseStatement())
 		}
 	}
+	program.words = append(program.words, p.fieldWords...)
 	return program, nil
 }
 
@@ -982,6 +984,11 @@ func (p *parser) flowStep(allowBareComma bool) *expression {
 			`a record update is an expression: write name.with(field: value), not a flow step`))
 	}
 	step := p.name()
+	if strings.HasPrefix(step.text, "_.") {
+		field := strings.TrimPrefix(step.text, "_.")
+		panic(withHint(withSpanRange(errorAt(step.pos, CodeArgumentType, "%s is a function and not a step", step.text), step.pos, step.end),
+			fmt.Sprintf("name the value and read its field, as in value.%s", field)))
+	}
 	x := &expression{kind: "call", text: step.text, pos: step.pos, end: step.end}
 	if p.accept("(") {
 		p.callArguments(x)
@@ -1685,9 +1692,15 @@ func (p *parser) expression(minimum int) *expression {
 		panic(errorAt(p.current().pos, CodeNestingLimit, "syntax nesting limit exceeded"))
 	}
 	left := p.checkDepth(p.unary())
+	if left.fieldWord && minimum > 0 {
+		panic(fieldWordEnds(left))
+	}
 	for {
 		t := p.current()
 		level := precedence(t.text)
+		if left.fieldWord && level >= 0 && t.kind != "string" && t.kind != "field" {
+			panic(fieldWordEnds(left))
+		}
 		if level < minimum {
 			break
 		}
@@ -1727,6 +1740,9 @@ func (p *parser) unary() *expression {
 		return u
 	}
 	x := p.primary()
+	if x.fieldWord && (p.at("[") || p.at("field")) {
+		panic(fieldWordEnds(x))
+	}
 	for p.at("[") || p.at("field") {
 		if p.at("field") {
 			t := p.take()
@@ -1972,6 +1988,13 @@ func (p *parser) primary() *expression {
 				end: position{file: t.end.file, line: t.end.line, column: t.end.column - len(".with")}}
 			return p.recordWith(recv)
 		}
+		if strings.HasPrefix(t.text, "_.") {
+			x = p.fieldWord(t)
+			if p.at("(") {
+				panic(fieldWordEnds(x))
+			}
+			return x
+		}
 		if p.accept("(") {
 			x.kind = "call"
 			p.callArguments(x)
@@ -1996,6 +2019,29 @@ func (p *parser) primary() *expression {
 		err = withHint(err, "an expression goes on in the next line only inside parentheses, as in (ready and checked)")
 	}
 	panic(err)
+}
+
+// fieldWord makes a function of `_.name`: a word with one parameter without a
+// type, whose body reads the field, and a partial of it in its place (#536).
+// Inference then finds the type as it does for any word, and every target
+// compiles what it knows. The key carries the place, so that each stands for
+// a type of its own.
+func (p *parser) fieldWord(t token) *expression {
+	const value = "value"
+	w := &word{name: fmt.Sprintf("%s@%d:%d", t.text, t.pos.line, t.pos.column), field: t.text, pos: t.pos}
+	w.params = []parameter{{name: value, pos: t.pos}}
+	read := &expression{kind: "name", text: value + strings.TrimPrefix(t.text, "_"), pos: t.pos, end: t.end}
+	w.body = []*statement{{kind: "expression", pos: t.pos, expr: read}}
+	p.fieldWords = append(p.fieldWords, w)
+	return &expression{kind: "call", text: w.name, pos: t.pos, end: t.end, fieldWord: true,
+		args: []*expression{{kind: "hole", text: "_", pos: t.pos, end: t.end}}}
+}
+
+// fieldWordEnds refuses what goes on from a `_.name`.
+func fieldWordEnds(x *expression) error {
+	shown, _, _ := strings.Cut(x.text, "@")
+	return withHint(withSpan(errorAt(x.pos, CodeArgumentType, "%s is a function and stands alone as an argument or a value", shown), x),
+		fmt.Sprintf("write a word that takes the value and does the rest, and give its name with _, as in is-open(_) for %s", shown))
 }
 
 // goesOnInNextLine reports an expression that somebody went on writing in the
