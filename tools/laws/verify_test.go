@@ -496,6 +496,49 @@ end ZhexLawProof
 			t.Fatalf("%v\n%s\n%s", err, log, output)
 		}
 	})
+	t.Run("catch on an Option", func(t *testing.T) {
+		source := `word or-zero(n: Option<Int>) -> Int
+    n catch 0
+
+word any-option(n: Option<Int>) -> Bool
+    true
+
+word is-value-or-zero(n: Option<Int>, out: Int) -> Bool
+    match n
+        case Option.None
+            out == 0
+        case Option.Some(v)
+            out == v
+`
+		proof := `import LawModel
+
+namespace ZhexLawProof
+
+theorem proof : ZhexLaw.Goal := by
+  intro n hRange
+  refine ⟨true, ?_, ?_⟩
+  · simp [ZhexLaw.«word:any-option», Laws.enter]
+  · intro _
+    cases n with
+    | none =>
+      refine ⟨0, ?_, ?_⟩
+      · simp [ZhexLaw.«word:or-zero», Laws.enter, Laws.bind]
+      · simp [ZhexLaw.«word:is-value-or-zero», Laws.enter, Laws.bind]
+    | some v =>
+      refine ⟨v, ?_, ?_⟩
+      · simp [ZhexLaw.«word:or-zero», Laws.enter, Laws.bind]
+      · simp [ZhexLaw.«word:is-value-or-zero», Laws.enter, Laws.bind]
+
+end ZhexLawProof
+`
+		writeLawFixture(t, project, "option-catch.zhex", source)
+		writeLawFixture(t, project, "OptionCatchProof.lean", proof)
+		args := []string{"-library", library, "-word", "or-zero", "-requires", "any-option", "-expects", "is-value-or-zero"}
+		output, log, err := invoke(t, args, "option-catch.zhex", "OptionCatchProof.lean")
+		if err != nil || !strings.Contains(output, "Verified or-zero") {
+			t.Fatalf("%v\n%s\n%s", err, log, output)
+		}
+	})
 	t.Run("wave f string and list", func(t *testing.T) {
 		waveFSrc := `word double-reverse(s: String) -> String
     text.reverse(text.reverse(s))

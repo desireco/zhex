@@ -14,11 +14,7 @@ word _parse-id(line: String) -> Int
     text.to-int(line) catch console.fail("Invalid container ID: " + line)
 
 word _count(counts: Map<Int, Int>, id: Int) -> Int
-    match counts[id]
-        case Option.Some(count)
-            count
-        case Option.None
-            0
+    counts[id] catch 0
 
 word _frequencies(ids: List<Int>) -> Map<Int, Int>
     let counts: Map<Int, Int> = {}

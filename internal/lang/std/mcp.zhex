@@ -958,11 +958,7 @@ word _progress-note(note: jsonrpc.Notification, id: Int, on-progress: Option<(Js
             pass
 
 word _params(params: Option<Json>) -> Json
-    match params
-        case Option.Some(value)
-            value
-        case Option.None
-            _empty()
+    params catch _empty()
 
 # A response nobody is waiting for: a subscription the server ended, or a
 # request this client abandoned.
@@ -2287,11 +2283,7 @@ word _input-answer(server: Server, context: Context, input: InputRequired) -> _A
         case Option.None
             if empty
                 rejected = Option.Some(_problem(jsonrpc.internal-error, "Internal error"))
-    match rejected
-        case Option.Some(answer)
-            answer
-        case Option.None
-            _complete(server, fields)
+    rejected catch _complete(server, fields)
 
 word _resources-read(server: Server, context: Context, params: Map<String, Json>) -> _Answer
     if not _has-string(params, "uri")

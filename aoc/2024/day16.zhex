@@ -58,11 +58,7 @@ word _key(pos: Pos) -> String
 
 ## A state's best cost, with 999999999 standing in for unreached.
 word _get(dist: Map<String, Int>, key: String) -> Int
-    match dist[key]
-        case Option.Some(cost)
-            cost
-        case Option.None
-            999999999
+    dist[key] catch 999999999
 
 ## Best costs from S facing east to every state, by queue relaxation: each
 ## improved state re-enters the queue, so costs converge like Dijkstra

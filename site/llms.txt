@@ -495,6 +495,7 @@
 - `ok(...)` around a call that itself returns a `Result` fails `argument-type` naming the call that can fail, with the hint `write ok(call try)`; this holds for written and inferred `Result` types.
 - Each caller still uses `try` or `catch`.
 - Every failure propagates as `Result<T, Error>`. Runtime faults are not inferred.
+- `catch` works on an `Option` too: `ages["Bob"] catch 0` gives the value of `Option.Some` or the lazily evaluated fallback; it names no error there, and `try` on an `Option` is refused. One `catch` takes one layer of a `Result<Option<T>, Error>`.
 - `catch [name]` lazily supplies a same-typed fallback or exits via `console.exit`/`console.fail`.
 - The one-line fallback also binds on assignment right-hand sides and grouped inside call arguments, while block forms stay statement-only.
 - Bare Results cannot be discarded, and a binding cannot hold one: `let x = f()` or `var x = f()` for a fallible `f` fails `unhandled-result` at the binding, so write `let x = f() try` or `let x = f() catch ...`.
@@ -884,7 +885,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [text-value](https://desireco.github.io/zhex/errors.html#text-value): A text with values, `$"..."` or a `$"""` block, has a place the compiler cannot fill.
 - [time-parse](https://desireco.github.io/zhex/errors.html#time-parse): A time string is invalid.
 - [timezone-load](https://desireco.github.io/zhex/errors.html#timezone-load): A named time zone is invalid or unavailable.
-- [try-input](https://desireco.github.io/zhex/errors.html#try-input): Postfix `try` and `catch` need a `Result` value to unwrap.
+- [try-input](https://desireco.github.io/zhex/errors.html#try-input): Postfix `try` needs a `Result` to unwrap, and `catch` a `Result` or an `Option`.
 - [unary-type](https://desireco.github.io/zhex/errors.html#unary-type): The unary operator (`-`, `not`) received the wrong type.
 - [unclosed-delimiter](https://desireco.github.io/zhex/errors.html#unclosed-delimiter): An opening parenthesis, bracket, or brace has no matching closing delimiter.
 - [unexpected-character](https://desireco.github.io/zhex/errors.html#unexpected-character): A character cannot start any token.

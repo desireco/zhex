@@ -483,11 +483,35 @@ func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env in
 // used to arrive there instead. form is "try" or "catch"; x supplies the
 // caret span of the whole expression, and is nil for a flow step, which
 // the checking pass reports at one column.
+// catchesOption reports a catch whose left side is an Option. A parameter
+// whose type is still open is one too: it can never be a Result.
+func (s *returnInference) catchesOption(x *expression, typ *typeConstraint) bool {
+	name := typ.root().name
+	return name == "Option" || name == "" && x.kind == "name"
+}
+
+// fallback joins the handler of a catch with the value it stands for.
+func (s *returnInference) fallback(x *expression, inner *typeConstraint, env inferScope) *typeConstraint {
+	if inner.root().name == string(unitType) {
+		// A handler for a Unit Result gives no value, as the checker has
+		// it: its last line is an ordinary line, of any type.
+		s.block(x.handler, env, false, false)
+		return inner
+	}
+	fallback := s.block(x.handler, env, true, false)
+	if fallback.root().name != string(neverType) {
+		before := s.err
+		s.equal(inner, fallback, x.pos)
+		s.passAware(before, endsInPass(x.handler), inner)
+	}
+	return inner
+}
+
 func (s *returnInference) unwrapParts(result *typeConstraint, pos position, x *expression, form string) (*typeConstraint, *typeConstraint) {
 	inner, family := freshType(), freshType()
 	if s.err == nil {
 		if typ, ok := constraintType(result); ok && !isResult(typ) {
-			err := errorAt(pos, CodeTryInput, "%s requires a Result, found %s", form, typ)
+			err := tryInputError(pos, form, typ)
 			if x != nil {
 				err = withSpan(err, x)
 			}
@@ -761,25 +785,20 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		s.recordEffect(family, x.pos)
 		return inner
 	case "catch":
-		inner, family := s.unwrapParts(s.expr(x.left, env, true), x.pos, x, "catch")
+		left := s.expr(x.left, env, true)
+		if s.catchesOption(x.left, left) {
+			// None has no error to name; the checker says so (#520).
+			inner := freshType()
+			s.equal(left, namedType("Option", inner), x.pos)
+			return s.fallback(x, inner, copyInferScope(env))
+		}
+		inner, family := s.unwrapParts(left, x.pos, x, "catch")
 		nested := copyInferScope(env)
 		if x.text != "" {
 			nested[x.text] = namedType("Error")
 			nested["\x00error:"+x.text] = family
 		}
-		if inner.root().name == string(unitType) {
-			// A handler for a Unit Result gives no value, as the checker has
-			// it: its last line is an ordinary line, of any type.
-			s.block(x.handler, nested, false, false)
-			return inner
-		}
-		fallback := s.block(x.handler, nested, true, false)
-		if fallback.root().name != string(neverType) {
-			before := s.err
-			s.equal(inner, fallback, x.pos)
-			s.passAware(before, endsInPass(x.handler), inner)
-		}
-		return inner
+		return s.fallback(x, inner, nested)
 	case "index":
 		receiver := s.expr(x.left, env, false)
 		indexes := make([]*typeConstraint, len(x.args))

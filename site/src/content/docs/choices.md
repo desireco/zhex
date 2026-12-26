@@ -93,6 +93,8 @@ match Option.Some(3)
 print(list.length(xs))
 ```
 
+When a missing value only needs a fallback, `catch` is shorter than a `match`: `Option.Some(3) catch 0` (see [results](results.html#recover-with-catch)).
+
 This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the call `list.append` and the other with `print`.
 
 Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values. The built-in `Option` is the one exception for comparison.

@@ -54,11 +54,7 @@ word _dc(direction: Int) -> Int
 
 ## A position's distance, with -1 standing in for unreached.
 word _get(dist: Map<String, Int>, key: String) -> Int
-    match dist[key]
-        case Option.Some(steps)
-            steps
-        case Option.None
-            -1
+    dist[key] catch -1
 
 ## Fewest steps from (0,0) to the far corner after count bytes have
 ## fallen, or -1 when no path survives. The queue holds positions packed

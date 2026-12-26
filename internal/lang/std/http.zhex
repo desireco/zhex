@@ -418,11 +418,7 @@ word _phrase(status: Int, status-text: String) -> String
 
 word _reason-phrase(status: Int) -> String
     let phrases = _reason-map()
-    match phrases[status]
-        case Option.Some(phrase)
-            phrase
-        case Option.None
-            "Unknown"
+    phrases[status] catch "Unknown"
 
 word _reason-map() -> Map<Int, String>
     var out: Map<Int, String> = {}

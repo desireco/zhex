@@ -515,11 +515,7 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
     ok(Option.Some(Callback(code, params)))
 
 word _param(params: Map<String, String>, name: String) -> String
-    match params[name]
-        case Option.Some(value)
-            value
-        case Option.None
-            ""
+    params[name] catch ""
 
 # Untrusted provider text: at most width characters, with controls, line
 # separators, and direction overrides replaced by spaces.

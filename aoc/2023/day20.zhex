@@ -34,11 +34,7 @@ word _index-of(names: List<String>, name: String) -> Int
 
 # A bool map's value, false when unset.
 word _flag(flags: Map<String, Bool>, key: String) -> Bool
-    match flags[key]
-        case Option.Some(value)
-            value
-        case Option.None
-            false
+    flags[key] catch false
 
 ## Parse the module lines; undeclared targets become untyped outputs,
 ## and every conjunction's inputs and memory start remembered-low.

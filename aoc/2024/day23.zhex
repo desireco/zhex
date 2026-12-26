@@ -50,11 +50,7 @@ word _connected(adj: Map<String, Map<String, Bool>>, a: String, b: String) -> Bo
 
 # A name's neighbor set; the empty set for a name with no links.
 word _neighbors(adj: Map<String, Map<String, Bool>>, name: String) -> Map<String, Bool>
-    match adj[name]
-        case Option.Some(neighbors)
-            neighbors
-        case Option.None
-            {}
+    adj[name] catch {}
 
 ## Count the connected triples containing at least one t-chief.
 word part-one(edges: List<String>) -> Int

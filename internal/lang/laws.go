@@ -329,6 +329,9 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		if err != nil {
 			return "", err
 		}
+		if _, ok := optionInner(x.left.typ); ok {
+			return leanBind(left, resVar, "(match "+resVar+" with | .none => "+handlerBody+" | .some value => "+leanOK("value")+")"), nil
+		}
 		return leanBind(left, resVar, "(Laws.catchResult "+resVar+" (fun "+errVar+" => "+handlerBody+"))"), nil
 	case "name":
 		if x.record == builtinOption && x.variant == 0 {

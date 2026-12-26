@@ -4308,6 +4308,14 @@ func (e *watEmitter) indexExpr(x *expression) {
 		}
 		return
 	}
+	if keyType, valType, isMap := mapTypes(x.left.typ); isMap {
+		// a lookup is never checked: a catch behind it takes the Option (#520)
+		k, v := mapKeySpec(keyType), watSpecOf(valType)
+		e.expr(x.left)
+		e.expr(x.args[0])
+		e.line("call " + watMapLookup(k, v)) // Option as a plain eq reference
+		return
+	}
 	if x.checkedIndex {
 		kind, inner, ok := collectionInner(x.left.typ)
 		if !ok {
@@ -4320,13 +4328,6 @@ func (e *watEmitter) indexExpr(x *expression) {
 		e.expr(x.args[0])
 		e.line("call " + watListGetChecked(watSpecOf(inner)))
 		e.stamp("list.index", x.pos)
-		return
-	}
-	if keyType, valType, isMap := mapTypes(x.left.typ); isMap {
-		k, v := mapKeySpec(keyType), watSpecOf(valType)
-		e.expr(x.left)
-		e.expr(x.args[0])
-		e.line("call " + watMapLookup(k, v)) // Option as a plain eq reference
 		return
 	}
 	kind, inner, ok := collectionInner(x.left.typ)
@@ -4516,6 +4517,36 @@ func (e *watEmitter) tryExpr(x *expression) {
 }
 
 func (e *watEmitter) catchExpr(x *expression) {
+	if inner, ok := optionInner(x.left.typ); ok {
+		// Some holds the value itself, None has a struct of its own (#520)
+		some := watSomeType(watSpecOf(inner))
+		opt := e.temp("opt", "(ref null eq)")
+		e.expr(x.left)
+		e.line("local.set " + opt)
+		e.line("local.get " + opt)
+		e.line("ref.test (ref " + some + ")")
+		if x.typ == unitType {
+			e.line("if")
+		} else {
+			e.linef("if (result %s)", e.watValueType(x.typ))
+		}
+		e.depth++
+		if x.typ != unitType {
+			e.line("local.get " + opt)
+			e.line("ref.cast (ref " + some + ")")
+			e.line("struct.get " + some + " $value")
+			if some == watTypeSomeRef {
+				e.castFromEqref(inner)
+			}
+		}
+		e.depth--
+		e.line("else")
+		e.depth++
+		e.blockValue(x.handler)
+		e.depth--
+		e.line("end")
+		return
+	}
 	res := e.temp("res", "(ref null "+watTypeResult+")")
 	e.expr(x.left)
 	e.line("local.set " + res)

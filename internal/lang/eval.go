@@ -1071,6 +1071,12 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
+		if _, ok := optionInner(x.left.typ); ok {
+			if v.choice != nil && v.choice.variant == 1 {
+				return v.choice.fields[0], nil
+			}
+			return r.block(x.handler, env)
+		}
 		if v.result.err == nil {
 			return v.result.value, nil
 		}

@@ -16,11 +16,7 @@ type Wiring = record
 
 # A component's number, or -1 while the diagram has not named it.
 word _id-of(ids: Map<String, Int>, name: String) -> Int
-    match ids[name]
-        case Option.Some(id)
-            id
-        case Option.None
-            0 - 1
+    ids[name] catch -1
 
 # A component's number, naming it on first sight.
 word _name(ids: Map<String, Int>, name: String, count: Int) -> Int

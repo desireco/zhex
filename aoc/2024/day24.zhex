@@ -42,11 +42,7 @@ word _apply(op: String, a: Bool, b: Bool) -> Bool
         a != b
 
 word _bool-at(known: Map<String, Bool>, key: String) -> Bool
-    match known[key]
-        case Option.Some(value)
-            value
-        case Option.None
-            false
+    known[key] catch false
 
 # Every wire's value: known inputs first, then gates fire to a fixpoint.
 word _evaluate(circuit: Circuit) -> Map<String, Bool>
@@ -123,11 +119,7 @@ word _wire-name(prefix: String, bit: Int) -> String
 
 ## The value a map holds for a key; -1 when it holds none.
 word _at(table: Map<String, Int>, key: String) -> Int
-    match table[key]
-        case Option.Some(found)
-            found
-        case Option.None
-            -1
+    table[key] catch -1
 
 ## The gate reading x and y of one bit with the given operation; -1 when none does.
 word _input-gate(circuit: Circuit, bit: Int, op: String) -> Int

@@ -2301,7 +2301,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 		unwrapped, ok := resultInner(inner)
 		if !ok {
-			return "", withSpan(errorAt(x.pos, CodeTryInput, "try requires a Result, found %s", inner), x)
+			return "", withSpan(tryInputError(x.pos, "try", inner), x)
 		}
 		if c.wordResult != "" && (!isResult(c.wordResult) || resultFamily(inner) != resultFamily(c.wordResult)) {
 			return "", withSpan(errorAt(x.pos, CodeTryInput, "try propagates %s; enclosing word must return the same error type", resultFamily(inner)), x)
@@ -2318,12 +2318,19 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
-		inner, ok := resultInner(result)
-		if !ok {
-			return "", withSpan(errorAt(x.pos, CodeTryInput, "catch requires a Result, found %s", result), x)
+		inner, isOption := optionInner(result)
+		if !isOption {
+			var ok bool
+			if inner, ok = resultInner(result); !ok {
+				return "", withSpan(tryInputError(x.pos, "catch", result), x)
+			}
 		}
 		handler := newScope(env)
 		if x.text != "" {
+			if isOption {
+				return "", withHint(errorAt(x.pos, CodeTryInput, "an Option has no error to name, only nothing"),
+					fmt.Sprintf("leave %s out; for a fallback on the same line write catch (%s)", x.text, x.text))
+			}
 			x.binding, err = c.define(handler, x.pos, x.text, errorType, false)
 			if err != nil {
 				return "", err

@@ -333,11 +333,7 @@ word _initialize-info(client: Client, caps: Json, raw: Json, fields: Map<String,
     let info = map.get(fields, "agentInfo", Json.Object({}))
     let name = json.text(info, "name") catch ""
     let agent-version = json.text(info, "version") catch ""
-    let auth-methods: List<Json> = match _list-field(fields, "authMethods")
-        case Option.Some(items)
-            items
-        case Option.None
-            []
+    let auth-methods: List<Json> = _list-field(fields, "authMethods") catch []
     _state-put(client.state, "capabilities", caps)
     _state-put(client.state, "initialized", Json.Bool(true))
     ok(AgentInfo(version, agent-caps, raw, name, agent-version, auth-methods))
@@ -367,11 +363,7 @@ word _new-session-request(client: Client, cwd: String, mcp-servers: List<Json>) 
             ok(session-id)
 
 word _result-json(result: Option<Json>) -> Json
-    match result
-        case Option.Some(value)
-            value
-        case Option.None
-            Json.Null
+    result catch (Json.Null)
 
 word _decode-session-id(result: Option<Json>) -> Result<String, Error>
     match result
@@ -395,11 +387,7 @@ word _config-key(session-id: String) -> String
     "config-options:" + session-id
 
 word _config-options-of(fields: Map<String, Json>) -> List<Json>
-    match _list-field(fields, "configOptions")
-        case Option.Some(items)
-            items
-        case Option.None
-            []
+    _list-field(fields, "configOptions") catch []
 
 word _store-config-options(client: Client, session-id: String, options: List<Json>) -> Unit
     _state-put(client.state, _config-key(session-id), Json.List(options))
@@ -461,11 +449,7 @@ word _decode-config-select(fields: Map<String, Json>, id: String, name: String) 
                 case Option.None
                     Option.None
                 case Option.Some(items)
-                    let category = match _string-field(fields, "category")
-                        case Option.Some(value)
-                            value
-                        case Option.None
-                            ""
+                    let category = _string-field(fields, "category") catch ""
                     let values = _decode-config-values(items)
                     Option.Some(ConfigOption(id, name, category, current, values))
 
@@ -823,11 +807,7 @@ word _remember-config-update(client: Client, update: SessionUpdate) -> Unit
 # The error a cancelled turn gives up with: the signal's own when one
 # cancelled it.
 word _cancel-problem(signalled: Option<Error>, method: String) -> Error
-    match signalled
-        case Option.Some(problem)
-            problem
-        case Option.None
-            error.new("cancelled", method + " did not end within the cancel deadline")
+    signalled catch error.new("cancelled", method + " did not end within the cancel deadline")
 
 word _cancel-requested(client: Client, session-id: String) -> Bool
     _state-bool(client.state, "cancel:" + session-id)
@@ -1151,11 +1131,7 @@ word _serve-write-error(id: jsonrpc.Id, code: Int, message: String) -> Unit
 # Reverse-request params are optional on the wire; the module treats an
 # absent params object as empty.
 word _params-or-empty(params: Option<Json>) -> Json
-    match params
-        case Option.Some(value)
-            value
-        case Option.None
-            Json.Object({})
+    params catch Json.Object({})
 
 word _serve-notification(conn: Conn, note: jsonrpc.Notification) -> Unit
     if note.method == "session/cancel"
@@ -1515,11 +1491,7 @@ word turn-cancelled(turn: Turn) -> Bool
 
 ## The clientCapabilities recorded at initialize, {} before it.
 word client-advertised(conn: Conn) -> Json
-    match conn.state["capabilities"]
-        case Option.Some(value)
-            value
-        case Option.None
-            Json.Object({})
+    conn.state["capabilities"] catch Json.Object({})
 
 # Wait for the response to an agent-side reverse request: cancel
 # notifications are recorded on the turn, stray notifications are ignored,

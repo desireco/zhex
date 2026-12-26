@@ -145,7 +145,7 @@ func TestDurationFromMillisecondsOutOfRangeFailsTemporalRange(t *testing.T) {
 	// a hard failure: try and catch are rejected at check time, like duration.new
 	for _, tc := range []struct{ name, source, want string }{
 		{"try", "let d = duration.from-milliseconds(5) try\n", "try requires a Result, found Duration"},
-		{"catch", "let d = duration.from-milliseconds(5) catch e\n    duration.new(0)\n", "catch requires a Result, found Duration"},
+		{"catch", "let d = duration.from-milliseconds(5) catch e\n    duration.new(0)\n", "catch requires a Result or an Option, found Duration"},
 	} {
 		t.Run("rejects "+tc.name, func(t *testing.T) {
 			_, err := Compile("range.zhex", tc.source)

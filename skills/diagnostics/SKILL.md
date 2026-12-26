@@ -1020,9 +1020,9 @@ Learn: https://desireco.github.io/zhex/errors.html#timezone-load
 
 ## try-input
 
-Postfix `try` and `catch` need a `Result` value to unwrap.
+Postfix `try` needs a `Result` to unwrap, and `catch` a `Result` or an `Option`.
 
-Fix: Results come from fallible words and operations. Inside a word, propagation requires a declared Result with the same error type.
+Fix: Results come from fallible words and operations. `None` has no error, so `try` cannot pass it on and `catch` cannot name it: give a fallback, `env.get("HOME") catch "/tmp"`, or read the `Option` with `match`. Inside a word, propagation requires a declared Result with the same error type.
 
 Learn: https://desireco.github.io/zhex/errors.html#try-input
 

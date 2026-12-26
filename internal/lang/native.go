@@ -3126,12 +3126,16 @@ func (e *nativeEmitter) tryExpr(x *expression) string {
 	return temp + ".Value"
 }
 
-// catchExpr handles a failed Result with a fallback value or block; the
-// optional binding receives the error.
+// catchExpr handles a failed Result, or an Option without a value (#520),
+// with a fallback value or block; the optional binding receives the error.
 func (e *nativeEmitter) catchExpr(x *expression) string {
-	inner, _ := resultInner(x.left.typ)
+	inner, isResult := resultInner(x.left.typ)
+	failed := "%s.Err != nil"
 	temp := e.temp()
-	if isFallibleCall(x.left) {
+	if !isResult {
+		failed = "!%s.Some"
+		e.pre("%s := %s", temp, e.expr(x.left))
+	} else if isFallibleCall(x.left) {
 		v, errv := e.callValue(x.left)
 		e.pre("%s := zhexrt.Result[%s]{Value: %s, Err: %s}", temp, e.goType(x.pos, inner), v, errv)
 	} else {
@@ -3139,7 +3143,7 @@ func (e *nativeEmitter) catchExpr(x *expression) string {
 	}
 	out := e.temp()
 	e.pre("var %s %s", out, e.goType(x.pos, x.typ))
-	e.pre("if %s.Err != nil {", temp)
+	e.pre("if "+failed+" {", temp)
 	if x.binding != nil && e.fn.refs[x.binding] {
 		e.pre("%s := %s.Err", e.localName(x.binding.name), temp)
 	}

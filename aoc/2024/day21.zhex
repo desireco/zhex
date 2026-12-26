@@ -33,11 +33,7 @@ word _num-pad() -> Map<String, Int>
 
 # Encoded position of a button; every queried button exists, so -1 is dead.
 word _key-at(pad: Map<String, Int>, key: String) -> Int
-    match pad[key]
-        case Option.Some(position)
-            position
-        case Option.None
-            -1
+    pad[key] catch -1
 
 word _dist(a: Int, b: Int) -> Int
     _abs(b / 10 - a / 10) + _abs(b % 10 - a % 10)

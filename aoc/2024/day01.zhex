@@ -32,11 +32,7 @@ word part-one(lists: Lists) -> Int
     total
 
 word _seen(counts: Map<Int, Int>, value: Int) -> Int
-    match counts[value]
-        case Option.Some(count)
-            count
-        case Option.None
-            0
+    counts[value] catch 0
 
 ## Total each left ID times its count in the right column.
 word part-two(lists: Lists) -> Int

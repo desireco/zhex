@@ -229,11 +229,7 @@ word _marks(mark: String, path: String, today: String) -> String
     text.join(lines, "\n")
 
 word _or-text(value: Option<String>, fallback: String) -> String
-    match value
-        case Option.Some(found)
-            found
-        case Option.None
-            fallback
+    value catch (fallback)
 
 # ----------------------------------------------------------------- adding ---
 

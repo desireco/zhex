@@ -189,7 +189,7 @@ func TestIntBitWordsTyping(t *testing.T) {
 		{"argument count", "print(int.xor(7))\n", "int.xor requires 2 arguments, found 1"},
 		{"argument count shift", "print(int.shift-right(7))\n", "int.shift-right requires 2 arguments, found 1"},
 		{"try requires a Result", "let x = int.and(1, 2) try\n", "try requires a Result, found Int"},
-		{"catch requires a Result", "let x = int.shift-left(1, 2) catch 0\n", "catch requires a Result, found Int"},
+		{"catch requires a Result", "let x = int.shift-left(1, 2) catch 0\n", "catch requires a Result or an Option, found Int"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

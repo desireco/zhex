@@ -92,11 +92,7 @@ word _load(grid: List<String>) -> Int
 
 # The iteration a grid state was first seen at, -1 when never.
 word _seen-at(seen: Map<String, Int>, key: String) -> Int
-    match seen[key]
-        case Option.Some(start)
-            start
-        case Option.None
-            -1
+    seen[key] catch -1
 
 ## The load on the north support beam after one north tilt.
 word part-one(dish: Dish) -> Int

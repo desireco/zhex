@@ -117,19 +117,19 @@ func TestInferenceLeavesMisplacedTryAndCatchToChecker(t *testing.T) {
 		{
 			name:  "catch with a one-line fallback",
 			base:  "word seven() -> Int\n    7\nword main() -> Unit\n    let n = seven() catch 0\n    print(n)\n",
-			first: "bad.zhex:4:21: catch requires a Result, found Int",
+			first: "bad.zhex:4:21: catch requires a Result or an Option, found Int",
 			caret: "        let n = seven() catch 0\n                ^^^^^^^^^^^^^\n",
 		},
 		{
 			name:  "catch with a block",
 			base:  "word seven() -> Int\n    7\nword main() -> Unit\n    seven() catch\n        0\n",
-			first: "bad.zhex:4:13: catch requires a Result, found Int",
+			first: "bad.zhex:4:13: catch requires a Result or an Option, found Int",
 			caret: "        seven() catch\n        ^^^^^^^^^^^^^\n",
 		},
 		{
 			name:  "catch with a named error",
 			base:  "word seven() -> Int\n    7\nword main() -> Unit\n    let n = seven() catch problem\n        0\n    print(n)\n",
-			first: "bad.zhex:4:21: catch requires a Result, found Int",
+			first: "bad.zhex:4:21: catch requires a Result or an Option, found Int",
 			caret: "        let n = seven() catch problem\n                ^^^^^^^^^^^^^\n",
 		},
 		{

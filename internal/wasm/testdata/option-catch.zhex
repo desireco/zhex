@@ -1,0 +1,91 @@
+# catch gives an Option its fallback (#520), on every target.
+type Person = record
+    name: Option<String>
+
+type Shape = choice
+    Square(side: Int)
+    Empty
+
+word half(n: Int) -> Option<Int>
+    if n % 2 == 0
+        Option.Some(n / 2)
+    else
+        Option.None
+
+word asked(n: Int) -> Int
+    print($"asked {n}")
+    n
+
+word plus-one(ages: Map<String, Int>, name: String) -> Int
+    let age = ages[name] catch
+        return -1
+    age + 1
+
+word last-line(ages: Map<String, Int>) -> Int
+    ages["Ada"] catch 0
+
+word checked(n: Int) -> Result<Option<Int>, Error>
+    if n < 0
+        return err(error.new("negative", "n is negative"))
+    ok(half(n))
+
+word both(n: Int) -> String
+    let found = checked(n) catch problem
+        return error.code(problem)
+    $"{found catch 0}"
+
+let ages = {"Ada": 36}
+print(half(4) catch 9)
+print(half(5) catch 9)
+print(half(4) catch asked(1))
+print(half(5) catch asked(2))
+print(plus-one(ages, "Ada"))
+print(plus-one(ages, "Bob"))
+print(last-line(ages))
+print(last-line({"Bob": 1}))
+for name in ["Bob", "Ada", "Eve"]
+    let age = ages[name] catch
+        continue
+    print($"{name} {age}")
+for name in ["Ada", "Bob", "Ada"]
+    let age = ages[name] catch
+        print("stop")
+        break
+    print(age)
+let shown = half(7) catch
+    let spare = 3
+    if spare > 2
+        spare * 10
+    else
+        0
+print(shown)
+print(Person(Option.None).name catch "nobody")
+print(Person(Option.Some("Ada")).name catch "nobody")
+let nested: Option<Option<Int>> = Option.Some(Option.None)
+print((nested catch Option.Some(5)) catch 6)
+let empty: Option<Option<Int>> = Option.None
+print((empty catch Option.Some(5)) catch 6)
+let shapes: Option<Shape> = Option.None
+let shape = shapes catch Shape.Square(3)
+match shape
+    case Shape.Square(side)
+        print(side)
+    case Shape.Empty
+        print("empty")
+let words: Option<List<String>> = Option.None
+print(list.length(words catch ["a", "b"]))
+let truth: Option<Bool> = Option.Some(false)
+if not (truth catch true)
+    print("false stays")
+let fallback = "spare"
+let text-or: Option<String> = Option.None
+print(text-or catch (fallback))
+print($"{half(3) catch -1}|{half(8) catch -1}")
+print(both(8) + both(3) + both(-1))
+print((checked(3) catch Option.None) catch 7)
+let places: List<Option<Int>> = [Option.None]
+print((places[0] catch Option.Some(1)) catch 2)
+print((places[4] catch Option.Some(1)) catch 2)
+half(5) catch
+    print("nothing kept")
+    0

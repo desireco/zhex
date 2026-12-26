@@ -15,11 +15,7 @@ word parse(text: String) -> List<Int>
     stones
 
 word _seen(counts: Map<Int, Int>, stone: Int) -> Int
-    match counts[stone]
-        case Option.Some(count)
-            count
-        case Option.None
-            0
+    counts[stone] catch 0
 
 # Ten to the power of the exponent, by repeated multiplication.
 word _power(exponent: Int) -> Int

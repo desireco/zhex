@@ -51,11 +51,7 @@ word _connections(boxes: List<Box>) -> List<Connection>
 
 # The circuit a box belongs to; a box missing from the map is its own.
 word _circuit-of(owner: Map<Int, Int>, box: Int) -> Int
-    match owner[box]
-        case Option.Some(circuit)
-            circuit
-        case Option.None
-            box
+    owner[box] catch (box)
 
 # The member list of one circuit; an unknown circuit holds nobody.
 word _members-of(members: Map<Int, List<Int>>, circuit: Int) -> List<Int>

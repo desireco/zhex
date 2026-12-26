@@ -1195,6 +1195,7 @@ func m3DifferentialCases() []m3Case {
 		openSeeds[fmt.Sprintf("f%d.txt", i)] = fmt.Sprintf("line-%d\n", i)
 	}
 	return []m3Case{
+		{name: "option-catch"},
 		{name: "paths"},
 		{name: "files"},
 		{name: "write-bytes-append"},

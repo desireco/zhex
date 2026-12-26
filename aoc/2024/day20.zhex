@@ -60,11 +60,7 @@ word _dc(direction: Int) -> Int
 
 ## A path tile's step index, with -1 standing in for off-path.
 word _step(index: Map<String, Int>, key: String) -> Int
-    match index[key]
-        case Option.Some(step)
-            step
-        case Option.None
-            -1
+    index[key] catch -1
 
 ## Walk the track from S to E: the path is unique, so every step takes the
 ## one track neighbor that is not the tile just left.

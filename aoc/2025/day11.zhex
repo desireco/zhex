@@ -26,11 +26,7 @@ word parse(text: String) -> Wiring
 
 # A device's current count in a Map<String, Int>; absent means zero.
 word _count-of(counts: Map<String, Int>, name: String) -> Int
-    match counts[name]
-        case Option.Some(value)
-            value
-        case Option.None
-            0
+    counts[name] catch 0
 
 # A device's wiring list; devices come from the map's own keys, so the
 # None arm is unreachable for real inputs.

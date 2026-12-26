@@ -88,6 +88,19 @@ print(count)
 
 On success, the handler does not run and the expression produces the parsed integer. On failure, `problem` is available only in the handler and the last statement supplies the replacement integer. An `if` that ends the handler supplies that replacement, so its branches must end with the same type; only an `if` on its own line may end its branches with different types (see [control flow](control-flow.html)). `catch` handles returned Result failures; it does not catch runtime faults such as integer overflow or division by zero, including a runtime fault while evaluating the protected expression.
 
+`catch` works after an `Option` too: it gives the value of `Option.Some`, and the fallback for `Option.None`. There is no error to name there. The fallback is worked out only when it is needed, and may leave with `return`, `break` or `continue`:
+
+```zhex
+let ages = {"Ada": 36}
+print(ages["Bob"] catch 0)
+let home = env.get("ZHEX_NO_SUCH_NAME") catch
+    print("no home is set")
+    "/tmp"
+print(home)
+```
+
+`try` takes only a Result: `None` has no error to pass on. When a call gives a `Result<Option<T>, Error>`, the first `try` or `catch` handles the failure and the next `catch` the missing value.
+
 A short fallback can stay on the same line. Everything after `catch` on that line is one fallback expression:
 
 ```zhex

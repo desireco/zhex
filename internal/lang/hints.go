@@ -236,6 +236,18 @@ func tryHint(types ...valueType) string {
 	return ""
 }
 
+// tryInputError refuses a try or catch whose left side it cannot unwrap.
+func tryInputError(pos position, form string, found valueType) error {
+	if form == "catch" {
+		return errorAt(pos, CodeTryInput, "catch requires a Result or an Option, found %s", found)
+	}
+	err := errorAt(pos, CodeTryInput, "try requires a Result, found %s", found)
+	if _, ok := optionInner(found); ok {
+		return withHint(err, "None has no error to pass on; give a fallback with catch, or read it with match")
+	}
+	return err
+}
+
 // printHint names the concrete conversion for a printable-but-opaque type.
 func printHint(typ valueType) string {
 	if typ == procType {

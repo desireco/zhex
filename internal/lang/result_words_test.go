@@ -231,7 +231,7 @@ func TestCatchInArgumentRejectsMismatchedFallback(t *testing.T) {
 }
 
 func TestCatchAssignmentRequiresResult(t *testing.T) {
-	if _, err := Compile("test.zhex", "var n = 0\nn = int.to-string(1) catch \"x\"\n"); err == nil || !strings.Contains(err.Error(), "catch requires a Result") {
+	if _, err := Compile("test.zhex", "var n = 0\nn = int.to-string(1) catch \"x\"\n"); err == nil || !strings.Contains(err.Error(), "catch requires a Result or an Option") {
 		t.Fatalf("assignment catch accepted a non-Result: %v", err)
 	}
 }
