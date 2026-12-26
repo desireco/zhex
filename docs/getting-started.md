@@ -272,18 +272,18 @@ The built executable returns status `0` after a successful run, `1` for file or 
 
 ## Compile to WebAssembly or native Go
 
-`zhex compile examples/hello.zhex` checks the program exactly like `zhex run`, then assembles a standalone WebAssembly module, writing `examples/hello.wasm` beside the source (`-o` picks another path). The default `--target=browser` builds a module for a web page or JavaScript host; `--target=wasi` builds a standalone module for a runner such as wasmtime:
+`zhex compile` checks the program exactly like `zhex run`, then writes a self-contained folder beside the source (`-o` picks another path) — readable `main.go`, `go.mod`, and the runtime sources — and builds the native program in it with the Go toolchain you already installed, keeping the interpreter's full 128-bit integers:
+
+```sh
+zhex compile examples/hello.zhex
+printf 'Ada\n' | examples/hello/hello
+```
+
+With a target it makes a standalone WebAssembly module instead, `examples/hello.wasm` beside the source. `--target=browser` builds one for a web page or JavaScript host; `--target=wasi` builds one for a runner such as wasmtime:
 
 ```sh
 zhex compile examples/hello.zhex --target=wasi
 printf 'Ada\n' | wasmtime run --dir .::/ examples/hello.wasm
-```
-
-`--target=native` instead emits a self-contained program directory — readable `main.go`, `go.mod`, and the runtime sources — beside the source and builds it with the Go toolchain you already installed, keeping the interpreter's full 128-bit integers:
-
-```sh
-zhex compile examples/hello.zhex --target=native
-printf 'Ada\n' | examples/hello/hello
 ```
 
 The WebAssembly targets need the free wasm-tools assembler — install it with `cargo install wasm-tools`, `pacman -S wasm-tools`, or `brew install wasm-tools`; a release binary from the BytecodeAlliance releases page also works. Without it, `zhex compile` stops with the coded `missing-tool` diagnostic and those three install hints, and no artifact is written. Running a compiled module needs nothing extra in a browser; standalone runs need a runner such as wasmtime. The [compiling guide](../site/src/content/docs/compiling.md) covers targets, tool requirements, and which constructs compile today.

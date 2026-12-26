@@ -32,7 +32,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=browser|wasi|native] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=native|browser|wasi] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -283,17 +283,18 @@ func parseHeartbeatDuration(raw string) (time.Duration, bool) {
 }
 
 // compileCmd implements `zhex compile <file.zhex> [-o <out>]
-// [--target=browser|wasi|native]`: the wasm targets check, emit WAT, and
-// assemble with wasm-tools into one artifact; the native target emits a
+// [--target=native|browser|wasi]`: the native target, the default, emits a
 // Go program directory (main.go, go.mod, zhexrt) and builds it with the
 // Go toolchain, or writes the sources with a build instruction when go is
-// absent. Checker errors render exactly as run's; a missing wasm-tools
+// absent; the wasm targets check, emit WAT, and assemble with wasm-tools
+// into one artifact. An output named .wasm needs one of those two, or it
+// would become a folder. Checker errors render exactly as run's; a missing wasm-tools
 // prints the pinned missing-tool diagnostic; either way no artifact is
 // written.
 func compileCmd(args []string, diagnostics io.Writer) int {
 	file, outPath := "", ""
 	skin := lang.WatSkinBrowser
-	target := "browser"
+	target := ""
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
 		case arg == "-o":
@@ -322,6 +323,14 @@ func compileCmd(args []string, diagnostics io.Writer) int {
 	if file == "" {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
+	}
+	if target == "" {
+		if strings.HasSuffix(outPath, ".wasm") {
+			fmt.Fprintf(diagnostics, "%s names a WebAssembly module, and zhex compile makes a native program unless a target is given\n", outPath)
+			fmt.Fprintln(diagnostics, "hint: add --target=browser or --target=wasi, or name a folder without .wasm")
+			return 2
+		}
+		target = "native"
 	}
 	if outPath == "" {
 		if target == "native" {

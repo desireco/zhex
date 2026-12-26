@@ -81,7 +81,16 @@ zhex run examples/env-config.zhex .
 
 ## Compile to WebAssembly or native Go
 
-`zhex compile file.zhex [-o out] [--target=browser|wasi|native]` turns a program into a standalone WebAssembly module or a native binary. The whole program is checked first, exactly as `zhex run` checks it — a program that fails the checker produces no artifact. The default `--target=browser` builds a module for a web page or JavaScript host; `--target=wasi` builds one that runs under a WebAssembly runner such as wasmtime:
+`zhex compile file.zhex [-o out] [--target=native|browser|wasi]` turns a program into a native binary or a standalone WebAssembly module. The whole program is checked first, exactly as `zhex run` checks it — a program that fails the checker produces no artifact.
+
+Without a target the program is native: a self-contained folder — readable `main.go`, `go.mod`, and the `zhexrt` runtime sources — built with the Go toolchain, keeping the interpreter's full 128-bit integers:
+
+```sh
+zhex compile examples/collatz.zhex
+printf '27\n' | examples/collatz/collatz
+```
+
+`--target=browser` builds a module for a web page or JavaScript host; `--target=wasi` builds one that runs under a WebAssembly runner such as wasmtime:
 
 ```sh
 zhex compile examples/collatz.zhex --target=wasi
@@ -89,13 +98,6 @@ wasmtime run --dir .::/ examples/collatz.wasm
 ```
 
 The WebAssembly targets need the free [wasm-tools](https://github.com/bytecodealliance/wasm-tools) assembler — `cargo install wasm-tools`, `pacman -S wasm-tools`, or `brew install wasm-tools` — and running the module in a browser needs nothing else. Compiled modules cost roughly 38–40 KB gzipped regardless of program size.
-
-`--target=native` emits a self-contained program directory — readable `main.go`, `go.mod`, and the `zhexrt` runtime sources — and builds it with the Go toolchain, keeping the interpreter's full 128-bit integers:
-
-```sh
-zhex compile examples/collatz.zhex --target=native
-printf '27\n' | examples/collatz/collatz
-```
 
 The [compiling guide](https://desireco.github.io/zhex/docs/compiling.html) covers targets, diagnostics, and which constructs compile today; [docs/wasm-plan.md](docs/wasm-plan.md) records the WebAssembly compiler's design.
 

@@ -50,6 +50,9 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	if err != nil {
 		return err
 	}
+	if err := checkFolder(outDir); err != nil {
+		return err
+	}
 	// rewrite the runtime directory from scratch: a file left by an
 	// earlier run must never join this build
 	if err := os.RemoveAll(filepath.Join(outDir, "zhexrt")); err != nil {
@@ -84,6 +87,33 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	build.Dir = outDir
 	if out, err := build.CombinedOutput(); err != nil {
 		return fmt.Errorf("go build failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// checkFolder refuses an output folder where the build would replace a file
+// that no earlier compile wrote. The go.mod of a generated program tells
+// them apart: it names generatedModule.
+func checkFolder(outDir string) error {
+	info, err := os.Stat(outDir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is a file, and a native program needs a folder\nhint: name a folder with -o", outDir)
+	}
+	goMod, err := os.ReadFile(filepath.Join(outDir, "go.mod"))
+	if err == nil && strings.HasPrefix(string(goMod), "module "+generatedModule+"\n") {
+		return nil
+	}
+	for _, name := range []string{"main.go", "go.mod", "zhexrt", binaryName(outDir)} {
+		path := filepath.Join(outDir, name)
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("%s was not written by zhex compile, and the program would replace it\nhint: name another folder with -o", path)
+		}
 	}
 	return nil
 }

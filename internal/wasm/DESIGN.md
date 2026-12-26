@@ -248,7 +248,8 @@ short-circuit; the unguarded `Min/-1` traps). Unary `-` on `Min` → fail 1.
 `zhex compile <file.zhex> [-o <out.wasm>]` on the existing `run(args, …)` seam in
 `cmd/zhex/main.go`; usage string gains the subcommand. First non-flag arg is the file; `-o`
 sets the output; default output = input path with `.zhex` replaced by `.wasm` (append if the
-suffix differs). No other flags in M1 (no `--report`).
+suffix differs). No other flags in M1 (no `--report`). Since #517 the default target is native,
+and a module needs `--target=browser` or `--target=wasi`.
 
 - **Checker errors in the source**: returned before anything is emitted or written; the CLI
   prints them with the existing renderer (position, excerpt, caret, hint) to diagnostics and

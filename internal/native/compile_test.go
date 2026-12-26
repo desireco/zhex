@@ -385,3 +385,64 @@ func TestNativeNegativeIndexing(t *testing.T) {
 	diffCase(t, "neg-list-empty-plain", "let xs: List<Int> = []\nprint(xs[-1])\n", "")
 	diffCase(t, "neg-array-oob-plain", "let a = array.new([2, 3], 0) try\nprint(a[0, -4])\n", "")
 }
+
+// The output folder may be there already, with files of somebody else in it:
+// app.zhex beside a folder app is common. Compile replaces only what an
+// earlier compile wrote (#517).
+func TestCompileKeepsFilesItDidNotWrite(t *testing.T) {
+	for _, name := range []string{"main.go", "go.mod", "zhexrt", "app"} {
+		dir := filepath.Join(t.TempDir(), "app")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mine := filepath.Join(dir, name)
+		if err := os.WriteFile(mine, []byte("mine\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := Compile("app.zhex", "print(1)\n", dir, nil)
+		if err == nil || !strings.Contains(err.Error(), mine+" was not written by zhex compile") || !strings.Contains(err.Error(), "hint: name another folder with -o") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		entries, _ := os.ReadDir(dir)
+		if text, _ := os.ReadFile(mine); string(text) != "mine\n" || len(entries) != 1 {
+			t.Fatalf("%s: changed to %q, %d entries", name, text, len(entries))
+		}
+	}
+}
+
+// Other files in the folder are no reason to refuse, and a second compile
+// into the same folder goes through.
+func TestCompileIntoAFolderInUse(t *testing.T) {
+	requireGo(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(notes, []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := Compile("app.zhex", "print(1)\n", dir, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if text, _ := os.ReadFile(notes); string(text) != "mine\n" {
+		t.Fatalf("notes changed to %q", text)
+	}
+}
+
+// A source without .zhex has the same path as its output folder.
+func TestCompileOutputIsAFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plain")
+	if err := os.WriteFile(path, []byte("print(1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := Compile(path, "print(1)\n", path, nil)
+	if err == nil || !strings.Contains(err.Error(), path+" is a file, and a native program needs a folder") {
+		t.Fatalf("got %v", err)
+	}
+	if text, _ := os.ReadFile(path); string(text) != "print(1)\n" {
+		t.Fatalf("source changed to %q", text)
+	}
+}

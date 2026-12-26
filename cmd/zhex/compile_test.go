@@ -70,7 +70,7 @@ func TestCompileCheckerErrorRendersPositionedDiagnostic(t *testing.T) {
 	if err := os.WriteFile(path, []byte("print(a-b)\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	outPath := filepath.Join(dir, "out.wasm")
+	outPath := filepath.Join(dir, "out")
 	var out, diagnostics bytes.Buffer
 	code := run([]string{"compile", path, "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
 	if code != 1 || !strings.Contains(diagnostics.String(), path+":1:7: unknown name \"a-b\"") ||
@@ -91,7 +91,7 @@ func TestCompileMissingToolDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, diagnostics bytes.Buffer
-	code := run([]string{"compile", path}, strings.NewReader(""), &out, &diagnostics)
+	code := run([]string{"compile", path, "--target=browser"}, strings.NewReader(""), &out, &diagnostics)
 	want := "wasm-tools is not installed; zhex compile needs it to assemble the WebAssembly module (code: missing-tool)\n" +
 		"hint: install it — cargo install wasm-tools (rustup), pacman -S wasm-tools (Arch), or brew install wasm-tools (macOS)\n"
 	if code != 1 || diagnostics.String() != want {
@@ -113,7 +113,7 @@ func TestCompileWritesArtifact(t *testing.T) {
 	}
 	var out, diagnostics bytes.Buffer
 	outPath := filepath.Join(dir, "out.wasm")
-	code := run([]string{"compile", path, "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
+	code := run([]string{"compile", path, "--target=browser", "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
 	if code != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("code %d stderr %q", code, diagnostics.String())
 	}
@@ -129,7 +129,7 @@ func TestCompileWritesArtifact(t *testing.T) {
 	}
 	out.Reset()
 	diagnostics.Reset()
-	code = run([]string{"compile", derived + ".zhex"}, strings.NewReader(""), &out, &diagnostics)
+	code = run([]string{"compile", derived + ".zhex", "--target=browser"}, strings.NewReader(""), &out, &diagnostics)
 	if code != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("default output: code %d stderr %q", code, diagnostics.String())
 	}
@@ -144,7 +144,7 @@ func TestCompileWritesArtifact(t *testing.T) {
 	}
 	out.Reset()
 	diagnostics.Reset()
-	code = run([]string{"compile", plain}, strings.NewReader(""), &out, &diagnostics)
+	code = run([]string{"compile", plain, "--target=browser"}, strings.NewReader(""), &out, &diagnostics)
 	if code != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("append output: code %d stderr %q", code, diagnostics.String())
 	}
@@ -164,7 +164,7 @@ func TestCompileWasmStdModule(t *testing.T) {
 	}
 	outPath := filepath.Join(dir, "out.wasm")
 	var out, diagnostics bytes.Buffer
-	code := run([]string{"compile", path, "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
+	code := run([]string{"compile", path, "--target=browser", "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
 	if code != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("code %d stderr %q", code, diagnostics.String())
 	}
@@ -197,5 +197,60 @@ func TestCompileNativeStdModule(t *testing.T) {
 	}
 	if runOut.String() != "10\n" {
 		t.Fatalf("built binary output %q", runOut.String())
+	}
+}
+
+// Without a target the program is native (#517): a folder beside the source,
+// or the one -o names, with a program in it that prints what zhex run prints.
+// console.fail is there because the browser build refuses it.
+func TestCompileDefaultsToNative(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed; skipping")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hello.zhex")
+	source := "print(\"hi\")\nif console.args-count() > 0\n    console.fail(\"no arguments, please\")\n"
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"compile", path},
+		{"compile", path, "-o", filepath.Join(dir, "out")},
+	} {
+		var out, diagnostics bytes.Buffer
+		if code := run(args, strings.NewReader(""), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 {
+			t.Fatalf("args %v: code %d stderr %q", args, code, diagnostics.String())
+		}
+	}
+	for _, name := range []string{"hello", "out"} {
+		printed, err := exec.Command(filepath.Join(dir, name, name)).Output()
+		if err != nil || string(printed) != "hi\n" {
+			t.Fatalf("%s: %q %v", name, printed, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hello.wasm")); !os.IsNotExist(err) {
+		t.Fatalf("a module was written too: %v", err)
+	}
+}
+
+// An output that ends in .wasm asks for a module: without a target it would
+// quietly become a folder of that name, so it is refused and nothing is
+// written.
+func TestCompileWasmOutputNeedsATarget(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hello.zhex")
+	if err := os.WriteFile(path, []byte("print(\"hi\")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outPath := filepath.Join(dir, "hello.wasm")
+	var out, diagnostics bytes.Buffer
+	code := run([]string{"compile", path, "-o", outPath}, strings.NewReader(""), &out, &diagnostics)
+	want := outPath + " names a WebAssembly module, and zhex compile makes a native program unless a target is given\n" +
+		"hint: add --target=browser or --target=wasi, or name a folder without .wasm\n"
+	if code != 2 || diagnostics.String() != want {
+		t.Fatalf("code %d stderr %q", code, diagnostics.String())
+	}
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("something was written: %v", err)
 	}
 }

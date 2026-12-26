@@ -100,7 +100,7 @@ the fixture set). Verb table (the prelude renders the interpreter's wrapper plus
 | handle `file.read-line` read failure | `read <path>: <err>` behind `reading <q> failed: ` |
 
 **(c) Skins and the CLI.** `zhex compile <file> [-o out] [--target=browser|wasi]`; **default =
-browser** (D4). Unknown `--target` value is a usage error (exit 2). `lang.CompileWat(entryPath,
+browser** (D4; native since #517). Unknown `--target` value is a usage error (exit 2). `lang.CompileWat(entryPath,
 entrySource, resolve, skin)` gains the skin; `internal/wasm.Compile` forwards it. The WASI skin
 emits a module importing `wasi_snapshot_preview1` (`fd_write`, `fd_read`, `path_open`,
 `fd_close`, `fd_filestat_get`, `fd_readdir`, `path_create_directory`, `path_unlink_file`,

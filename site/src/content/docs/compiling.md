@@ -1,27 +1,36 @@
 ---
 title: Compiling
-description: Turn a checked Zhex program into a standalone WebAssembly module or a native Go binary with zhex compile.
+description: Turn a checked Zhex program into a native Go binary or a standalone WebAssembly module with zhex compile.
 section: Tools
 order: 115
 ---
 
-`zhex compile` turns a Zhex program into a standalone WebAssembly module or a native Go binary. The whole program is checked first, exactly as `zhex run` checks it — names, types, and word connections — and a program that fails the checker produces no artifact.
+`zhex compile` turns a Zhex program into a native Go binary or a standalone WebAssembly module. The whole program is checked first, exactly as `zhex run` checks it — names, types, and word connections — and a program that fails the checker produces no artifact.
 
 ## Compile a program
 
 ```sh
 zhex compile examples/hello.zhex
+printf 'Ada\n' | examples/hello/hello
 ```
 
-This writes `examples/hello.wasm` beside the source. `-o` chooses another output path, and `--target=` chooses the host layer the module talks to (`--target=native` instead leaves WebAssembly for the native target below):
+This makes a native program in the folder `examples/hello/` beside the source. `-o` chooses another output path, and `--target=` chooses what is made. A WebAssembly module always needs its target:
 
 ```sh
 zhex compile examples/hello.zhex -o hello.wasm --target=wasi
 ```
 
+Without a target, an output that ends in `.wasm` is refused and nothing is written:
+
+```text
+hello.wasm names a WebAssembly module, and zhex compile makes a native program unless a target is given
+hint: add --target=browser or --target=wasi, or name a folder without .wasm
+```
+
 ## Targets
 
-- `--target=browser` (the default) produces a module for a web page or JavaScript host. The module imports a small set of functions — printing, reading input, and file access — that the surrounding JavaScript provides. The repository's test harness [`internal/wasm/testdata/run.mjs`](https://github.com/desireco/zhex/blob/main/internal/wasm/testdata/run.mjs) is a complete, working host in a few hundred lines of JavaScript.
+- `--target=native` (the default) produces a native binary through Go. [The native target](#the-native-target) says more.
+- `--target=browser` produces a module for a web page or JavaScript host. The module imports a small set of functions — printing, reading input, and file access — that the surrounding JavaScript provides. The repository's test harness [`internal/wasm/testdata/run.mjs`](https://github.com/desireco/zhex/blob/main/internal/wasm/testdata/run.mjs) is a complete, working host in a few hundred lines of JavaScript.
 - `--target=wasi` produces a standalone module that runs under a WebAssembly runner such as [wasmtime](https://wasmtime.dev/), with file access limited to the directories you preopen. The [collatz example](../examples/collatz.html) compiles and prints the same steps as the interpreter:
 
 ```sh
@@ -33,13 +42,13 @@ A program that reads input takes it on standard input, so pipe the name in: `pri
 
 ## The native target
 
-`--target=native` compiles the same checked program to a native binary through Go:
+Without a target, or with `--target=native`, the checked program becomes a native binary through Go:
 
 ```sh
-zhex compile examples/collatz.zhex --target=native
+zhex compile examples/collatz.zhex
 ```
 
-The output is a self-contained program directory — `examples/collatz/` beside the source, holding a readable `main.go`, a `go.mod`, and the `zhexrt` runtime sources — so the generated code can be read and reviewed like any Go program. Compiling into an existing directory replaces the copied runtime inside it, so files from an older release cannot linger in the build. Words become Go functions with concrete signatures, and a failure at runtime renders exactly the diagnostic `zhex run` prints, source line and caret included. The call-depth diagnostic points at the call that made the 257th call; one exception: a word called through a function value points at the place the function value was created.
+The output is a self-contained program directory — `examples/collatz/` beside the source, holding a readable `main.go`, a `go.mod`, and the `zhexrt` runtime sources — so the generated code can be read and reviewed like any Go program. Compiling into an existing directory replaces the copied runtime inside it, so files from an older release cannot linger in the build. A `main.go`, `go.mod`, `zhexrt`, or file with the program's name that `zhex compile` did not write is never replaced: the compile stops, names the file, and asks for another folder with `-o`. Words become Go functions with concrete signatures, and a failure at runtime renders exactly the diagnostic `zhex run` prints, source line and caret included. The call-depth diagnostic points at the call that made the 257th call; one exception: a word called through a function value points at the place the function value was created.
 
 When the Go toolchain is installed, `zhex compile` builds the binary itself with `go build` (cross-compilation follows `GOOS`/`GOARCH`, and a Windows target's binary ends in `.exe`). Without Go, the sources and `go.mod` are still written and the compile prints the one instruction that finishes the job:
 
