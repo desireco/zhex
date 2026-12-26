@@ -637,7 +637,7 @@ def showOutcome [ToString α] : Laws.Outcome α → String
 		}
 	})
 	t.Run("changed implementation or precondition", func(t *testing.T) {
-		writeLawFixture(t, project, "math.zhex", strings.Replace(math, "else\n        n", "else\n        0", 1))
+		writeLawFixture(t, project, "math.zhex", strings.Replace(math, "if n < 0 then 0 - n else n", "if n < 0 then 0 - n else 0", 1))
 		output, log, err := invoke(t, absArgs, "abs-law.zhex", "AbsProof.lean")
 		writeLawFixture(t, project, "math.zhex", math)
 		if err == nil || output != "" || !strings.Contains(log, "Proof.lean:") {
