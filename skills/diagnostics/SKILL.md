@@ -1180,7 +1180,7 @@ Learn: https://desireco.github.io/zhex/errors.html#with-step
 
 The word's final statement produces a different type than its declared result.
 
-Fix: Make the last statement's type match the signature, or fix the signature. A `return` fails the same way when its value is not the word's result type, when it carries a value out of a word that returns nothing, when it is bare in a word that returns a value, or when it stands at the top level. In a word with no declared result, the message names the two places that disagree. A word with no declared result whose last line is an `if` or `match` with arms of different types fails the same way: if the word returns nothing, declare `-> Unit`; otherwise give both arms the same type.
+Fix: Make the last statement's type match the signature, or fix the signature. A `return` fails the same way when its value is not the word's result type, when it carries a value out of a word that returns nothing, when it is bare in a word that returns a value, or when it stands at the top level. In a word with no declared result, the message names the two places that disagree. A word with no declared result whose last line is an `if` or `match` with arms of different types fails the same way: if the word returns nothing, declare `-> Unit`; otherwise give both arms the same type. When return inference finds two types that do not fit — a last line against a declared result, two returns, two arms, list elements, a caller's reading of an inferred word — the message names both types and both lines, with the caret under the second value. When one type is the Result of the other, the hint names `try` or `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#word-result
 

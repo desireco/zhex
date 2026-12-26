@@ -74,7 +74,7 @@ func TestBranchReceiverMismatchCoversEachMutationWord(t *testing.T) {
 // annotation hint: only the word's own answer carries the Unit question.
 func TestInferredWordTailBranchHintSaysUnit(t *testing.T) {
 	got := runError(t, "word pick(c: Bool)\n    if c\n        1\n    else\n        \"one\"\n")
-	if !strings.HasPrefix(got, "bad.zhex:2:5: incompatible inferred types") {
+	if !strings.HasPrefix(got, "bad.zhex:5:9: incompatible inferred types: Int at line 3 and String at line 5") {
 		t.Fatalf("first line changed: %q", got)
 	}
 	if !strings.Contains(got, "hint: if this word returns nothing, declare `-> Unit`; otherwise give both arms the same type") {

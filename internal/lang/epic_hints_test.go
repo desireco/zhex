@@ -35,14 +35,14 @@ func TestSuccessValueUnderDeclaredResultHints(t *testing.T) {
 		"word f(s: String) -> Result<Int, Error>\n    text.to-int(s) try\n\nprint(f(\"1\") try)\n",
 		`word "f" return type is Int; declared Result<Int, Error>`, hint)
 	// An omitted annotation elsewhere sends the program through return
-	// inference, which reports the same mistake under its own first line.
-	const inferred = "word \"f\" declares Result<Int, Error> but ends with Int; declare the success type with `-> Int`, or wrap the value with ok(...)"
+	// inference, which reports the same mistake at the last line, naming
+	// the declared type and its line (#529); the hint stays the same.
 	assertDiagnostic(t,
 		"word g(x)\n    x + 1\nword f(s: String) -> Result<Int, Error>\n    let n = text.to-int(s) try\n    g(n)\n\nprint(f(\"1\") try)\n",
-		"incompatible inferred types", inferred)
+		"this gives Int, and the word declares Result<Int, Error> at line 3", hint)
 	assertDiagnostic(t,
 		"word g(x)\n    x + 1\nword f(s: String) -> Result<Int, Error>\n    let n = text.to-int(s) try\n    if n > 0\n        return ok(n)\n    g(n)\n\nprint(f(\"1\") try)\n",
-		"incompatible inferred types", inferred)
+		"this gives Int, and the word declares Result<Int, Error> at line 3", hint)
 	// A different type is not this mistake.
 	assertDiagnostic(t,
 		"word f() -> Result<Int, Error>\n    \"no\"\n\nprint(f() try)\n",

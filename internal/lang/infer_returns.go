@@ -102,9 +102,109 @@ func templateTerm(typ valueType, name string, param *typeConstraint) *typeConstr
 	}
 	return termFromType(typ)
 }
+
+// findSite walks a term's link chain for the first recorded origin.
+func (t *typeConstraint) findSite() (position, string, bool) {
+	for n := t; n != nil; n = n.link {
+		if n.site.line > 0 {
+			return n.site, n.siteKind, true
+		}
+	}
+	return position{}, "", false
+}
+
+// stampSite records a term's origin on the term itself, unless its chain
+// already carries one: the first place a type comes from wins.
+func stampSite(t *typeConstraint, pos position, kind string) {
+	if t == nil || pos.line == 0 {
+		return
+	}
+	if _, _, ok := t.findSite(); ok {
+		return
+	}
+	t.site, t.siteKind = pos, kind
+}
+
+// mismatchType names a term's type as far as it is known: the full type
+// when it renders, else its head (List<_> for a still-open element).
+func mismatchType(t *typeConstraint) string {
+	if typ, ok := constraintType(t); ok {
+		return string(typ)
+	}
+	if root := t.root(); root.name != "" {
+		return displayConstraintType(root)
+	}
+	return "an unbound type"
+}
+
+// describeSide renders one side of a mismatch: its type and, where the
+// origin is known, its line — the word's declaration, a parameter, an
+// annotation, a value — else the line the caller is at.
+func describeSide(t *typeConstraint, fallback position) string {
+	typ := mismatchType(t)
+	if pos, kind, ok := t.findSite(); ok {
+		switch kind {
+		case "declared":
+			return fmt.Sprintf("the word declares %s at line %d", typ, pos.line)
+		case "annotation":
+			return fmt.Sprintf("%s declared at line %d", typ, pos.line)
+		case "parameter":
+			return fmt.Sprintf("%s required at line %d", typ, pos.line)
+		default:
+			return fmt.Sprintf("%s at line %d", typ, pos.line)
+		}
+	}
+	if fallback.line > 0 {
+		return fmt.Sprintf("%s at line %d", typ, fallback.line)
+	}
+	return typ
+}
+
+// resultOfOther reports whether one type is the Result of the other,
+// naming that Result type.
+func resultOfOther(a, b valueType) (valueType, bool) {
+	if inner, ok := resultInner(a); ok && inner == b {
+		return a, true
+	}
+	if inner, ok := resultInner(b); ok && inner == a {
+		return b, true
+	}
+	return "", false
+}
+
+// mismatchHint picks the hint for a generic inference mismatch (#529):
+// try or catch when one side is the other's Result, as elsewhere; a
+// signature or annotation fix when a declared type is a side; otherwise
+// the annotation hint the pass has always given.
+func (s *returnInference) mismatchHint(a, b *typeConstraint) string {
+	ta, aok := constraintType(a)
+	tb, bok := constraintType(b)
+	if aok && bok {
+		if result, ok := resultOfOther(ta, tb); ok {
+			return tryHint(result)
+		}
+	}
+	for _, t := range []*typeConstraint{a, b} {
+		if _, kind, ok := t.findSite(); ok {
+			if kind == "declared" {
+				return "make the last statement's type match the signature, or fix the signature"
+			}
+		}
+	}
+	for _, t := range []*typeConstraint{a, b} {
+		if _, kind, ok := t.findSite(); ok {
+			if kind == "annotation" {
+				return "make the value's type match the annotation, or fix the annotation"
+			}
+		}
+	}
+	return "add an explicit return annotation or correct the conflicting values"
+}
+
 func (s *returnInference) equal(a, b *typeConstraint, pos position) {
 	if s.err == nil && !unifyTypes(a, b) {
-		s.err = withHint(errorAt(pos, CodeWordResult, "incompatible inferred types"), "add an explicit return annotation or correct the conflicting values")
+		s.err = withHint(errorAt(pos, CodeWordResult, "incompatible inferred types: %s and %s",
+			describeSide(a, position{}), describeSide(b, pos)), s.mismatchHint(a, b))
 	}
 }
 
@@ -132,11 +232,68 @@ func (s *returnInference) optionAgainstPlain(x *expression, left, right *typeCon
 func (s *returnInference) equalAnswer(a, b *typeConstraint, pos position, tail bool) {
 	if s.err == nil && !unifyTypes(a, b) {
 		hint := "add an explicit return annotation or correct the conflicting values"
-		if tail {
+		if ta, aok := constraintType(a); aok {
+			if tb, bok := constraintType(b); bok {
+				if result, ok := resultOfOther(ta, tb); ok {
+					hint = tryHint(result)
+				}
+			}
+		}
+		if hint == "add an explicit return annotation or correct the conflicting values" && tail {
 			hint = "if this word returns nothing, declare `-> Unit`; otherwise give both arms the same type"
 		}
-		s.err = withHint(errorAt(pos, CodeWordResult, "incompatible inferred types"), hint)
+		s.err = withHint(errorAt(pos, CodeWordResult, "incompatible inferred types: %s and %s",
+			describeSide(a, position{}), describeSide(b, pos)), hint)
 	}
+}
+
+// lastValuePos is where a block's value comes from: its last line,
+// descending into a final if, match, or catch to the arm that gives it.
+func lastValuePos(body []*statement) position {
+	if len(body) == 0 {
+		return position{}
+	}
+	return stmtValuePos(body[len(body)-1])
+}
+
+func stmtValuePos(s *statement) position {
+	if s == nil {
+		return position{}
+	}
+	switch s.kind {
+	case "expression":
+		return exprValuePos(s.expr)
+	case "return":
+		if s.expr != nil {
+			return exprValuePos(s.expr)
+		}
+		return s.pos
+	case "if":
+		if len(s.otherwise) > 0 {
+			return lastValuePos(s.otherwise)
+		}
+		return lastValuePos(s.body)
+	}
+	return s.pos
+}
+
+func exprValuePos(x *expression) position {
+	if x == nil {
+		return position{}
+	}
+	switch x.kind {
+	case "match":
+		if len(x.arms) > 0 {
+			return lastValuePos(x.arms[len(x.arms)-1].body)
+		}
+	case "statement-value":
+		return stmtValuePos(x.statement)
+	case "catch":
+		if len(x.handler) > 0 {
+			return lastValuePos(x.handler)
+		}
+	}
+	return x.pos
 }
 
 func (s *returnInference) joinAnswer(a, b *typeConstraint, pos position, tail bool) *typeConstraint {
@@ -154,12 +311,19 @@ func (s *returnInference) constrain(t *typeConstraint, pos position, names ...st
 }
 func (s *returnInference) wordResult(w *word) *typeConstraint {
 	if result := s.results[w]; result != nil {
+		if w.result != "" {
+			stampSite(result, w.pos, "declared")
+		}
 		if s.fallible[w] {
 			return namedType("Result", result, s.families[w])
 		}
 		return result
 	}
-	return termFromType(w.result)
+	term := termFromType(w.result)
+	if w.result != "" {
+		stampSite(term, w.pos, "declared")
+	}
+	return term
 }
 
 func (s *returnInference) prepareEffects(words []*word) {
@@ -204,6 +368,7 @@ func (s *returnInference) block(body []*statement, env inferScope, reads bool, a
 		s.wordTail = answer && s.valueReads
 		result = s.statement(stmt, env)
 	}
+	stampSite(result, lastValuePos(body), "value")
 	return result
 }
 func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstraint {
@@ -219,7 +384,9 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 					if stmt.expr != nil && stmt.expr.kind == "inline-record" && isInlineRecordType(typ) {
 						s.validateInlineLiteralTerm(stmt.expr, value, typ)
 					}
-					s.equal(value, termFromType(typ), stmt.pos)
+					annotated := termFromType(typ)
+					stampSite(annotated, stmt.pos, "annotation")
+					s.equal(value, annotated, stmt.pos)
 				}
 			}
 		}
@@ -266,7 +433,13 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 			return namedType(string(unitType))
 		}
 		before := s.err
-		joined := s.joinAnswer(left, right, stmt.pos, tail)
+		second := stmt.pos
+		if len(stmt.otherwise) > 0 {
+			second = lastValuePos(stmt.otherwise)
+		} else {
+			second = lastValuePos(stmt.body)
+		}
+		joined := s.joinAnswer(left, right, second, tail)
 		if endsInPass(stmt.body) {
 			s.passAware(before, true, right)
 		} else {
@@ -416,7 +589,9 @@ func (s *returnInference) giveResult(value *typeConstraint, pos position, bare b
 			}
 			return string(typ)
 		}
-		if !bare && given == unitType {
+		if inner, ok := resultInner(given); ok && inner == want {
+			hint = tryHint(given)
+		} else if !bare && given == unitType {
 			// The last line is the result, and this one has none to give.
 			hint = "end the word with a value, or declare `-> Unit` and use a bare `return`"
 		} else if first.bare || bare {
@@ -431,6 +606,7 @@ func (s *returnInference) giveResult(value *typeConstraint, pos position, bare b
 			s.returns = map[*word]resultSite{}
 		}
 		s.returns[s.current] = resultSite{line: pos.line, bare: bare}
+		stampSite(result, pos, "value")
 	}
 	s.equal(result, value, pos)
 }
@@ -504,7 +680,7 @@ func (s *returnInference) fallback(x *expression, inner *typeConstraint, env inf
 	fallback := s.block(x.handler, env, true, false)
 	if fallback.root().name != string(neverType) {
 		before := s.err
-		s.equal(inner, fallback, x.pos)
+		s.equal(inner, fallback, lastValuePos(x.handler))
 		s.passAware(before, endsInPass(x.handler), inner)
 	}
 	return inner
@@ -512,6 +688,8 @@ func (s *returnInference) fallback(x *expression, inner *typeConstraint, env inf
 
 func (s *returnInference) unwrapParts(result *typeConstraint, pos position, x *expression, form string) (*typeConstraint, *typeConstraint) {
 	inner, family := freshType(), freshType()
+	stampSite(inner, pos, "value")
+	stampSite(family, pos, "value")
 	if s.err == nil {
 		if typ, ok := constraintType(result); ok && !isResult(typ) {
 			err := tryInputError(pos, form, typ)
@@ -531,9 +709,13 @@ func (s *returnInference) infer(words []*word) error {
 			s.checker = view
 		}
 		s.current = w
+		if result := s.results[w]; result != nil && w.result != "" {
+			stampSite(result, w.pos, "declared")
+		}
 		env := inferScope{}
 		for i, param := range w.params {
 			if terms := s.params[w]; i < len(terms) {
+				stampSite(terms[i], param.pos, "parameter")
 				env[param.name] = terms[i]
 			} else {
 				env[param.name] = termFromType(param.typ)
@@ -556,15 +738,31 @@ func (s *returnInference) infer(words []*word) error {
 			}
 			// A Unit word's body value drops, so it never constrains the
 			// declared Unit (#226).
-			if typ, ok := constraintType(value); ok && s.err == nil && isSuccessOf(typ, w.result) {
-				s.err = withHint(errorAt(w.pos, CodeWordResult, "incompatible inferred types"),
-					fmt.Sprintf("word %q declares %s but ends with %s; %s", w.name, w.result, typ, successValueHint(typ)))
+			tailPos := w.pos
+			if len(w.body) > 0 {
+				tailPos = lastValuePos(w.body)
+			}
+			if typ, ok := constraintType(value); ok && s.err == nil && w.result != "" && s.results[w] != nil {
+				if declared, dok := constraintType(s.results[w]); dok && typ != declared {
+					hint := "make the last statement's type match the signature, or fix the signature"
+					switch {
+					case isSuccessOf(typ, declared):
+						hint = successValueHint(typ)
+					case endsInPass(w.body):
+						hint = passHint(declared)
+					default:
+						if inner, iok := resultInner(typ); iok && inner == declared {
+							hint = tryHint(typ)
+						}
+					}
+					s.err = withHint(errorAt(tailPos, CodeWordResult, "this gives %s, and the word declares %s at line %d", typ, declared, w.pos.line), hint)
+				}
 			}
 			before := s.err
 			if _, early := s.returns[w]; early && !isResult(w.result) {
-				s.giveResult(value, w.body[len(w.body)-1].pos, false)
+				s.giveResult(value, tailPos, false)
 			} else {
-				s.equal(s.results[w], value, w.pos)
+				s.equal(s.results[w], value, tailPos)
 				s.passAware(before, endsInPass(w.body), s.results[w])
 			}
 		}
@@ -683,10 +881,15 @@ func (s *returnInference) fail(pos position, format string, args ...any) {
 	}
 }
 
-func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typeConstraint {
+func (s *returnInference) expr(x *expression, env inferScope, checked bool) (result *typeConstraint) {
 	if x == nil {
 		return namedType(string(unitType))
 	}
+	defer func() {
+		if result != nil && x.kind != "name" && x.kind != "hole" {
+			stampSite(result, x.pos, "value")
+		}
+	}()
 	switch x.kind {
 	case "flow-value":
 		return termFromType(x.typ)
@@ -765,15 +968,25 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		return freshType()
 	case "list":
 		element := freshType()
-		for _, arg := range x.args {
-			s.equal(element, s.expr(arg, env, false), arg.pos)
+		for i, arg := range x.args {
+			term := s.expr(arg, env, false)
+			if i == 0 {
+				stampSite(element, arg.pos, "value")
+			}
+			s.equal(element, term, arg.pos)
 		}
 		return namedType("List", element)
 	case "map":
 		key, value := freshType(), freshType()
 		for i := 0; i+1 < len(x.args); i += 2 {
-			s.equal(key, s.expr(x.args[i], env, false), x.args[i].pos)
-			s.equal(value, s.expr(x.args[i+1], env, false), x.args[i+1].pos)
+			keyTerm := s.expr(x.args[i], env, false)
+			valueTerm := s.expr(x.args[i+1], env, false)
+			if i == 0 {
+				stampSite(key, x.args[i].pos, "value")
+				stampSite(value, x.args[i+1].pos, "value")
+			}
+			s.equal(key, keyTerm, x.args[i].pos)
+			s.equal(value, valueTerm, x.args[i+1].pos)
 		}
 		s.constrain(key, x.pos, "Int", "String", "Bool")
 		return namedType("Map", key, value)
@@ -961,7 +1174,9 @@ func (s *returnInference) collectEntries(entries []*collectEntry, env inferScope
 	for _, e := range entries {
 		switch e.kind {
 		case "expression":
-			s.equal(element, s.expr(e.expr, env, false), e.expr.pos)
+			term := s.expr(e.expr, env, false)
+			stampSite(element, e.expr.pos, "value")
+			s.equal(element, term, e.expr.pos)
 		case "splice":
 			s.equal(s.expr(e.expr, env, false), namedType("List", element), e.expr.pos)
 		case "if":
@@ -1153,7 +1368,23 @@ func displayConstraintType(root *typeConstraint) string {
 		return "(" + strings.Join(parts, ", ") + ")"
 	}
 	if root.name == "@function" {
-		return "function"
+		if len(root.args) == 0 {
+			return "function"
+		}
+		render := func(t *typeConstraint) string {
+			if ft, ok := constraintType(t); ok {
+				return string(ft)
+			}
+			if r := t.root(); r.name != "" {
+				return displayConstraintType(r)
+			}
+			return "_"
+		}
+		params := make([]string, len(root.args)-1)
+		for i, arg := range root.args[:len(root.args)-1] {
+			params[i] = render(arg)
+		}
+		return "(" + strings.Join(params, ", ") + ") -> " + render(root.args[len(root.args)-1])
 	}
 	return root.name
 }
@@ -1344,7 +1575,8 @@ func (s *returnInference) match(x *expression, env inferScope) *typeConstraint {
 		branch := s.block(arm.body, nested, reads, false)
 		if branch.root().name != string(neverType) && reads {
 			normal = true
-			s.equalAnswer(result, branch, arm.pos, tail)
+			stampSite(result, lastValuePos(arm.body), "value")
+			s.equalAnswer(result, branch, lastValuePos(arm.body), tail)
 		}
 	}
 	if !reads {

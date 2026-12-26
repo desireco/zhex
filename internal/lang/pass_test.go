@@ -79,7 +79,7 @@ func TestPassMisuse(t *testing.T) {
 		{"match-arm", "word f(o: Option<Int>) -> Int\n    match o\n        case Option.Some(n)\n            n\n        case Option.None\n            pass\n\nprint(f(Option.None))\n", "match case result types must match: Int and Unit", value},
 		{"catch", "let x = text.to-int(\"1\") catch\n    pass\nprint(x)\n", "catch fallback must have type Int, found Unit", value},
 		{"body", "word f() -> Int\n    pass\n\nprint(f())\n", `word "f" return type is Unit; declared Int`, value},
-		{"inferred-arm", "word f(b: Bool)\n    if b\n        1\n    else\n        pass\n\nprint(f(true))\n", "incompatible inferred types", value},
+		{"inferred-arm", "word f(b: Bool)\n    if b\n        1\n    else\n        pass\n\nprint(f(true))\n", "incompatible inferred types: Int at line 3 and Unit at line 5", value},
 		{"expression", "let x = pass\n", `expected an expression, found "pass"`, "`pass` is a statement and gives no value; write a value here"},
 		{"argument", "print(pass)\n", `expected an expression, found "pass"`, "`pass` is a statement and gives no value; write a value here"},
 		{"collect", "let xs: List<Int> = collect\n    pass\n", "collect entries must be expressions, not statements", "leave the entry out; an `if` without `else` adds nothing when its condition is false"},

@@ -8,6 +8,11 @@ type typeConstraint struct {
 	name string
 	args []*typeConstraint
 	link *typeConstraint
+	// site records where this term's type came from — a value, a word's
+	// declared result, a parameter, or a binding annotation — so a
+	// mismatch can name both places (#529).
+	site     position
+	siteKind string
 }
 
 func (t *typeConstraint) root() *typeConstraint {
