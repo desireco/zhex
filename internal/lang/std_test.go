@@ -458,13 +458,13 @@ func TestSessionUseStd(t *testing.T) {
 	}
 
 	withStdFS(t, map[string]string{
-		"boom": "word fail() -> Int\n    1 / 0\n",
+		"boom": "word explode() -> Int\n    1 / 0\n",
 	})
 	s = NewSession(strings.NewReader(""), io.Discard, nil, nil)
 	if _, err := s.Enter("use std/boom\n"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Enter("boom.fail()\n")
+	_, err = s.Enter("boom.explode()\n")
 	if err == nil || !strings.Contains(err.Error(), "std/boom.zhex:2:") {
 		t.Fatalf("session runtime error must annotate std/boom.zhex: %v", err)
 	}

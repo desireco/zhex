@@ -229,9 +229,9 @@ func TestInferenceKeepsOkAroundOkAndErr(t *testing.T) {
 // type, a computed value fails unused-value, and a handler that has to give a
 // value keeps its diagnostic.
 func TestInferenceUnitCatchHandlerGivesNoValue(t *testing.T) {
-	helpers := "word fail() -> Result<Unit, Error>\n    err(error.new(\"x\", \"boom\"))\nword inferred-fail()\n    fail() try\n"
+	helpers := "word failing() -> Result<Unit, Error>\n    err(error.new(\"x\", \"boom\"))\nword inferred-fail()\n    failing() try\n"
 	for _, result := range []string{"", " -> Unit"} {
-		for _, call := range []string{"fail()", "inferred-fail()"} {
+		for _, call := range []string{"failing()", "inferred-fail()"} {
 			head := helpers + "word g()" + result + "\n    " + call + " catch problem\n"
 			out, err := runDefer(t, head+"        list.append([\"a\"], \"b\")\n    print(\"after\")\ng()\n")
 			if err != nil || out != "after\n" {

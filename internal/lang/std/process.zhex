@@ -79,9 +79,9 @@ word _int-field(fields: Map<String, Json>, key: String) -> Result<Int, Error>
     match value
         case Json.Number(literal)
             let number = text.to-int(literal) catch _
-                return err(error.new("process-result", "proc.run result field \"" + key + "\" is not an integer"))
+                fail("process-result", "proc.run result field \"" + key + "\" is not an integer")
             if int.to-string(number) != literal
-                return err(error.new("process-result", "proc.run result field \"" + key + "\" is not a canonical integer"))
+                fail("process-result", "proc.run result field \"" + key + "\" is not a canonical integer")
             ok(number)
         case _
             err(error.new("process-result", "proc.run result field \"" + key + "\" is not a number"))

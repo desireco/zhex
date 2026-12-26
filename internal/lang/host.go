@@ -565,6 +565,13 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{result: &inputResult{value: success}}, nil
 	case "err":
 		return value{result: &inputResult{err: args[0].fault}}, nil
+	case "fail":
+		// fail(code, message) is return err(error.new(code, message)):
+		// the propagation it raises becomes this word's err Result at the
+		// word boundary, or the unhandled diagnostic at the top level.
+		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
+		d.operation = "error.new"
+		return value{}, &propagation{cause: d, boundary: x.pos}
 	case "error.new":
 		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
 		d.operation = "error.new"

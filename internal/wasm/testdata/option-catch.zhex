@@ -21,6 +21,9 @@ word plus-one(ages: Map<String, Int>, name: String) -> Int
         return -1
     age + 1
 
+word age-of(ages: Map<String, Int>, name: String) -> Int
+    ages[name] catch fail("missing", $"no {name}")
+
 word last-line(ages: Map<String, Int>) -> Int
     ages["Ada"] catch 0
 
@@ -43,6 +46,11 @@ print(plus-one(ages, "Ada"))
 print(plus-one(ages, "Bob"))
 print(last-line(ages))
 print(last-line({"Bob": 1}))
+print(age-of(ages, "Ada") catch 0)
+let missing = age-of(ages, "Eve") catch problem
+    print(error.message(problem))
+    -1
+print(missing)
 for name in ["Bob", "Ada", "Eve"]
     let age = ages[name] catch
         continue

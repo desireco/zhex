@@ -668,6 +668,43 @@ func TestDifferentialUserErrors(t *testing.T) {
 	assertSameErrors(t, userErrors, "")
 }
 
+// TestDifferentialFailWord: fail(code, message) leaves the word with the
+// error.new error made at the fail call, in an arm, a catch handler, and
+// past a defer — identical on the interpreter and both compiled skins.
+func TestDifferentialFailWord(t *testing.T) {
+	assertSameErrors(t, errorShow+`word half(n: Int) -> Int
+    if n % 2 != 0
+        fail("odd", "odd number")
+    n / 2
+
+word double(s: String) -> Int
+    let n = text.to-int(s) catch e
+        fail("bad-int", error.message(e))
+    n * 2
+
+word cleanup(n: Int) -> Int
+    defer print("cleanup")
+    if n < 0
+        fail("neg", "must not be negative")
+    n
+
+let h = half(3) catch e
+    show(e)
+    0
+print(h)
+print(half(4) try)
+let d = double("x") catch e
+    show(e)
+    0
+print(d)
+let c = cleanup(-1) catch e
+    show(e)
+    0
+print(c)
+print(cleanup(2) try)
+`, "")
+}
+
 // TestDifferentialModuleErrors: a failure inside an imported module is placed
 // in that module's file. No shipped standard module that can fail compiles
 // yet, so a sibling module stands in: both take their positions from the

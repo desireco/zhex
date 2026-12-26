@@ -68,11 +68,17 @@ A word whose result is `Result<Unit, Error>` succeeds with `ok()`:
 ```zhex
 word require-name(name: String) -> Result<Unit, Error>
     if name == ""
-        return err(error.new("name-missing", "a name is required"))
+        fail("name-missing", "a name is required")
     ok()
 ```
 
 In a word that infers its `Result` from a `try` and returns nothing, a bare `return` leaves early and succeeds.
+
+## Fail a word yourself
+
+`fail(code, message)` is exactly `return err(error.new(code, message))`: it leaves the enclosing word with that error — the same code, message, and `error.new` operation, placed at the `fail` call — and `defer` still runs. It can end an `if` or `match` arm and a `catch` handler that gives a value, and a word using it, declared or inferred, is fallible, so its callers handle it with `try` or `catch`. At the top level it stops the program as that unhandled error. Inside `collect` and inside a `defer` it is refused, as `return` is.
+
+`err` and `error.new` stay for errors made here and passed on elsewhere, and `error.wrap` stays for adding context to a caught error. `console.fail(message)` is different again: it ends the whole program with a message and no code, with no word boundary to catch at (see [console](console.html)).
 
 ## Recover with `catch`
 

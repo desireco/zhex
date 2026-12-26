@@ -50,7 +50,7 @@ func TestDiagnosticsEndWithLearnURL(t *testing.T) {
 	if hint, learn := strings.Index(checker, "\nhint: "), strings.Index(checker, "\nlearn: "); learn < hint {
 		t.Fatalf("learn line must follow the hint: %q", checker)
 	}
-	app := runError(t, "word fail() -> Result<Int, Error>\n    return err(error.new(\"app-code\", \"boom\"))\nlet n = fail() try\nprint(n)\n")
+	app := runError(t, "word failing() -> Result<Int, Error>\n    return err(error.new(\"app-code\", \"boom\"))\nlet n = failing() try\nprint(n)\n")
 	if !strings.HasPrefix(app, "bad.zhex:2:16: boom") || strings.Contains(app, "learn:") {
 		t.Fatalf("application code must render no learn line: %q", app)
 	}

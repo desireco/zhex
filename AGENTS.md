@@ -157,7 +157,7 @@ Imported names are qualified: `http.Request`, `http.fetch`.
 `std/http` treats every status as data, so check `http.is-ok(response)`. Close a response body with `defer`.
 `http.body-json` gives a `Json` tree. `json.text`, `json.int`, `json.bool`, `json.list` and `json.object` read one required field and return Results; `json.field` returns an `Option` for an optional one.
 `json.decode(raw, defaults)` fills a record from JSON text; `json.encode(value)` returns the text. Both return Results.
-Fail a word yourself with `return err(error.new(code, message))`. Its callers use `try` or `catch` as for a built-in.
+Fail a word yourself with `fail(code, message)`, the short form of `return err(error.new(code, message))`. Its callers use `try` or `catch` as for a built-in.
 `console.arg(0)` is the first program argument. `console.fail(message)` prints to stderr and exits 1; `console.exit(status)` picks the status.
 
 ```zhex
@@ -171,7 +171,7 @@ word fetch-items(url: String) -> List<Item>
     let response = http.fetch(http.Request(url)) try
     defer http.body-close(response.body)
     if not http.is-ok(response)
-        return err(error.new("bad-status", "server answered " + response.status))
+        fail("bad-status", "server answered " + response.status)
     let doc = http.body-json(response.body) try
     let items: List<Item> = []
     for entry in json.list(doc, "items") try

@@ -192,7 +192,7 @@ word exchange-code(provider: Provider, code: String, redirect-uri: String, verif
     let tokens = _token-request(provider, params, timeout-ms) try
     let kind = json.text(tokens.raw, "token_type") catch "bearer"
     if text.lower(kind) != "bearer"
-        return err(error.new("oauth-token", "oauth: token request failed: the token type is not Bearer"))
+        fail("oauth-token", "oauth: token request failed: the token type is not Bearer")
     ok(tokens)
 
 ## Trade a refresh token for new tokens. The result's refresh-token is the
@@ -260,13 +260,13 @@ word is-retryable(problem: Error) -> Bool
 word jwt-payload(token: String) -> Result<Json, Error>
     let segments = text.split(token, ".")
     if list.length(segments) != 3
-        return err(error.new("oauth-claims", "oauth: not a three-segment JWT"))
+        fail("oauth-claims", "oauth: not a three-segment JWT")
     let data = encoding.base64url-decode(segments[1]) catch _
-        return err(error.new("oauth-claims", "oauth: JWT payload is not base64url"))
+        fail("oauth-claims", "oauth: JWT payload is not base64url")
     let body = bytes.to-utf8(data) catch _
-        return err(error.new("oauth-claims", "oauth: JWT payload is not UTF-8"))
+        fail("oauth-claims", "oauth: JWT payload is not UTF-8")
     let claims = json.parse(body) catch _
-        return err(error.new("oauth-claims", "oauth: JWT payload is not JSON"))
+        fail("oauth-claims", "oauth: JWT payload is not JSON")
     match claims
         case Json.Object(_)
             ok(claims)
@@ -333,7 +333,7 @@ word _check-provider(provider: Provider) -> Result<Unit, Error>
         let query = text.slice(provider.authorize-url, start + 1)
         for part in text.split(query, "&")
             let name = encoding.form-decode(_before(part, "=")) catch _
-                return err(error.new("oauth-callback", "oauth: authorize-url query is not percent-encoded"))
+                fail("oauth-callback", "oauth: authorize-url query is not percent-encoded")
             if list.contains(owned, name)
                 return err(_bad-provider("oauth-callback", "authorize-url cannot set " + name))
     ok()
@@ -498,7 +498,7 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
             wrong = _param(params, "iss") != issuer
         if unreadable or wrong
             _reply(exchange, 400, "Sign-in failed: the reply is not from the expected issuer.") try
-            return err(error.new("oauth-callback", "oauth: the callback is not from the expected issuer"))
+            fail("oauth-callback", "oauth: the callback is not from the expected issuer")
     if map.contains(params, "error") or map.contains(broken, "error")
         let reason = _clean(_param(params, "error"), 60)
         let description = _clean(_param(params, "error_description"), 200)
@@ -506,11 +506,11 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
         var message = "oauth: the provider returned an error: " + reason
         if description != ""
             message = message + ": " + description
-        return err(error.new("oauth-callback", message))
+        fail("oauth-callback", message)
     let code = _param(params, "code")
     if code == "" or map.contains(repeated, "code") or map.contains(broken, "code") or map.contains(broken, "error_description")
         _reply(exchange, 400, "Sign-in failed: the callback carried no usable code.") try
-        return err(error.new("oauth-callback", "oauth: the callback did not carry one authorization code"))
+        fail("oauth-callback", "oauth: the callback did not carry one authorization code")
     _reply(exchange, 200, "Sign-in complete. You can close this window.") try
     ok(Option.Some(Callback(code, params)))
 

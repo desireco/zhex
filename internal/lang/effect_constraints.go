@@ -18,11 +18,26 @@ func hasPropagation(body []*statement) bool {
 	}
 	return false
 }
+
+// expressionHasHole reports whether a call leaves an argument open: a
+// partial creation runs nothing yet, so a fail partial propagates nothing.
+func expressionHasHole(x *expression) bool {
+	for _, arg := range x.args {
+		if arg.kind == "hole" {
+			return true
+		}
+	}
+	return false
+}
+
 func expressionHasPropagation(x *expression) bool {
 	if x == nil {
 		return false
 	}
 	if x.kind == "try" {
+		return true
+	}
+	if x.kind == "call" && x.text == "fail" && !expressionHasHole(x) {
 		return true
 	}
 	if x.statement != nil && hasPropagation([]*statement{x.statement}) {

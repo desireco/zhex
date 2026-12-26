@@ -31,7 +31,7 @@ var otherWordHints = map[string]string{
 	"len":                "use list.length(values), text.length(raw) or map.length(values)",
 	"str":                "use int.to-string(n), or put the value in a text: $\"{n}\"",
 	"exit":               "use console.exit(status), or console.fail(message) for status 1",
-	"panic":              "use console.fail(message) to end the program, or return err(...) to let the caller decide",
+	"panic":              "use console.fail(message) to end the program, or fail(code, message) to let the caller decide",
 	"sleep":              "use duration.sleep(time), with a time such as duration.from-milliseconds(200)",
 	"int.max":            "use math.max(a, b) with `use std/math`",
 	"int.min":            "use math.min(a, b) with `use std/math`",

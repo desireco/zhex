@@ -298,7 +298,7 @@ func TestReportCarriesURLAdditively(t *testing.T) {
 			}
 		})
 	}
-	err := Run("bad.zhex", "word fail() -> Result<Int, Error>\n    return err(error.new(\"app-code\", \"boom\"))\nlet n = fail() try\nprint(n)\n", strings.NewReader(""), &strings.Builder{})
+	err := Run("bad.zhex", "word failing() -> Result<Int, Error>\n    return err(error.new(\"app-code\", \"boom\"))\nlet n = failing() try\nprint(n)\n", strings.NewReader(""), &strings.Builder{})
 	if err == nil {
 		t.Fatal("expected an error")
 	}

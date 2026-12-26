@@ -77,7 +77,7 @@ var hostWords = []string{
 	"json.field", "json.at", "json.text", "json.int", "json.bool", "json.list", "json.object",
 	"map.length", "map.contains", "map.get", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
-	"list.new", "list.length", "list.is-empty", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.is-empty", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "fail", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
 	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.replace-once", "text.between", "text.split", "text.lines", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
@@ -3166,6 +3166,20 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 				return "", errorAt(x.pos, CodeArgumentType, "list.sort-with comparator must return Int, found %s", callbackResult)
 			}
 			params, result = args, args[0]
+		case "fail":
+			// fail(code, message) is return err(error.new(code, message)):
+			// it leaves the enclosing word, so it cannot stand in a defer
+			// or a collect, exactly as return cannot (#521).
+			if c.inDefer > 0 {
+				return "", withHint(errorAt(x.pos, CodeDeferLocation, "fail is not allowed inside a defer"),
+					"let the deferred call finish normally")
+			}
+			if c.inCollect > 0 {
+				return "", withHint(errorAt(x.pos, CodeExpectedExpression, "fail cannot leave a word from inside collect"),
+					"handle the failure with a value here, or move the fail out of the collect block")
+			}
+			params = []valueType{stringType, stringType}
+			result = neverType
 		case "ok":
 			inner, ok := resultInner(c.wordResult)
 			if !ok {

@@ -350,7 +350,7 @@ word _error-fields(fields: Map<String, Json>) -> Result<RpcError, Error>
 
 word _error-message(fields: Map<String, Json>, code: Int) -> Result<RpcError, Error>
     let message = json.text(Json.Object(fields), "message") catch
-        return err(error.new("jsonrpc-invalid-request", "error \"message\" must be a string"))
+        fail("jsonrpc-invalid-request", "error \"message\" must be a string")
     ok(_error-data(fields, code, message) try)
 
 word _error-data(fields: Map<String, Json>, code: Int, message: String) -> Result<RpcError, Error>

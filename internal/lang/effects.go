@@ -130,6 +130,9 @@ func (c *checker) effectBlock(body []*statement, env map[string]string, effects 
 		c.effectBlock(s.body, copyEffectsEnv(env), effects, found)
 		c.effectBlock(s.otherwise, copyEffectsEnv(env), effects, found)
 		for _, step := range s.steps {
+			// The step head itself: a fail step leaves the word like a
+			// propagating try does, which only its own visit records.
+			c.effectExpr(step, env, effects, found)
 			for _, arg := range step.args {
 				c.effectExpr(arg, env, effects, found)
 			}
@@ -149,6 +152,9 @@ func (c *checker) effectExpr(x *expression, env map[string]string, effects map[*
 	}
 	if x.statement != nil {
 		c.effectBlock([]*statement{x.statement}, copyEffectsEnv(env), effects, found)
+	}
+	if x.kind == "call" && x.text == "fail" && !expressionHasHole(x) {
+		found["Error"] = true
 	}
 	if x.kind == "try" {
 		for _, family := range c.effectResult(x.left, env, effects) {

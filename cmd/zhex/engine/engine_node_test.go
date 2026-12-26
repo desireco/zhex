@@ -1415,6 +1415,29 @@ func TestEngineStdProcessFenced(t *testing.T) {
 	})
 }
 
+// TestEngineFailWord pins fail(code, message) in the browser engine
+// (#521): it leaves the word with the error.new error, catchable by the
+// caller, exactly as the interpreter runs it.
+func TestEngineFailWord(t *testing.T) {
+	engineModule(t)
+	source := `word half(n: Int) -> Int
+    if n % 2 != 0
+        fail("odd", "odd number")
+    n / 2
+
+print(half(4) try)
+let h = half(3) catch problem
+    print(error.code(problem) + ": " + error.message(problem))
+    0
+print(h)
+`
+	result := runProbe(t, source, "")
+	want := "2\nodd: odd number\n0\n"
+	if result.Output != want || result.Exit != 0 || result.Diagnostics != "" {
+		t.Fatalf("engine output %q diagnostics %q exit %d, want %q exit 0", result.Output, result.Diagnostics, result.Exit, want)
+	}
+}
+
 // TestEngineErrorDetails pins the details of error.new and error.wrap in the
 // browser engine (#396) against the interpreter's answers.
 func TestEngineErrorDetails(t *testing.T) {

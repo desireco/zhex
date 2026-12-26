@@ -3399,6 +3399,32 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.line("call " + watReadLine)
 	case "console.read-all":
 		e.line("call " + watReadAll)
+	case "fail":
+		// fail(code, message) builds error.new's Error at the fail call
+		// and leaves through the same word exit a propagating try takes
+		// (the top level traps with the message, as an unhandled try).
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("ref.null $zhex_map_str_ref")
+		if e.readsPlace {
+			e.stringConst("error.new")
+			e.pushPlace(x.pos)
+		} else {
+			e.line("ref.null $zhex_string")
+			e.line("ref.null $zhex_string")
+			e.line("i32.const 0")
+			e.line("i32.const 0")
+		}
+		e.line("call $zhex_error_new")
+		tmp := e.temp("errarg", e.watLocalType(errorType))
+		e.line("local.set " + tmp)
+		e.line("i32.const 1")
+		e.line("local.get " + tmp)
+		e.line("struct.new " + watTypeResult)
+		res := e.temp("res", "(ref null "+watTypeResult+")")
+		e.line("local.set " + res)
+		e.emitResultUnwrap(res, unitType)
+		e.line("unreachable") // the unwrap always exits; value positions stay polymorphic
 	case "error.new", "error.wrap", "error.cause", "error.code", "error.message",
 		"error.detail", "error.operation", "error.file", "error.line", "error.column":
 		for _, a := range x.args {

@@ -147,7 +147,7 @@
 
 ## Defer
 
-- `defer <call>` is a reserved statement of type `Unit` that schedules one cleanup call to run in LIFO order when the enclosing word exits — normal tail, explicit `return`, `try` propagation, or `console.exit`/`console.fail` (status preserved).
+- `defer <call>` is a reserved statement of type `Unit` that schedules one cleanup call to run in LIFO order when the enclosing word exits — normal tail, explicit `return`, `try` propagation, `fail`, or `console.exit`/`console.fail` (status preserved).
 - Arguments evaluate eagerly at defer time, including omitted word-parameter defaults in a direct deferred word call (ordinary calls keep lazy defaults).
 - A `catch` handler's enclosing bindings are snapshotted at defer time too.
 - The deferred call must be plain or handled (a `Result` result or `try` inside fails `defer-result`; a plain non-`Unit` result drops).
@@ -182,7 +182,7 @@
 - Ungrouped on a bare call's argument it guards that argument — parenthesize the call to guard it whole.
 - A standalone `_` slot creates an explicit function value with required parameters in hole order.
 - Supported built-ins and user words can be partially applied.
-- Overloaded built-ins need an annotation or sufficient call-site constraints, while constructors, loop-only operations, `console.exit`, and `console.fail` are excluded.
+- Overloaded built-ins need an annotation or sufficient call-site constraints, while constructors, loop-only operations, `fail`, `console.exit`, and `console.fail` are excluded.
 - Captured arguments evaluate once in source order at creation.
 - Defaults remain deferred until invocation.
 - A fallible target's function type includes `Result` in its return and fails only when invoked.
@@ -496,18 +496,19 @@
 - Each caller still uses `try` or `catch`.
 - Every failure propagates as `Result<T, Error>`. Runtime faults are not inferred.
 - `catch` works on an `Option` too: `ages["Bob"] catch 0` gives the value of `Option.Some` or the lazily evaluated fallback; it names no error there, and `try` on an `Option` is refused. One `catch` takes one layer of a `Result<Option<T>, Error>`.
-- `catch [name]` lazily supplies a same-typed fallback or exits via `console.exit`/`console.fail`.
+- `catch [name]` lazily supplies a same-typed fallback or exits via `console.exit`/`console.fail`, or fails the word with `fail(code, message)`.
 - The one-line fallback also binds on assignment right-hand sides and grouped inside call arguments, while block forms stay statement-only.
 - Bare Results cannot be discarded, and a binding cannot hold one: `let x = f()` or `var x = f()` for a fallible `f` fails `unhandled-result` at the binding, so write `let x = f() try` or `let x = f() catch ...`.
 - Explicit flow steps use `word-name try`, in the block and after `|>` alike.
 - `error.new(code, message, details = {})` creates a cause-less application Error.
+- `fail(code, message)` leaves the enclosing word with `err(error.new(code, message))` placed at the `fail` call (`defer` still runs); the word is fallible, inferred or declared. At the top level it is the unhandled error (stderr, status 1). Refused in `collect` and `defer`, as `return` is.
 - `error.wrap(code, message, cause, details = {})` converts to common `Error` and preserves the cause.
 - `details` is a `Map<String, String>` copied into the Error, read with `error.detail` (`""` when absent), and never printed by any report or trace.
 - Accessors include code/message/operation/file/line/column/detail/cause.
 - `error.cause(problem)` returns `Option<Error>`, `Option.None` when nothing is wrapped.
 - File detail `reason` values are `not-found`, `permission-denied`, `other` (open, write, and inspect), and `invalid-utf8`, `closed`, `read-failed`, `end-of-file` (read; #335 adds `wrong-mode`, `invalid-argument`, and `too-large` to the read family).
 - A write failure's `detail` also carries its `phase`.
-- `console.exit(status)` ends execution with 0..255, and `console.fail(message)` writes to stderr and ends with status 1.
+- `console.exit(status)` ends execution with 0..255, and `console.fail(message)` writes to stderr and ends with status 1. Unlike `fail(code, message)`, which fails only the enclosing word (or the program at the top level) as a catchable `Error`, `console.fail` ends the whole program with a message and no code.
 - Neither reports a valid deliberate exit.
 - Out-of-range exit status is a runtime diagnostic.
 - These exits close active `file.stream` loops.

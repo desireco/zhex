@@ -263,7 +263,7 @@ word _await-response(client: Client, expected: Int) -> Result<jsonrpc.Response, 
                     case jsonrpc.Message.Request(req)
                         _write-error(client.child, req.id, jsonrpc.method-not-found, "Method not found") try
             case Option.None
-                return err(error.new("acp-agent-exit", "the agent closed its output while a response was pending"))
+                fail("acp-agent-exit", "the agent closed its output while a response was pending")
     err(_protocol-error("the agent stopped without answering the request"))
 
 # ------------------------------------------------------------------ client ---
@@ -523,7 +523,7 @@ word _config-value-offered(option: ConfigOption, value: String) -> Bool
 ## the agent is `acp-error`.
 word set-config-option(client: Client, session-id: String, option-id: String, value: String) -> Result<Unit, Error>
     if not _state-bool(client.state, "initialized")
-        return err(error.new("acp-uninitialized", "call acp.initialize before acp.set-config-option"))
+        fail("acp-uninitialized", "call acp.initialize before acp.set-config-option")
     let options = config-options(client, session-id)
     match _find-config-option(options, option-id)
         case Option.None
@@ -603,12 +603,12 @@ word request(client: Client, method: String, params: Json) -> Result<Json, Error
 
 word _checked-request(client: Client, method: String, params: Json) -> Result<Json, Error>
     if not _state-bool(client.state, "initialized")
-        return err(error.new("acp-uninitialized", "call acp.initialize before acp.request"))
+        fail("acp-uninitialized", "call acp.initialize before acp.request")
     if _state-bool(client.state, "turn")
-        return err(error.new("acp-invalid-state", "a turn is in flight; call acp.request between turns"))
+        fail("acp-invalid-state", "a turn is in flight; call acp.request between turns")
     match _owned-method(method)
         case Option.Some(owner)
-            return err(error.new("acp-invalid-state", "use " + owner + " for " + method + "; a raw request would miss the state the client keeps"))
+            fail("acp-invalid-state", "use " + owner + " for " + method + "; a raw request would miss the state the client keeps")
         case Option.None
             pass
     let id = _next-id(client.ids)
@@ -1504,7 +1504,7 @@ word _await-result(turn: Turn, expected: Int) -> Result<Json, Error>
                 _serve-bad-line("", trouble)
                 continue
             elif error.detail(trouble, "reason") == "end-of-file"
-                return err(error.new("acp-agent-exit", "the client closed its end of the connection while a reverse request was pending"))
+                fail("acp-agent-exit", "the client closed its end of the connection while a reverse request was pending")
             else
                 return err(trouble)
         let message = jsonrpc.parse(line) catch parse-problem

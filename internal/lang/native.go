@@ -1245,11 +1245,12 @@ func (e *nativeEmitter) emitReturn(s *statement) {
 	}
 }
 
-// neverReturns reports whether the expression is a console.exit or
-// console.fail call: it terminates instead of producing the fallback
-// value, so a block tail carrying it assigns nothing.
+// neverReturns reports whether the expression is a console.exit,
+// console.fail, or fail call: it terminates the statement's path instead
+// of producing the fallback value, so a block tail carrying it assigns
+// nothing.
 func neverReturns(x *expression) bool {
-	return x != nil && x.kind == "call" && (x.text == "console.exit" || x.text == "console.fail")
+	return x != nil && x.kind == "call" && (x.text == "console.exit" || x.text == "console.fail" || x.text == "fail")
 }
 
 // emitExprStatement evaluates an expression for its value or effect.
@@ -2927,6 +2928,18 @@ func (e *nativeEmitter) call(x *expression) string {
 		// arguments, the way every other unsupported builtin does.
 		nativeFence(x.pos, x.text)
 	}
+	if x.text == "fail" {
+		// fail(code, message) leaves the word with err(error.new(...)):
+		// stage the error, then take the same early-error return a
+		// propagating try takes. The call text returned here is the
+		// unreachable placeholder statement value positions emit.
+		args := e.callArgs(x)
+		call := fmt.Sprintf("zhexrt.ErrorNew(%s, %s, %s, nil)", e.posVar(x.pos), args[0], args[1])
+		temp := e.temp()
+		e.pre("%s := %s", temp, call)
+		e.failReturn(temp)
+		return call
+	}
 	if x.word != nil {
 		v, errv := e.callValue(x)
 		if errv == "" {
@@ -3433,6 +3446,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			pos, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
 
 	// error words
+	case "fail":
+		need(2)
+		return fmt.Sprintf("zhexrt.ErrorNew(%s, %s, %s, nil)", pos, args[0], args[1])
 	case "error.new":
 		need(2)
 		details := "nil"

@@ -98,7 +98,7 @@ word next(body: http.Body, timeout-ms: Int = 300_000, max-line-bytes: Int = 1_04
                     let field = _split(line)
                     if field.name == "data" and _longer-than(field.value, _max-bytes - 1 - buffer.byte-length(pending.data))
                         http.body-close(body)
-                        return err(error.new("sse-too-large", "sse.next: event data exceeds 64 MiB"))
+                        fail("sse-too-large", "sse.next: event data exceeds 64 MiB")
                     pending = _apply(pending, field)
     ok(Option.None)
 
@@ -176,12 +176,12 @@ word start(exchange: http.ServerExchange, headers: http.Headers = http.headers-n
 ## through unchanged.
 word write(writer: NetResponseWriter, event: Event) -> Result<Unit, Error>
     if _one-line(event.event) != event.event
-        return err(error.new("sse-event", "sse.write: event name must not contain a line break"))
+        fail("sse-event", "sse.write: event name must not contain a line break")
     if _one-line(event.id) != event.id or _has-nul(event.id)
-        return err(error.new("sse-event", "sse.write: id must not contain a line break or NUL"))
+        fail("sse-event", "sse.write: id must not contain a line break or NUL")
     let frame = format(event)
     if _longer-than(frame, _max-bytes)
-        return err(error.new("sse-too-large", "sse.write: event frame exceeds 64 MiB"))
+        fail("sse-too-large", "sse.write: event frame exceeds 64 MiB")
     ok(http.write-text(writer, frame) try)
 
 ## Send one comment, flushed at once — the keep-alive heartbeat that readers
@@ -192,7 +192,7 @@ word write-comment(writer: NetResponseWriter, text: String) -> Result<Unit, Erro
     let body = text.replace(_unix-lines(text), "\n", "\n: ")
     let frame = ": " + body + "\n\n"
     if _longer-than(frame, _max-bytes)
-        return err(error.new("sse-too-large", "sse.write-comment: comment frame exceeds 64 MiB"))
+        fail("sse-too-large", "sse.write-comment: comment frame exceeds 64 MiB")
     ok(http.write-text(writer, frame) try)
 
 word _fresh() -> _Pending

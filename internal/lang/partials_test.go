@@ -945,7 +945,7 @@ func TestPartialsArityMatchesTheCheckingPass(t *testing.T) {
 	for name, limits := range inferenceArities {
 		ranges[name] = bounds{limits[0], limits[1]}
 	}
-	for _, name := range []string{"range", "file.stream", "error.set-reporter", "ok", "err", "console.exit", "console.fail"} {
+	for _, name := range []string{"range", "file.stream", "error.set-reporter", "ok", "err", "fail", "console.exit", "console.fail"} {
 		delete(ranges, name)
 	}
 	names := make([]string, 0, len(ranges))

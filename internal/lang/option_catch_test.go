@@ -14,7 +14,7 @@ func TestOptionCatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "2\n9\n2\nasked 2\n2\n37\n-1\n36\n0\nAda 36\n36\nstop\n30\nnobody\nAda\n6\n5\n3\n2\nfalse stays\nspare\n-1|4\n40negative\n7\n2\n1\nnothing kept\n"
+	want := "2\n9\n2\nasked 2\n2\n37\n-1\n36\n0\n36\nno Eve\n-1\nAda 36\n36\nstop\n30\nnobody\nAda\n6\n5\n3\n2\nfalse stays\nspare\n-1|4\n40negative\n7\n2\n1\nnothing kept\n"
 	got, err := runTextBlock(t, string(source))
 	if err != nil || got != want {
 		t.Fatalf("error %v, output %q", err, got)

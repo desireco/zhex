@@ -4,6 +4,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 ## Done
 
+- Language: `fail(code, message)` is the short form of `return err(error.new(code, message))` (#521) — it leaves the word (from arms, handlers, loops, and tails) with that error placed at the `fail` call, `defer` still runs, callers handle it inferred or declared, and at the top level it is the unhandled error; refused in `collect` and `defer` and as a partial. `err`/`error.new`/`error.wrap` stay for errors passed around, and `console.fail` still ends the whole program; carried by the interpreter, native, compiled WebAssembly (as far as `error.new` compiles there), and the browser engine, and used by `examples/todo` and the `std/sse`, `std/process`, `std/oauth`, `std/jsonrpc`, and `std/acp` modules (`hostWords` 264 → 265).
 - Vocabulary: `list.is-empty(values) -> Bool` and `text.lines(raw) -> List<String>` (#524) — `text.lines` gives the lines that `text.line-count` counts, without their `\n` or `\r\n`, on every target.
 - Diagnostics: a name from another language gets the Zhex word as a hint (#522) — `map.has` names `map.contains(values, key)`, about sixty names in all, held to words that exist by a test — and so do `else if` and a condition that goes on in the next line without parentheses.
 - Language: `catch` gives an `Option` its fallback (#520) — `env.get("HOME") catch "/tmp"`, on one line or as a block, worked out only for `Option.None`, on every target. `try` stays for Results. Map lookups with `catch` compile to WebAssembly.

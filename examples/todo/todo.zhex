@@ -25,7 +25,7 @@ type _Target = record
 word _file(args: List<String>) -> _Target
     if not list.is-empty(args) and args[0] == "-f"
         if list.length(args) < 2
-            return err(error.new("todo", "say which file: todo -f <file>"))
+            fail("todo", "say which file: todo -f <file>")
         return _Target(args[1], args[2:])
     match env.get("TODO_FILE")
         case Option.Some(path)
@@ -37,4 +37,4 @@ word _file(args: List<String>) -> _Target
         case Option.Some(home)
             _Target(file.join(home, ".todo.txt"), args)
         case Option.None
-            return err(error.new("todo", "set HOME or TODO_FILE, or give -f <file>"))
+            fail("todo", "set HOME or TODO_FILE, or give -f <file>")

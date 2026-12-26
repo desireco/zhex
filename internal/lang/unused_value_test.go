@@ -132,7 +132,7 @@ func TestUnusedValuePlaces(t *testing.T) {
 		{"if arm", "if true\n    \"x\"\nprint(\"ok\")\n", `bad.zhex:2:5: this value is not used`, unusedBindHint},
 		{"if else arm", "if false\n    print(\"a\")\nelse\n    1 + 1\nprint(\"ok\")\n", `bad.zhex:4:5: this value is not used`, unusedBindHint},
 		{"match arm", "type C = choice\n    A\n    B\nmatch C.A\n    case C.A\n        1 + 1\n    case C.B\n        print(\"b\")\n", `bad.zhex:6:9: this value is not used`, unusedBindHint},
-		{"catch handler that gives no value", "word fail() -> Result<Unit, Error>\n    err(error.new(\"x\", \"boom\"))\nfail() catch\n    1 + 1\n", `bad.zhex:4:5: this value is not used`, unusedBindHint},
+		{"catch handler that gives no value", "word failing() -> Result<Unit, Error>\n    err(error.new(\"x\", \"boom\"))\nfailing() catch\n    1 + 1\n", `bad.zhex:4:5: this value is not used`, unusedBindHint},
 		{"top of file", "1 + 1\nprint(\"ok\")\n", `bad.zhex:1:1: this value is not used`, unusedBindHint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

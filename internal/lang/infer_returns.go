@@ -1360,6 +1360,11 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 			return freshType()
 		}
 	}
+	if x.text == "fail" && len(holes) == 0 && env[x.text] == nil {
+		// fail leaves the word with an Error, like return err(...): the
+		// enclosing word's effective signature is fallible (#521).
+		s.recordEffect(namedType("Error"), x.pos)
+	}
 	var result *typeConstraint
 	if binding := env[x.text]; binding != nil {
 		root := binding.root()
@@ -1587,6 +1592,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("console.arg", stringResultType, intType)
 	add("console.read-all", stringResultType)
 	add("console.args-count", intType)
+	add("fail", neverType, stringType, stringType)
 	add("console.exit", neverType, intType)
 	add("console.fail", neverType, stringType)
 	add("check.true check.false", unitType, boolType, stringType)

@@ -80,12 +80,12 @@ func TestErrorDetailsChecks(t *testing.T) {
 // Details are program data that may be sensitive: no report surface prints
 // them, traces included (the details argument of the two words is left out).
 func TestErrorDetailsStayOffReports(t *testing.T) {
-	source := `word fail(problem: Error) -> Result<Int, Error>
+	source := `word propagate(problem: Error) -> Result<Int, Error>
     err(problem)
 
 let made = error.new("app-bad", "bad", {"token": "SEC" + "RET-ONE"})
 let wrapped = error.wrap("app-outer", "outer", made, {"token": "SEC" + "RET-TWO"})
-let n = fail(wrapped) try
+let n = propagate(wrapped) try
 `
 	var out, trace bytes.Buffer
 	err := RunWithTrace("test.zhex", source, strings.NewReader(""), &out, &trace)
