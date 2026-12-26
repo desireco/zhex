@@ -86,7 +86,7 @@ var corpusTable = map[string]corpusRow{
 	"temporal.zhex":     {blockers: []string{"timezone.load", "zoned.", "date.new", "time.new"}},
 	"text-stats.zhex":   {blockers: []string{"console.arg", "console.args-count"}},
 	// the todo app works on real files with programs beside it
-	"todo/commands.zhex":             {blockers: []string{"process.run"}},
+	"todo/commands.zhex":             {blockers: []string{"checked file.exists", "process.run"}},
 	"todo/days.zhex":                 {blockers: []string{"date.parse"}},
 	"todo/tasks.zhex":                {blockers: []string{"text.code-at", "date.parse"}},
 	"todo/todo.test.zhex":            {blockers: []string{"word parameter defaults", "check."}},

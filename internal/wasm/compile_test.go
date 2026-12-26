@@ -1640,6 +1640,7 @@ print("done")
 		if err == nil || !strings.Contains(err.Error(), "requires type String, found Int") {
 			t.Fatalf("mistyped program must fail type checking, not the fence; got %v", err)
 		}
+		requireTool(t, "wasm-tools") // the rest assembles a module
 		if err = Compile("jsonrpc.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin); err != nil {
 			t.Fatalf("std/jsonrpc parser should compile: %v", err)
 		}
@@ -1666,12 +1667,13 @@ print(text.join(http.header-names(h), ","))
 			t.Fatalf("mistyped program must fail type checking, not the fence; got %v", err)
 		}
 		err = Compile("http-fenced.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-		if err == nil || !strings.Contains(err.Error(), "encoding.base64url-encode is not available in this build") {
+		if err == nil || !strings.Contains(err.Error(), "NetStream is not available in this build") {
 			t.Fatalf("fenced program must name NetStream: %v", err)
 		}
 		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
 			t.Fatalf("fence hint missing: %v", err)
 		}
+		requireTool(t, "wasm-tools") // the rest assembles a module
 		err = Compile("http-pure.zhex", pure, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
 		if err != nil {
 			t.Fatalf("headers-only program should compile after map.keys support: %v", err)
@@ -1701,7 +1703,7 @@ print("done")
 `
 	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
 		err := Compile("sse-fence.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-		if err == nil || !strings.Contains(err.Error(), "encoding.base64url-encode is not available in this build") {
+		if err == nil || !strings.Contains(err.Error(), "NetStream is not available in this build") {
 			t.Fatalf("sse.next must fence at NetStream: %v", err)
 		}
 	}
