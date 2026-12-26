@@ -54,7 +54,7 @@ A warning is not an error: the program runs, and the exit status does not change
 | --- | --- |
 | `zhex check <path>...` | The command that checks without running: errors as `zhex run` prints them, warnings in the same form with `warning:` before the message, one JSON line per diagnostic under `--report=json`. `-r` includes a folder's subfolders, `--strict` gives status 1 for a warning too. Status is 0 with no error (warnings or not), 1 with an error, 2 for wrong usage. |
 | `zhex run --report=json` | One JSON line per warning with `"severity": "warning"`, before the run. A plain `zhex run` stays quiet, so that a script does not write to stderr what its user cannot change. |
-| `zhex test` | After the results, without changing the status. |
+| `zhex test` | After the tests and before the summary, without changing the status. |
 | The language server | Published diagnostics with severity 2 and the `unnecessary` tag. |
 
 ## Common mistakes the checker hints

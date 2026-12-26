@@ -123,7 +123,7 @@ func TestRunWarningsQuietUnlessJSON(t *testing.T) {
 	}
 }
 
-// zhex test shows the warnings after the results without changing the status.
+// zhex test shows the warnings before its summary without changing the status.
 func TestTestCommandWarnings(t *testing.T) {
 	path := writeProgram(t, "app.test.zhex", "word _helper() -> Int\n    1\n\nword test-hello()\n    check.equal(1, 1)\n")
 	code, out, diagnostics := runZhexTest(t, []string{"test", path})
@@ -136,9 +136,12 @@ func TestTestCommandWarnings(t *testing.T) {
 	if !strings.Contains(out, "1 passed") {
 		t.Fatalf("missing summary: %q", out)
 	}
-	// The warning comes after the results.
-	if strings.Index(diagnostics, "warning:") < 0 {
-		t.Fatalf("no warning line: %q", diagnostics)
+	// The counts stay the last line on a terminal, where both streams meet.
+	var both strings.Builder
+	testCommand([]string{path}, strings.NewReader(""), &both, &both)
+	lines := strings.Split(strings.TrimSpace(both.String()), "\n")
+	if !strings.Contains(both.String(), "warning:") || !strings.Contains(lines[len(lines)-1], "1 passed") {
+		t.Fatalf("the summary is not last: %q", both.String())
 	}
 	// Under --report=json the warning is one JSON line and the status stays 0.
 	code, _, diagnostics = runZhexTest(t, []string{"test", path, "--report=json"})

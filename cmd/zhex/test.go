@@ -155,7 +155,8 @@ func (r *testReporter) passFile(file string, d time.Duration) {
 }
 
 // addWarnings collects a file's unread-name warnings; printWarnings shows
-// them after the results. A warning never changes the run's status.
+// them before the summary, so the counts stay last. A warning never changes
+// the run's status.
 func (r *testReporter) addWarnings(errs []error) {
 	for _, err := range errs {
 		if info, ok := lang.UnwrapDiagnostic(err); ok {
@@ -406,8 +407,8 @@ func runTestsOnce(ctx context.Context, root string, recursive bool, report, filt
 		fmt.Fprintf(diagnostics, "no tests matched -k %q\n", filter)
 		return 1
 	}
-	rep.finish(passedFiles, failedFiles, passedTests, failedTests, time.Since(startAll))
 	rep.printWarnings()
+	rep.finish(passedFiles, failedFiles, passedTests, failedTests, time.Since(startAll))
 	if failedFiles+failedTests != 0 {
 		return 1
 	}
