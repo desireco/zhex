@@ -214,6 +214,7 @@ just site
 - [Getting started](docs/getting-started.md)
 - [Agent guide](AGENTS.md): writing correct Zhex and verifying changes with the test suite
 - [Language goals](docs/language-goals.md) and [first milestone](docs/first-milestone.md)
+- [Review of the language, December 2026](docs/language-review.md): what is good, and 21 suggestions
 - [Versioning policy](docs/versioning.md): no version numbers until the standard library's 0.1 release; 0.x semver, tags, and a hand-written CHANGELOG from there
 - [Earlier design notes](docs/design-notes.md) and [reference material](docs/reference/)
 
