@@ -39,7 +39,7 @@ word _form(rows: List<String>) -> Form
 # A form's comparable rendering, to drop duplicate orientations.
 word _key(form: Form) -> String
     let dims = int.to-string(form.width) + "x" + int.to-string(form.height) + ":"
-    dims + text.join(list.map(form.cells, int.to-string(_)), ",")
+    dims + text.join(list.map(form.cells, int.to-string), ",")
 
 # Rotate a form a quarter turn right: cell (r, c) lands at (c, h-1-r).
 word _rotate-right(form: Form) -> Form

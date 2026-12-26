@@ -93,11 +93,11 @@ word _winnings(hands: List<Hand>) -> Int
 
 ## Sum every hand's bid times its rank, jacks in their usual place.
 word part-one(hands: List<Hand>) -> Int
-    _winnings(list.sort-by(hands, _part-one-key(_)))
+    _winnings(list.sort-by(hands, _part-one-key))
 
 ## The same sum once jacks are jokers: best possible type, lowest card.
 word part-two(hands: List<Hand>) -> Int
-    _winnings(list.sort-by(hands, _part-two-key(_)))
+    _winnings(list.sort-by(hands, _part-two-key))
 
 # Advent of Code 2023, day 7 — Camel Cards.
 # Reads the hands from stdin until end of input, prints both answers.

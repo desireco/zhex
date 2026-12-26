@@ -501,7 +501,7 @@ word solve(circuit: Circuit) -> Outcome
         let index = _index(circuit)
         if index.bits < 2
             Outcome.Refused("the wiring has fewer than two input bits")
-        elif list.any(index.digits, _missing(_)) or list.any(index.generates, _missing(_))
+        elif list.any(index.digits, _missing) or list.any(index.generates, _missing)
             Outcome.Refused("a bit has no digit XOR or generate AND gate")
         else
             _certify(_repair(_start(circuit, index), index), index)

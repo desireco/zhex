@@ -12,7 +12,7 @@ word _tag(change: diff.Change) -> String
             "insert:" + line
 
 word _shape(a: String, b: String) -> String
-    text.join(list.map(diff.lines(a, b), _tag(_)), ",")
+    text.join(list.map(diff.lines(a, b), _tag), ",")
 
 word _round-trips(a: String, b: String, label: String)
     let patched = diff.apply(a, diff.lines(a, b)) catch "FAILED"

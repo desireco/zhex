@@ -23,8 +23,8 @@ type Button = choice
 word parse-buttons(line: String) -> List<Button>
     flow line
         text.split " "
-        list.filter(_nonempty(_))
-        list.map(_parse-button(_))
+        list.filter(_nonempty)
+        list.map(_parse-button)
 
 word _nonempty(token: String) -> Bool
     token != ""

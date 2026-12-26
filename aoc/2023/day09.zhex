@@ -32,7 +32,7 @@ word part-one(histories: List<List<Int>>) -> Int
     for history in histories
         var level = history
         var next = 0
-        while list.any(level, _nonzero(_))
+        while list.any(level, _nonzero)
             next = next + level[list.length(level) - 1]
             level = _differences(level)
         total = total + next
@@ -46,7 +46,7 @@ word part-two(histories: List<List<Int>>) -> Int
     for history in histories
         let firsts: List<Int> = []
         var level = history
-        while list.any(level, _nonzero(_))
+        while list.any(level, _nonzero)
             list.append(firsts, level[0])
             level = _differences(level)
         var previous = 0

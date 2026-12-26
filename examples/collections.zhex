@@ -29,7 +29,7 @@ for index, name in names
         print(error.code(problem))
         alias
 
-let short-names = list.filter(names, short(_))
+let short-names = list.filter(names, short)
 print(list.length(short-names))
 print(short-names[1])
 
@@ -44,15 +44,15 @@ list.remove-at(trimmed, -1)
 print(list.length(trimmed))
 let deduped = list.unique([2, 1, 2])
 print(list.length(deduped))
-let ranked = list.sort-with([3, 1, 2], compare(_, _))
+let ranked = list.sort-with([3, 1, 2], compare)
 print(ranked[0])
-let indexed = list.map-indexed(["a", "b"], label(_, _))
+let indexed = list.map-indexed(["a", "b"], label)
 print(indexed[1])
-let zipped = list.zip-with(["x", "y"], [1, 2], join-pair(_, _))
+let zipped = list.zip-with(["x", "y"], [1, 2], join-pair)
 print(zipped[0])
-let parsed = list.try-map(["1", "2"], parse-field(_)) try
+let parsed = list.try-map(["1", "2"], parse-field) try
 print(list.length(parsed))
-let fallback = list.try-map(["1", "x"], parse-field(_)) catch problem
+let fallback = list.try-map(["1", "x"], parse-field) catch problem
     print(error.code(problem))
     let empty: List<Int> = list.new()
     empty
@@ -111,7 +111,7 @@ grid[0, 2] = 3
 grid[1, 0] = 4
 grid[1, 1] = 5
 grid[1, 2] = 6
-let big-rows = array.select(grid, big-first(_))
+let big-rows = array.select(grid, big-first)
 print(array.shape(big-rows)[0])
 print(big-rows[0, 1])
 for coordinates, value in grid

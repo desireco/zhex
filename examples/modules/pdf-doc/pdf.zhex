@@ -35,7 +35,7 @@ word escape(text: String) -> Result<String, Error>
     if limit > 255
         err(error.new("pdf-latin1", "code point " + limit + " is outside the Latin-1 fence"))
     else
-        ok(text.join(list.map(cps, _escape-code-point(_)), ""))
+        ok(text.join(list.map(cps, _escape-code-point), ""))
 
 ## A whole BT/ET text block in /F1 Helvetica: Tf sets the size, Td moves
 ## to the first baseline, and every later line steps one leading down

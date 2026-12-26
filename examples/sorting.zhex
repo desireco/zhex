@@ -12,7 +12,7 @@ word entry-line entry: Entry -> String
 
 let entries = [Entry("Ada", 41), Entry("Grace", 23), Entry("Lin", 41), Entry("Nancy", 23)]
 
-let ranked = list.sort-by(entries, score(_))
+let ranked = list.sort-by(entries, score)
 for entry in ranked
     print(entry-line(entry))
 

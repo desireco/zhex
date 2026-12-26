@@ -48,17 +48,17 @@ word is-moving(row: md.Section) -> Bool
 show-outline(draft, "outline of the draft:")
 
 # The moving section, found by its heading through the outline.
-match list.find(md.outline(draft), is-moving(_))
+match list.find(md.outline(draft), is-moving)
     case Option.Some(row)
         # a pass over the sentence layer: the section's paragraphs become
         # one text, text.sentences splits it, and the ordinary list words
         # answer writer questions — the longest sentence, the ones about
         # the cache.
         let section = md.section(draft, row.index) try
-        let paragraphs = list.filter(section.blocks, is-paragraph(_))
-        let body = text.join(list.map(paragraphs, block-text(_)), " ")
+        let paragraphs = list.filter(section.blocks, is-paragraph)
+        let body = text.join(list.map(paragraphs, block-text), " ")
         let sentences = text.sentences(body)
-        let ranked = list.sort-by(sentences, text.length(_))
+        let ranked = list.sort-by(sentences, text.length)
         let longest = ranked[list.length(ranked) - 1]
         print("the longest sentence in the moving section:")
         print(longest)
@@ -70,7 +70,7 @@ match list.find(md.outline(draft), is-moving(_))
         # and the list vocabulary again — no new mechanism, just a finer
         # grain.
         let words = text.split(body, " ")
-        let long-words = list.filter(words, is-long-word(_))
+        let long-words = list.filter(words, is-long-word)
         print("the moving section holds " + list.length(words) + " words, " + list.length(long-words) + " of them longer than five letters")
 
         # the stats moment: per-chunk numbers, whole draft against the

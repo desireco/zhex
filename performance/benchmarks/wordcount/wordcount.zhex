@@ -34,8 +34,8 @@ word main()
                 let added = list.append(entries, Entry(w, n))
             case Option.None
                 let added = list.append(entries, Entry(w, 0))
-    let by-name = list.sort-by(entries, name-key(_))
-    let ranked = list.sort-by(by-name, count-key(_))
+    let by-name = list.sort-by(entries, name-key)
+    let ranked = list.sort-by(by-name, count-key)
     for i in range(0, 10)
         let entry = ranked[i]
         print(entry.name + " " + entry.count)

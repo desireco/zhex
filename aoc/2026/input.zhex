@@ -11,8 +11,8 @@ word load() -> String
 word lines(text: String) -> List<String>
     flow text
         text.split "\n"
-        list.map(text.trim(_))
-        list.filter(_nonempty(_))
+        list.map(text.trim)
+        list.filter(_nonempty)
 
 word _nonempty(line: String) -> Bool
     line != ""

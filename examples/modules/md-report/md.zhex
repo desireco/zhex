@@ -184,8 +184,8 @@ word code-block(language: String, lines: List<String>) -> String
 word table(headers: List<String>, rows: List<List<String>>) -> String
     var esc-rows: List<List<String>> = list.new()
     for row in rows
-        list.append(esc-rows, list.map(row, _esc(_)))
-    _table-text(list.map(headers, _esc(_)), esc-rows)
+        list.append(esc-rows, list.map(row, _esc))
+    _table-text(list.map(headers, _esc), esc-rows)
 
 # A table from cells that are already Markdown: parsed cells written back
 # as they came, in the write side's shape.
@@ -902,7 +902,7 @@ word _fit-row(cells: List<String>, width: Int) -> List<String>
 
 word _esc(text: String) -> String
     flow text.split(text, "")
-        list.map(_esc-char(_))
+        list.map(_esc-char)
         text.join("")
 
 word _esc-char(c: String) -> String

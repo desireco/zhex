@@ -107,6 +107,47 @@ flow 7
 
 This prints `1`, `1`, and `12`. Each invocation gets a new empty list because the default is evaluated when the partial is called. The [partial application example](../examples/partials.html) also shows a captured integer value: rebinding its original `var` does not change the value the partial captured.
 
+## Pass a word on
+
+Where a value is passed on, the bare name of a word stands for the word itself: as an argument, an element of a list or a map, or a field of a record. A word without parameters is passed the same way:
+
+```zhex
+word hello()
+    print("hello")
+
+word double(n: Int) -> Int
+    n * 2
+
+word run-twice(action: () -> Unit)
+    action()
+    action()
+
+run-twice(hello)
+print(text.join(["a", "b"] |> list.map(text.upper), " "))
+for step in [double, double(_)]
+    print(step(4))
+```
+
+This prints `hello` twice, then `A B`, and `8` twice: `double` and `double(_)` are the same word here. A parameter with a default may be left out, as in `greet(_)`, unless the place asks for it. A word that can fail is passed like any other, and fails when it is called.
+
+A line or a binding of its own still calls: `let answer = seven` keeps the result of `seven`. To keep the word itself, declare its type or write the open arguments:
+
+```zhex
+word seven() -> Int
+    7
+
+word double(n: Int) -> Int
+    n * 2
+
+let later: () -> Int = seven
+let twice = double(_)
+print(twice(later()))
+```
+
+This prints `14`. A declared type does the same for a parameter's default, a record field's default, and the last line or `return` of a word that gives a function. If calling the word gives the declared type already, it is called.
+
+A local name comes first, so inside `word double-all(double: Int)` the name `double` is the number. A built-in such as `list.length` that works on many types takes its type from the place it goes to; where nothing tells it, the checker asks for one. `range`, `file.stream`, `console.lines`, `fail` and the `check` words cannot be passed on.
+
 ## Read a field
 
 `_.name` is a function of one record that gives its field. It saves a word of its own where only a field is read:

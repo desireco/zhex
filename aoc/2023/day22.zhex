@@ -62,13 +62,13 @@ word _rest-z(settled: List<Brick>, brick: Brick) -> Int
 # Every brick let down onto the ground or the bricks below it, in settled
 # height order.
 word _settled(bricks: List<Brick>) -> List<Brick>
-    let falling = list.sort-by(bricks, _lowest(_))
+    let falling = list.sort-by(bricks, _lowest)
     let dropped: List<Brick> = []
     for brick in falling
         let rest = _rest-z(dropped, brick)
         let fall = brick.z1 - rest
         list.append(dropped, Brick(brick.x1, brick.y1, brick.z1 - fall, brick.x2, brick.y2, brick.z2 - fall))
-    list.sort-by(dropped, _lowest(_))
+    list.sort-by(dropped, _lowest)
 
 # Each settled brick's supporting bricks, by settled position.
 word _supporters(settled: List<Brick>) -> List<List<Int>>

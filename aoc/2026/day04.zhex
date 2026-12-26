@@ -47,7 +47,7 @@ word add-barcode-cost(total: Int, barcode: String) -> Int
 
 ## Solve Part One: the instructions needed for every barcode in the list.
 word part-one(barcodes: List<String>) -> Int
-    list.fold(barcodes, 0, add-barcode-cost(_, _))
+    list.fold(barcodes, 0, add-barcode-cost)
 
 ## Join the lines into the single barcode they encode.
 word join(barcodes: List<String>) -> String

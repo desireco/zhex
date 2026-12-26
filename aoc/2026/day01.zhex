@@ -8,7 +8,7 @@ use input
 ## Parse newline-separated container IDs into a list of integers.
 word parse(text: String) -> List<Int>
     flow input.lines(text)
-        list.map(_parse-id(_))
+        list.map(_parse-id)
 
 word _parse-id(line: String) -> Int
     text.to-int(line) catch console.fail("Invalid container ID: " + line)
@@ -48,7 +48,7 @@ word part-two(ids: List<Int>) -> Int
     ids |> rank-by-frequency |> _least-common |> _multiply
 
 word _print-answer(ids: List<Int>, label: String) -> Unit
-    let labels = list.map(ids, int.to-string(_))
+    let labels = list.map(ids, int.to-string)
     print(label + ": " + text.join(labels, ", "))
     print(text.join(labels, " * ") + " = " + _multiply(ids))
 

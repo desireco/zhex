@@ -9,7 +9,7 @@ word row(text: String) -> String
     html.element("li", [], html.escape-text(text))
 
 let rows = flow ["api: 2 ms", "web: 9 ms", "db: 41 ms & <degraded>"]
-    list.map(row(_))
+    list.map(row)
     text.join("\n")
 
 let services = html.element("ul", [html.attr("class", "status \"live\" & <fresh>")], "\n" + rows + "\n")

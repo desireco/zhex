@@ -20,7 +20,7 @@ let checks = [
 ]
 
 let headers = ["service", "region", "latency"]
-let rows = list.map(checks, check-row(_))
+let rows = list.map(checks, check-row)
 
 let report = flow buffer.new()
 with buffer

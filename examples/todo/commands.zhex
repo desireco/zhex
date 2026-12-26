@@ -89,7 +89,7 @@ word _waits(shown: _Shown, today: String) -> Bool
 # The tasks to do now, in the order to do them.
 word _open(path: String, today: String) -> List<_Shown>
     let found = [shown for shown in _all(path) try if not shown.task.done and not _waits(shown, today)]
-    list.sort-by(found, _order(_))
+    list.sort-by(found, _order)
 
 # By due day, then by priority; a task without one comes last. The sort keeps
 # equal tasks in the order of the file.

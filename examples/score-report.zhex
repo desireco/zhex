@@ -15,16 +15,16 @@ word above threshold: Int, value: Int -> Bool
 let raw = "Ada: 36, Grace: 9, Lin: 41, Nancy: 23"
 
 let names = flow text.split(raw, ",")
-    list.map(text.trim(_))
+    list.map(text.trim)
     text.join(" / ")
 print names
 
 let scores = flow text.split(raw, ",")
-    list.map(text.trim(_))
-    list.map(score(_))
+    list.map(text.trim)
+    list.map(score)
 let passing = list.filter(scores, above(20, _))
 print($"passing: {list.length(passing)} of {list.length(scores)}")
-print("total: " + int.to-string(list.fold(passing, 0, add(_, _))))
+print("total: " + int.to-string(list.fold(passing, 0, add)))
 
 match list.find(scores, above(40, _))
     case Option.Some(first)

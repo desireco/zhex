@@ -51,7 +51,7 @@ word _range-first(fresh-range: IdRange) -> Int
 ## extends the current span while it overlaps and opens a new one after a
 ## gap, so overlapping IDs count exactly once.
 word part-two(database: Database) -> Int
-    let sorted = list.sort-by(database.ranges, _range-first(_))
+    let sorted = list.sort-by(database.ranges, _range-first)
     let opening = sorted[0]
     var total = 0
     var low = opening.first
