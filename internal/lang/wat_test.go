@@ -616,20 +616,6 @@ let tail = list.last(xs) try
 let grid = array.new([2, 2], 0)
 print(grid[0, 0] try)
 `, "checked index reads is not available in this build"},
-		{"word-defaults", `
-word greet(name: String = "Ada") -> String
-    name
-
-print(greet())
-`, "word parameter defaults is not available in this build"},
-		{"record-defaults", `
-type R = record
-    a: Int
-    b: Int = 2
-
-let r = R(1)
-print(r.a)
-`, "record field defaults is not available in this build"},
 		{"generic-choice", `
 type Pair<T> = choice
     Left(a: T)
@@ -1330,6 +1316,74 @@ print(doubled[0])
 	// Thunks are not words: no depth check of their own.
 	if thunks := strings.Count(wat, "(func $zcthunk"); thunks != 1 {
 		t.Errorf("thunk count = %d, want 1", thunks)
+	}
+}
+
+// TestWatWordDefaultsExpandAtCallSites: omitted trailing word parameters
+// expand their defaults inline at each call site, in a flow step, and inside
+// a partial's thunk — afresh on every invocation (#534).
+func TestWatWordDefaultsExpandAtCallSites(t *testing.T) {
+	wat := watOf(t, `
+word greet(name: String = "Ada") -> String
+    name
+
+word sum(a: Int, b: Int = 2) -> Int
+    a + b
+
+print(greet())
+print(greet("Grace"))
+flow 4
+    sum
+    print
+let partial = sum(_)
+print(partial(5))
+`)
+	for _, want := range []string{
+		`call $zw_greet`,
+		"call $zw_sum",
+		"i64.const 2",    // the default after the flow cursor
+		"(func $zcthunk", // the partial thunk calls the word itself
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+// TestWatRecordDefaultsExpandAtConstructors: omitted trailing record fields
+// expand their declared defaults inline at each constructor call (#534).
+func TestWatRecordDefaultsExpandAtConstructors(t *testing.T) {
+	wat := watOf(t, `
+type R = record
+    a: Int
+    b: Int = 2
+
+let r = R(1)
+let named = R(a: 3)
+print(r.a + named.a)
+`)
+	for _, want := range []string{
+		"struct.new $zt_R",
+		"i64.const 2",
+	} {
+		if !strings.Contains(wat, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+// TestWatRecursiveDefaultsFence: recursive default expansion fences with the
+// native target's diagnostic instead of expanding forever (#534).
+func TestWatRecursiveDefaultsFence(t *testing.T) {
+	for _, source := range []string{
+		"word recur(n: Int = recur()) -> Int\n    n\nprint(recur())\n",
+		"word recur(n: Int, other: Int = recur(1)) -> Int\n    other\nlet f = recur(_)\nprint(f(1))\n",
+		"type R = record\n    n: Int = list.length([R()])\nprint(R().n)\n",
+	} {
+		_, err := CompileWat("repl", source, nil, WatSkinBrowser)
+		if err == nil || !strings.Contains(err.Error(), "recursive word defaults is not available in this build") {
+			t.Fatalf("expected recursive-default fence, got %v", err)
+		}
 	}
 }
 

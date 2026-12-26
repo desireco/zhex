@@ -1,0 +1,102 @@
+# Word parameter defaults: lazy, fresh, in call order, through flows and
+# partials (#534).
+word fallback()
+    print("default")
+    "world"
+
+word greet(prefix: String = "hello", name = fallback())
+    prefix + " " + name
+
+print(greet("hi", "Ada"))
+print(greet())
+
+word add-one(values: List<Int> = [])
+    list.append(values, 1)
+    list.length(values)
+
+print(add-one())
+print(add-one())
+
+word mark(n: Int) -> Int
+    print(n)
+    n
+
+word sum(a: Int = mark(1), b: Int = mark(2)) -> Int
+    a + b
+
+print(sum(mark(3)))
+flow 4
+    sum
+    print
+
+word with-default(a: Int, b: Int = 10) -> Int
+    a + b
+
+let first-partial = with-default(_)
+print(first-partial(5))
+print(first-partial(6))
+let second-partial = with-default(5, _)
+print(second-partial(7))
+
+# Record field defaults: lazy, fresh, and evaluable through named arguments.
+word make()
+    print("record default")
+    3
+
+type Config = record
+    name: String
+    retries: Int = make()
+    tags: List<String> = []
+
+let first = Config("a")
+let second = Config("b", 7)
+let third = Config("c", 8, ["own"])
+list.append(first.tags, "first")
+print(list.length(second.tags))
+print(first.retries)
+print(third.retries)
+
+type Named = record
+    x: Int = 1
+    y: Int = 2
+
+let named = Named(y: 5)
+print(named.x)
+print(named.y)
+
+# A default reads a const, and a partial evaluates its omitted default on
+# every invocation.
+const base = 10
+
+word add-base(x: Int, extra: Int = base + 1) -> Int
+    x + extra
+
+print(add-base(1))
+
+word tag-mark(tag: String, n: Int = mark(5)) -> String
+    tag + int.to-string(n)
+
+let tagged = tag-mark(_)
+print(tagged("a"))
+print(tagged("b"))
+
+# Text-with-values defaults and a defaulted record in a module-like form.
+const project = "zhex"
+
+type Note = record
+    line: String = $"from {project}"
+
+word greet-by(line: String = $"by {project}")
+    print(line)
+
+greet-by()
+print(Note().line)
+
+# A default calling a word that has a default of its own expands both.
+word inner(n: Int = 3) -> Int
+    n
+
+word outer(n: Int = inner()) -> Int
+    n
+
+print(outer())

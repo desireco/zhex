@@ -70,6 +70,7 @@
 - The WebAssembly targets assemble with the free wasm-tools tool — install it with `cargo install wasm-tools`, `pacman -S wasm-tools`, or `brew install wasm-tools` (a release binary from the BytecodeAlliance releases page also works), and without it the coded `missing-tool` diagnostic prints those three install lines.
 - The native target emits a self-contained, readable Go program directory (main.go, go.mod, zhexrt runtime sources), builds it with the Go toolchain when Go is present (otherwise it writes the sources with the one `go build` instruction), keeps the interpreter's full 128-bit integers, carries the same cooperative cancellation runtime (`zhexrt.Run` installs SIGINT/SIGTERM, `read-line` is interruptible, a second pending signal force-exits; browser and WASI have no OS signal handling and `read-line` stays blocking there), and fences generic choices, json.decode, xml.decode, file.free-space,
   constructor partials, recursive word defaults, and fallible callbacks.
+- Word parameter defaults and record field defaults compile on both WebAssembly targets (#534): an omitted default expands inline at its call site, flow step, partial invocation, or constructor, afresh each time (a default that prints runs when it is used, and a default list is new per call); module words and records run their defaults in the declaring module; recursive defaults fence as `recursive word defaults` like the native target; and a deferred call with omitted word-parameter defaults keeps its fence.
 - Inline named records compile on both WebAssembly and native targets with no new fence.
 - A type in an imported file that names another type of its file compiles on both WebAssembly and native targets, including nested records, collections, `Option`, and choice payloads.
 - A construct the target does not cover yet fails the compile with `not-available-in-build` naming the construct — run that program with `zhex run` instead.
@@ -616,7 +617,7 @@
 - And `process.open-url(url: String) -> Result<Unit, Error>` wraps `proc.open-url` (http/https validation, `process-open-url`, and cancellation pass through).
 - Build child-environment filters in pure Zhex over `env.all()` and pass `inherit-env: false`.
 - Interpreter and native carry the module fully.
-- Compiled WebAssembly compiles it and fences at `proc.run`/`proc.open-url` (a defaulted `process.run` first hits the existing default-expansion fence), and the browser engine inherits the catchable `not-available-in-build` boundary errors.
+- Compiled WebAssembly compiles it, expands the omitted `ProcessOptions` default, and fences at `proc.run`/`proc.open-url`, and the browser engine inherits the catchable `not-available-in-build` boundary errors.
 - The Laws exporter refuses laws that reach the module.
 
 ## std/acp
@@ -640,7 +641,7 @@
 - Independent client/agent id spaces.
 - Constants `auth-required` −32000, `resource-not-found` −32002, `request-cancelled` −32800.
 - Application codes `acp-uninitialized`, `acp-invalid-state`, `acp-protocol-version`, `acp-protocol-error`, `acp-agent-exit`, `acp-error` (the agent's numeric code in its `rpc-code` detail), `acp-unadvertised`, `acp-invalid-option` (not cataloged).
-- Interpreter and native carry the module end to end, the browser engine carries the server and fences the client at the `proc.*` boundary, and compiled WebAssembly compiles the pure helpers while the client fences at the `proc.*` seam and the server at record field defaults.
+- Interpreter and native carry the module end to end, the browser engine carries the server and fences the client at the `proc.*` boundary, and compiled WebAssembly compiles the pure helpers while the client fences at the `proc.*` seam and the server at `console.err`.
 - No new host words.
 
 ## std/mcp
@@ -686,7 +687,7 @@
   (so `examples/gcd.html` and `examples/modules/writer/main.html`).
 - An example page is the whole card: source with its module files, sample input, and real output — the source and output on the page are produced by the actual interpreter — plus the run command, a download link per file, a link to open it in the playground, and previous and next inside its section.
 - The hub and the section pages show no source.
-- The 23 in-subset examples also run in the visitor's browser — the build precompiles each to a WebAssembly artifact (WebAssembly garbage collection: roughly Chrome 119+, Firefox 120+, Safari 18.2+) that a page shim executes with the Go interpreter's byte-for-byte output, while the other 24 stay fenced with notes naming the construct the compiler does not cover yet.
+- The 29 in-subset examples also run in the visitor's browser — the build precompiles each to a WebAssembly artifact (WebAssembly garbage collection: roughly Chrome 119+, Firefox 120+, Safari 18.2+) that a page shim executes with the Go interpreter's byte-for-byte output, while the other 23 stay fenced with notes naming the construct the compiler does not cover yet.
 - `text-stats` is the first real application: run it as `zhex run examples/text-stats.zhex <file> [upper]` — one argument reports the file's line, word, and character counts from one whole read, and any second argument streams the file uppercased line by line.
 - `file-work` is the destructive round trip: run it as `zhex run examples/file-work.zhex <folder>` — it creates a zhex-work folder under the argument, writes and inspects two reports, and removes the tree.
 - `env-config` is the configuration round trip: run it as `zhex run examples/env-config.zhex <folder>` — it writes a report.env fixture, loads it with first assignment wins, and reads each setting back through `env.get` Option matches.

@@ -26,10 +26,10 @@ type corpusRow struct {
 // corpusTable walks with the gate: every .zhex file under examples/ must
 // have exactly one row, and every row must name a file on disk.
 var corpusTable = map[string]corpusRow{
-	// in-subset: the wasm gate's 27 minus xml-config (xml.decode is the
-	// native blocker), plus the files native covers beyond wasm — word
-	// and record defaults, error.*, console.*, env.get, and the full
-	// temporal family (timezone.load, zoned.*, date.*, time.*, duration.*,
+	// in-subset: the wasm gate's in-subset set minus xml-config
+	// (xml.decode is the native blocker), plus the files native covers
+	// beyond wasm — error.*, console.*, env.get, and the full temporal
+	// family (timezone.load, zoned.*, date.*, time.*, duration.*,
 	// instant.*) — because the Go runtime already implements them
 	"bytes.zhex":                       {in: true},
 	"cleanup.zhex":                     {in: true},

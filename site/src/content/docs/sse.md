@@ -7,7 +7,7 @@ order: 113
 
 `std/sse` is an embedded pure-Zhex standard module (`use std/sse`, #344) for the [WHATWG Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html) `text/event-stream` framing, read and written, over [`std/http`](http.html) and [`Buffer`](buffers.html). It adds no host words and knows no vendor conventions: `data: [DONE]` is an ordinary event, and the caller decides what it means.
 
-The interpreter and the native target carry the whole module. `sse.parse` and `sse.format` also compile to WebAssembly (there, build an `Event` with all three fields, since record field defaults are not compiled); `sse.next`, `sse.start`, `sse.write`, and `sse.write-comment` need the network and fence there. The browser engine runs the pure words.
+The interpreter and the native target carry the whole module. `sse.parse` and `sse.format` also compile to WebAssembly, with `Event` field defaults expanding at the constructor; `sse.next`, `sse.start`, `sse.write`, and `sse.write-comment` need the network and fence there. The browser engine runs the pure words.
 
 ## The event
 

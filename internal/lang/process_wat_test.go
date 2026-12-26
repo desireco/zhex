@@ -77,9 +77,9 @@ func TestWatFencesProcWordsAndEnvAll(t *testing.T) {
 
 // TestWatStdProcessFencesThroughModule pins how compiled WebAssembly sees
 // #345's std/process: the module itself compiles (module words are dead
-// until referenced), calls through the wrapper fence at the proc.* words,
-// and defaulted options hit the existing general default-expansion fences
-// first — no new std/process fence exists.
+// until referenced), calls through the wrapper expand the omitted
+// ProcessOptions default and fence at the proc.* words — no new
+// std/process fence exists.
 func TestWatStdProcessFencesThroughModule(t *testing.T) {
 	t.Run("module compiles unused", func(t *testing.T) {
 		wat, err := CompileWat("main.zhex", "use std/process\nprint(1)\n", nil, WatSkinBrowser)
@@ -114,12 +114,12 @@ print("x")
 			t.Fatalf("run fence = %v", err)
 		}
 	})
-	t.Run("defaulted run hits the default-expansion fence", func(t *testing.T) {
+	t.Run("defaulted run reaches the proc.run fence", func(t *testing.T) {
 		_, err := CompileWat("main.zhex", `use std/process
 let r = process.run(["true"]) try
 print("x")
 `, nil, WatSkinBrowser)
-		if err == nil || !strings.Contains(err.Error(), "std/process.ProcessOptions is not available in this build") {
+		if err == nil || !strings.Contains(err.Error(), "proc.run is not available in this build") {
 			t.Fatalf("defaulted run fence = %v", err)
 		}
 	})

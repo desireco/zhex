@@ -2,8 +2,8 @@ use std/mcp
 
 # The pure std/mcp helper surface, byte-identical interpreted and compiled to
 # browser WebAssembly. Words that raise module errors or reach a host seam
-# fence and are pinned in the fence tests. Every argument is passed, as
-# omitted word-parameter defaults fence in compiled WebAssembly.
+# fence and are pinned in the fence tests. Every argument is passed
+# explicitly so the helper calls pin their full signatures.
 
 print(mcp.protocol-version)
 print(int.to-string(mcp.header-mismatch))

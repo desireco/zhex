@@ -64,7 +64,7 @@ with args), `use` modules with private words, records positional + named, `Optio
 **In-subset after M4 — +1**: `xml-config` (blockers today: `xml.decode`, checked list read;
 both claimed here).
 
-**Out-of-subset — 17, with every blocker and its disposition** (as of milestone 4; #378 later compiled `error.*`, which flipped `file-write` and `modules/html-page` in — `corpus_test.go` is the current table):
+**Out-of-subset — 17, with every blocker and its disposition** (as of milestone 4; #378 later compiled `error.*`, which flipped `file-write` and `modules/html-page` in; #534 later compiled `list.contains`, word parameter defaults, and record field defaults, which flipped `calls`, `event-stream`, `json-config`, and `word-defaults` in — `corpus_test.go` is the current table):
 
 | file | blockers | disposition |
 |---|---|---|

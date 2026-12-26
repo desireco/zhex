@@ -93,10 +93,11 @@ type watEmitter struct {
 	placedPartials bool
 	partialThunk   bool // emitting a partial's thunk body
 
-	// jsonDefThunk is the depth of the json/xml field-default thunks being
-	// emitted (#488): a def thunk is the lazy boundary, so a constructor
-	// inside one expands omitted field defaults inline instead of fencing.
-	jsonDefThunk int
+	// #534: the param and field default expressions (recursion roots) and
+	// those currently expanding — a default that reaches itself fences like
+	// the native target's "recursive word defaults".
+	defaultRoots      map[*expression]bool
+	expandingDefaults map[*expression]bool
 
 	// per-function state
 	locals         []string
@@ -154,6 +155,8 @@ func (e *watEmitter) linef(format string, args ...any) {
 // emitted). Entry records are always emitted.
 func (e *watEmitter) collect() {
 	e.seenWord = map[*word]bool{}
+	e.defaultRoots = map[*expression]bool{}
+	e.expandingDefaults = map[*expression]bool{}
 	e.inlineTypes = map[string]valueType{}
 	e.inlineOrder = nil
 	e.inlineEqTypes = map[string]valueType{}
@@ -191,6 +194,10 @@ func (e *watEmitter) collect() {
 				if typeContainsInlineRecord(param.typ) {
 					e.addType(param.typ)
 				}
+				if param.defaultExpr != nil {
+					e.defaultRoots[param.defaultExpr] = true
+					e.walkExpr(param.defaultExpr)
+				}
 			}
 			e.walkStatements(w.body)
 		}
@@ -200,6 +207,7 @@ func (e *watEmitter) collect() {
 			for _, f := range r.fields {
 				e.addType(f.typ)
 				if f.defaultExpr != nil {
+					e.defaultRoots[f.defaultExpr] = true
 					e.walkExpr(f.defaultExpr)
 				}
 			}
@@ -2538,6 +2546,13 @@ func (e *watEmitter) emitCoords(recv, arrayType, i, k, bindingLocal string) {
 // -------------------------------------------------------------- expressions
 
 func (e *watEmitter) expr(x *expression) {
+	if e.defaultRoots[x] {
+		if e.expandingDefaults[x] {
+			watFence(x.pos, "recursive word defaults")
+		}
+		e.expandingDefaults[x] = true
+		defer delete(e.expandingDefaults, x)
+	}
 	e.pos = x.pos
 	switch x.kind {
 	case "int":
@@ -3211,9 +3226,8 @@ func (e *watEmitter) partialCreation(x *expression) {
 	if x.binding != nil {
 		paramTypes, _, _ = functionTypeParts(x.binding.typ)
 	} else if x.word != nil {
-		if len(x.args) < len(x.word.params) {
-			watFence(x.pos, "word parameter defaults")
-		}
+		// Omitted trailing defaults are not captured in the env: the thunk
+		// evaluates them afresh on each invocation (#534).
 		for _, p := range x.word.params {
 			paramTypes = append(paramTypes, p.typ)
 		}
@@ -3317,6 +3331,19 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 			}
 			e.linef("local.get $a%d", at)
 			e.castFromEqref(t)
+			continue
+		}
+		if x.word != nil && i >= len(x.args) {
+			// An omitted trailing parameter default runs when the partial is
+			// invoked, not when it is created (#534).
+			def := x.word.params[i].defaultExpr
+			if def == nil {
+				watFence(x.pos, "word parameter defaults")
+			}
+			e.expr(def)
+			if t == unitType {
+				e.line("i32.const 0")
+			}
 			continue
 		}
 		if t == unitType {
@@ -3581,11 +3608,18 @@ func (e *watEmitter) builtinCore(x *expression) {
 
 func (e *watEmitter) wordCall(x *expression) {
 	w := x.word
-	if len(x.args) < len(w.params) {
-		watFence(x.pos, "word parameter defaults")
-	}
+	// Omitted trailing parameters expand their declared defaults inline at
+	// the call site, afresh on each call (#534); the checker guarantees
+	// every omitted parameter has one.
 	for i, p := range w.params {
-		e.expr(x.args[i])
+		if i < len(x.args) {
+			e.expr(x.args[i])
+		} else {
+			if p.defaultExpr == nil {
+				watFence(x.pos, "word parameter defaults")
+			}
+			e.expr(p.defaultExpr)
+		}
 		if p.typ == unitType {
 			e.line("i32.const 0") // Unit parameter placeholder (§2)
 		}
@@ -3630,13 +3664,9 @@ func (e *watEmitter) constructorCall(x *expression) {
 		e.line("struct.new " + watVariantName(r, x.variant))
 		return
 	}
-	if len(x.args) < len(r.fields) {
-		if e.jsonDefThunk == 0 {
-			watFence(x.pos, "record field defaults")
-		}
-		// Inside a def thunk the thunk itself is the lazy boundary, so the
-		// omitted trailing fields take their type defaults here.
-	}
+	// Omitted trailing fields expand their declared defaults inline at the
+	// constructor call, afresh per record (#534); inside a json/xml def
+	// thunk that expansion is still lazy because the thunk itself is.
 	if len(x.argNames) == 0 {
 		for i := range r.fields {
 			if i < len(x.args) {
@@ -4544,9 +4574,7 @@ func (e *watEmitter) appendSchemaFuncs(name string, root *jsonSchema) {
 		e.b.Reset()
 		e.locals = nil
 		e.bindings, e.temps = map[*binding]string{}, map[string]string{}
-		e.jsonDefThunk++
 		e.expr(d.expr)
-		e.jsonDefThunk--
 		e.boxEnv(d.typ)
 		e.thunks = append(e.thunks, e.funcText(d.thunk,
 			[]string{"(type " + watTypeJsonDefFn + ")"}, "(ref null eq)"))

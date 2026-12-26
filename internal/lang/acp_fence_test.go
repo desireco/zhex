@@ -43,8 +43,8 @@ func TestWatFencesACPClientAtProcSeam(t *testing.T) {
 
 	t.Run("pure helpers compile", func(t *testing.T) {
 		// The pure ACP helpers touch no host seam: they compile on both
-		// skins. prompt-result's usage default is passed explicitly because
-		// omitted word-parameter defaults fence in compiled WebAssembly.
+		// skins, with prompt-result's omitted usage default expanded at the
+		// call site (#534).
 		source := `use std/acp
 print(json.encode(acp.client-capabilities(true, false, false)) try)
 print(json.encode(acp.text-block("hi")) try)
@@ -55,7 +55,7 @@ print(json.encode(acp.config-option("model", "Model", "model", "m1", config-valu
 print(json.encode(acp.config-options-result(config-values)) try)
 print(json.encode(acp.config-option-update(config-values)) try)
 print(json.encode(acp.new-session-result-with-options("s1", config-values)) try)
-print(json.encode(acp.prompt-result("end_turn", Option.None)) try)
+print(json.encode(acp.prompt-result("end_turn")) try)
 print(json.encode(acp.permission-option("a", "A", "allow_once")) try)
 print(int.to-string(acp.auth-required))
 `
@@ -71,11 +71,11 @@ print(int.to-string(acp.auth-required))
 		}
 	})
 
-	t.Run("serve fences at a record default", func(t *testing.T) {
-		// The server half is pure Zhex over read-line and console.write, but
-		// it composes std/jsonrpc records with their field defaults, which
-		// compiled WebAssembly does not fill. No acp.serve program compiles
-		// to WebAssembly in this build.
+	t.Run("serve fences at console.err", func(t *testing.T) {
+		// The server half is pure Zhex over read-line and console.write, and
+		// its record and word defaults now expand (#534), but its diagnostic
+		// path still reaches console.err, which compiled WebAssembly does not
+		// provide. No acp.serve program compiles to WebAssembly in this build.
 		source := `use std/acp
 
 word _on-new(conn: acp.Conn, params: Json) -> acp.Reply
@@ -112,7 +112,7 @@ acp.serve(agent) try
 				if !ok || !strings.Contains(report, `"code":"not-available-in-build"`) {
 					t.Fatalf("fence code missing: %s", report)
 				}
-				if !strings.Contains(report, "record field defaults") {
+				if !strings.Contains(report, "console.err") {
 					t.Fatalf("the fence must name what is missing: %s", report)
 				}
 			})
