@@ -2265,6 +2265,35 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					arm.bindings[n] = b
 				}
 			}
+			for n := range arm.more {
+				pattern := &arm.more[n]
+				if textMatch {
+					if !pattern.isLiteral {
+						return "", errorAt(pattern.pos, CodeArgumentType, "case patterns on String must be literals")
+					}
+					if seenText[pattern.literal] {
+						return "", errorAt(pattern.pos, CodeDuplicateName, "duplicate case %q", pattern.literal)
+					}
+					seenText[pattern.literal] = true
+				} else {
+					if pattern.isLiteral {
+						return "", errorAt(pattern.pos, CodeArgumentType, "case %q is not a variant of %s", pattern.literal, subject)
+					}
+					candidate, index := c.resolveVariant(pattern.name)
+					if candidate != choice || index < 0 {
+						return "", errorAt(pattern.pos, CodeArgumentType, "case %q is not a variant of %s", pattern.name, subject)
+					}
+					if len(candidate.variants[index].fields) > 0 {
+						return "", withHint(errorAt(pattern.pos, CodeArgumentType, "case %q carries a value and stands alone in its case", pattern.name),
+							"give it a case of its own that names the value, or _ for one that is not needed")
+					}
+					if seen[index] {
+						return "", errorAt(pattern.pos, CodeDuplicateName, "duplicate case %q", pattern.name)
+					}
+					seen[index] = true
+					pattern.variant = index
+				}
+			}
 			passArm = passArm || endsInPass(arm.body)
 			previousExpected := c.blockExpected
 			c.blockExpected = c.expected

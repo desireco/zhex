@@ -346,6 +346,7 @@ type matchArm struct {
 	name      string
 	literal   string
 	isLiteral bool
+	more      []matchArm
 	names     []string
 	bindings  []*binding
 	variant   int

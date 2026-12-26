@@ -1439,7 +1439,17 @@ func (e *nativeEmitter) emitMatch(x *expression, target string) {
 			e.depth--
 			switch {
 			case subjectType == stringType:
-				e.linef("case %s:", strconv.Quote(arm.literal))
+				labels := []string{strconv.Quote(arm.literal)}
+				for _, pattern := range arm.more {
+					labels = append(labels, strconv.Quote(pattern.literal))
+				}
+				e.linef("case %s:", strings.Join(labels, ", "))
+			case e.byID[string(subjectType)] != nil && e.byID[string(subjectType)].choice:
+				labels := []string{strconv.Itoa(arm.variant)}
+				for _, pattern := range arm.more {
+					labels = append(labels, strconv.Itoa(pattern.variant))
+				}
+				e.linef("case %s:", strings.Join(labels, ", "))
 			case subjectType == jsonType:
 				e.linef("case %d:", arm.variant)
 			case e.optionInner(subjectType) != "":

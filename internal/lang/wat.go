@@ -4825,6 +4825,18 @@ func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
 			e.line("local.get " + m)
 			e.linef("ref.test (ref %s)", e.variantStruct(x.left.typ, arm))
 		}
+		for _, pattern := range arm.more {
+			if x.left.typ == stringType {
+				e.line("local.get " + m)
+				e.line("ref.cast (ref $zhex_string)")
+				e.stringConst(pattern.literal)
+				e.line("call " + watStrEq)
+			} else {
+				e.line("local.get " + m)
+				e.linef("ref.test (ref %s)", e.variantStruct(x.left.typ, &pattern))
+			}
+			e.line("i32.or")
+		}
 		if withValue {
 			e.linef("if (result %s)", vtype)
 		} else {

@@ -119,12 +119,12 @@ This prints `true`, `false`, `true`, and `true`. Two different choice types cann
 
 ## Match on text
 
-A `String` match compares each quoted case with the subject exactly. Include a final `case _` because a finite set of literals cannot cover every string. The subject is evaluated once, the first matching arm runs, and the default handles every other value.
+A `String` match compares each quoted case with the subject exactly. Several string literals can share a case, separated by commas. Include a final `case _` because a finite set of literals cannot cover every string. The subject is evaluated once, the first matching arm runs, and the default handles every other value.
 
 ```zhex
 word describe(name: String) -> String
     match name
-        case "Ada"
+        case "Ada", "A. Lovelace"
             "found"
         case "Bob"
             "bob"

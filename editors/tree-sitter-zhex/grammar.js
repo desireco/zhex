@@ -87,7 +87,7 @@ module.exports = grammar({
       $._expression,
     )),
     while_header: $ => seq('while', $._expression),
-    case_header: $ => seq('case', choice($.identifier, $.string, $.text_block, alias($._case_pattern, $.call_expression))),
+    case_header: $ => seq('case', choice($.identifier, $.string, $.text_block, alias($._case_pattern, $.call_expression)), repeat(seq(',', choice($.identifier, $.string, $.text_block)))),
     _case_pattern: $ => seq(field('function', $.identifier), strictGroup('(', ')', $._expression)),
     match_expression: $ => prec.right(-1, seq('match', $._expression)),
     flow_header: $ => seq('flow', $._statement_value),

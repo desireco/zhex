@@ -350,6 +350,9 @@ func (e *leanLawEmitter) choiceMatch(x *expression, env map[*binding]string) (st
 	name := e.temporary()
 	var branches strings.Builder
 	for _, arm := range x.arms {
+		if len(arm.more) > 0 {
+			return "", lawUnsupported(arm.more[0].pos, "several patterns in a case")
+		}
 		pattern := "_"
 		var bound []*binding
 		if arm.variant >= 0 {

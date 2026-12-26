@@ -1,0 +1,40 @@
+word yes(answer: String) -> Bool
+    match answer
+        case "y", "yes"
+            true
+        case _
+            false
+
+type Shape = choice
+    Empty
+    Circle
+    Square
+    Triangle
+
+word shape-name(shape: Shape) -> String
+    match shape
+        case Shape.Empty, Shape.Circle
+            "round"
+        case Shape.Square, Shape.Triangle
+            "other"
+
+word nested(answer: String) -> Bool
+    match answer
+        case "y", "yes"
+            match "yes"
+                case "yes"
+                    true
+                case _
+                    false
+        case _
+            false
+
+print(yes("yes"))
+print(shape-name(Shape.Circle))
+print(shape-name(Shape.Triangle))
+print(nested("y"))
+match "yes"
+    case "y", "yes"
+        print("unused match value")
+    case _
+        print("wrong")

@@ -1471,6 +1471,30 @@ func (p *parser) parseMatch() *expression {
 		} else {
 			arm.name = p.name().text
 		}
+		for p.accept(",") {
+			if arm.name == "_" && !arm.isLiteral {
+				panic(errorAt(arm.pos, CodeArgumentType, "case _ already takes everything"))
+			}
+			if p.at("(") || len(arm.names) > 0 {
+				panic(errorAt(arm.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
+			}
+			if p.at("newline") || p.at("dedent") {
+				panic(errorAt(p.current().pos, CodeExpectedToken, "expected pattern after comma"))
+			}
+			if p.current().kind == "string" {
+				pattern := matchArm{pos: p.current().pos, literal: p.take().text, isLiteral: true, variant: -1}
+				arm.more = append(arm.more, pattern)
+			} else {
+				pattern := matchArm{pos: p.current().pos, name: p.name().text, variant: -1}
+				if pattern.name == "_" {
+					panic(errorAt(pattern.pos, CodeArgumentType, "case _ already takes everything"))
+				}
+				if p.at("(") {
+					panic(errorAt(pattern.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
+				}
+				arm.more = append(arm.more, pattern)
+			}
+		}
 		if !arm.isLiteral && p.accept("(") {
 			if !p.at(")") {
 				for {
@@ -1481,6 +1505,9 @@ func (p *parser) parseMatch() *expression {
 				}
 			}
 			p.require(")")
+		}
+		if len(arm.names) > 0 && p.at(",") {
+			panic(errorAt(arm.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
 		}
 		arm.body = p.block()
 		x.arms = append(x.arms, arm)

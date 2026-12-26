@@ -1,0 +1,25 @@
+==================
+Several patterns
+==================
+let value = match "yes"
+    case "y", "yes"
+        "matched"
+    case _
+        "other"
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (match_expression
+      (string)))
+  (case_header
+    (string)
+    (string))
+  (expression_statement
+    (string))
+  (case_header
+    (identifier))
+  (expression_statement
+    (string)))

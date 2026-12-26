@@ -1087,6 +1087,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		}
 		for _, arm := range x.arms {
 			matched := (arm.name == "_" && !arm.isLiteral) || (arm.isLiteral && subject.text == arm.literal) || (!arm.isLiteral && arm.name != "_" && arm.variant == subject.choice.variant)
+			for _, pattern := range arm.more {
+				matched = matched || (pattern.isLiteral && subject.text == pattern.literal) || (!pattern.isLiteral && pattern.name != "_" && pattern.variant == subject.choice.variant)
+			}
 			if matched {
 				for i, b := range arm.bindings {
 					if b != nil {

@@ -1572,6 +1572,23 @@ func (s *returnInference) match(x *expression, env inferScope) *typeConstraint {
 				}
 			}
 		}
+		for _, pattern := range arm.more {
+			if pattern.isLiteral {
+				s.equal(subject, namedType(string(stringType)), pattern.pos)
+				continue
+			}
+			choice, _ := s.checker.resolveVariant(pattern.name)
+			if choice == nil {
+				s.fail(pattern.pos, "unknown choice variant %q", pattern.name)
+				continue
+			}
+			param := freshType()
+			expected := namedType(choice.id())
+			if choice.typeParam != "" {
+				expected = namedType(choice.id(), param)
+			}
+			s.equal(subject, expected, pattern.pos)
+		}
 		branch := s.block(arm.body, nested, reads, false)
 		if branch.root().name != string(neverType) && reads {
 			normal = true
