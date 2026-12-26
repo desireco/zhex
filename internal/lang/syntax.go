@@ -312,6 +312,7 @@ type word struct {
 	doc                string   // ## doc lines directly above the word, for Words
 	host               hostFunc // per-run host-evaluated word (the #65 repl seam); nil for program words
 	hasDefer           bool     // the body contains a defer statement (#348)
+	constructor        bool     // the checker made this word of a constructor (#541); field is its name
 	field              string   // "_.name" when the parser made this word of it (#536); "" for a written word
 }
 
@@ -506,9 +507,10 @@ type constDecl struct {
 	typ        valueType
 	expr       *expression
 	val        value
-	state      int    // 0=unvisited, 1=visiting, 2=done (for cycle detection)
-	source     string // the declaration's source slice, for Session.Export
-	doc        string // ## doc lines directly above the const
+	words      []constWord // the words it holds, to be checked once theirs are (#542)
+	state      int         // 0=unvisited, 1=visiting, 2=done (for cycle detection)
+	source     string      // the declaration's source slice, for Session.Export
+	doc        string      // ## doc lines directly above the const
 }
 
 // origin returns the constant's unique module origin ("std/<name>" for

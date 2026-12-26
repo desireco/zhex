@@ -1,0 +1,61 @@
+# Constructors as partials and passed by their bare name (#541).
+const nine = 1
+
+type Point = record
+    x: Int
+    y: Int
+    name: String = "p" + nine
+
+type Shape = choice
+    Square(side: Int)
+    Box(width: Int, height: Int)
+    Empty
+
+type _Hidden = record
+    n: Int
+
+word noisy(n: Int) -> Int
+    print("n " + n)
+    n
+
+word build(make: (Int, Int) -> Point) -> Point
+    make(3, 4)
+
+type Config = record
+    size: Int = noisy(7)
+
+word start(make: () -> Config) -> Int
+    make().size
+
+word area(shape: Shape) -> Int
+    match shape
+        case Shape.Square(side)
+            side * side
+        case Shape.Box(width, height)
+            width * height
+        case Shape.Empty
+            0
+
+word show(point: Point) -> String
+    $"{point.name}({point.x}, {point.y})"
+
+let row = list.map([1, 2], Point(_, 0))
+print(text.join(list.map(row, show), " "))
+let named = list.map([1, 2], Point(y: _, x: noisy(9), name: "q"))
+print(text.join(list.map(named, show), " "))
+print(show(build(Point)))
+print(show(build(Point(y: _, x: _))))
+let shapes = [1, 2] |> list.map(Shape.Square)
+print(value.show(list.map(shapes, area)))
+let wide: (Int) -> Shape = Shape.Box(10, _)
+print(area(wide(3)))
+print(value.show(list.map([1, 2], Option.Some)))
+let some: (String) -> Option<String> = Option.Some(_)
+print(some("a") catch "none")
+print(list.length(list.map([1, 2], _Hidden)))
+let makers = [Shape.Square, Shape.Box(2, _)]
+for make in makers
+    print(area(make(5)))
+print(start(Config))
+let to-point = 5 |> Point(_, "z")
+print(show(to-point(6)))

@@ -518,11 +518,11 @@ A `const` declaration depends on itself, directly or through other constants. Br
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or a bare name where a word type is declared), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
 
 ## const-type
 
-A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, `Error`, and function values cannot be module constants.
+A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, a word such as `add(_, 1)`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, and `Error` cannot be module constants. A constant is worked out before types are inferred, so the types of a word it holds have to be written: at the word, or as the constant's type, as in `const f: (Int) -> Int = guess(_)`.
 
 ## source-unreadable
 

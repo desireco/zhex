@@ -51,7 +51,8 @@ func (p *parser) spelling(start, end position) string {
 // that.
 func (c *checker) callsField(x *expression, env passedScope) {
 	first, _, dotted := strings.Cut(x.text, ".")
-	if x.left != nil || !dotted || env.has(x.text) || HostWord(x.text) {
+	constant, _, _ := c.resolveConst(x.text)
+	if x.left != nil || !dotted && constant == nil || env.has(x.text) || HostWord(x.text) {
 		return
 	}
 	if w, _ := c.resolveWord(x.text); w != nil {
@@ -60,7 +61,7 @@ func (c *checker) callsField(x *expression, env passedScope) {
 	if choice, _ := c.resolveVariant(x.text); choice != nil || c.types.visible[x.text] != nil {
 		return
 	}
-	if constant, _, _ := c.resolveConst(x.text); constant == nil && !env.has(first) {
+	if constant == nil && !env.has(first) {
 		return
 	}
 	end := x.pos

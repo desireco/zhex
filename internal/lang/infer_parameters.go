@@ -67,7 +67,14 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 			words = append(words, w)
 			views[w] = c
 		}
-		return c.passWords(declarations, nil, nil)
+		if err := c.passWords(declarations, nil, nil); err != nil {
+			return err
+		}
+		for _, w := range c.takeMade() {
+			words = append(words, w)
+			views[w] = c
+		}
+		return nil
 	}
 	for _, m := range order {
 		c := &checker{module: m.key(), words: m.words, consts: make(map[string]*constDecl), uses: useNames(m.uses), modules: modules, moduleScope: moduleScope(modules, m.uses), types: namedTypeRegistry{all: all}}
@@ -84,6 +91,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		if err := c.checkConsts(m.constOrder); err != nil {
 			return err
 		}
+		c.keepMade = func(made []*word) { m.order = append(m.order, made...) }
 		if err := prepare(c, m.order); err != nil {
 			return err
 		}
@@ -127,6 +135,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 	if err := c.checkConsts(p.consts); err != nil {
 		return err
 	}
+	c.keepMade = func(made []*word) { p.words = append(p.words, made...) }
 	if err := prepare(c, p.words); err != nil {
 		return err
 	}
@@ -136,6 +145,10 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 	}
 	if err := c.passWords(nil, p.body, top); err != nil {
 		return err
+	}
+	for _, w := range c.takeMade() {
+		words = append(words, w)
+		views[w] = c
 	}
 	solver := &returnInference{checker: c, views: views, entryView: c, entry: p.body, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}}
 	if session != nil {

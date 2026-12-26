@@ -309,6 +309,7 @@ func (e *watEmitter) walkExpr(x *expression) {
 	}
 	if x.constDecl != nil {
 		e.addType(x.constDecl.typ)
+		constValueWords(x.constDecl.val, e.walkExpr)
 	}
 	if x.kind == "binary" && (x.text == "==" || x.text == "!=") && hasEqualityHelper(x.left.typ) {
 		e.addType(x.left.typ)
@@ -2871,6 +2872,10 @@ func (e *watEmitter) nameExpr(x *expression) {
 
 // emitConstValue pushes a folded compile-time constant value onto the stack.
 func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
+	if v.function != nil {
+		e.expr(v.function.source)
+		return
+	}
 	switch typ {
 	case intType:
 		if !v.number.Fits64() {

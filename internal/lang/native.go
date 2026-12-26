@@ -616,6 +616,7 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 	}
 	if x.constDecl != nil {
 		e.addType(x.constDecl.typ)
+		constValueWords(x.constDecl.val, e.walkExpression)
 	}
 	e.walkExpression(x.left)
 	e.walkExpression(x.right)
@@ -2589,6 +2590,9 @@ func (e *nativeEmitter) recordWith(x *expression) string {
 
 // emitConstValue emits a folded compile-time constant value as a Go expression.
 func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) string {
+	if v.function != nil {
+		return e.expr(v.function.source)
+	}
 	switch typ {
 	case intType:
 		if v.number.Fits64() {

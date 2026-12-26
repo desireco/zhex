@@ -73,10 +73,17 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 		}
 		if !c.isConstType(typ) {
 			cd.state = 0
-			return errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", cd.name, typ)
+			return errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, words, or deeply immutable records, choices, or inline named records", cd.name, typ)
 		}
 		expected = typ
 	}
+	if err := c.bareConst(cd.expr, expected); err != nil {
+		cd.state = 0
+		return err
+	}
+	outer := c.constWords
+	c.constWords = nil
+	defer func() { c.constWords = outer }()
 	val, typ, err := c.evalConstExpr(cd.expr, expected, 0)
 	if err != nil {
 		cd.state = 0
@@ -88,7 +95,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 	}
 	if !c.isConstType(typ) {
 		cd.state = 0
-		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", cd.name, typ), cd.expr)
+		return withSpan(errorAt(cd.pos, CodeConstType, "constant %q cannot have type %s; constants must be Int, Bool, String, Bytes, words, or deeply immutable records, choices, or inline named records", cd.name, typ), cd.expr)
 	}
 	if cd.module != "" && !strings.HasPrefix(cd.name, "_") && privateTypeInModule(typ, cd.origin()) {
 		cd.state = 0
@@ -96,6 +103,7 @@ func (c *checker) evalConstDecl(cd *constDecl) error {
 	}
 	cd.typ = typ
 	cd.val = val
+	cd.words = c.constWords
 	cd.state = 2
 	return nil
 }
@@ -126,7 +134,7 @@ func (c *checker) isConstTypeSeen(typ valueType, seen map[valueType]bool) bool {
 		return false
 	}
 	if _, _, ok := functionTypeParts(typ); ok {
-		return false
+		return true
 	}
 	if _, _, ok := collectionInner(typ); ok {
 		return false
@@ -331,7 +339,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 				typ = valueType(choice.id() + "<" + string(x.typeArg) + ">")
 			}
 			if !c.isConstType(typ) {
-				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", typ), x)
+				return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, words, or deeply immutable records, choices, or inline named records", typ), x)
 			}
 			x.typ = typ
 			return value{choice: &choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant}}, typ, nil
@@ -388,10 +396,8 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 		if err := c.normalizeCall(x, nil); err != nil {
 			return value{}, "", err
 		}
-		for _, arg := range x.args {
-			if arg.kind == "hole" {
-				return value{}, "", withSpan(errorAt(x.pos, CodeConstExpr, "constant expression cannot use partial application"), x)
-			}
+		if expressionHasHole(x) {
+			return c.evalConstWord(x, expected, depth)
 		}
 		if record, module := c.privateRecord(x.text); record != nil {
 			return value{}, "", withHint(errorAt(x.pos, CodePrivateUse, "%q is private to module %q", record.name, module.name), fmt.Sprintf("remove the leading underscore in %s to export it", module.path))
@@ -559,7 +565,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 		}
 	}
 	if !c.isConstType(typ) {
-		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", typ), x)
+		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, words, or deeply immutable records, choices, or inline named records", typ), x)
 	}
 	x.record, x.variant, x.typ = choice, variant, typ
 	return value{choice: &choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant, fields: vals}}, typ, nil
@@ -568,7 +574,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth int) (value, valueType, error) {
 	recType := valueType(record.id())
 	if !c.isConstType(recType) {
-		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, or deeply immutable records, choices, or inline named records", recType), x)
+		return value{}, "", withSpan(errorAt(x.pos, CodeConstType, "constant cannot have type %s; constants must be Int, Bool, String, Bytes, words, or deeply immutable records, choices, or inline named records", recType), x)
 	}
 	if len(x.argNames) != 0 {
 		if err := c.prepareNamedRecordArguments(x); err != nil {
@@ -648,6 +654,11 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 	for i, field := range record.fields {
 		if present[i] {
 			continue
+		}
+		if defaultChecker == c {
+			if err := c.passExpr(field.defaultExpr, passedScope{}, want(field.typ, false), ""); err != nil {
+				return value{}, "", err
+			}
 		}
 		v, t, err := defaultChecker.evalConstExpr(field.defaultExpr, field.typ, depth+1)
 		if err != nil {

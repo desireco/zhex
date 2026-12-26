@@ -835,11 +835,13 @@ func (s *returnInference) infer(words []*word) error {
 		}
 		if len(remaining) == len(s.pending) && s.err == nil {
 			for _, w := range words {
-				if w.field == "" || len(s.params[w]) != 1 {
+				if w.field == "" {
 					continue
 				}
-				if _, ok := constraintType(s.params[w][0]); !ok {
-					return fieldWordType(w)
+				for _, param := range s.params[w] {
+					if _, ok := constraintType(param); !ok {
+						return fieldWordType(w)
+					}
 				}
 			}
 			pos := position{}
@@ -1681,6 +1683,9 @@ func (s *returnInference) bindPatternNames(pattern *matchPattern, subject *typeC
 
 // fieldWordType reports a `_.name` whose value nothing gives a type.
 func fieldWordType(w *word) error {
+	if w.constructor {
+		return constructorType(w)
+	}
 	end := w.pos
 	end.column += utf8.RuneCountInString(w.field)
 	return withHint(withSpanRange(errorAt(w.pos, CodeArgumentType, "nothing tells which type %s reads", w.field), w.pos, end),
@@ -2034,7 +2039,7 @@ func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i 
 			if i >= offset && i-offset < len(x.args) {
 				span = x.args[i-offset]
 			}
-			msg := fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), x.text, required, found)
+			msg := fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), spelled(x.text), required, found)
 			s.err = valueError(x.pos, span, CodeArgumentType, msg, argumentHint(x.text, required, found), span)
 		}
 	}

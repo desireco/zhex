@@ -112,7 +112,7 @@ func formatDocConstSignature(module string, c *constDecl, records map[string]*re
 		} else if typ == stringType {
 			valStr = strconv.Quote(valStr)
 		}
-		if valStr != "" {
+		if valStr != "" && c.val.function == nil {
 			sig += " = " + valStr
 		}
 	}

@@ -595,7 +595,11 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 		if err := c.checkConsts(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
+		c.keepMade = func(made []*word) { m.order = append(m.order, made...) }
 		if err := c.checkWords(m.order); err != nil {
+			return nil, annotateSource(err, sources)
+		}
+		if err := checkConstWords(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkRecordDefaults(m.recordOrder); err != nil {

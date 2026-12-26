@@ -51,7 +51,6 @@ func TestInlineRecordConstRejectsMutableFieldTypesAndResult(t *testing.T) {
 		"const s: (a: File, n: Int) = (a: file.open(\"x\") try, n: 2)\nprint(1)\n",
 		"const s: (a: Unit, n: Int) = (a: print(1), n: 2)\nprint(1)\n",
 		"const s: (a: Error, n: Int) = (a: error.new(\"x\", \"y\"), n: 2)\nprint(1)\n",
-		"const s: (a: (Int) -> Int, n: Int) = (a: int.to-string(_), n: 2)\nprint(1)\n",
 	} {
 		code, msg := compileErr(t, src)
 		if code != "const-type" || !strings.Contains(msg, "inline named records") {

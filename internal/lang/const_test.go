@@ -248,7 +248,6 @@ func TestConstExprErrors(t *testing.T) {
 	}{
 		{"word-call", "word f() -> Int\n    1\nconst x = f()\nprint(x)\n"},
 		{"builtin-call", "const x = text.length(\"hi\")\nprint(x)\n"},
-		{"partial", "word add(a: Int, b: Int) -> Int\n    a + b\nconst x = add(1, _)\nprint(1)\n"},
 		{"list-literal", "const x = [1, 2]\nprint(1)\n"},
 		{"map-literal", "const x = {\"a\": 1}\nprint(1)\n"},
 		{"if-expr", "const x = if true\n    1\nelse\n    2\nprint(x)\n"},
@@ -280,7 +279,6 @@ func TestConstTypeErrors(t *testing.T) {
 		{"unit", "const u: Unit = 1\nprint(1)\n"},
 		{"result", "const r: Result<Int, Error> = ok(1)\nprint(1)\n"},
 		{"error", "const e: Error = error.new(\"x\", \"y\")\nprint(1)\n"},
-		{"function", "const f: (Int) -> Int = 1\nprint(1)\n"},
 		{"option-list", "const o: Option<List<Int>> = Option.None\nprint(1)\n"},
 		{"record-with-list", "type Bag = record\n    items: List<Int>\nconst b = Bag([1])\nprint(1)\n"},
 		{"choice-with-list", "type Box = choice\n    Empty\n    Items(xs: List<Int>)\nconst b = Box.Empty\nprint(1)\n"},

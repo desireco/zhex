@@ -38,6 +38,7 @@ type partialValue struct {
 	target *expression
 	values []value
 	holes  []int
+	source *expression // the partial a constant holds, for the compilers (#542)
 }
 
 const maxCollectionElements = 1000000

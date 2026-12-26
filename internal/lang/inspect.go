@@ -738,6 +738,13 @@ func (f *FileInfo) hoverInExpr(x *expression, line, col int) (HoverInfo, bool) {
 }
 
 func (f *FileInfo) hoverForExpr(x *expression) (string, bool) {
+	if x.word != nil && x.word.field != "" {
+		params := make([]valueType, len(x.word.params))
+		for i, param := range x.word.params {
+			params[i] = param.typ
+		}
+		return fmt.Sprintf("```zhex\n%s: %s\n```", x.word.field, functionType(params, x.word.result)), true
+	}
 	if x.word != nil {
 		return formatWordHover(x.word), true
 	}
@@ -2052,7 +2059,7 @@ func formatConstHover(c *constDecl, checked bool, records map[string]*recordType
 		} else if c.typ == stringType {
 			valStr = strconv.Quote(valStr)
 		}
-		if valStr != "" {
+		if valStr != "" && c.val.function == nil {
 			header += " = " + valStr
 		}
 	}

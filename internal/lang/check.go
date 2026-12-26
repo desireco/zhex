@@ -50,6 +50,9 @@ func (s *scope) define(pos, namePos position, name string, typ valueType, mutabl
 type checker struct {
 	words          map[string]*word
 	consts         map[string]*constDecl
+	made           []*word       // words made of constructors, not yet checked (#541)
+	constWords     []constWord   // words held by the constant that is being worked out (#542)
+	keepMade       func([]*word) // adds them to the file they belong to
 	types          namedTypeRegistry
 	modules        map[string]*module // every loaded module, keyed by import origin
 	moduleScope    map[string]*module // this file's bound name -> module
@@ -331,7 +334,11 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		if err := c.checkConsts(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
+		c.keepMade = func(made []*word) { m.order = append(m.order, made...) }
 		if err := c.checkWords(m.order); err != nil {
+			return nil, annotateSource(err, sources)
+		}
+		if err := checkConstWords(m.constOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkRecordDefaults(m.recordOrder); err != nil {
@@ -362,7 +369,11 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		return nil, annotateSource(err, sources)
 	}
 	c.inferenceBody, c.inferenceScope = p.body, newScope(nil)
+	c.keepMade = func(made []*word) { p.words = append(p.words, made...) }
 	if err = c.checkWords(p.words); err != nil {
+		return nil, annotateSource(err, sources)
+	}
+	if err = checkConstWords(p.consts); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	if err = c.checkRecordDefaults(p.records); err != nil {
@@ -646,7 +657,11 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 		return "", err
 	}
 	c.inferenceBody, c.inferenceScope = p.body, top
+	c.keepMade = func(made []*word) { p.words = append(p.words, made...) }
 	if err := c.checkWords(p.words); err != nil {
+		return "", err
+	}
+	if err := checkConstWords(p.consts); err != nil {
 		return "", err
 	}
 	if err := c.checkRecordDefaults(p.records); err != nil {
@@ -745,6 +760,10 @@ func (c *checker) checkWords(words []*word) error {
 	}
 	if err := c.passWords(words, c.inferenceBody, c.inferenceScope); err != nil {
 		return err
+	}
+	for _, w := range c.takeMade() {
+		words = append(words[:len(words):len(words)], w)
+		hasOmitted, hasOmittedParam = true, true
 	}
 	hasOmitted = hasOmitted || c.needsFunctionInference(words) || blockHasFunction(c.inferenceBody)
 	if hasOmitted {

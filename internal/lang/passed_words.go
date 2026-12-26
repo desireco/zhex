@@ -330,6 +330,7 @@ func (c *checker) passArguments(x *expression, env passedScope, offset int, resu
 		}
 		return nil
 	}
+	flows := offset
 	if len(x.args) > 0 && x.args[0].kind == "flow-value" {
 		offset = 0 // the value that flows stands in its place already
 	}
@@ -347,7 +348,10 @@ func (c *checker) passArguments(x *expression, env passedScope, offset int, resu
 			return err
 		}
 	}
-	return nil
+	if env.has(x.text) || offset != flows {
+		return nil
+	}
+	return c.constructorPartial(x, offset)
 }
 
 // passedParameters gives the parameter types and names of what a call
@@ -401,6 +405,9 @@ func (c *checker) passable(name string, env passedScope) (w *word, minimum, maxi
 			return nil, 0, 0, false
 		}
 	}
+	if fields, _, _, found := c.constructor(name); found {
+		return nil, neededFields(fields), len(fields), true
+	}
 	if choice, _ := c.resolveVariant(name); choice != nil {
 		return nil, 0, 0, false
 	}
@@ -433,13 +440,13 @@ func (c *checker) passName(x *expression, env passedScope, at wanted) error {
 		if w == nil && notPassed[x.text] {
 			return nil // its own diagnostic knows where it belongs
 		}
-		return passedToValue(x, minimum, "")
+		return c.passedToValue(x, minimum, "")
 	}
 	if !at.slot && minimum == 0 && w != nil && givesFunction(w, at.typ) {
 		return nil // the call itself gives the word that is asked for
 	}
 	if at.typ != "" && !function {
-		return passedToValue(x, minimum, at.typ)
+		return c.passedToValue(x, minimum, at.typ)
 	}
 	if notPassed[x.text] && w == nil {
 		return withSpan(withHint(errorAt(x.pos, CodeArgumentType, "%s cannot be passed on as a value", x.text), fmt.Sprintf("write a word that calls %s, and pass that one", x.text)), x)
@@ -452,6 +459,13 @@ func (c *checker) passName(x *expression, env passedScope, at wanted) error {
 	x.args = make([]*expression, count)
 	for i := range x.args {
 		x.args[i] = &expression{kind: "hole", text: "_", pos: x.pos, end: x.end}
+	}
+	if fields, typeParam, result, found := c.constructor(x.text); found {
+		given := make([]int, count)
+		for i := range given {
+			given[i] = i
+		}
+		c.constructorWord(x, fields, given, typeParam, result)
 	}
 	return nil
 }
@@ -470,15 +484,19 @@ func givesFunction(w *word, typ valueType) bool {
 }
 
 // passedToValue reports a word given where a plain value belongs.
-func passedToValue(x *expression, minimum int, typ valueType) error {
+func (c *checker) passedToValue(x *expression, minimum int, typ valueType) error {
+	noun := "word"
+	if _, _, _, ok := c.constructor(x.text); ok {
+		noun = "constructor"
+	}
 	if typ == "" {
 		hint := callHint(x.text, minimum)
 		if minimum > 0 {
-			hint += fmt.Sprintf(", or write %s(%s) for the word itself", x.text, holesFor(minimum))
+			hint += fmt.Sprintf(", or write %s(%s) for the %s itself", x.text, holesFor(minimum), noun)
 		}
-		return withSpan(withHint(errorAt(x.pos, CodeArgumentType, "%s is a word, and a value belongs here", x.text), hint), x)
+		return withSpan(withHint(errorAt(x.pos, CodeArgumentType, "%s is a %s, and a value belongs here", x.text, noun), hint), x)
 	}
-	return withSpan(withHint(errorAt(x.pos, CodeArgumentType, "%s is a word, and a value of type %s belongs here", x.text, typ), callHint(x.text, minimum)), x)
+	return withSpan(withHint(errorAt(x.pos, CodeArgumentType, "%s is a %s, and a value of type %s belongs here", x.text, noun, typ), callHint(x.text, minimum)), x)
 }
 
 func callHint(name string, minimum int) string {

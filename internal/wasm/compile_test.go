@@ -1198,6 +1198,8 @@ func m3DifferentialCases() []m3Case {
 		{name: "field-words"},
 		{name: "passed-words"},
 		{name: "word-values"},
+		{name: "const-words"},
+		{name: "constructor-words"},
 		{name: "called-values"},
 		{name: "named-args"},
 		{name: "named-args-order"},

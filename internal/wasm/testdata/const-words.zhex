@@ -1,0 +1,91 @@
+# Constants that hold words (#542).
+type Step = record
+    name: String
+    run: (Int) -> Int = double
+
+type Plan = record
+    first: Step
+    more: (tell: (String) -> Unit, size: Int)
+
+type Rule = choice
+    Check(ok: (Int) -> Bool)
+    Free
+
+type Point = record
+    x: Int
+    y: Int
+
+const base = 10
+const add-ten = add(_, base)
+const shout = text.upper(_)
+const dashed = text.replace(_, " ", "-")
+const step = Step("double")
+const tenth = Step(name: "ten", run: add(right: 100, left: _))
+const plan = Plan(step, (tell: say, size: 2))
+const hello: () -> Unit = greet
+const parse = parsed(_)
+const rule = Rule.Check(is-big(_, base))
+const on-x = Point(_, 0)
+const maybe: Option<(Int) -> Int> = Option.Some(double)
+const padded = pad(_, base)
+const again = add-ten
+const key: (Point) -> Int = _.x
+
+word add(left: Int, right: Int) -> Int
+    left + right
+
+word double(n: Int) -> Int
+    n * 2
+
+word say(what: String)
+    print("say " + what)
+
+word greet()
+    print("hello")
+
+word parsed(raw: String) -> Int
+    (text.to-int(raw) try) + base
+
+word is-big(n: Int, limit: Int) -> Bool
+    n > limit
+
+word noisy(mark: String) -> String
+    print("default " + mark)
+    mark
+
+word pad(raw: String, size: Int, mark: String = noisy("*")) -> String
+    mark + size + raw
+
+word passes(r: Rule, n: Int) -> Bool
+    match r
+        case Rule.Check(ok)
+            ok(n)
+        case Rule.Free
+            true
+
+word total(raw: String) -> Int
+    (parse(raw) try) + 1
+
+print(add-ten(1))
+print(list.map([1, 2], add-ten) |> list.fold(0, add))
+print(shout("a") + dashed("a b"))
+print(step.run(4) + tenth.run(4))
+print(plan.first.run(3))
+plan.more.tell("hi")
+hello()
+print(parse("5") catch 0)
+print(total("5") catch 0)
+print(total("x") catch -1)
+print(value.show([passes(rule, 10), passes(rule, 11)]))
+print(on-x(3).x + key(on-x(4)))
+match maybe
+    case Option.Some(f)
+        print(f(21))
+    case Option.None
+        print("none")
+print(padded("a"))
+print(padded("b"))
+print(again(2))
+let steps = [step, tenth, step.with(run: add-ten)]
+print([one.run(1) for one in steps] |> list.fold(0, add))
+print(5 |> add-ten |> add-ten())

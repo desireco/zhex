@@ -15,11 +15,11 @@ func hasFlowLeadingHole(x *expression, offset int) bool {
 func argumentCountError(x *expression, minimum, maximum, found int, flowHoleHint bool) error {
 	var err error
 	if minimum != maximum {
-		err = errorAt(x.pos, CodeArgumentCount, "%s requires %d to %d arguments, found %d", x.text, minimum, maximum, found)
+		err = errorAt(x.pos, CodeArgumentCount, "%s requires %d to %d arguments, found %d", spelled(x.text), minimum, maximum, found)
 	} else if maximum == 1 {
-		err = errorAt(x.pos, CodeArgumentCount, "%s requires 1 argument, found %d", x.text, found)
+		err = errorAt(x.pos, CodeArgumentCount, "%s requires 1 argument, found %d", spelled(x.text), found)
 	} else {
-		err = errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments, found %d", x.text, maximum, found)
+		err = errorAt(x.pos, CodeArgumentCount, "%s requires %d arguments, found %d", spelled(x.text), maximum, found)
 	}
 	err = withSpan(err, x)
 	if flowHoleHint {
@@ -85,7 +85,7 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 			return "", true, err
 		}
 		if typ != params[i] {
-			return "", true, valueError(x.pos, arg, CodeArgumentType, fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), x.text, params[i], typ), argumentHint(x.text, params[i], typ), arg)
+			return "", true, valueError(x.pos, arg, CodeArgumentType, fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), spelled(x.text), params[i], typ), argumentHint(x.text, params[i], typ), arg)
 		}
 		if typ == errorType && arg.binding != nil && arg.binding.errorFamily != "" && arg.binding.errorFamily != "Error" {
 			return "", true, errorAt(x.pos, CodeArgumentType, "convert %s explicitly with error.wrap before passing it to a user word", arg.binding.errorFamily)

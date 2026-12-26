@@ -139,6 +139,9 @@ func blockHasFunction(body []*statement) bool {
 	return false
 }
 func (c *checker) needsFunctionInference(words []*word) bool {
+	if c.constHasFunction() {
+		return true
+	}
 	for _, w := range words {
 		if typeHasFunction(w.result) || blockHasFunction(w.body) {
 			return true

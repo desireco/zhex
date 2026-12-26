@@ -62,7 +62,7 @@ func TestFieldWordsRefused(t *testing.T) {
 		{"print(list.length(ts |> _.n))", "6:25", "_.n is a function and not a step", "as in value.n"},
 		{"let f: (T) -> String = _.n", "6:24", "String at line 6 and Int at line 6", ""},
 		{"let a = _.with(n: 3)", "6:9", "with cannot be partial", ""},
-		{"const c = _.n", "6:11", "constant expression cannot use partial application", ""},
+		{"const c = _.n", "6:11", "a constant needs the types of _.n, and they are not written", "declare the constant's type"},
 	} {
 		var out bytes.Buffer
 		err := Run("bad.zhex", head+tc.line+"\n", strings.NewReader(""), &out)
