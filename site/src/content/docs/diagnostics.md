@@ -44,7 +44,7 @@ app.zhex:3:9: warning: count is never read
 hint: remove it, or begin its name with _ to keep it
 ```
 
-Reported are a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, and a module in a `use` whose words, constants, and types no line of its own file reads. A `var` that is written and never read counts as not read, and a word that only its own body calls — alone or with words it only calls with — counts as not used. A doctest that names a word counts as reading it.
+Reported are a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, and a module in a `use` whose words, constants, and types no line of its own file reads. A `var` that is written and never read counts as not read, and a word that only its own body calls — alone or with words it only calls with — counts as not used. A doctest that names a word counts as reading it. In `let (cols, rows) = size`, where every field has to stand, write `rows: _rows` for one you do not need.
 
 Not reported: a name that begins with `_` — that is the way to keep one you meant to leave — except at the top of a file, where `_` makes a word, type, or constant private and its use counts; public words, types, and constants, since another file may use them; `test-*` words; and `main`. An imported module's names are reported when the module is checked itself, not when another file uses it, and a standard module is never reported.
 

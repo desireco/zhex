@@ -63,6 +63,7 @@ type unreadFile struct {
 	sources map[string]string
 
 	bindingDefs map[*binding]bool
+	shorthand   map[*binding]bool // names that are a record's field names too
 	wordDefs    []*word
 	constDefs   []*constDecl
 	recordDefs  []*recordType
@@ -98,6 +99,7 @@ func newUnreadFile(sources map[string]string, modules map[string]*module) *unrea
 		doctestRecords: map[string]*recordType{},
 		doctestUses:    map[string]use{},
 		bindingDefs:    map[*binding]bool{},
+		shorthand:      map[*binding]bool{},
 		bindingReads:   map[*binding]bool{},
 		constReads:     map[*constDecl]bool{},
 		recordReads:    map[*recordType]bool{},
@@ -238,6 +240,9 @@ func (u *unreadFile) walkStmts(stmts []*statement, ctx *word) {
 			for i := range s.pattern {
 				if s.pattern[i].binding != nil {
 					u.bindingDefs[s.pattern[i].binding] = true
+					if s.pattern[i].field == s.pattern[i].binding.name {
+						u.shorthand[s.pattern[i].binding] = true
+					}
 				}
 			}
 		case "for", "for-collection", "for-lines", "for-console":
@@ -499,7 +504,12 @@ func (u *unreadFile) warnings() []*diagnostic {
 		if u.bindingReads[b] {
 			continue
 		}
-		out = append(out, u.warning(b.pos, b.namePos, b.name, unreadNameHint))
+		hint := unreadNameHint
+		if u.shorthand[b] {
+			// Every field has to stand in the pattern, under its own name.
+			hint = fmt.Sprintf("write %s: _%s to keep the field and say that nothing reads it", b.name, b.name)
+		}
+		out = append(out, u.warning(b.pos, b.namePos, b.name, hint))
 	}
 	for _, w := range u.wordDefs {
 		if u.wordUsed[w] {

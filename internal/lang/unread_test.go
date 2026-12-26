@@ -33,6 +33,18 @@ func TestUnreadBesideNamedArguments(t *testing.T) {
 	}
 }
 
+// What the hint of a record pattern says can be written as it stands.
+func TestUnreadFieldHintWorks(t *testing.T) {
+	source := "let size = (cols: 1, rows: 2)\nlet (cols, rows) = size\nprint(cols)\n"
+	got := unreadWarningsOf(t, source)
+	if len(got) != 1 || !strings.Contains(got[0].Error(), "write rows: _rows to keep the field") {
+		t.Fatalf("warnings %v", got)
+	}
+	if left := unreadWarningsOf(t, strings.Replace(source, "(cols, rows) =", "(cols, rows: _rows) =", 1)); len(left) != 0 {
+		t.Fatalf("still warned: %v", left)
+	}
+}
+
 func TestUnreadNameKinds(t *testing.T) {
 	for _, tc := range []struct {
 		name, source string
