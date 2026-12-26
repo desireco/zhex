@@ -189,7 +189,7 @@ const rules = """>
     """
 ```
 
-**Rule:** lines are joined with a space, an empty line stays a line break, `$` works with it. **Breaks:** nothing; it is an error today.
+**Rule:** lines are joined with a space, an empty line stays an empty line and ends the paragraph, `$` works with it. **Breaks:** nothing; it is an error today.
 
 ### 10. `list.is-empty` and `text.lines`
 
