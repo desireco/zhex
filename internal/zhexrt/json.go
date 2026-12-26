@@ -186,6 +186,31 @@ func parseJSONTree(dec *json.Decoder, raw, path string, depth int) (*Json, error
 
 // JsonEncode is json.encode over a tree: compact, key order and number
 // literals preserved byte-for-byte.
+// JsonEqual is == on the Json tree: the same variant with equal parts. Two
+// objects are equal when they hold the same keys and values, whatever their
+// order; two numbers when their literals are the same text.
+func JsonEqual(a, b *Json) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil || a.Kind != b.Kind {
+		return false
+	}
+	switch a.Kind {
+	case 0: // Null
+		return true
+	case 1: // Bool
+		return a.Bool == b.Bool
+	case 2, 3: // Text, Number(literal)
+		return a.Text == b.Text
+	case 4: // List
+		return ListEqual(a.List, b.List, JsonEqual)
+	case 5: // Object
+		return MapEqual(a.Object, b.Object, JsonEqual)
+	}
+	return false
+}
+
 func JsonEncode(pos Pos, v *Json) Result[string] {
 	var out bytes.Buffer
 	if err := appendJSONTree(&out, v, "", 0); err != nil {

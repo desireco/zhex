@@ -204,9 +204,9 @@ Learn: https://desireco.github.io/zhex/errors.html#collection-limit
 
 ## compare-type
 
-Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records and `Option`s built from them.
+Equality comparison needs matching `Int`, `Bool`, `String`, `Bytes`, or `Json` values, or matching records, choices, lists, arrays, sets, maps, and `Option`s built from them.
 
-Fix: If one side is a `Result`, add postfix `try` to unwrap it. For `Option.None == Option.None`, neither side gives the type: annotate one, as in `let empty: Option<Int> = Option.None`. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: Two different types cannot be compared, and neither can a type with a part that is a word, file, process, lock, net handle, `Buffer`, `Error`, `Result`, or `Unit`; the hint names that part. If one side is a `Result`, add postfix `try` to unwrap it. For `Option.None == Option.None`, neither side gives the type: annotate one, as in `let empty: Option<Int> = Option.None`. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#compare-type
 

@@ -181,7 +181,7 @@ When the checker can trace the value to the word that produced it, the message s
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## compare-type
-Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records and `Option`s built from them. If one side is a `Result`, add postfix `try` to unwrap it. For `Option.None == Option.None`, neither side gives the type: annotate one, as in `let empty: Option<Int> = Option.None`.
+Equality comparison needs matching `Int`, `Bool`, `String`, `Bytes`, or `Json` values, or matching records, choices, lists, arrays, sets, maps, and `Option`s built from them. Two different types cannot be compared, and neither can a type with a part that is a word, file, process, lock, net handle, `Buffer`, `Error`, `Result`, or `Unit`; the hint names that part. If one side is a `Result`, add postfix `try` to unwrap it. For `Option.None == Option.None`, neither side gives the type: annotate one, as in `let empty: Option<Int> = Option.None`.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## ordering-type

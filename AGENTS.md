@@ -56,7 +56,7 @@ print(names[-1] + " " + cols * rows)
 
 `Int` is signed 128-bit; overflow and division by zero are errors. `Bool` never converts. Records and choices are nominal; inline records are structural.
 Negative indexes count from the end. User words are not generic.
-Record constructors are all positional or all named; other calls are positional only. `record.with(field: value, ...)` gives a new record with those fields changed; the old one stays as it is. `==` does not compare nominal records or choices.
+Record constructors are all positional or all named; other calls are positional only. `record.with(field: value, ...)` gives a new record with those fields changed; the old one stays as it is. `==` and `!=` compare records, choices, lists, arrays, sets, maps, `Option`, and `Json` structurally, as `check.equal` does; two different types are refused, and so is any type with a part that cannot be compared (a word, file, process, lock, net handle, `Buffer`, or `Error`).
 An empty list or map and a bare `Option.None` need a type from context. See [values](site/src/content/docs/values.md) and [records](site/src/content/docs/records.md).
 A `"""` text block writes several lines into one `String`: nothing inside is escaped, and the spaces before the closing marks come off every line. `""">` joins paragraph lines with spaces; empty lines remain. `$"Hello {name}, {n + 1} left"` puts `String` and `Int` values in, a `$"""` block too; `{{` is a brace. See [syntax](site/src/content/docs/syntax.md).
 

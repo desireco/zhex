@@ -238,6 +238,7 @@
 ## Rich-value rules
 
 - Record declarations and choices are nominal.
+- `==`/`!=` compare two records of the same type by their fields, and two choices of the same type by alternative and payload; two different types are refused even with the same fields (`operand-types`).
 - Record constructors accept all-positional arguments in field order or all-named arguments in any field order; the forms cannot mix.
 - `record.with(field: value, ...)` answers a changed copy of the same record type: receiver first once, then values in source order; unnamed fields keep their values (defaults not re-run, shared collections stay shared); named fields only, at least one, each once, each with the field type (empty list/`Option.None` take it from the field; `try`/`catch` work in values).
 - `with` stands wherever a field reads (name, call, index, field, chained), on inline named records and other modules' records; a field named `with` still reads as `x.with`, and partial (`_.with(...)`, `at.with(phase: _)`), flow-step, and `const` uses are refused.
@@ -254,7 +255,7 @@
 - Generic records and words are not supported.
 - A choice match covers every alternative once, or uses one final `case _`. A `String` match uses exact string-literal cases and requires a final `case _`; literals compare after escape decoding, cannot bind payloads, and may include empty text, spaces, or Unicode. The subject is evaluated once and only the first matching arm runs.
 - A default after all named alternatives is an error.
-- Choices cannot be printed or compared directly, payloads cannot contain `Result`, and caught concrete errors need `error.wrap` before storing in an `Error` payload. Lists infer homogeneous elements.
+- Choices compare with `==`/`!=` when every payload does (same type and alternative, equal payloads; nullary alternatives equal themselves), cannot be printed directly, payloads cannot contain `Result`, and caught concrete errors need `error.wrap` before storing in an `Error` payload. Lists infer homogeneous elements.
 - Empty list values need an expected `List<T>`.
 - `collect` blocks build a fresh `List<T>` from expression entries, `...expr` splices, `if`/`elif`/`else` entries, and collection `for` entries (see Block values).
 - Comprehensions `[element for x in xs if p]` are general list-literal-position expressions lowered to the same collect semantics, with interleaved `for`/`if` clauses, an expression or `...expr` splice element, nested comprehensions, and no new keywords, host words, codes, or fences (see Block values).
@@ -272,6 +273,7 @@
 - Lookup yields `Option<V>` without `try`, and map values cannot contain `Result`.
 - `map.get(entries, key, fallback) -> V` reads the value under `key` or `fallback` when absent, leaves the map unchanged, always evaluates `fallback`, and requires the fallback to have the map's value type (an empty list literal takes it from the map).
 - Map iteration preserves insertion order.
+- `==`/`!=` compare maps by the same keys and values whatever their order, structurally, as `check.equal` does.
 - Mutation of an actively traversed map raises a runtime `collection-iterating` diagnostic before changing storage; it is not a `Result`. Collection aliases share storage.
 - Caught errors are ordinary `Error` values: pass them to user words, store them in Error-typed record fields and collections, and use them as choice payloads.
 - Inline named records are structural, immutable product values with 2+ explicitly named fields — type `(cols: Int, rows: Int)`, literal `(cols: 80, rows: 24)` (source-order evaluation, canonical lexicographic storage; zero/one-field forms fail `inline-record-arity`).
@@ -280,7 +282,12 @@
 - Inline named records update with `.with(field: value, ...)` under the record rule.
 - `let (cols, rows)` or `let (cols: w, rows: h)` destructures by field name (full fields only, `let` only, flat, no `_`/partial/nested/annotations).
 - Fields hold any non-`Result` type including nested inline records (a `Result` field fails `unhandled-result`), and inline records nest in `Option`/`Result`/`List`/`Array`/`Map`/records/choices.
-- `==`/`!=` work when every field is equality-capable (the built-in `Option<T>` compares the same way when `T` does, `x == Option.None` or `env.get("OS") == Option.Some("Windows_NT")`, never against a plain value), `check.equal` diffs `.field` paths, `print` renders `(cols: 80, rows: 24)` with quoted strings and lowercase bools, `const` folds deeply immutable inline records, JSON/XML reject them at any depth, private nominal types in public inline fields fail `private-use`, and Laws fences them with `unsupported-code` (`laws: inline named record type ...`).
+- `==`/`!=` compare structurally, the same comparison `check.equal` makes, over contents rather than object identity.
+- Records and choices compare when they are of the same type with equal parts; two different types are refused (`operand-types`).
+- Lists and arrays compare with the same length or shape and equal elements in order; sets and maps by the same members, keys, and values whatever their order; `Option<T>` when `T` compares; `Json` trees by constructor and parts.
+- A part that cannot be compared — a word, open file, process, lock, net handle, `Buffer`, `Error`, `Result`, or `Unit` — fails `compare-type` with a hint naming it.
+- `x == Option.None` or `env.get("OS") == Option.Some("Windows_NT")` works and never matches a plain value.
+- For inline records `check.equal` diffs `.field` paths, `print` renders `(cols: 80, rows: 24)` with quoted strings and lowercase bools, `const` folds deeply immutable inline records, JSON/XML reject them at any depth, private nominal types in public inline fields fail `private-use`, and Laws fences them with `unsupported-code` (`laws: inline named record type ...`).
 - `words`/`zhex doc`/LSP hover/REPL echo show canonical signatures.
 - All targets compile them with no new keywords/host words/fences for inline named records.
 
@@ -333,6 +340,7 @@
 - decimal/exponent notation and overflow reject.
 - `json.parse(raw)` returns `Result<Json, Error>` — a host-predeclared recursive tree type `Json` with constructors `Json.Null`, `Json.Bool(value)`, `Json.Text(value)`, `Json.Number(literal: String)`, `Json.List(values: List<Json>)`, and `Json.Object(fields: Map<String, Json>)`.
 - Trees are ordinary data (constructible, storable in records, matched with plain `match`) and `json.encode(tree)` accepts them: `encode(parse(raw))` preserves key order and number literals byte-for-byte and normalizes whitespace to compact.
+- `Json` trees compare with `==`/`!=` when their parts do: the same constructor with equal payloads, two objects with the same keys and values whatever their order, and two numbers with the same literal text.
 - `Json.Number` literals are validated against the JSON number grammar at encode (`json-type` plus a JSON Pointer path), `text.to-int` converts when an Int is wanted, and map lookup distinguishes `Option.Some(Json.Null)` from `Option.None`.
 - Recursion stays host-only (a user record may hold a `Json` field), JSON depth and word-call depth are both 256 so a recursive word over a maximally deep tree sits exactly at the call-depth edge.
 - Arrays, resources, Results, non-Option choices, inline named records (at any nesting depth), and non-string-key maps are unsupported.
@@ -390,7 +398,7 @@
 - Arrays select whole rows: `array.select(values, predicate)` passes each row of a rank-2 array left to right as a fresh `List<T>`, keeps the rows whose `(List<T>) -> Bool` predicate holds unmodified (rectangle preserved, fresh outer array, zero rows when nothing matches), holds the source's traversal guard, and reports any rank besides 2 at runtime with `array.select requires a rank-2 array, found rank N` under the `array-rank` code.
 - Sets hold each member once, in insertion order, under `Set<T>` — elements are limited to `Int`, `String`, or `Bool` (`Set elements must be Int, String, or Bool, found Set<List<Int>>` otherwise) and there is no set literal: `set.new()` is annotation-driven (an ambiguous empty needs the expected type), `set.add(set, value)` and `set.remove(set, value)` return the set they changed (no-ops on already-present or already-absent members; removing then adding a member puts it at the end), `set.contains(set, value)` answers membership as `Bool`, `set.length(set)` counts members,
   and `set.values(set)` extracts a fresh `List<T>` in insertion order (past one million members it fails `collection-limit` before the list materializes).
-- Sets are shared-mutable like lists (aliases observe one set), `==`/`!=` and `try`/`catch` are rejected (`cannot compare type Set<Int>`, `try requires a Result, found Set<Int>`), `for` traversal and indexing are rejected (`collection loop requires a List, Array, or Map` — extract `set.values` first), `print` shows the members in insertion order inside set braces with strings quoted (`{3, 1}`, `{}`), `json.encode` emits an array in insertion order and `json.decode` has no set target, `check.equal` compares sets by membership regardless of order,
+- Sets are shared-mutable like lists (aliases observe one set), `==`/`!=` compare sets by membership regardless of order, `try`/`catch` are rejected (`try requires a Result, found Set<Int>`), `for` traversal and indexing are rejected (`collection loop requires a List, Array, or Map` — extract `set.values` first), `print` shows the members in insertion order inside set braces with strings quoted (`{3, 1}`, `{}`), `json.encode` emits an array in insertion order and `json.decode` has no set target, `check.equal` compares sets by membership regardless of order,
   and set-to-set words such as union and intersection do not exist — compose them from add, remove, and contains.
 - Text and bytes accumulate in one mutable byte-backed `Buffer` (amortized linear growth on every target; 64 MiB `bytes-limit` cap `buffer exceeds 64 MiB limit`, checked before any allocation with the buffer unchanged): `buffer.new() -> Buffer`.
 - `buffer.add-line(b, text) -> Buffer` joins lines with `\n` and no trailing newline (`add-line("")` on an empty buffer is one empty line; `add-line` after `append("a\n")` appends `\n` + line).
@@ -787,7 +795,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [check-true](https://desireco.github.io/zhex/errors.html#check-true): `check.true(condition, label = "")` failed because the condition evaluated to `false`.
 - [collection-iterating](https://desireco.github.io/zhex/errors.html#collection-iterating): An active iteration prevents mutation of the traversed collection.
 - [collection-limit](https://desireco.github.io/zhex/errors.html#collection-limit): A list, array, or `bytes.to-list` result would exceed the runtime limit of 1,000,000 elements.
-- [compare-type](https://desireco.github.io/zhex/errors.html#compare-type): Equality comparison needs matching `Int`, `Bool`, `String`, or `Bytes` values, or matching inline named records and `Option`s built from them.
+- [compare-type](https://desireco.github.io/zhex/errors.html#compare-type): Equality comparison needs matching `Int`, `Bool`, `String`, `Bytes`, or `Json` values, or matching records, choices, lists, arrays, sets, maps, and `Option`s built from them.
 - [condition-type](https://desireco.github.io/zhex/errors.html#condition-type): An `if` condition must be `Bool`.
 - [console-exit-status](https://desireco.github.io/zhex/errors.html#console-exit-status): `console.exit` requires a status from 0 through 255.
 - [console-input](https://desireco.github.io/zhex/errors.html#console-input): Reading from the input stream failed.

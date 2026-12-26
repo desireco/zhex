@@ -61,7 +61,17 @@ print(map.get(scores, "Zoe", 0))
 
 This prints `11` and `0`. It is a read, not a mutation, and the fallback expression runs even when the key is present.
 
-Maps cannot be printed or compared directly. Their values cannot contain `Result`; a caught error is an ordinary `Error` value and stores as an `Error` value directly. See [results and error handling](results.html) for the error rule.
+Maps cannot be printed directly. `==` and `!=` compare two maps by the same keys and values whatever their order, and compare values structurally — the same comparison `check.equal` makes. A value that cannot be compared — a word, an open file, a process, a lock, a net handle, a `Buffer`, or an `Error` — fails `compare-type` before the program runs, with a hint naming the part and its type. Their values cannot contain `Result`; a caught error is an ordinary `Error` value and stores as an `Error` value directly. See [results and error handling](results.html) for the error rule.
+
+```zhex
+let a = {"Ada": 11, "Bob": 9}
+let b = {"Bob": 9, "Ada": 11}
+let c = {"Ada": 11, "Bob": 8}
+print(a == b)
+print(a == c)
+```
+
+This prints `true` and `false`.
 
 ## Compose map operations in a flow
 

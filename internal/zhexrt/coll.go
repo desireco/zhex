@@ -31,6 +31,67 @@ func OptionEqual[T any](a, b Option[T], equal func(T, T) bool) bool {
 	return a.Some == b.Some && (!a.Some || equal(a.Value, b.Value))
 }
 
+// ListEqual is == on List<T>: the same length and equal elements in order.
+func ListEqual[T any](a, b *List[T], equal func(T, T) bool) bool {
+	if len(a.Items) != len(b.Items) {
+		return false
+	}
+	for i := range a.Items {
+		if !equal(a.Items[i], b.Items[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// ArrayEqual is == on Array<T>: the same shape and equal elements in order.
+func ArrayEqual[T any](a, b *Array[T], equal func(T, T) bool) bool {
+	if len(a.Shape) != len(b.Shape) {
+		return false
+	}
+	for i := range a.Shape {
+		if a.Shape[i] != b.Shape[i] {
+			return false
+		}
+	}
+	if len(a.Items) != len(b.Items) {
+		return false
+	}
+	for i := range a.Items {
+		if !equal(a.Items[i], b.Items[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// SetEqual is == on Set<T>: the same members, whatever their order.
+func SetEqual[T comparable](a, b *Set[T]) bool {
+	if len(a.index) != len(b.index) {
+		return false
+	}
+	for _, item := range a.Rows() {
+		if _, ok := b.index[item]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// MapEqual is == on Map<K, V>: the same keys and values, whatever their order.
+func MapEqual[K comparable, V any](a, b *Map[K, V], equal func(V, V) bool) bool {
+	if len(a.index) != len(b.index) {
+		return false
+	}
+	for _, entry := range a.Rows() {
+		at, ok := b.index[entry.Key]
+		if !ok || !equal(entry.Value, b.Entries[at].Value) {
+			return false
+		}
+	}
+	return true
+}
+
 // Map is Zhex Map<K, V>: insertion-ordered entries plus an index. Active
 // guards traversal.
 type Map[K comparable, V any] struct {

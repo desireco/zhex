@@ -51,7 +51,7 @@ func TestCheckedArithmeticAgainstIntegerMath(t *testing.T) {
 					want.Rem(left, right)
 				}
 				x := &expression{text: operator, typ: intType, left: &expression{typ: intType}}
-				got, err := binary(x, value{number: a}, value{number: b})
+				got, err := binary(x, value{number: a}, value{number: b}, nil)
 				// min128 / -1 produces +2^127, outside [−2^127, 2^127−1],
 				// so the range test alone catches every overflow case.
 				if want.Cmp(limit) < 0 && want.Cmp(new(big.Int).Neg(limit)) >= 0 {

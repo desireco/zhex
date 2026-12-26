@@ -161,8 +161,25 @@ This prints `(cols: 80, rows: 24)`, `104`, and `true`. Type and value syntax req
 
 **Field access and destructuring.** Read fields with ordinary dot access (`window.cols`, `outer.inner.x`); an unknown field fails `unknown-name` with `type (cols: Int, rows: Int) has no field "col"` and a did-you-mean hint. An update is `window.with(cols: 90)`, the record-update rule below. `let (cols, rows) = window` binds immutable names by field name — never positionally — and `let (cols: w, rows: h) = window` renames. Every field must be named exactly once; partial patterns, `_`, nested patterns, `var` patterns, annotations, and destructuring in `for`, `match`, parameters, or `const` are rejected. Missing/unknown fields and a non-inline RHS fail `argument-type`; duplicate fields or bound names fail `duplicate-name`. Inline records flow as one value and are never implicitly splatted.
 
-**Fields and operations.** Inline fields may hold any non-`Result` type — scalars, collections, maps, sets, temporal values, `Json`, nominal records/choices, functions, and nested inline records. A `Result` field fails `unhandled-result` (`a Result cannot be stored in an inline record`). Inline records nest inside `Option`, `Result`, `List`, `Array`, `Map`, nominal records, and choice payloads. `==`/`!=` compare equality-capable inline records recursively (`Int`, `Bool`, `String`, `Bytes`, and inline records and `Option`s of those); other field types fail `compare-type` with a hint naming the field, and ordering stays `Int`-only. `check.equal`/`check.not-equal` compare them deeply inside all supported containers and report paths like `.cols`. `print` formats them as `(cols: 80, rows: 24)` with strings quoted and booleans lowercase, recursively. `const` folds inline records when every field is deeply immutable. JSON and XML reject inline named records at any nesting depth in v1 — use a nominal record or `Json` tree for serialization. Private nominal types inside public inline fields fail `private-use`. Inline records compile on native and WebAssembly targets with no new fence, and Laws export fences them (`laws: inline named record type ...`).
+**Fields and operations.** Inline fields may hold any non-`Result` type — scalars, collections, maps, sets, temporal values, `Json`, nominal records/choices, functions, and nested inline records. A `Result` field fails `unhandled-result` (`a Result cannot be stored in an inline record`). Inline records nest inside `Option`, `Result`, `List`, `Array`, `Map`, nominal records, and choice payloads. `==`/`!=` compare equality-capable inline records recursively — `Int`, `Bool`, `String`, `Bytes`, `Json`, and records, choices, lists, arrays, sets, maps, and `Option`s built from them; a field type that cannot be compared fails `compare-type` with a hint naming the field, and ordering stays `Int`-only. `check.equal`/`check.not-equal` compare them deeply inside all supported containers and report paths like `.cols`. `print` formats them as `(cols: 80, rows: 24)` with strings quoted and booleans lowercase, recursively. `const` folds inline records when every field is deeply immutable. JSON and XML reject inline named records at any nesting depth in v1 — use a nominal record or `Json` tree for serialization. Private nominal types inside public inline fields fail `private-use`. Inline records compile on native and WebAssembly targets with no new fence, and Laws export fences them (`laws: inline named record type ...`).
 
-Records (nominal) are values with identity by their nominal type; direct comparison and `print` formatting are not defined for nominal records, while inline named records have the structural equality, printing, and destructuring rules above. Read fields or build a specific string when displaying a nominal record.
+## Comparing records
+
+Two records of the same type are equal when every field is equal, and `!=` answers the opposite. The comparison looks at the values in the records, not at which binding they came from, and it is the same comparison `check.equal` makes:
+
+```zhex
+type Point = record
+    x: Int
+    y: Int
+
+let here = Point(1, 2)
+let same = Point(1, 2)
+let there = Point(2, 1)
+print(here == same)
+print(here != there)
+print([here, there] == [Point(1, 2), Point(2, 1)])
+```
+
+This prints `true`, `true`, and `true`. A field that cannot be compared — a word, an open file, a process, a lock, a net handle, a `Buffer`, or an `Error` — fails `compare-type` before the program runs, with a hint naming the field and its type. Two different record types cannot be compared even when their fields look alike (`operand-types`), because records are nominal. `print` formatting is still not defined for nominal records; read fields or build a specific string when displaying one.
 
 Related guides: [values and bindings](values.html), [words and flows](words-and-flows.html), and [lists and arrays](collections.html).

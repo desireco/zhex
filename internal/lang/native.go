@@ -2768,10 +2768,93 @@ func (e *nativeEmitter) equalityExpr(pos position, left, right string, typ value
 		}
 		return strings.Join(parts, " && ")
 	}
+	if typ == jsonType {
+		return "zhexrt.JsonEqual(" + left + ", " + right + ")"
+	}
+	if kind, inner, ok := collectionInner(typ); ok && (kind == "List" || kind == "Array") {
+		word := "zhexrt.ListEqual"
+		if kind == "Array" {
+			word = "zhexrt.ArrayEqual"
+		}
+		return word + "(" + left + ", " + right + ", " + e.equalityCallback(pos, inner) + ")"
+	}
+	if _, ok := setTypes(typ); ok {
+		// Set elements are Int, String, or Bool: == compares them directly.
+		return "zhexrt.SetEqual(" + left + ", " + right + ")"
+	}
+	if _, val, ok := mapTypes(typ); ok {
+		return "zhexrt.MapEqual(" + left + ", " + right + ", " + e.equalityCallback(pos, val) + ")"
+	}
+	if rec := e.byID[string(typ)]; rec != nil && !rec.builtin {
+		names := e.recordFieldNames(rec)
+		if rec.choice {
+			var cases []string
+			for i := range rec.variants {
+				base := e.variantFieldBase(rec, i)
+				var parts []string
+				for j, field := range rec.variants[i].fields {
+					parts = append(parts, e.equalityExpr(pos, "a."+names[base+j], "b."+names[base+j], field.typ))
+				}
+				body := "return true"
+				if len(parts) > 0 {
+					body = "return " + strings.Join(parts, " && ")
+				}
+				cases = append(cases, fmt.Sprintf("case %d: %s", i, body))
+			}
+			goType := e.goType(pos, typ)
+			return "func(a, b " + goType + ") bool { if a.tag != b.tag { return false }; switch a.tag { " +
+				strings.Join(cases, "; ") + " }; return true }(" + left + ", " + right + ")"
+		}
+		var parts []string
+		for i, field := range rec.fields {
+			parts = append(parts, e.equalityExpr(pos, left+"."+names[i], right+"."+names[i], field.typ))
+		}
+		if len(parts) == 0 {
+			return "true"
+		}
+		return strings.Join(parts, " && ")
+	}
 	if typ == bytesType {
 		return "zhexrt.BytesEqual(" + left + ", " + right + ")"
 	}
 	return left + " == " + right
+}
+
+// equalityCallback is the equal function one structural comparison hands to
+// a zhexrt collection helper.
+func (e *nativeEmitter) equalityCallback(pos position, typ valueType) string {
+	return "func(a, b " + e.goType(pos, typ) + ") bool { return " + e.equalityExpr(pos, "a", "b", typ) + " }"
+}
+
+// structuralEquality reports whether == on typ compiles through the
+// generated comparison: Json, collections, maps, sets, named records and
+// choices, inline records, and Options.
+func (e *nativeEmitter) structuralEquality(typ valueType) bool {
+	switch typ {
+	case intType, boolType, stringType, bytesType:
+		return false
+	case jsonType:
+		return true
+	}
+	if isInlineRecordType(typ) {
+		return true
+	}
+	if _, ok := optionInner(typ); ok {
+		return true
+	}
+	if kind, _, ok := collectionInner(typ); ok && (kind == "List" || kind == "Array") {
+		return true
+	}
+	if _, ok := setTypes(typ); ok {
+		return true
+	}
+	if _, _, ok := mapTypes(typ); ok {
+		return true
+	}
+	if rec := e.byID[string(typ)]; rec != nil && !rec.builtin {
+		return true
+	}
+	return false
 }
 
 // inlinePrintExpr builds the Go string expression for printing an inline named
@@ -2877,7 +2960,7 @@ func (e *nativeEmitter) binary(x *expression) string {
 	}
 	switch x.text {
 	case "==", "!=":
-		if isInlineRecordType(x.left.typ) {
+		if e.structuralEquality(x.left.typ) {
 			leftTemp, rightTemp := e.temp(), e.temp()
 			e.pre("%s := %s", leftTemp, left)
 			e.pre("%s := %s", rightTemp, right)
@@ -2886,13 +2969,6 @@ func (e *nativeEmitter) binary(x *expression) string {
 				return "(!(" + cmp + "))"
 			}
 			return "(" + cmp + ")"
-		}
-		if _, ok := optionInner(x.left.typ); ok {
-			cmp := e.equalityExpr(x.pos, left, right, x.left.typ)
-			if x.text == "!=" {
-				return "!" + cmp
-			}
-			return cmp
 		}
 		if x.left.typ == bytesType {
 			if x.text == "!=" {

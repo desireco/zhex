@@ -5,9 +5,10 @@ import (
 	"strings"
 )
 
-// == and != accept Int, Bool, String, Bytes, and the inline named records and
-// built-in Options built from them. An operand such as Option.None takes its
-// type from the other side, whichever side it stands on.
+// == and != accept Int, Bool, String, Bytes, Json, and the records, choices,
+// lists, arrays, sets, maps, and built-in Options built from them. An operand
+// such as Option.None takes its type from the other side, whichever side it
+// stands on.
 
 // optionInner returns T for the built-in Option<T>.
 func optionInner(typ valueType) (valueType, bool) {
@@ -93,59 +94,144 @@ func operandHint(op string, left, right valueType) string {
 	return tryHint(left, right)
 }
 
-// someSegment marks an Option payload in an equalityCapable path; no field
-// name can spell it.
+// someSegment marks an Option payload in a path; no field name can spell it.
 const someSegment = "\x00Some"
+
+// eqPart names the part of a type that == and != cannot compare: its kind
+// ("field", "payload", "element", "member", "key", or "value"), the rendered
+// location of the container above it, and the part's own name.
+type eqPart struct {
+	kind   string
+	parent string
+	name   string
+}
 
 // checkEqualityType rejects == and != on a type that does not support them,
 // naming the part that cannot be compared.
 func (c *checker) checkEqualityType(x *expression, typ valueType) error {
-	path, bad, ok := c.equalityCapable(typ, "")
+	part, bad, ok := c.equalityCapable(typ, "", map[valueType]bool{})
 	if ok {
 		return nil
 	}
 	message := fmt.Sprintf("cannot compare type %s", typ)
 	var hint string
 	switch {
-	case path == "":
+	case part.kind == "":
 		hint = tryHint(typ)
-	case strings.Trim(strings.ReplaceAll(path, someSegment, ""), ".") == "":
+	case part.kind == "payload" && part.parent == "":
 		hint = fmt.Sprintf("the Option.Some payload has type %s, which is not equality-capable", bad)
-	case strings.Contains(path, someSegment):
-		hint = fmt.Sprintf("payload %q has type %s, which is not equality-capable", strings.ReplaceAll(path, someSegment, "Some"), bad)
+	case part.kind == "payload":
+		hint = fmt.Sprintf("payload %q has type %s, which is not equality-capable", equalityHintName(joinPart(part.parent, part.name)), bad)
+	case part.kind == "field":
+		hint = fmt.Sprintf("field %q has type %s, which is not equality-capable", equalityHintName(joinPart(part.parent, part.name)), bad)
+	case part.parent == "":
+		hint = fmt.Sprintf("the %s have type %s, which is not equality-capable", partNoun(part.kind), bad)
 	default:
-		hint = fmt.Sprintf("field %q has type %s, which is not equality-capable", path, bad)
+		hint = fmt.Sprintf("the %s of %q have type %s, which is not equality-capable", partNoun(part.kind), equalityHintName(part.parent), bad)
 	}
 	return valueError(x.pos, x, CodeCompareType, message, hint, x.left, x.right)
 }
 
+func joinPart(parent, name string) string {
+	if parent == "" {
+		return name
+	}
+	return parent + "." + name
+}
+
+func partNoun(kind string) string {
+	switch kind {
+	case "element":
+		return "elements"
+	case "member":
+		return "members"
+	case "key":
+		return "keys"
+	case "value":
+		return "values"
+	}
+	return kind
+}
+
 // equalityCapable reports whether == and != accept typ: Int, Bool, String,
-// Bytes, or an inline named record or Option built recursively from them. On
-// failure it names the offending path and type.
-func (c *checker) equalityCapable(typ valueType, path string) (string, valueType, bool) {
+// Bytes, Json, and records, choices, lists, arrays, sets, maps, and Options
+// built recursively from them. On failure it names the offending part and
+// type.
+func (c *checker) equalityCapable(typ valueType, parent string, seen map[valueType]bool) (eqPart, valueType, bool) {
+	if seen[typ] {
+		return eqPart{}, "", true
+	}
+	seen[typ] = true
 	switch typ {
-	case intType, boolType, stringType, bytesType:
-		return "", "", true
+	case intType, boolType, stringType, bytesType, jsonType:
+		return eqPart{}, "", true
 	}
-	var parts []parameter
-	if fields, ok := inlineRecordFields(typ); ok {
-		parts = fields
-	} else if inner, ok := optionInner(typ); ok {
-		parts = []parameter{{name: someSegment, typ: inner}}
-	} else {
-		return "", typ, false
-	}
-	for _, part := range parts {
-		next := part.name
-		if path != "" {
-			next = path + "." + part.name
-		}
-		if badPath, badType, ok := c.equalityCapable(part.typ, next); !ok {
-			if badPath != "" {
-				return badPath, badType, false
+	check := func(kind, name string, part valueType, innerParent string) (eqPart, valueType, bool) {
+		if badPart, badType, ok := c.equalityCapable(part, innerParent, seen); !ok {
+			if badPart.kind != "" {
+				return badPart, badType, false
 			}
-			return next, part.typ, false
+			return eqPart{kind: kind, parent: parent, name: name}, part, false
 		}
+		return eqPart{}, "", true
 	}
-	return "", "", true
+	if fields, ok := inlineRecordFields(typ); ok {
+		for _, field := range fields {
+			if badPart, badType, ok := check("field", field.name, field.typ, joinPart(parent, field.name)); !ok {
+				return badPart, badType, false
+			}
+		}
+		return eqPart{}, "", true
+	}
+	if kind, inner, ok := collectionInner(typ); ok && (kind == "List" || kind == "Array") {
+		return check("element", "", inner, parent)
+	}
+	if elem, ok := setTypes(typ); ok {
+		return check("member", "", elem, parent)
+	}
+	if key, val, ok := mapTypes(typ); ok {
+		if badPart, badType, ok := check("key", "", key, parent); !ok {
+			return badPart, badType, false
+		}
+		return check("value", "", val, parent)
+	}
+	base, typeArgs, applied := typeApplication(typ)
+	lookup := string(typ)
+	if applied {
+		lookup = base
+	}
+	if rec := c.types.all[lookup]; rec != nil {
+		if rec.choice {
+			for i := range rec.variants {
+				variant := &rec.variants[i]
+				for _, field := range variant.fields {
+					ft := field.typ
+					if rec.typeParam != "" && len(typeArgs) == 1 {
+						ft = substituteType(ft, rec.typeParam, typeArgs[0])
+					}
+					name := variant.name + "." + field.name
+					kind := "field"
+					if rec == builtinOption {
+						name, kind = someSegment, "payload"
+					}
+					if badPart, badType, ok := check(kind, name, ft, joinPart(parent, name)); !ok {
+						return badPart, badType, false
+					}
+				}
+			}
+			return eqPart{}, "", true
+		}
+		for _, field := range rec.fields {
+			if badPart, badType, ok := check("field", field.name, field.typ, joinPart(parent, field.name)); !ok {
+				return badPart, badType, false
+			}
+		}
+		return eqPart{}, "", true
+	}
+	return eqPart{}, typ, false
+}
+
+// equalityHintName renders the Option payload marker for diagnostics.
+func equalityHintName(name string) string {
+	return strings.ReplaceAll(name, someSegment, "Some")
 }

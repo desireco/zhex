@@ -1,0 +1,177 @@
+# == and != on records, choices, lists, arrays, sets, maps, Option, and Json
+# (#526): structural comparison, shared by the interpreter, native and
+# WebAssembly targets.
+
+type Point = record
+    x: Int
+    y: Int
+
+type Shape = choice
+    Empty
+    Dot
+    Circle(radius: Int)
+    Box(width: Int, height: Int)
+
+type Bucket = record
+    items: List<Option<Shape>>
+    marks: Map<String, Set<Int>>
+
+let p = Point(1, 2)
+print(p == Point(1, 2))
+print(p != Point(1, 2))
+print(p == Point(2, 1))
+print(Point(1, 2) != Point(2, 1))
+
+let shape = Shape.Circle(3)
+print(shape == Shape.Circle(3))
+print(shape != Shape.Circle(4))
+print(shape == Shape.Box(3, 4))
+print(Shape.Empty == Shape.Empty)
+print(Shape.Empty != Shape.Dot)
+print(Shape.Dot == Shape.Empty)
+print(Shape.Box(1, 2) == Shape.Box(1, 2))
+print(Shape.Box(1, 2) == Shape.Box(1, 3))
+
+print([1, 2, 3] == [1, 2, 3])
+print([1, 2, 3] != [1, 2, 3])
+print([1, 2, 3] == [1, 2])
+print([1, 2] == [2, 1])
+let no-ints: List<Int> = []
+print(no-ints == [])
+let no-strings: List<String> = []
+print(no-strings == [])
+let nested-lists: List<List<Int>> = [[1], [2, 3]]
+print(nested-lists == [[1], [2, 3]])
+print(nested-lists == [[1], [2]])
+print([Point(1, 2), Point(3, 4)] == [Point(1, 2), Point(3, 4)])
+print([Point(1, 2)] == [Point(1, 3)])
+print([Shape.Circle(1), Shape.Empty] == [Shape.Circle(1), Shape.Empty])
+print([Shape.Circle(1), Shape.Empty] == [Shape.Circle(1), Shape.Dot])
+
+let a1 = array.new([2, 2], 0)
+a1[0, 1] = 5
+let a2 = array.new([2, 2], 0)
+a2[0, 1] = 5
+let a3 = array.new([2, 2], 0)
+a3[0, 1] = 6
+let flat = array.new([4], 0)
+flat[0] = 5
+print(a1 == a2)
+print(a1 != a2)
+print(a1 == a3)
+print(a1 == flat)
+print(flat == flat)
+
+var s1: Set<Int> = set.new
+set.add(s1, 1)
+set.add(s1, 2)
+var s2: Set<Int> = set.new
+set.add(s2, 2)
+set.add(s2, 1)
+var s3: Set<Int> = set.new
+set.add(s3, 1)
+set.add(s3, 3)
+let e1: Set<String> = set.new
+let e2: Set<String> = set.new
+print(s1 == s2)
+print(s1 != s2)
+print(s1 == s3)
+print(s1 == s1)
+print(e1 == e2)
+var tags-a: Set<String> = set.new
+set.add(tags-a, "a")
+set.add(tags-a, "b")
+var tags-b: Set<String> = set.new
+set.add(tags-b, "b")
+set.add(tags-b, "a")
+print(tags-a == tags-b)
+
+let m1 = {"a": 1, "b": 2}
+let m2 = {"b": 2, "a": 1}
+let m3 = {"a": 1, "b": 3}
+let m4 = {"a": 1}
+let em1: Map<String, Int> = {}
+let em2: Map<String, Int> = {}
+print(m1 == m2)
+print(m1 != m2)
+print(m1 == m3)
+print(m1 == m4)
+print(m1 == m1)
+print(em1 == em2)
+print({1: "one", 2: "two"} == {2: "two", 1: "one"})
+print({true: 1, false: 0} == {false: 0, true: 1})
+let ml1: Map<String, List<Int>> = {"a": [1, 2]}
+print(ml1 == {"a": [1, 2]})
+print(ml1 == {"a": [1, 3]})
+
+let ol1: Option<List<Int>> = Option.Some([1, 2])
+print(ol1 == Option.Some([1, 2]))
+print(ol1 == Option.Some([1, 3]))
+print(ol1 == Option.None)
+print(Option.Some(Point(1, 2)) == Option.Some(Point(1, 2)))
+print(Option.Some(Point(1, 2)) == Option.Some(Point(2, 1)))
+let om1: Option<Map<String, Int>> = Option.Some(m1)
+print(om1 == Option.Some(m2))
+let nested-opt: Option<Option<Int>> = Option.Some(Option.None)
+print(nested-opt == Option.Some(Option.None))
+print(nested-opt == Option.Some(Option.Some(1)))
+
+let json-a: Json = Json.Object({"a": Json.Number("1.5"), "b": Json.List([Json.Text("x"), Json.Bool(true)])})
+let json-b: Json = Json.Object({"b": Json.List([Json.Text("x"), Json.Bool(true)]), "a": Json.Number("1.5")})
+print(json-a == json-b)
+print(json-a != json-b)
+print(Json.Null == Json.Null)
+print(Json.Null != Json.Bool(false))
+print(Json.Text("a") == Json.Text("a"))
+print(Json.Text("a") == Json.Text("b"))
+print(Json.Number("1.5") == Json.Number("1.5"))
+print(Json.Number("1.5") == Json.Number("1.50"))
+print(json-a == Json.Object({"a": Json.Number("1.5")}))
+
+var marks-a: Set<Int> = set.new
+set.add(marks-a, 1)
+set.add(marks-a, 2)
+var marks-b: Set<Int> = set.new
+set.add(marks-b, 2)
+set.add(marks-b, 1)
+let bucket-a = Bucket([Option.Some(Shape.Circle(1)), Option.None], {"x": marks-a})
+let bucket-b = Bucket([Option.Some(Shape.Circle(1)), Option.None], {"x": marks-b})
+let bucket-c = Bucket([Option.Some(Shape.Circle(1)), Option.None], {"x": marks-a, "y": marks-b})
+print(bucket-a == bucket-b)
+print(bucket-a != bucket-b)
+print(bucket-a == bucket-c)
+print(Bucket([], {"x": marks-a}) == Bucket([], {"x": marks-b}))
+print(Bucket([Option.None], {"x": marks-a}) == Bucket([Option.Some(Shape.Empty)], {"x": marks-a}))
+
+let inline-a = (names: ["a", "b"], flags: {"x": true})
+let inline-b = (flags: {"x": true}, names: ["a", "b"])
+print(inline-a == inline-b)
+print(inline-a != (flags: {"x": false}, names: ["a", "b"]))
+
+var shared = [1, 2]
+let copy = [1, 2]
+print(shared == copy)
+list.append(shared, 3)
+print(shared == copy)
+print(shared == [1, 2, 3])
+
+var shared-map = {"a": 1}
+let copy-map = {"a": 1}
+print(shared-map == copy-map)
+map.put(shared-map, "b", 2)
+print(shared-map == copy-map)
+print(shared-map == {"b": 2, "a": 1})
+
+let points-a = array.new([2], Point(0, 0))
+points-a[0] = Point(1, 2)
+let points-b = array.new([2], Point(0, 0))
+points-b[0] = Point(1, 2)
+let points-c = array.new([2], Point(0, 0))
+points-c[0] = Point(1, 3)
+print(points-a == points-b)
+print(points-a == points-c)
+let words-a = array.new([2], "")
+words-a[1] = "hi"
+let words-b = array.new([2], "")
+words-b[1] = "hi"
+print(words-a == words-b)

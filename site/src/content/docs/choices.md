@@ -97,7 +97,25 @@ When a missing value only needs a fallback, `catch` is shorter than a `match`: `
 
 This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the call `list.append` and the other with `print`.
 
-Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices cannot be printed or compared directly; match them and print or compare the selected payload values. The built-in `Option` is the one exception for comparison.
+Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices compare with `==` and `!=` (see [comparing choices](#comparing-choices)), but cannot be printed directly; match them and print the selected payload values.
+
+## Comparing choices
+
+Two choices are equal when they are of the same type and alternative and every payload value is equal; a nullary alternative equals itself and differs from every other alternative. The comparison is structural — the values inside, not which binding they came from — and it is the same comparison `check.equal` makes:
+
+```zhex
+type Status = choice
+    Waiting
+    Done(note: String)
+
+let a = Status.Done("shipped")
+print(a == Status.Done("shipped"))
+print(a == Status.Done("queued"))
+print(Status.Waiting == Status.Waiting)
+print(Status.Waiting != Status.Done("shipped"))
+```
+
+This prints `true`, `false`, `true`, and `true`. Two different choice types cannot be compared even when their alternatives look alike (`operand-types`), because choices are nominal. A payload that cannot be compared — a word, an open file, a process, a lock, a net handle, a `Buffer`, or an `Error` — fails `compare-type` before the program runs, with a hint naming the field and its type. Lists, arrays, sets, maps, records, `Option`, and `Json` in payloads compare the same way.
 
 ## Match on text
 
@@ -130,7 +148,7 @@ print(ages["Ada"] == Option.Some(36))
 print(Option.None != ages["Morgan"])
 ```
 
-This prints `true` and `false`. Either side gives `Option.None` its type. `Option.None == Option.None` has no type to take and is an error, as is comparing an `Option<Int>` with an `Option<String>`. A plain value is not an option: write `env.get("OS") == Option.Some("Windows_NT")`, not `== "Windows_NT"`. A payload that cannot be compared, such as a list, fails `compare-type`.
+This prints `true` and `false`. Either side gives `Option.None` its type. `Option.None == Option.None` has no type to take and is an error, as is comparing an `Option<Int>` with an `Option<String>`. A plain value is not an option: write `env.get("OS") == Option.Some("Windows_NT")`, not `== "Windows_NT"`. A payload that cannot be compared, such as a `Buffer`, fails `compare-type`; lists, maps, records, choices, and `Json` compare inside an `Option` just as they do on their own.
 
 Imported choices use the module-qualified type and alternative names, for example `model.Status.Pending` and `model.Status.Failed("offline")`. All alternatives share their parent type's module visibility. A module's public signatures cannot expose a private choice type.
 

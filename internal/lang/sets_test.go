@@ -115,10 +115,8 @@ func TestSetRejectsDisallowedElementsCompareAndTry(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "Set elements must be Int, String, or Bool, found Set<Set<Int>>") {
 		t.Fatal(err.Error())
 	}
-	if _, err := Compile("test.zhex", "let a: Set<Int> = set.new\nlet b: Set<Int> = set.new\nprint(a == b)\n"); err == nil {
-		t.Fatal("accepted set equality")
-	} else if !strings.Contains(err.Error(), "cannot compare type Set<Int>") {
-		t.Fatal(err.Error())
+	if got := runOut(t, "let a: Set<Int> = set.new\nlet b: Set<Int> = set.new\nprint(a == b)\nprint(a != b)\n"); got != "true\nfalse\n" {
+		t.Fatalf("set equality = %q", got)
 	}
 	if _, err := Compile("test.zhex", "let s: Set<Int> = set.new\nlet v = set.add(s, 1) try\n"); err == nil {
 		t.Fatal("accepted try on a set word")

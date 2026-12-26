@@ -1175,7 +1175,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
-		v, err := binary(x, left, right)
+		v, err := binary(x, left, right, r.records)
 		if err == nil && r.prof != nil && x.text == "+" && x.typ == stringType {
 			r.prof.alloc(1, int64(len(v.text)))
 		}
@@ -1410,45 +1410,25 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 }
 
 // equalTypedValue implements == for the equality-capable types: Int, Bool,
-// String, Bytes, and the inline named records and Options built from them
-// (checked before evaluation).
-func equalTypedValue(a, b value, typ valueType) bool {
-	if inner, ok := optionInner(typ); ok {
-		if a.choice == nil || b.choice == nil || a.choice.variant != b.choice.variant {
-			return false
-		}
-		return a.choice.variant == 0 || equalTypedValue(a.choice.fields[0], b.choice.fields[0], inner)
+// String, Bytes, Json, and the records, choices, lists, arrays, sets, maps,
+// and Options built from them (checked before evaluation). It is the same
+// structural comparison check.equal makes.
+func equalTypedValue(a, b value, typ valueType, records map[string]*recordType) bool {
+	// deepDiff words the difference, which a comparison in a loop would pay
+	// for each time.
+	if equal, plain := plainEqual(a, b, typ); plain {
+		return equal
 	}
-	if fields, ok := inlineRecordFields(typ); ok {
-		if a.record == nil || b.record == nil || len(a.record.fields) != len(fields) || len(b.record.fields) != len(fields) {
-			return false
-		}
-		for i, field := range fields {
-			if !equalTypedValue(a.record.fields[i], b.record.fields[i], field.typ) {
-				return false
-			}
-		}
-		return true
-	}
-	switch typ {
-	case intType:
-		return a.number == b.number
-	case boolType:
-		return a.boolean == b.boolean
-	case stringType:
-		return a.text == b.text
-	case bytesType:
-		return zhexrt.BytesEqual(zhexrt.BytesFromBytes(a.data), zhexrt.BytesFromBytes(b.data))
-	}
-	return false
+	equal, _ := deepDiff(a, b, typ, records, "")
+	return equal
 }
 
-func binary(x *expression, a, b value) (value, error) {
+func binary(x *expression, a, b value, records map[string]*recordType) (value, error) {
 	switch x.text {
 	case "and", "or":
 		return value{boolean: b.boolean}, nil
 	case "==", "!=":
-		equal := equalTypedValue(a, b, x.left.typ)
+		equal := equalTypedValue(a, b, x.left.typ, records)
 		if x.text == "!=" {
 			equal = !equal
 		}

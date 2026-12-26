@@ -509,17 +509,52 @@ func watInlineName(t valueType) string {
 }
 
 // hasEqualityHelper reports the types == compares through a generated
-// function: inline named records and Options.
+// function: inline named records, Options, Json, lists, arrays, sets, maps,
+// and named records and choices.
 func hasEqualityHelper(t valueType) bool {
-	_, option := optionInner(t)
-	return option || isInlineRecordType(t)
+	switch t {
+	case intType, boolType, stringType, bytesType, unitType, neverType, errorType,
+		dateType, timeType, durationType, instantType, timezoneType, zonedType,
+		bufferType, fileType, lockType, procType,
+		netListenerType, netRequestType, netResponseType, netResponseWriterType, netStreamType:
+		return false
+	case jsonType:
+		return true
+	}
+	if isInlineRecordType(t) {
+		return true
+	}
+	if _, ok := optionInner(t); ok {
+		return true
+	}
+	if kind, _, ok := collectionInner(t); ok && (kind == "List" || kind == "Array") {
+		return true
+	}
+	if _, ok := setTypes(t); ok {
+		return true
+	}
+	if _, _, ok := mapTypes(t); ok {
+		return true
+	}
+	if _, _, ok := functionTypeParts(t); ok {
+		return false
+	}
+	if isResult(t) {
+		return false
+	}
+	// A named record or choice: the checker refuses == on everything else
+	// that reaches here.
+	return true
 }
 
 func watEqName(t valueType) string {
 	if isInlineRecordType(t) {
 		return "$zf_inline_eq_" + watTypeKey(string(t))
 	}
-	return "$zf_option_eq_" + watTypeKey(string(t))
+	if _, ok := optionInner(t); ok {
+		return "$zf_option_eq_" + watTypeKey(string(t))
+	}
+	return "$zf_eq_" + watTypeKey(string(t))
 }
 
 func watInlinePrintName(t valueType) string {
@@ -539,9 +574,41 @@ func (e *watEmitter) markEqType(t valueType) {
 		e.markEqType(inner)
 		return
 	}
-	fields, _ := inlineRecordFields(t)
-	for _, field := range fields {
-		e.markEqType(field.typ)
+	if kind, inner, ok := collectionInner(t); ok && (kind == "List" || kind == "Array") {
+		e.markEqType(inner)
+		return
+	}
+	if _, ok := setTypes(t); ok {
+		return
+	}
+	if _, val, ok := mapTypes(t); ok {
+		e.markEqType(val)
+		return
+	}
+	if isInlineRecordType(t) {
+		fields, _ := inlineRecordFields(t)
+		for _, field := range fields {
+			e.markEqType(field.typ)
+		}
+		return
+	}
+	if t == jsonType {
+		for _, variant := range builtinJSON.variants {
+			for _, field := range variant.fields {
+				e.markEqType(field.typ)
+			}
+		}
+		return
+	}
+	if r := e.byID[string(t)]; r != nil {
+		for _, field := range r.fields {
+			e.markEqType(field.typ)
+		}
+		for _, variant := range r.variants {
+			for _, field := range variant.fields {
+				e.markEqType(field.typ)
+			}
+		}
 	}
 }
 
@@ -593,54 +660,73 @@ func (e *watEmitter) watEqExpr(t valueType, a, b string) string {
 	if isInlineRecordType(t) {
 		return "(call " + watEqName(t) + " (ref.as_non_null " + a + ") (ref.as_non_null " + b + "))"
 	}
-	if _, ok := optionInner(t); ok {
+	if hasEqualityHelper(t) {
 		return "(call " + watEqName(t) + " " + a + " " + b + ")"
 	}
 	watFence(e.pos, "equality on "+string(t))
 	return ""
 }
 
-func (e *watEmitter) watRecordEqExpr(t valueType) string {
-	fields, _ := inlineRecordFields(t)
-	name := watInlineName(t)
-	var expr string
-	for i, field := range fields {
-		get := func(side string) string {
-			return fmt.Sprintf("(struct.get %s $f%d (local.get %s))", name, i, side)
-		}
-		part := e.watEqExpr(field.typ, get("$a"), get("$b"))
-		if expr == "" {
-			expr = part
-		} else {
-			expr = "(i32.and " + expr + " " + part + ")"
-		}
-	}
-	if expr == "" {
-		return "(i32.const 1)"
+// watCastEqRef narrows an eq reference read from a collection or payload to
+// the value's concrete storage type when it has one (choices and Options stay
+// eq references).
+func (e *watEmitter) watCastEqRef(t valueType, expr string) string {
+	if target := e.refTarget(t); target != "" {
+		return "(ref.cast " + target + " " + expr + ")"
 	}
 	return expr
 }
 
-// emitEqHelper writes the == function of one record or Option type. Option
-// values are eq references: the shared None struct, or the Some struct of
-// the payload's representation, whose eqref payload is cast back.
-func (e *watEmitter) emitEqHelper(out *strings.Builder, t valueType) {
-	inner, option := optionInner(t)
-	if !option {
-		name := watInlineName(t)
-		fmt.Fprintf(out, "(func %s (param $a (ref %s)) (param $b (ref %s)) (result i32)\n  %s)\n",
-			watEqName(t), name, name, e.watRecordEqExpr(t))
-		return
+// watElemEqExpr compares two collection elements of type t in their storage
+// form: unboxed i64 or i32, or eq references narrowed to t.
+func (e *watEmitter) watElemEqExpr(t valueType, a, b string) string {
+	switch watSpecOf(t) {
+	case watSpecI64:
+		return "(i64.eq " + a + " " + b + ")"
+	case watSpecI32:
+		return "(i32.eq " + a + " " + b + ")"
 	}
-	some := watSomeType(watSpecOf(inner))
-	get := func(side string) string {
-		value := "(struct.get " + some + " $value (ref.cast (ref " + some + ") (local.get " + side + ")))"
-		if target := e.refTarget(inner); watSpecOf(inner) == watSpecRef && target != "" {
-			value = "(ref.cast " + target + " " + value + ")"
+	return e.watEqExpr(t, e.watCastEqRef(t, a), e.watCastEqRef(t, b))
+}
+
+func foldAnd(parts []string) string {
+	if len(parts) == 0 {
+		return "(i32.const 1)"
+	}
+	expr := parts[0]
+	for _, part := range parts[1:] {
+		expr = "(i32.and " + expr + " " + part + ")"
+	}
+	return expr
+}
+
+func (e *watEmitter) watRecordEqExpr(t valueType) string {
+	fields, _ := inlineRecordFields(t)
+	name := watInlineName(t)
+	var parts []string
+	for i, field := range fields {
+		get := func(side string) string {
+			return fmt.Sprintf("(struct.get %s $f%d (local.get %s))", name, i, side)
 		}
-		return value
+		parts = append(parts, e.watEqExpr(field.typ, get("$a"), get("$b")))
 	}
-	fmt.Fprintf(out, `(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)
+	return foldAnd(parts)
+}
+
+// emitEqHelper writes the == function of one equality-capable type: inline
+// records and Options through their own layouts, and Json, collections,
+// maps, sets, named records, and choices through the structural helpers.
+func (e *watEmitter) emitEqHelper(out *strings.Builder, t valueType) {
+	if inner, option := optionInner(t); option {
+		some := watSomeType(watSpecOf(inner))
+		get := func(side string) string {
+			value := "(struct.get " + some + " $value (ref.cast (ref " + some + ") (local.get " + side + ")))"
+			if target := e.refTarget(inner); watSpecOf(inner) == watSpecRef && target != "" {
+				value = "(ref.cast " + target + " " + value + ")"
+			}
+			return value
+		}
+		fmt.Fprintf(out, `(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)
   (if (result i32) (ref.test (ref %s) (local.get $a))
     (then (ref.test (ref %s) (local.get $b)))
     (else
@@ -648,6 +734,166 @@ func (e *watEmitter) emitEqHelper(out *strings.Builder, t valueType) {
         (then (i32.const 0))
         (else %s)))))
 `, watEqName(t), watTypeNone, watTypeNone, watTypeNone, e.watEqExpr(inner, get("$a"), get("$b")))
+		return
+	}
+	if isInlineRecordType(t) {
+		name := watInlineName(t)
+		fmt.Fprintf(out, "(func %s (param $a (ref %s)) (param $b (ref %s)) (result i32)\n  %s)\n",
+			watEqName(t), name, name, e.watRecordEqExpr(t))
+		return
+	}
+	if kind, inner, ok := collectionInner(t); ok && (kind == "List" || kind == "Array") {
+		e.emitSequenceEqHelper(out, t, kind, inner)
+		return
+	}
+	if elem, ok := setTypes(t); ok {
+		e.emitMapEqHelper(out, t, elem, "", true)
+		return
+	}
+	if key, val, ok := mapTypes(t); ok {
+		e.emitMapEqHelper(out, t, key, val, false)
+		return
+	}
+	if r := e.byID[string(t)]; r != nil {
+		if r.choice {
+			e.emitChoiceEqHelper(out, t, r)
+		} else {
+			e.emitNamedRecordEqHelper(out, t, r)
+		}
+		return
+	}
+	watFence(e.pos, "equality helper for "+string(t))
+}
+
+func (e *watEmitter) emitNamedRecordEqHelper(out *strings.Builder, t valueType, r *recordType) {
+	name := watRecordName(r)
+	var parts []string
+	for i, field := range r.fields {
+		get := func(side string) string {
+			return fmt.Sprintf("(struct.get %s $f%d (local.get %s))", name, i, side)
+		}
+		parts = append(parts, e.watEqExpr(field.typ, get("$ra"), get("$rb")))
+	}
+	fmt.Fprintf(out, `(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)
+  (local $ra (ref %s)) (local $rb (ref %s))
+  (local.set $ra (ref.cast (ref %s) (local.get $a)))
+  (local.set $rb (ref.cast (ref %s) (local.get $b)))
+  %s)
+`, watEqName(t), name, name, name, name, foldAnd(parts))
+}
+
+func (e *watEmitter) emitChoiceEqHelper(out *strings.Builder, t valueType, r *recordType) {
+	var chain string
+	for i := len(r.variants) - 1; i >= 0; i-- {
+		variant := &r.variants[i]
+		vname := watVariantName(r, i)
+		var parts []string
+		for j, field := range variant.fields {
+			get := func(side string) string {
+				return fmt.Sprintf("(struct.get %s $f%d (ref.cast (ref %s) (local.get %s)))", vname, j, vname, side)
+			}
+			parts = append(parts, e.watEqExpr(field.typ, get("$a"), get("$b")))
+		}
+		fieldsExpr := foldAnd(parts)
+		thenB := fmt.Sprintf("(if (result i32) (ref.test (ref %s) (local.get $b))\n        (then %s)\n        (else (i32.const 0)))", vname, fieldsExpr)
+		if chain == "" {
+			chain = fmt.Sprintf("(if (result i32) (ref.test (ref %s) (local.get $a))\n      (then %s)\n      (else (i32.const 0)))", vname, thenB)
+		} else {
+			chain = fmt.Sprintf("(if (result i32) (ref.test (ref %s) (local.get $a))\n      (then %s)\n      (else %s))", vname, thenB, chain)
+		}
+	}
+	fmt.Fprintf(out, "(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)\n  %s)\n", watEqName(t), chain)
+}
+
+func (e *watEmitter) emitSequenceEqHelper(out *strings.Builder, t valueType, kind string, inner valueType) {
+	spec := watSpecOf(inner)
+	seqType := watListType(spec)
+	if kind == "Array" {
+		seqType = watArrayType(spec)
+	}
+	arrType := "$zhex_arr_" + string(spec)
+	elem := func(side string) string {
+		return "(array.get " + arrType + " (ref.as_non_null (local.get " + side + ")) (local.get $i))"
+	}
+	elemCmp := e.watElemEqExpr(inner, elem("$ia"), elem("$ib"))
+	var b strings.Builder
+	fmt.Fprintf(&b, "(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)\n", watEqName(t))
+	fmt.Fprintf(&b, "  (local $qa (ref %s)) (local $qb (ref %s))\n", seqType, seqType)
+	fmt.Fprintf(&b, "  (local $ia (ref null %s)) (local $ib (ref null %s))\n", arrType, arrType)
+	if kind == "Array" {
+		b.WriteString("  (local $sa (ref $zhex_arr_i64)) (local $sb (ref $zhex_arr_i64))\n")
+	}
+	b.WriteString("  (local $n i32) (local $i i32)\n")
+	fmt.Fprintf(&b, "  (local.set $qa (ref.cast (ref %s) (local.get $a)))\n", seqType)
+	fmt.Fprintf(&b, "  (local.set $qb (ref.cast (ref %s) (local.get $b)))\n", seqType)
+	if kind == "Array" {
+		// The shape array must match dimension by dimension before values.
+		fmt.Fprintf(&b, "  (local.set $sa (struct.get %s $shape (local.get $qa)))\n", seqType)
+		fmt.Fprintf(&b, "  (local.set $sb (struct.get %s $shape (local.get $qb)))\n", seqType)
+		b.WriteString("  (if (i32.ne (array.len (local.get $sa)) (array.len (local.get $sb)))\n    (then (return (i32.const 0))))\n")
+		b.WriteString("  (local.set $n (array.len (local.get $sa)))\n")
+		b.WriteString("  (block $shape-done\n    (loop $shape\n      (br_if $shape-done (i32.ge_u (local.get $i) (local.get $n)))\n")
+		b.WriteString("      (if (i64.ne (array.get $zhex_arr_i64 (local.get $sa) (local.get $i)) (array.get $zhex_arr_i64 (local.get $sb) (local.get $i)))\n        (then (return (i32.const 0))))\n")
+		b.WriteString("      (local.set $i (i32.add (local.get $i) (i32.const 1)))\n      (br $shape)))\n")
+		b.WriteString("  (local.set $i (i32.const 0))\n")
+		fmt.Fprintf(&b, "  (local.set $ia (struct.get %s $items (local.get $qa)))\n", seqType)
+		fmt.Fprintf(&b, "  (local.set $ib (struct.get %s $items (local.get $qb)))\n", seqType)
+		b.WriteString("  (if (i32.ne (array.len (ref.as_non_null (local.get $ia))) (array.len (ref.as_non_null (local.get $ib))))\n    (then (return (i32.const 0))))\n")
+		b.WriteString("  (local.set $n (array.len (ref.as_non_null (local.get $ia))))\n")
+	} else {
+		fmt.Fprintf(&b, "  (local.set $n (struct.get %s $len (local.get $qa)))\n", seqType)
+		fmt.Fprintf(&b, "  (if (i32.ne (local.get $n) (struct.get %s $len (local.get $qb)))\n    (then (return (i32.const 0))))\n", seqType)
+		fmt.Fprintf(&b, "  (local.set $ia (struct.get %s $items (local.get $qa)))\n", seqType)
+		fmt.Fprintf(&b, "  (local.set $ib (struct.get %s $items (local.get $qb)))\n", seqType)
+	}
+	b.WriteString("  (local.set $i (i32.const 0))\n")
+	fmt.Fprintf(&b, "  (block $done\n    (loop $each\n      (br_if $done (i32.ge_u (local.get $i) (local.get $n)))\n      (if (i32.eqz %s)\n        (then (return (i32.const 0))))\n", elemCmp)
+	b.WriteString("      (local.set $i (i32.add (local.get $i) (i32.const 1)))\n      (br $each)))\n  (i32.const 1))\n")
+	out.WriteString(b.String())
+}
+
+func (e *watEmitter) emitMapEqHelper(out *strings.Builder, t valueType, key, val valueType, isSet bool) {
+	keySpec := mapKeySpec(key)
+	valSpec := watSpecRef
+	if !isSet {
+		valSpec = watSpecOf(val)
+	}
+	mapType := watMapType(keySpec, valSpec)
+	keyArr := "$zhex_arr_" + string(keySpec)
+	valArr := "$zhex_arr_" + string(valSpec)
+	contains := "$zhex_map_contains_" + string(keySpec) + "_" + string(valSpec)
+	lookup := "$zhex_map_lookup_" + string(keySpec) + "_" + string(valSpec)
+	keyRead := "(array.get " + keyArr + " (ref.as_non_null (local.get $keys)) (local.get $i))"
+	var b strings.Builder
+	fmt.Fprintf(&b, "(func %s (param $a (ref null eq)) (param $b (ref null eq)) (result i32)\n", watEqName(t))
+	fmt.Fprintf(&b, "  (local $ma (ref %s)) (local $mb (ref %s))\n", mapType, mapType)
+	fmt.Fprintf(&b, "  (local $keys (ref null %s)) (local $vals (ref null %s))\n", keyArr, valArr)
+	b.WriteString("  (local $n i32) (local $i i32)\n")
+	fmt.Fprintf(&b, "  (local.set $ma (ref.cast (ref %s) (local.get $a)))\n", mapType)
+	fmt.Fprintf(&b, "  (local.set $mb (ref.cast (ref %s) (local.get $b)))\n", mapType)
+	fmt.Fprintf(&b, "  (local.set $n (struct.get %s $len (local.get $ma)))\n", mapType)
+	fmt.Fprintf(&b, "  (if (i32.ne (local.get $n) (struct.get %s $len (local.get $mb)))\n    (then (return (i32.const 0))))\n", mapType)
+	fmt.Fprintf(&b, "  (local.set $keys (struct.get %s $keys (local.get $ma)))\n", mapType)
+	fmt.Fprintf(&b, "  (local.set $vals (struct.get %s $vals (local.get $ma)))\n", mapType)
+	b.WriteString("  (local.set $i (i32.const 0))\n")
+	b.WriteString("  (block $done\n    (loop $each\n      (br_if $done (i32.ge_u (local.get $i) (local.get $n)))\n")
+	fmt.Fprintf(&b, "      (if (i32.eqz (call %s (local.get $mb) %s))\n        (then (return (i32.const 0))))\n", contains, keyRead)
+	if !isSet {
+		aval := "(array.get " + valArr + " (ref.as_non_null (local.get $vals)) (local.get $i))"
+		bval := "(struct.get $zhex_some_" + string(valSpec) + " $value (ref.cast (ref $zhex_some_" + string(valSpec) + ") (call " + lookup + " (local.get $mb) " + keyRead + ")))"
+		var cmp string
+		switch valSpec {
+		case watSpecI64:
+			cmp = "(i64.eq " + aval + " " + bval + ")"
+		case watSpecI32:
+			cmp = "(i32.eq " + aval + " " + bval + ")"
+		default:
+			cmp = e.watEqExpr(val, e.watCastEqRef(val, aval), e.watCastEqRef(val, bval))
+		}
+		fmt.Fprintf(&b, "      (if (i32.eqz %s)\n        (then (return (i32.const 0))))\n", cmp)
+	}
+	b.WriteString("      (local.set $i (i32.add (local.get $i) (i32.const 1)))\n      (br $each)))\n  (i32.const 1))\n")
+	out.WriteString(b.String())
 }
 
 func watStringExpr(text string) string {

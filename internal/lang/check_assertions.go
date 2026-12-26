@@ -298,12 +298,30 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 	return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 }
 
+// plainEqual compares two values of a plain type; plain is false for any
+// other type.
+func plainEqual(a, b value, typ valueType) (equal, plain bool) {
+	switch typ {
+	case intType:
+		return a.number == b.number, true
+	case boolType:
+		return a.boolean == b.boolean, true
+	case stringType:
+		return a.text == b.text, true
+	}
+	return false, false
+}
+
 func diffSequence(a, b []value, elemType valueType, records map[string]*recordType, path string) (bool, string) {
 	shared := len(a)
 	if len(b) < shared {
 		shared = len(b)
 	}
 	for i := 0; i < shared; i++ {
+		// Only a difference needs its place in words.
+		if equal, _ := plainEqual(a[i], b[i], elemType); equal {
+			continue
+		}
 		elemPath := fmt.Sprintf("index %d", i)
 		if path != "" {
 			elemPath = fmt.Sprintf("%s[%d]", path, i)
@@ -354,6 +372,9 @@ func diffMap(a, b *mapValue, keyType, valType valueType, records map[string]*rec
 			msg := fmt.Sprintf("missing key %s", renderMapKey(entry.key, keyType))
 			return false, prependPath(path, msg)
 		}
+		if equal, _ := plainEqual(a.entries[idx].value, entry.value, valType); equal {
+			continue
+		}
 		keyLabel := "key " + renderMapKey(entry.key, keyType)
 		if path != "" {
 			keyLabel = path + "[" + renderMapKey(entry.key, keyType) + "]"
@@ -373,6 +394,9 @@ func diffMap(a, b *mapValue, keyType, valType valueType, records map[string]*rec
 
 func diffRecord(a, b *recordValue, rec *recordType, records map[string]*recordType, path string) (bool, string) {
 	for i, field := range rec.fields {
+		if equal, _ := plainEqual(a.fields[i], b.fields[i], field.typ); equal {
+			continue
+		}
 		fieldPath := "." + field.name
 		if path != "" {
 			fieldPath = path + "." + field.name

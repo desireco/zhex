@@ -199,13 +199,13 @@ func TestInlineRecordEqualityCheckerAndOrderingRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []string{
-		"let a: (xs: List<Int>, n: Int) = (xs: [1], n: 2)\nlet b = (xs: [2], n: 2)\nprint(a == b)\n",
-		"type R = record\n    n: Int\nlet a = (r: R(1), n: 2)\nlet b = (r: R(1), n: 2)\nprint(a == b)\n",
-		"let a: (o: Option<List<Int>>, n: Int) = (o: Option.Some([1]), n: 2)\nprint(a == a)\n",
+		"word f(a: (xs: List<Buffer>, n: Int), b: (xs: List<Buffer>, n: Int)) -> Bool\n    a == b\n",
+		"type R = record\n    b: Buffer\nword f(a: (r: R, n: Int), b: (r: R, n: Int)) -> Bool\n    a == b\n",
+		"word f(a: (o: Option<List<Buffer>>, n: Int), b: (o: Option<List<Buffer>>, n: Int)) -> Bool\n    a == b\n",
 	}
 	for _, src := range cases {
 		code, msg := compileErr(t, src)
-		if code != "compare-type" || !strings.Contains(msg, "cannot compare type") || !(strings.Contains(msg, `field "`) || strings.Contains(msg, `payload "o.Some"`)) {
+		if code != "compare-type" || !strings.Contains(msg, "cannot compare type") || !(strings.Contains(msg, `field "`) || strings.Contains(msg, `the elements of "`)) {
 			t.Errorf("comparison %q: code=%s msg=%s", src, code, msg)
 		}
 	}

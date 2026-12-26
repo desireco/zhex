@@ -502,7 +502,6 @@ func TestChoicePayloadAndMatchRestrictions(t *testing.T) {
 		"type E = choice\n    A\nlet x = E.A()\n",
 		"type E = choice\n    A(x: Int)\nlet a = E.A(2)\nmatch a\n    case E.A(x)\n        x = 3\n",
 		"type E = choice\n    A\nlet x = E.A\nprint(x)\n",
-		"type E = choice\n    A\nlet x = E.A\nprint(x == x)\n",
 	}
 	for _, src := range cases {
 		if _, err := Compile("test.zhex", src); err == nil {

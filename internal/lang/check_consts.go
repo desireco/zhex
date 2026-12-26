@@ -308,7 +308,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			}
 		}
 		x.typ = typ
-		v, err := binary(x, lv, rv)
+		v, err := binary(x, lv, rv, c.types.all)
 		if err != nil {
 			return value{}, "", withSpan(err, x)
 		}
