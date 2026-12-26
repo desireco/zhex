@@ -386,8 +386,8 @@ func diffRecord(a, b *recordValue, rec *recordType, records map[string]*recordTy
 
 func diffChoice(a, b *choiceValue, rec *recordType, typeArgs []valueType, records map[string]*recordType, path string) (bool, string) {
 	if a.variant != b.variant {
-		gotName := renderChoice(a, rec, typeArgs, records, checkMaxValueChars)
-		wantName := renderChoice(b, rec, typeArgs, records, checkMaxValueChars)
+		gotName := renderChoice(a, rec, typeArgs, records, checkMaxValueChars, 0, false)
+		wantName := renderChoice(b, rec, typeArgs, records, checkMaxValueChars, 0, false)
 		if path == "" {
 			return false, fmt.Sprintf("variant mismatch: got %s, expected %s", gotName, wantName)
 		}
@@ -450,17 +450,46 @@ func truncateString(s string, maxLen int) string {
 	return s[:maxLen-3] + "..."
 }
 
+// showMaxDepth is the nesting limit both renderings share.
+// check.equal's halving budget (160 -> 80 -> ... -> 1) runs out at
+// depth 8, so its summaries end there in "..."; value.show ends the
+// same nesting in … and cuts nothing else off.
+const showMaxDepth = 8
+
 func renderCheckValue(v value, typ valueType, records map[string]*recordType, maxLen int) string {
-	return truncateString(renderCheckValueFull(v, typ, records, maxLen), maxLen)
+	return truncateString(renderValue(v, typ, records, maxLen, 0, false), maxLen)
 }
 
-func renderCheckValueFull(v value, typ valueType, records map[string]*recordType, maxLen int) string {
+// renderShowValue renders v as value.show does: the check.equal form
+// with no length truncation, nesting past showMaxDepth ending in …, and
+// the kinds with no written form named in <...>.
+func renderShowValue(v value, typ valueType, records map[string]*recordType) string {
+	return renderValue(v, typ, records, 0, 0, true)
+}
+
+// renderValue is the one rendering behind check.equal summaries and
+// value.show, so the two cannot differ in form. show=false is
+// check.equal's budgeted form (maxLen halves per nesting level);
+// show=true drops the budget, caps nesting at showMaxDepth, and names
+// the opaque kinds (see showOpaque).
+func renderValue(v value, typ valueType, records map[string]*recordType, maxLen, depth int, show bool) string {
+	if show {
+		if depth >= showMaxDepth {
+			return "…"
+		}
+		if named, ok := showOpaque(v, typ, records, depth); ok {
+			return named
+		}
+	}
 	switch typ {
 	case intType:
 		return zhexrt.Str(v.number)
 	case boolType:
 		return strconv.FormatBool(v.boolean)
 	case stringType:
+		if show {
+			return strconv.Quote(v.text)
+		}
 		return truncateQuote(v.text, maxLen)
 	case bytesType:
 		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.data))
@@ -487,13 +516,13 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			if b.Len() >= maxLen {
+			if !show && b.Len() >= maxLen {
 				b.WriteString("...")
 				break
 			}
 			b.WriteString(field.name)
 			b.WriteString(": ")
-			b.WriteString(renderCheckValueFull(v.record.fields[i], field.typ, records, maxLen/2))
+			b.WriteString(renderValue(v.record.fields[i], field.typ, records, maxLen/2, depth+1, show))
 		}
 		b.WriteByte(')')
 		return b.String()
@@ -501,9 +530,9 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 	if kind, inner, ok := collectionInner(typ); ok {
 		switch kind {
 		case "List":
-			return renderSequence(v.list.items, inner, records, maxLen)
+			return renderSequence(v.list.items, inner, records, maxLen, depth, show)
 		case "Array":
-			return fmt.Sprintf("array%v%s", v.array.shape, renderSequence(v.array.items, inner, records, maxLen))
+			return fmt.Sprintf("array%v%s", v.array.shape, renderSequence(v.array.items, inner, records, maxLen, depth, show))
 		}
 	}
 	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 {
@@ -515,11 +544,11 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 				if i > 0 {
 					b.WriteString(", ")
 				}
-				if b.Len() >= maxLen {
+				if !show && b.Len() >= maxLen {
 					b.WriteString("...")
 					break
 				}
-				b.WriteString(renderMapKey(k, typeArgs[0]))
+				b.WriteString(showMapKey(k, typeArgs[0], depth+1, show))
 			}
 			b.WriteByte('}')
 			return b.String()
@@ -532,13 +561,13 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			if b.Len() >= maxLen {
+			if !show && b.Len() >= maxLen {
 				b.WriteString("...")
 				break
 			}
-			b.WriteString(renderMapKey(entry.key, keyType))
+			b.WriteString(showMapKey(entry.key, keyType, depth+1, show))
 			b.WriteString(": ")
-			b.WriteString(renderCheckValueFull(entry.value, valType, records, maxLen/2))
+			b.WriteString(renderValue(entry.value, valType, records, maxLen/2, depth+1, show))
 		}
 		b.WriteByte('}')
 		return b.String()
@@ -550,7 +579,7 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 	}
 	if rec := records[lookup]; rec != nil {
 		if rec.choice {
-			return renderChoice(v.choice, rec, typeArgs, records, maxLen)
+			return renderChoice(v.choice, rec, typeArgs, records, maxLen, depth, show)
 		}
 		var b strings.Builder
 		b.WriteString(rec.name)
@@ -559,38 +588,89 @@ func renderCheckValueFull(v value, typ valueType, records map[string]*recordType
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			if b.Len() >= maxLen {
+			if !show && b.Len() >= maxLen {
 				b.WriteString("...")
 				break
 			}
 			b.WriteString(field.name)
 			b.WriteString(": ")
-			b.WriteString(renderCheckValueFull(v.record.fields[i], field.typ, records, maxLen/2))
+			b.WriteString(renderValue(v.record.fields[i], field.typ, records, maxLen/2, depth+1, show))
 		}
 		b.WriteByte(')')
 		return b.String()
 	}
+	if show {
+		return "<" + string(typ) + ">"
+	}
 	return formatValue(v, typ)
 }
 
-func renderSequence(items []value, elemType valueType, records map[string]*recordType, maxLen int) string {
+// showOpaque names the kinds value.show renders without a written
+// form: resources, errors, functions, and Unit. No path, handle, or
+// address stands in any of them.
+func showOpaque(v value, typ valueType, records map[string]*recordType, depth int) (string, bool) {
+	switch typ {
+	case bufferType:
+		n := 0
+		if v.buffer != nil {
+			n = len(zhexrt.BufferData(&v.buffer.Buffer))
+		}
+		return fmt.Sprintf("<Buffer, %d bytes>", n), true
+	case fileType:
+		return "<File>", true
+	case lockType:
+		return "<Lock>", true
+	case procType:
+		return "<Proc>", true
+	case netResponseType:
+		return "<NetResponse>", true
+	case netStreamType:
+		return "<NetStream>", true
+	case netListenerType:
+		return "<NetListener>", true
+	case netRequestType:
+		return "<NetRequest>", true
+	case netResponseWriterType:
+		return "<NetResponseWriter>", true
+	case errorType:
+		return "<Error>", true
+	case unitType:
+		return "<Unit>", true
+	}
+	if _, _, ok := functionTypeParts(typ); ok {
+		return "<word>", true
+	}
+	return "", false
+}
+
+// showMapKey renders a map key or set member: in check.equal's form
+// verbatim, and in value.show's at the child's depth, so a member
+// past the nesting limit ends in … like any other nested value.
+func showMapKey(k mapKey, typ valueType, depth int, show bool) string {
+	if show && depth >= showMaxDepth {
+		return "…"
+	}
+	return renderMapKey(k, typ)
+}
+
+func renderSequence(items []value, elemType valueType, records map[string]*recordType, maxLen, depth int, show bool) string {
 	var b strings.Builder
 	b.WriteByte('[')
 	for i, item := range items {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		if b.Len() >= maxLen {
+		if !show && b.Len() >= maxLen {
 			b.WriteString("...")
 			break
 		}
-		b.WriteString(renderCheckValueFull(item, elemType, records, maxLen/2))
+		b.WriteString(renderValue(item, elemType, records, maxLen/2, depth+1, show))
 	}
 	b.WriteByte(']')
 	return b.String()
 }
 
-func renderChoice(c *choiceValue, rec *recordType, typeArgs []valueType, records map[string]*recordType, maxLen int) string {
+func renderChoice(c *choiceValue, rec *recordType, typeArgs []valueType, records map[string]*recordType, maxLen, depth int, show bool) string {
 	variant := rec.variants[c.variant]
 	if len(variant.fields) == 0 {
 		return c.name
@@ -606,7 +686,7 @@ func renderChoice(c *choiceValue, rec *recordType, typeArgs []valueType, records
 		if rec.typeParam != "" && len(typeArgs) == 1 {
 			ft = substituteType(ft, rec.typeParam, typeArgs[0])
 		}
-		b.WriteString(renderCheckValueFull(c.fields[i], ft, records, maxLen/2))
+		b.WriteString(renderValue(c.fields[i], ft, records, maxLen/2, depth+1, show))
 	}
 	b.WriteByte(')')
 	return b.String()

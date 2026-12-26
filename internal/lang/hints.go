@@ -248,30 +248,34 @@ func tryInputError(pos position, form string, found valueType) error {
 	return err
 }
 
-// printHint names the concrete conversion for a printable-but-opaque type.
+// printHint names the concrete conversion for a printable-but-opaque
+// type; value.show is the general way to look at any other value.
 func printHint(typ valueType) string {
 	if typ == procType {
-		return "a Proc is a running child process, not text; finish it with proc.wait or stop it with proc.kill"
+		return "a Proc is a running child process, not text; finish it with proc.wait or stop it with proc.kill, or show it with value.show"
 	}
 	if typ == bufferType {
-		return "a Buffer holds bytes; convert it with buffer.to-text first, as in print(buffer.to-text(b) try)"
+		return "a Buffer holds bytes; convert it with buffer.to-text first, as in print(buffer.to-text(b) try), or show it with value.show(b)"
 	}
 	if typ == jsonType {
-		return "a Json value is a tree, not text; encode it with json.encode first, as in print(json.encode(doc) try)"
+		return "a Json value is a tree, not text; encode it with json.encode first, as in print(json.encode(doc) try), or show it with value.show(doc)"
 	}
 	if typ == netListenerType {
-		return "a NetListener is a bound server socket; read it with net.port"
+		return "a NetListener is a bound server socket; read it with net.port, or show it with value.show"
 	}
 	if typ == netRequestType {
-		return "a NetRequest is a server request; read it with net.method, net.request-url, net.request-headers, or net.request-stream"
+		return "a NetRequest is a server request; read it with net.method, net.request-url, net.request-headers, or net.request-stream, or show it with value.show"
 	}
 	if typ == netResponseWriterType {
-		return "a NetResponseWriter is an open streaming response; finish it with net.finish-response"
+		return "a NetResponseWriter is an open streaming response; finish it with net.finish-response, or show it with value.show"
 	}
 	if typ == netStreamType {
-		return "a NetStream is a body reader handle; keep it and read it with the stream words"
+		return "a NetStream is a body reader handle; keep it and read it with the stream words, or show it with value.show"
 	}
-	return tryHint(typ)
+	if hint := tryHint(typ); hint != "" {
+		return hint
+	}
+	return "convert it to text with value.show first"
 }
 
 // isSuccessOf reports that typ is the success type of the Result type

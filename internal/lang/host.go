@@ -609,6 +609,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			text = renderSet(x.inputType, args[0].set)
 		}
 		return value{}, r.write(x.pos, text+"\n")
+	case "value.show":
+		return value{text: renderShowValue(args[0], x.inputType, r.records)}, nil
 	case "int.to-string":
 		return value{text: zhexrt.Str(args[0].number)}, nil
 	case "int.mod-floor":

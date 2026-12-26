@@ -42,7 +42,7 @@ Blocks use four spaces. Tabs outside strings and comments are rejected. `#` star
 ### Names, values and types
 
 A hyphen is part of a name, so write `a - b` with spaces. Types take angle brackets. `let` is immutable, `var` is not.
-There are no implicit conversions, except that `+` and `print` accept an `Int` beside or as a `String`.
+There are no implicit conversions, except that `+` and `print` accept an `Int` beside or as a `String`. `print` stays strict; to look at any other value, write `print(value.show(x))`.
 
 ```zhex
 const limit = 0x10

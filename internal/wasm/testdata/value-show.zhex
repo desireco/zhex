@@ -1,0 +1,139 @@
+# value.show: every kind of value as text, one table for every target.
+# The form is check.equal's: quoted texts, named record fields, choices
+# with their type, maps in insertion order, and <...> for the values
+# that have no written form.
+
+type Ticket = record
+    number: Int
+    title: String
+
+type Shape = choice
+    Square(side: Int)
+    Empty
+
+word inc(n: Int) -> Int
+    n + 1
+
+word touches() -> Unit
+    pass
+
+word describe-ticket(ticket: Ticket) -> String
+    value.show(ticket)
+
+print(value.show(42))
+print(value.show(-7))
+print(value.show(9223372036854775807))
+print(value.show(true))
+print(value.show(false))
+print(value.show("Fix it"))
+print(value.show(""))
+print(value.show("a\"b\\c"))
+print(value.show("one\ntwo\ttab\rCR"))
+print(value.show("héllo 😀"))
+print(value.show("bell\x07"))
+let poem = """
+    one
+    two
+    """
+print(value.show(poem))
+
+print(value.show(Ticket(12, "Fix it")))
+print(value.show(Ticket(title: "Ship it\nnow", number: 3)))
+print(describe-ticket(Ticket(12, "Fix it")))
+let tickets = [Ticket(12, "Fix it"), Ticket(3, "Ship it")]
+print(value.show(tickets))
+print(value.show({"t": [Ticket(1, "a")]}))
+
+print(value.show((cols: 80, rows: 24)))
+print(value.show((rows: 24, cols: 80)))
+print(value.show([(cols: 1, rows: 2), (cols: 3, rows: 4)]))
+
+print(value.show(Shape.Square(5)))
+print(value.show(Shape.Empty))
+print(value.show([Shape.Square(2), Shape.Empty]))
+
+print(value.show(Option.Some(42)))
+let none-text: Option<String> = Option.None
+print(value.show(none-text))
+print(value.show(Option.Some([1, 2])))
+print(value.show(Option.Some(Option.Some("x"))))
+print(value.show(Option.Some(Shape.Empty)))
+
+print(value.show([[1, 2], [3]]))
+print(value.show(["a", "b"]))
+print(value.show([true, false]))
+let empty-ints: List<Int> = []
+print(value.show(empty-ints))
+let nested-empty: List<List<Int>> = [[], [1]]
+print(value.show(nested-empty))
+var many: List<Int> = []
+for n in range(0, 60)
+    list.append(many, n)
+print(value.show(many))
+var long: String = ""
+for n in range(0, 100)
+    long = long + "ab"
+print(value.show(long))
+
+let scores = {"Ada": 10, "Bob": 20}
+print(value.show(scores))
+let ordered = {"b": 2, "a": 1}
+map.put(ordered, "b", 9)
+print(value.show(ordered))
+map.remove(ordered, "b")
+map.put(ordered, "b", 5)
+print(value.show(ordered))
+print(value.show({1: "one", 2: "two"}))
+print(value.show({true: 7}))
+let empty-map: Map<String, Int> = {}
+print(value.show(empty-map))
+
+let no-tags: Set<String> = set.new()
+let tags = set.add(set.add(no-tags, "b"), "a")
+print(value.show(tags))
+let no-nums: Set<Int> = set.new()
+print(value.show(set.add(no-nums, 3)))
+
+print(value.show(array.new([2, 3], 7)))
+print(value.show(array.new([2, 2], "x")))
+print(value.show(array.new([0], 7)))
+
+print(value.show(bytes.from-utf8("abc")))
+print(value.show(bytes.empty()))
+print(value.show([bytes.from-utf8("a"), bytes.empty()]))
+print(value.show(duration.new(1500000000)))
+print(value.show(duration.parse("1h30m") try))
+
+let doc = json.parse("{\"a\":[1,\"x\",true,null],\"b\":1.50}") try
+print(value.show(doc))
+print(value.show(json.parse("null") try))
+print(value.show(json.parse("\"héllo\"") try))
+print(value.show(json.parse("[1,[2]]") try))
+print(value.show(json.parse("{}") try))
+print(value.show(json.parse("[]") try))
+
+let deep = json.parse("[[[[[[[[[[[[1]]]]]]]]]]]]") try
+print(value.show(deep))
+print(value.show([[[[[[[[[[1]]]]]]]]]]))
+
+let buf = buffer.new()
+buffer.append(buf, "héllo")
+print(value.show(buf))
+print(value.show(buffer.new()))
+
+let inc-one = inc _
+print(value.show(inc-one))
+print(value.show(touches()))
+print(value.show(error.new("bad-code", "oops")))
+
+flow tickets
+    value.show
+    print
+[1, 2] |> value.show |> print
+let show-ints: (List<Int>) -> String = value.show _
+print(show-ints([1, 2]))
+print($"now: {value.show([1, 2])}")
+
+let value = "free"
+print(value.show(value))
+print(value)

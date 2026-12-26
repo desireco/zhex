@@ -42,12 +42,16 @@ Each of these has a `hint:` line that names the fix. The first line of each mess
 | `unknown name "a-b"` | A hyphenated name is one name. Write `a - b` with spaces to subtract. |
 | `expected =, found "["` after `List`, `Array`, `Map`, `Option`, or `Result` | Types take angle brackets: `List<Int>`. |
 | `... does not support type Result<...>` | Handle the Result with postfix `try` or `catch`. |
-| `print does not support type Buffer` | Convert first: `buffer.to-text(b) try`. |
+| `print does not support type Buffer` | Convert first: `buffer.to-text(b) try`. To look at any other value, `print(value.show(x))` — `print` itself stays strict. |
 | `branch result types must match: X and Y` | Give both arms one type, or put the block on an ordinary line to drop the values. |
 | `this value is not used` | Write `return …` in a word that answers that type, bind it with `let`, or remove the line; calls stay allowed for their effects. |
 
 Unknown names that look like a visible name or word also get a did-you-mean suggestion.
 A name that people know from another language gets the Zhex word: `map.has` points to `map.contains(values, key)`, and `int.max` to `math.max(a, b)` with its `use std/math`. A close name in your own program comes first.
+
+## Values in failures and `value.show`
+
+A failed `check.equal` or `check.not-equal` shows both values in the form [`value.show`](console.html#show-any-value) gives them — quoted texts, named record fields, choices with their type, maps in insertion order — because both are one implementation. A diagnostic cuts its summaries off at 160 characters with `...`; `value.show` cuts nothing off by length, and ends nesting deeper than eight levels in `…` where the diagnostic form runs out of budget. The kinds with no written form are named in both (`<File>`, `<word>`, `<Buffer, 12 bytes>`), never with a path or handle. To see a value while writing a program, `print(value.show(x))` gives the same form in full.
 
 ## Errors from standard modules
 

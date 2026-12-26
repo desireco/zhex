@@ -71,6 +71,6 @@ word test-abs()
 
 ## Diagnostics and builds
 
-When a `check.equal` assertion fails on a collection, record, or choice, the diagnostic pinpoints the first differing index, key, field, or variant (or a length/shape mismatch) and truncates large values cleanly. All `check.*` failures carry cataloged error codes (`check-equal`, `check-not-equal`, `check-true`, `check-false`, `check-fail`) and work with `--report=json`.
+When a `check.equal` assertion fails on a collection, record, or choice, the diagnostic pinpoints the first differing index, key, field, or variant (or a length/shape mismatch) and truncates large values cleanly. The values it shows are in [`value.show`](console.html#show-any-value)'s form — the same rendering, from one implementation — cut off at 160 characters here and shown in full by `value.show`. All `check.*` failures carry cataloged error codes (`check-equal`, `check-not-equal`, `check-true`, `check-false`, `check-fail`) and work with `--report=json`.
 
 `check.*` runs in the interpreter and browser playground engine; `zhex compile` (`--target=native|browser|wasi`) fences it with `not-available-in-build`. For proving properties over every input in a domain (beyond example-based unit tests), see [Zhex Laws](laws.html).

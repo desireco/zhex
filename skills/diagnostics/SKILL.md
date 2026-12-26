@@ -786,7 +786,7 @@ Learn: https://desireco.github.io/zhex/errors.html#output-unwritable
 
 `print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable.
 
-Fix: If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text(b) try` for a buffer (strict UTF-8) or `buffer.to-text-lossy(b)` for bytes. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text(b) try` for a buffer (strict UTF-8) or `buffer.to-text-lossy(b)` for bytes. To look at a value of any other type, show it with `value.show`, as in `print(value.show(xs))` for a list. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#print-type
 

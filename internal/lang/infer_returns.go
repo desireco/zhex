@@ -1479,6 +1479,7 @@ func (s *returnInference) partialArity(x *expression, args []*typeConstraint, en
 // partial and a plain call report the same diagnostic for every entry.
 var inferenceArities = map[string][2]int{
 	"print":       {1, 1},
+	"value.show":  {1, 1},
 	"list.append": {2, 2}, "list.length": {1, 1}, "list.is-empty": {1, 1},
 	"list.concat": {1, 1}, "list.append-all": {2, 2}, "list.reverse": {1, 1},
 	"list.remove-at": {2, 2}, "buffer.line": {2, 2}, "buffer.set-line": {3, 3}, "list.unique": {1, 1},
@@ -1799,6 +1800,10 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		// print-type diagnostic in call); constraining the argument here would
 		// preempt it and drift from the Set shapes it accepts.
 		return namedType("Unit")
+	case "value.show":
+		// Any type shows, so the argument carries no constraint; the
+		// checking pass owns the arity. The result is String.
+		return namedType("String")
 	case "ok", "err":
 		if s.current == nil {
 			s.fail(x.pos, "%s requires a Result word context", x.text)

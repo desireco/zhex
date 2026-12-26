@@ -7,6 +7,28 @@ order: 100
 
 `print(Int | Bool | String) -> Unit` writes one value followed by a newline; booleans print as `true` or `false`. This signature notation lists the supported overloads; `|` is not Zhex syntax.
 
+`print` stays strict: it takes `Int`, `Bool`, `String`, `Bytes`, a `Set`, or an inline named record of printable fields, and refuses everything else with `print-type`. To look at a list, a record, a choice, or any other value while writing a program, show it first:
+
+## Show any value
+
+`value.show(any) -> String` takes a value of any type and shows it as text the way it would be written in a program — the same form a failed `check.equal` uses to show both sides, from one shared implementation:
+
+```zhex
+type Ticket = record
+    number: Int
+    title: String
+
+let tickets = [Ticket(12, "Fix it")]
+print(value.show(tickets))
+console.err($"now: {value.show(tickets)}")
+```
+
+`[Ticket(number: 12, title: "Fix it")]` is what the first line prints. Texts are quoted with their escapes (`"a\nb"`), records carry their field names, choices carry their type (`Shape.Square(5)`), maps show in insertion order, a `Set` shows its members, an array shows as `array[2 3][7, 7, 7, 7, 7, 7]`, and temporal values show as their `to-string` words write them. Nothing is cut off by length; nesting deeper than the limit `check.equal` reaches (eight levels) ends in `…` instead. A `Result` is not a value to show: handle it with `try` or `catch` first, as everywhere else.
+
+What has no written form is named, with no path, handle, or address in it: a file is `<File>`, a lock `<Lock>`, a function `<word>`, a buffer `<Buffer, 12 bytes>`, an `Error` `<Error>`, and a `Unit` value `<Unit>`.
+
+The form is for people: it may change between versions, so programs must not read it back — `json.encode(value) try` is the machine-readable form. `value.show` works on every target, in flows and pipes, and as a partial with a function-type annotation (`let show: (List<Int>) -> String = value.show _`). The name `value` stays free: it is not a reserved module name, and `let value = ...` beside `value.show(value)` is fine, as with `list`.
+
 `read-line(String) -> Result<String, Error>` writes and flushes its prompt, then reads one line from standard input. Use `try` to propagate failure or `catch` to choose a fallback:
 
 ```zhex

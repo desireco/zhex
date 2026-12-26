@@ -1,0 +1,12 @@
+# value.show of the resource kinds that need a filesystem: a File is
+# named without its path, a Buffer with its byte length. Runs through
+# the M3 differential harness, which seeds a fresh root per target.
+
+file.write("contents", "show.txt") try
+let handle = file.open("show.txt") try
+print(value.show(handle))
+file.close(handle)
+let buf = buffer.new()
+buffer.append(buf, "hello")
+print(value.show(buf))
+print(value.show(file.open("show.txt") try))

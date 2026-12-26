@@ -99,6 +99,7 @@ var hostWords = []string{
 	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
 	"proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill",
 	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
+	"value.show",
 }
 
 // builtinTrailingDefaults names the built-in words whose trailing parameters
@@ -3314,12 +3315,24 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 				}
 				hint := printHint(args[0])
 				if path != "" {
-					hint = fmt.Sprintf("field %q has type %s; convert it to text first", path, bad)
+					hint = fmt.Sprintf("field %q has type %s; convert it to text with value.show first", path, bad)
 				}
 				return "", valueError(x.pos, span, CodePrintType, fmt.Sprintf("print does not support type %s", args[0]), hint, x.args...)
 			}
 			params = args
 			result = unitType
+		case "value.show":
+			if len(args) != 1 {
+				return "", argumentCountError(x, 1, 1, len(args), false)
+			}
+			if args[0] == neverType {
+				return "", errorAt(x.pos, CodeArgumentType, "value.show does not support type %s", args[0])
+			}
+			if isResult(args[0]) {
+				return "", valueError(x.pos, x.args[0], CodeArgumentType, fmt.Sprintf("value.show does not support Result type %s", args[0]), "handle the Result with try or catch first", x.args[0])
+			}
+			params = args
+			result = stringType
 		case "int.to-string":
 			params = []valueType{intType}
 			result = stringType

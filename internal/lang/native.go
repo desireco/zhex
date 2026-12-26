@@ -121,6 +121,11 @@ type nativeEmitter struct {
 	codecs    []jsonCodec
 	seenCodec map[string]bool
 
+	// shows are the record, choice, and inline record types that
+	// value.show calls reach (#530), in queue order.
+	shows    []valueType
+	seenShow map[string]bool
+
 	// partials holds the function types the program partially applies. A
 	// failing partial reports where it was invoked, not where it was made
 	// (#432), so invoking a value of one of these types records the
@@ -598,6 +603,7 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 	}
 	e.addType(x.typ)
 	e.useJSON(x)
+	e.useShow(x)
 	if e.bindingRefs != nil && x.binding != nil && (x.kind == "name" || x.kind == "call") {
 		e.bindingRefs[x.binding] = true
 		e.bindingReads[x.binding] = true
@@ -717,6 +723,7 @@ func (e *nativeEmitter) emitBody() {
 		e.emitBoundary(w)
 	}
 	e.emitJSONCodecs()
+	e.emitShowFuncs()
 }
 
 // inlineStructName names one canonical inline named record type's Go struct.
@@ -3290,6 +3297,17 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			return fmt.Sprintf("zhexrt.Print(%s, %s(%s))", pos, show, args[0])
 		}
 		return fmt.Sprintf("zhexrt.Print(%s, %s)", pos, args[0])
+	case "value.show":
+		need(1)
+		temp := e.temp()
+		e.pre("%s := %s", temp, args[0])
+		shown := e.showExpr(x.pos, temp, x.args[0].typ, "0")
+		if !strings.Contains(shown, temp) {
+			// The opaque kinds name themselves without reading the
+			// value; the argument still evaluates for its effects.
+			e.pre("_ = %s", temp)
+		}
+		return shown
 	case "read-line":
 		need(1)
 		return fmt.Sprintf("zhexrt.ReadLine(%s, %s)", pos, args[0])

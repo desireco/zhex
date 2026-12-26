@@ -1229,6 +1229,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "dotdot-edge"},
 		{name: "defer-files", seeds: map[string]string{"data.txt": "line\n"}},
 		{name: "record-with"},
+		{name: "value-show-file"},
 		{name: "text-blocks"},
 		{name: "text-values"},
 		{name: "joined-blocks"},

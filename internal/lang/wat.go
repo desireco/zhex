@@ -125,6 +125,10 @@ type watEmitter struct {
 	inlinePrint    map[string]valueType // inline types needing a print helper
 	inlinePrintOrd []valueType
 	inlinePrintPos map[string]position
+
+	showTypes map[string]valueType // types needing a value.show helper (#530)
+	showOrder []valueType
+	showPos   map[string]position
 }
 
 // line writes one WAT line at the current depth. text is written verbatim:
@@ -157,6 +161,9 @@ func (e *watEmitter) collect() {
 	e.inlinePrint = map[string]valueType{}
 	e.inlinePrintOrd = nil
 	e.inlinePrintPos = map[string]position{}
+	e.showTypes = map[string]valueType{}
+	e.showOrder = nil
+	e.showPos = map[string]position{}
 	e.byID = map[string]*recordType{}
 	e.allRecords = collectRecords(e.p.modules)
 	for _, r := range e.p.records {
@@ -297,6 +304,9 @@ func (e *watEmitter) walkExpr(x *expression) {
 		e.addType(x.left.typ)
 		e.markEqType(x.left.typ)
 	}
+	if x.kind == "call" && x.text == "value.show" && len(x.args) > 0 {
+		e.markShowType(x.args[0].typ, x.pos)
+	}
 	if x.kind == "call" && x.text == "print" {
 		typ := x.inputType
 		if len(x.args) > 0 && isInlineRecordType(x.args[0].typ) {
@@ -346,10 +356,14 @@ func (e *watEmitter) emit() string {
 	// byte-identical for both skins with the browser-seam defs stripped, and
 	// only the host layer differs (DESIGN-M3 §1, watnames_m3's emit recipe).
 	out.WriteString(watHostImports(e.skin))
-	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8))
+	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8 + watPreludeShow))
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
 	e.emitProgramTypesTopo(&out)
+	if len(e.showOrder) > 0 {
+		out.WriteString("\n;; value.show helpers\n")
+		e.emitShowHelpers(&out)
+	}
 	if len(e.inlineEqOrder) > 0 || len(e.inlinePrintOrd) > 0 {
 		out.WriteString("\n;; equality and inline record print helpers\n")
 		for _, t := range e.inlineEqOrder {
@@ -3157,7 +3171,8 @@ func watThunkableBuiltin(text string) bool {
 		"buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 		"buffer.to-bytes", "buffer.to-text-lossy", "buffer.byte-length",
 		"error.new", "error.wrap", "error.cause", "error.code", "error.message",
-		"error.detail", "error.operation", "error.file", "error.line", "error.column":
+		"error.detail", "error.operation", "error.file", "error.line", "error.column",
+		"value.show":
 		return true
 	}
 	return false
@@ -3262,6 +3277,8 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watBytesToUTF8)
 	case "bytes.to-utf8-lossy":
 		e.line("call " + watBytesToUTF8Lossy)
+	case "value.show":
+		e.emitShowCore(x)
 	case "print":
 		e.printCore(x, true)
 	case "console.write":
@@ -3418,6 +3435,8 @@ func (e *watEmitter) constructorCall(x *expression) {
 
 func (e *watEmitter) builtinCall(x *expression) {
 	switch x.text {
+	case "value.show":
+		e.emitShowCall(x)
 	case "print":
 		e.printCall(x)
 	case "console.write":
