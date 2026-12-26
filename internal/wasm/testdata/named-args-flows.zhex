@@ -1,0 +1,24 @@
+word may(a: Int, b: Int = 2) -> Int
+    if a > 5
+        fail(message: "big", code: "b")
+    a + b
+word go() -> Unit
+    print(may(b: 1, a: 9) try)
+word plus(a: Int, b: Int) -> Int
+    a + b
+go() catch p
+    print(error.code(p))
+for i in [plus(b: n, a: 1) for n in [1, 2]]
+    print(i)
+let xs = [3, 1, 2]
+print(value.show(xs |> list.sort-by(key: plus(_, 1))))
+print(value.show(xs |> list.fold(start: 0, step: plus(_, _))))
+let m = {"a": 1}
+print(map.get(m, "b", fallback: 5))
+print(map.get(key: "a", map: m, fallback: 0))
+print(xs |> list.append(value: 4) |> list.length)
+match plus(b: 3, a: 1)
+    case 4
+        print("four")
+    case _
+        print("no")

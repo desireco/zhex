@@ -743,7 +743,7 @@ func TestLSPServerStdModule(t *testing.T) {
 	if err := json.Unmarshal(resp.Result, &hover); err != nil {
 		t.Fatalf("unmarshal hover: %v", err)
 	}
-	if !strings.Contains(hover.Contents.Value, "word math.min(a: Int, b: Int) -> Int") {
+	if !strings.Contains(hover.Contents.Value, "word math.min(left: Int, right: Int) -> Int") {
 		t.Fatalf("unexpected hover: %+v", hover)
 	}
 

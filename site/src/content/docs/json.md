@@ -29,14 +29,14 @@ true
 {"retries":3,"verbose":true}
 ```
 
-`json.decode(raw, defaults)` returns `Result<T, Error>`, with `T` inferred from the defaults value. Every missing record field uses its corresponding default, including fields in nested records when a matching default record is present. A supplied field replaces that default; present lists and maps replace their defaults instead of merging. Each decode gets fresh copies of mutable default values, while aliases within one decoded value still refer to the same copied collection.
+`json.decode(text, defaults)` returns `Result<T, Error>`, with `T` inferred from the defaults value. Every missing record field uses its corresponding default, including fields in nested records when a matching default record is present. A supplied field replaces that default; present lists and maps replace their defaults instead of merging. Each decode gets fresh copies of mutable default values, while aliases within one decoded value still refer to the same copied collection.
 
 A record with no defaults value at its place — an item of a list or a map, or the value of an `Option` whose default is `Option.None` — uses the defaults its type declares instead. They are evaluated afresh for each record, exactly as the constructor evaluates them, so two items never share a mutable default. A defaults record at that place still wins: where it exists, its values go on filling the missing fields.
 
 | Operation | Signature | Behavior |
 | --- | --- | --- |
-| `json.decode(raw, defaults)` | `(String, T) -> Result<T, Error>` | Decode JSON using the defaults value to determine `T` and fill missing record fields. |
-| `json.parse(raw)` | `(String) -> Result<Json, Error>` | Parse any JSON document into a `Json` tree for documents whose shape is not known ahead of time. |
+| `json.decode(text, defaults)` | `(String, T) -> Result<T, Error>` | Decode JSON using the defaults value to determine `T` and fill missing record fields. |
+| `json.parse(text)` | `(String) -> Result<Json, Error>` | Parse any JSON document into a `Json` tree for documents whose shape is not known ahead of time. |
 | `json.text(value, name)` and `int`, `bool`, `list`, `object` | `(Json, String) -> Result<T, Error>` | Read one member of an object; see [Read one field](#read-one-field). |
 | `json.field(value, name)` | `(Json, String) -> Option<Json>` | The member, if any, whatever its kind. |
 | `json.at(doc, path)` | `(Json, List<String>) -> Option<Json>` | The value some fields and list places down; see [Read a path](#read-a-path). |
@@ -56,7 +56,7 @@ The native target (`zhex compile --target=native`) carries `json.encode` and `js
 
 ## Json trees
 
-Arbitrary documents — mixed-type arrays, dynamic keys — do not fit a declared record. `json.parse(raw)` parses them into `Json`, a recursive choice type the host predeclares alongside `Option`; you never write its declaration:
+Arbitrary documents — mixed-type arrays, dynamic keys — do not fit a declared record. `json.parse(text)` parses them into `Json`, a recursive choice type the host predeclares alongside `Option`; you never write its declaration:
 
 ```zhex
 type Json = choice
@@ -90,7 +90,7 @@ let doc = json.parse("[1,{\"k\":\"v\"}]") try
 print(count-nodes(doc))
 ```
 
-This prints `3`. Numbers are preserved as literal text — Zhex has no floating-point type — so `json.encode(json.parse(raw))` keeps key order and number literals byte-for-byte (`1.50` stays `1.50`) and normalizes whitespace to compact form. Use `text.to-int(literal) try` when a number is wanted as an `Int`. A `Json.Number` built by hand is validated against the JSON number grammar when encoded; an invalid literal fails with `json-type` and a JSON Pointer path. A JSON `null` inside a document becomes `Json.Null`, so looking up a present-but-null key gives `Option.Some(Json.Null)` and a missing key gives `Option.None` — `Option` stays typed absence and is unrelated to `Json.Null`. Printing a `Json` value is rejected with a hint to encode it first.
+This prints `3`. Numbers are preserved as literal text — Zhex has no floating-point type — so `json.encode(json.parse(text))` keeps key order and number literals byte-for-byte (`1.50` stays `1.50`) and normalizes whitespace to compact form. Use `text.to-int(literal) try` when a number is wanted as an `Int`. A `Json.Number` built by hand is validated against the JSON number grammar when encoded; an invalid literal fails with `json-type` and a JSON Pointer path. A JSON `null` inside a document becomes `Json.Null`, so looking up a present-but-null key gives `Option.Some(Json.Null)` and a missing key gives `Option.None` — `Option` stays typed absence and is unrelated to `Json.Null`. Printing a `Json` value is rejected with a hint to encode it first.
 
 Recursion stays host-only: user types may not refer to themselves, but a user record may hold a `Json` field because the built-in declaration is never visited for user cycles. JSON depth and word-call depth are both 256, so a recursive word that visits every level of a maximally deep tree sits exactly at the call-depth edge — the deepest chain that still returns is 255 nested containers around a leaf value.
 
@@ -160,7 +160,7 @@ print(message.type)
 
 Both operations return `Result` values with the common `Error` family on failure; handle them with `try` or `catch`. Codes include `json-syntax` for invalid UTF-8, malformed input, or extra top-level values; `json-type` for a value with the wrong JSON type; `json-field` for unknown, duplicate, or missing required fields; `json-range` for integers or list and object sizes outside supported limits; and `json-depth` for nesting beyond the depth limit. Syntax errors come from Zhex's own scan, so their message, offset, and path are the same on every target and Go version.
 
-`error.detail(problem, "path")` returns an RFC 6901 JSON Pointer to the offending value, such as `/settings/retries`; `/` and `~` in a key are escaped as `~1` and `~0`. The root path is the empty string. Field errors also provide a `reason` such as `unknown`, `duplicate`, or `missing`; type errors provide `expected` and `actual`, and syntax errors provide an `offset`.
+`error.detail(error, "path")` returns an RFC 6901 JSON Pointer to the offending value, such as `/settings/retries`; `/` and `~` in a key are escaped as `~1` and `~0`. The root path is the empty string. Field errors also provide a `reason` such as `unknown`, `duplicate`, or `missing`; type errors provide `expected` and `actual`, and syntax errors provide an `offset`.
 
 For example, an invalid supplied type reports the path rather than falling back:
 

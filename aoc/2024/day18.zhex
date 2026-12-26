@@ -60,7 +60,7 @@ word _bfs(space: Space, count: Int) -> Int
     let blocked: Map<String, Bool> = {}
     for index in range(0, count)
         let byte = space.bytes[index]
-        map.put(blocked, "" + byte.x + ":" + byte.y, true)
+        map.put(blocked, "" + byte.x + ":" + byte.y, value: true)
     let dist: Map<String, Int> = {}
     let queue: List<Int> = []
     map.put(dist, "0:0", 0)

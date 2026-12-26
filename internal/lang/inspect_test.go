@@ -433,7 +433,7 @@ func TestInspectStdModuleHoverDefinitionCompletions(t *testing.T) {
 		t.Fatalf("Inspect: %v", err)
 	}
 	// Hover on math.min shows signature and doc.
-	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(a: Int, b: Int) -> Int") || !strings.Contains(h.Contents, "The smaller of two integers.") {
+	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(left: Int, right: Int) -> Int") || !strings.Contains(h.Contents, "The smaller of two integers.") {
 		t.Errorf("hover on math.min: ok=%v contents=%q", ok, h.Contents)
 	}
 	// Hover on the use directive shows the std path.
@@ -488,7 +488,7 @@ func TestInspectStdModuleUncheckedFallback(t *testing.T) {
 	if info == nil {
 		t.Fatal("expected non-nil FileInfo on type error")
 	}
-	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(a: Int, b: Int) -> Int") {
+	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(left: Int, right: Int) -> Int") {
 		t.Errorf("fallback hover on math.min: ok=%v contents=%q", ok, h.Contents)
 	}
 	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 9 {

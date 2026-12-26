@@ -1,0 +1,26 @@
+==================
+Named arguments in word calls
+==================
+let greeting = greet("Ada", mark: "?")
+print(file.make-folder(path, parents: true))
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (string)
+      (named_argument
+        (identifier)
+        (string))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (call_expression
+        (identifier)
+        (identifier)
+        (named_argument
+          (identifier)
+          (boolean))))))

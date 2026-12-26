@@ -77,6 +77,8 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('= 0b1010_0101', 2, 'constant.numeric.integer.zhex');
   expectScope('= 1_000_000', 2, 'constant.numeric.integer.zhex');
   expectScope('text.reverse(value)', 0, 'support.function.builtin.zhex');
+  // A named word argument is a parameter name (#528).
+  expectScope('width: 3', 0, 'variable.parameter.zhex');
   expectScope('count - 1', 6, 'keyword.operator.zhex');
   expectScope('\"zhex\" |> text.upper', 7, 'keyword.operator.zhex');
   expectScope('|> text.length', 0, 'keyword.operator.zhex');

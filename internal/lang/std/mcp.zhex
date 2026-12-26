@@ -382,7 +382,7 @@ type _Node = record
 ## answer with a task.
 ## > json.encode(capabilities()) try
 ## {}
-## > json.encode(capabilities(true, false, true)) try
+## > json.encode(capabilities(true, false, tasks: true)) try
 ## {"elicitation":{"form":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}
 word capabilities(form: Bool = false, url: Bool = false, tasks: Bool = false) -> Json
     var caps: Map<String, Json> = {}
@@ -456,7 +456,7 @@ word prompt-message(role: String, value: String) -> Json
     Json.Object(fields)
 
 ## One prompt argument definition.
-## > json.encode(prompt-argument("city", "The city", true)) try
+## > json.encode(prompt-argument("city", "The city", required: true)) try
 ## {"name":"city","description":"The city","required":true}
 word prompt-argument(name: String, description: String = "", required: Bool = false) -> Json
     var fields: Map<String, Json> = {}
@@ -686,7 +686,7 @@ word listen(client: Client, filter: Filter) -> Result<Subscription, Error>
     if _flag(client.state, "closed")
         return err(_protocol("the client is closed"))
     let id = _next-id(client.ids)
-    let line = _request-line(client, id, "subscriptions/listen", params, false) try
+    let line = _request-line(client, id, "subscriptions/listen", params, progress: false) try
     match client.transport
         case Transport.Stdio(child)
             ok(_stdio-listen(client, child, id, line) try)
@@ -851,7 +851,7 @@ word _pages(client: Client, method: String, key: String) -> Result<List<Json>, E
         let next = _string(fields, "nextCursor")
         if map.contains(seen, next)
             return err(_protocol(method + " repeated a cursor"))
-        map.put(seen, next, true)
+        map.put(seen, next, value: true)
         cursor = Option.Some(next)
     err(_protocol(method + " returned too many pages"))
 
@@ -1836,7 +1836,7 @@ word _fetch-document(url: String, started: Instant, timeout-ms: Int, max-bytes: 
 ## named by the server must have the server's own origin. Fails `mcp-auth`;
 ## host errors pass through. Getting the token is the caller's.
 word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int = 1_048_576) -> Result<AuthInfo, Error>
-    if not _reachable(server-url, true)
+    if not _reachable(server-url, local: true)
         return err(_auth("authorization needs an https or loopback server URL"))
     let started = instant.now()
     var headers = http.header-set(http.headers-new(), "Content-Type", "application/json")
@@ -1923,7 +1923,7 @@ word oauth-provider(info: AuthInfo, client-id: String, redirect-port: Int = 0, s
 ## > list.length(server("demo", "1").tools)
 ## 0
 word server(name: String, version: String, instructions: String = "") -> Server
-    Server(name, version, instructions, [], [], [], Option.None, false)
+    Server(name, version, instructions, [], [], [], Option.None, notifications: false)
 
 ## The server with one more tool, replacing one of the same name. The handler
 ## receives the context and the arguments object.
@@ -1962,7 +1962,7 @@ word with-tasks(server: Server, hooks: TaskHooks) -> Server
 ## The server with change notifications: list-changed and resource updates,
 ## sent with the `notify-*` words to open subscriptions.
 word with-notifications(server: Server) -> Server
-    Server(server.name, server.version, server.instructions, server.tools, server.resources, server.prompts, server.task-hooks, true)
+    Server(server.name, server.version, server.instructions, server.tools, server.resources, server.prompts, server.task-hooks, notifications: true)
 
 # ------------------------------------------------------------------ dispatch ---
 
@@ -2197,7 +2197,7 @@ word _tool-answer(server: Server, context: Context, reply: ToolReply) -> _Answer
 # A task handle goes only to a client that declared the extension.
 word _task-started(server: Server, context: Context, task: Task) -> _Answer
     if not _declares-tasks(context.capabilities)
-        _missing(capabilities(false, false, true))
+        _missing(capabilities(false, false, tasks: true))
     else
         match server.task-hooks
             case Option.Some(_)
@@ -2217,9 +2217,9 @@ word _needed(client-capabilities: Json, request: Json) -> Option<Json>
             case Option.Some(value)
                 let modes = _members(value)
                 if url and list.is-empty(_present(modes, "url"))
-                    Option.Some(capabilities(false, true))
+                    Option.Some(capabilities(false, url: true))
                 elif (not url) and not list.is-empty(map.keys(modes)) and list.is-empty(_present(modes, "form"))
-                    Option.Some(capabilities(true))
+                    Option.Some(capabilities(form: true))
                 else
                     Option.None
             case Option.None
@@ -2346,7 +2346,7 @@ word _tasks(server: Server, context: Context, method: String, params: Map<String
     match server.task-hooks
         case Option.Some(hooks)
             if not _declares-tasks(context.capabilities)
-                _missing(capabilities(false, false, true))
+                _missing(capabilities(false, false, tasks: true))
             elif not _has-string(params, "taskId")
                 _invalid(method + " needs a string taskId")
             else
@@ -2416,7 +2416,7 @@ word _register(server: Server, context: Context, asked: Map<String, Json>) -> _A
     if not _bounded-list(asked, "resourceSubscriptions") or not _bounded-list(asked, "taskIds")
         _invalid("Invalid subscription filter")
     elif not list.is-empty(_items(asked, "taskIds")) and not _declares-tasks(context.capabilities)
-        _missing(capabilities(false, false, true))
+        _missing(capabilities(false, false, tasks: true))
     else
         let streamed = not list.is-empty(context.channel.exchanges)
         # HTTP clients number their requests independently, so only a stdio
@@ -3005,7 +3005,7 @@ word _header-fault(server: Server, exchange: http.ServerExchange, method: String
         if key != "" and _has-string(params, key)
             if _too-long(exchange, "mcp-name")
                 fault = _long-fault("Mcp-Name")
-            elif not _header-matches(exchange, "mcp-name", _string(params, key), false)
+            elif not _header-matches(exchange, "mcp-name", _string(params, key), integer: false)
                 fault = "Mcp-Name is missing or does not match the body"
         if fault == "" and method == "tools/call"
             fault = _param-fault(server, exchange, params)
@@ -3234,7 +3234,7 @@ word _params-of(schema: Json) -> Option<List<_Param>>
     var found: List<_Param> = []
     var seen: List<String> = []
     var valid = true
-    var pending: List<_Node> = [_Node(schema, [], true)]
+    var pending: List<_Node> = [_Node(schema, [], reachable: true)]
     while not list.is-empty(pending) and valid
         let node = pending[list.length(pending) - 1]
         list.remove-at(pending, list.length(pending) - 1)
@@ -3262,13 +3262,13 @@ word _params-of(schema: Json) -> Option<List<_Param>>
                             let path = list.append(list.slice(node.path, 0), property)
                             list.append(pending, _Node(_json(properties, property), path, node.reachable))
                     elif key != "default" and key != "examples" and key != "const" and key != "enum"
-                        list.append(pending, _Node(_json(fields, key), node.path, false))
+                        list.append(pending, _Node(_json(fields, key), node.path, reachable: false))
             case Json.List(items)
                 if list.length(pending) + list.length(items) > _max-nodes
                     valid = false
                 else
                     for item in items
-                        list.append(pending, _Node(item, node.path, false))
+                        list.append(pending, _Node(item, node.path, reachable: false))
             case _
                 pass
     if valid then Option.Some(found) else Option.None

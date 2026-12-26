@@ -68,9 +68,6 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 	if x.binding == nil && len(holes) == 0 {
 		return "", false, nil
 	}
-	if len(x.argNames) != 0 {
-		return "", true, errorAt(x.pos, CodeArgumentType, "named arguments are only supported for record constructors")
-	}
 	if len(x.args) < minimum || len(x.args) > len(params) {
 		return "", true, argumentCountError(x, minimum, len(params), len(x.args), len(x.args) > len(params) && hasFlowLeadingHole(x, 0))
 	}
@@ -79,12 +76,16 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 			arg.typ = params[i]
 			continue
 		}
+		if arg.kind == "default" {
+			arg.typ = params[i]
+			continue
+		}
 		typ, err := c.expressionExpected(arg, env, params[i])
 		if err != nil {
 			return "", true, err
 		}
 		if typ != params[i] {
-			return "", true, valueError(x.pos, arg, CodeArgumentType, fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, params[i], typ), argumentHint(x.text, params[i], typ), arg)
+			return "", true, valueError(x.pos, arg, CodeArgumentType, fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), x.text, params[i], typ), argumentHint(x.text, params[i], typ), arg)
 		}
 		if typ == errorType && arg.binding != nil && arg.binding.errorFamily != "" && arg.binding.errorFamily != "Error" {
 			return "", true, errorAt(x.pos, CodeArgumentType, "convert %s explicitly with error.wrap before passing it to a user word", arg.binding.errorFamily)
@@ -207,6 +208,10 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 		}
 		argTypes[i] = typ
 		if x.args[i].kind == "hole" {
+			x.args[i].typ = typ
+			continue
+		}
+		if x.args[i].kind == "default" {
 			x.args[i].typ = typ
 			continue
 		}

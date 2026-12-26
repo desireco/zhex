@@ -35,7 +35,7 @@ For a fallback alone, `scores["Ada"] catch 0` is enough: see [recover with catch
 
 Bracket assignment sets a value and returns `Unit`; it does not produce a `Result`. It takes the same right side as an assignment to a name — `catch`, `if`, `match`, a `flow` block, a one-line `|>` flow, and `collect` — with the map and the key worked out before the value, and nothing stored when the right side fails or leaves the word. `map.remove(map, key)` removes a key and returns the same map; removing an absent key does nothing. Compiled WebAssembly keeps the remaining entries in order while shifting its arrays in place and repairing hash-chain indexes. `map.contains(map, key)` returns `Bool`, `map.length(map)` returns the number of entries, and `map.get(map, key, fallback)` returns the value under `key` or `fallback` when the key is absent without changing the map. The fallback is always evaluated, has the map's value type, and an empty list literal takes its element type from the map.
 
-`map.put(map, key, value)` inserts or replaces an entry and returns the same map. `map.merge(target, source)` merges the entries of `source` into `target`, changing `target` and returning it. Both preserve insertion order: replacing an existing key keeps its position, and new keys append in source order. Removing a key and inserting it again puts it at the end. `map.merge` applies its changes atomically; using the same map as source and target is a no-op unless that map is being traversed.
+`map.put(map, key, value)` inserts or replaces an entry and returns the same map. `map.merge(map, source)` merges the entries of `source` into `map`, changing `map` and returning it. Both preserve insertion order: replacing an existing key keeps its position, and new keys append in source order. Removing a key and inserting it again puts it at the end. `map.merge` applies its changes atomically; using the same map as source and map is a no-op unless that map is being traversed.
 
 `map.keys(map)` and `map.values(map)` extract a fresh list of the keys or the values in insertion order — the same order iteration visits — so a map's data flows into the `list` composition words. Removal preserves the order of surviving entries; the implementation defers closing removed slots until an ordered read. Past the 1,000,000-element limit they fail `collection-limit` before the list is materialized.
 
@@ -48,7 +48,7 @@ Bracket assignment sets a value and returns `Unit`; it does not produce a `Resul
 | `map[key] = value` | `Unit` | Insert or replace a value. |
 | `map.remove(map, key)` | `Map<K, V>` | Remove the key and return the same map; absent keys are a no-op. |
 | `map.put(map, key, value)` | `Map<K, V>` | Insert or replace and return the same map. |
-| `map.merge(target, source)` | `Map<K, V>` | Merge the source's entries into the target atomically and return the target. |
+| `map.merge(map, source)` | `Map<K, V>` | Merge the source's entries into the target atomically and return the target. |
 | `map.keys(map)` | `List<K>` | Fresh list of the keys in insertion order. |
 | `map.values(map)` | `List<V>` | Fresh list of the values in insertion order. |
 

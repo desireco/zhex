@@ -51,7 +51,7 @@ word _solvable(test: Int, parts: List<Int>, index: Int, current: Int, concat: Bo
 word part-one(equations: List<Equation>) -> Int
     var total = 0
     for equation in equations
-        if _solvable(equation.test, equation.parts, 1, equation.parts[0], false)
+        if _solvable(equation.test, equation.parts, 1, equation.parts[0], concat: false)
             total = total + equation.test
     total
 
@@ -59,7 +59,7 @@ word part-one(equations: List<Equation>) -> Int
 word part-two(equations: List<Equation>) -> Int
     var total = 0
     for equation in equations
-        if _solvable(equation.test, equation.parts, 1, equation.parts[0], true)
+        if _solvable(equation.test, equation.parts, 1, equation.parts[0], concat: true)
             total = total + equation.test
     total
 

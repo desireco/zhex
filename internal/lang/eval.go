@@ -531,17 +531,36 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			if s.with != "" {
 				first = seed
 			}
-			args := []value{first}
-			for _, arg := range step.args[1:] {
-				if arg.kind == "hole" {
-					args = append(args, value{})
-					continue
+			var args []value
+			if step.normalized && len(step.args) > 0 && step.args[0].kind == "flow-value" {
+				args = make([]value, len(step.args))
+				args[0] = first
+				for k, src := range step.sourceArgs {
+					if src.kind == "flow-value" || src.kind == "hole" {
+						continue
+					}
+					item, err := r.expression(src, env)
+					if err != nil {
+						return value{}, err
+					}
+					args[step.sourceParams[k]] = item
 				}
-				item, err := r.expression(arg, env)
-				if err != nil {
+				if err := r.fillCallDefaults(step, args); err != nil {
 					return value{}, err
 				}
-				args = append(args, item)
+			} else {
+				args = []value{first}
+				for _, arg := range step.args[1:] {
+					if arg.kind == "hole" {
+						args = append(args, value{})
+						continue
+					}
+					item, err := r.expression(arg, env)
+					if err != nil {
+						return value{}, err
+					}
+					args = append(args, item)
+				}
 			}
 			v, err = r.invoke(step, args, callable)
 			if err != nil {
@@ -575,13 +594,9 @@ func (r *runtime) pushDefer(s *statement, env frame) error {
 		catch = call
 		call = call.left
 	}
-	args := make([]value, len(call.args))
-	for i, arg := range call.args {
-		v, err := r.expression(arg, env)
-		if err != nil {
-			return err
-		}
-		args[i] = v
+	args, err := r.evalCallArgs(call, env)
+	if err != nil {
+		return err
 	}
 	if call.word != nil {
 		// Omitted word defaults evaluate eagerly with the supplied
@@ -1112,15 +1127,36 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			callable = env[x.binding].function
 		}
 		args := make([]value, len(x.args))
-		for i, arg := range x.args {
-			if arg.kind == "hole" {
-				continue
+		if x.partial {
+			if len(x.sourceArgs) > 0 {
+				for k, src := range x.sourceArgs {
+					if src.kind == "hole" || src.kind == "flow-value" {
+						continue
+					}
+					v, err := r.expression(src, env)
+					if err != nil {
+						return value{}, err
+					}
+					args[x.sourceParams[k]] = v
+				}
+			} else {
+				for i, arg := range x.args {
+					if arg.kind == "hole" || arg.kind == "default" {
+						continue
+					}
+					v, err := r.expression(arg, env)
+					if err != nil {
+						return value{}, err
+					}
+					args[i] = v
+				}
 			}
-			var err error
-			args[i], err = r.expression(arg, env)
-			if err != nil {
-				return value{}, err
-			}
+			return r.invoke(x, args, callable)
+		}
+		var err error
+		args, err = r.evalCallArgs(x, env)
+		if err != nil {
+			return value{}, err
 		}
 		return r.invoke(x, args, callable)
 	case "try":
@@ -1215,6 +1251,9 @@ func (r *runtime) invoke(x *expression, args []value, closure *partialValue) (va
 	}
 	target := *closure.target
 	target.pos, target.end = x.pos, x.end
+	if err := r.fillCallDefaults(&target, values); err != nil {
+		return value{}, err
+	}
 	return r.call(&target, values)
 }
 
@@ -1227,7 +1266,78 @@ func (r *runtime) callFunction(fn *partialValue, pos position, args ...value) (v
 	}
 	target := *fn.target
 	target.pos, target.end = pos, pos
+	if err := r.fillCallDefaults(&target, values); err != nil {
+		return value{}, err
+	}
 	return r.call(&target, values)
+}
+
+// evalCallArgs evaluates a call's supplied arguments in source order, places
+// them in parameter order, then evaluates omitted defaults in parameter order.
+func (r *runtime) evalCallArgs(x *expression, env frame) ([]value, error) {
+	args := make([]value, len(x.args))
+	if len(x.sourceArgs) > 0 {
+		for k, src := range x.sourceArgs {
+			if src.kind == "hole" || src.kind == "flow-value" {
+				continue
+			}
+			v, err := r.expression(src, env)
+			if err != nil {
+				return nil, err
+			}
+			args[x.sourceParams[k]] = v
+		}
+	} else {
+		for i, arg := range x.args {
+			if arg.kind == "hole" || arg.kind == "default" {
+				continue
+			}
+			v, err := r.expression(arg, env)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = v
+		}
+	}
+	if err := r.fillCallDefaults(x, args); err != nil {
+		return nil, err
+	}
+	return args, nil
+}
+
+func (r *runtime) fillCallDefaults(x *expression, args []value) error {
+	for i, arg := range x.args {
+		if arg.kind != "default" {
+			continue
+		}
+		if r.defaultDepth >= 256 {
+			return errorAt(x.pos, CodeDepthLimit, "default depth limit of 256 exceeded")
+		}
+		r.defaultDepth++
+		v, err := r.defaultValue(arg)
+		r.defaultDepth--
+		if err != nil {
+			return err
+		}
+		args[i] = v
+	}
+	return nil
+}
+
+func (r *runtime) defaultValue(arg *expression) (value, error) {
+	if arg.left != nil {
+		return r.expression(arg.left, make(frame))
+	}
+	d, ok := builtinTrailingDefaults[arg.text]
+	if !ok || len(d.values) == 0 {
+		return value{}, errorAt(arg.pos, CodeUnsupportedCode, "%s has no built-in default for parameter %d", arg.text, arg.defaultIndex+1)
+	}
+	first := d.arity - len(d.values)
+	index := arg.defaultIndex - first
+	if index < 0 || index >= len(d.values) {
+		return value{}, errorAt(arg.pos, CodeUnsupportedCode, "%s has no built-in default for parameter %d", arg.text, arg.defaultIndex+1)
+	}
+	return d.values[index], nil
 }
 
 func (r *runtime) call(x *expression, args []value) (value, error) {

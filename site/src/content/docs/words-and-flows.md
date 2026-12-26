@@ -132,7 +132,7 @@ Simple calls may also use a comma-separated short form, such as `greet "Ada"`; t
 
 ## Default parameters
 
-Parameters with defaults must come after required parameters. Calls stay positional and may omit only the trailing defaulted arguments:
+Parameters with defaults must come after required parameters. Calls may omit defaulted parameters, including one in the middle when a later parameter is named:
 
 ```zhex
 word default-name()
@@ -146,7 +146,7 @@ print(greet("Hello", "Grace"))
 print(greet("Hello"))
 ```
 
-This prints `Hello Grace`, then `default ran`, then `Hello Ada`. The default expression runs only when its argument is omitted. Supplied arguments evaluate once from left to right first; omitted defaults then evaluate in parameter order. A default can infer its parameter's type, as `name` does here. You can also annotate it explicitly (`name: String = default-name()`). Word calls do not support named arguments; named constructor arguments apply only to record constructors, as described in [records](records.html).
+This prints `Hello Grace`, then `default ran`, then `Hello Ada`. The default expression runs only when its argument is omitted. Supplied arguments evaluate once from left to right in source order first; omitted defaults then evaluate in parameter order. A default can infer its parameter's type, as `name` does here. You can also annotate it explicitly (`name: String = default-name()`). Every parameter can also be named, with or without a default: positional arguments first, named ones after in any order, a middle default skipped by naming a later parameter, and the same rules for words, modules, built-ins, records, flows, and partials. A word held in a name takes no names, and the bare form takes none; see [calls and defaults](calls.html#named-arguments).
 
 Defaults are evaluated in the word's declaring module. They cannot read parameters, globals, or caller bindings, and they cannot let a `Result` failure escape; a default may call a helper that handles its own failure. Each invocation evaluates omitted defaults afresh, so mutable defaults are not shared between calls:
 

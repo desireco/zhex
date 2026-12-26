@@ -137,7 +137,7 @@ identity(value: Int) -> Int
 parse(s: String) -> Result<Int, Error>
 ```
 
-Defaults appear as `= ...` in a word's effective signature. Calls stay positional and can omit trailing defaulted parameters:
+Defaults appear as `= ...` in a word's effective signature. Calls can omit defaulted parameters and use named arguments as in source files:
 
 ```text
 zhex> word greet(name = "Ada")

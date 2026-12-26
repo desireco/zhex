@@ -554,8 +554,14 @@ type expression struct {
 	left, right       *expression
 	args              []*expression
 	argNames          []string
-	argNamePos        []position // record-with field name positions
+	argNamePos        []position // call argument name positions
 	argFields         []int
+	sourceArgs        []*expression // normalized named call: supplied arguments in source order
+	sourceParams      []int         // parameter index filled by each sourceArgs entry
+	sourceNames       []string      // original source argument names ("" when positional)
+	sourceNamePos     []position    // original source argument name positions
+	normalized        bool          // call arguments already ordered into parameters
+	defaultIndex      int           // built-in parameter index of a default placeholder
 	typ               valueType
 	inputType         valueType
 	binding           *binding

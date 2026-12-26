@@ -42,12 +42,12 @@ Each of these has a `hint:` line that names the fix. The first line of each mess
 | `unknown name "a-b"` | A hyphenated name is one name. Write `a - b` with spaces to subtract. |
 | `expected =, found "["` after `List`, `Array`, `Map`, `Option`, or `Result` | Types take angle brackets: `List<Int>`. |
 | `... does not support type Result<...>` | Handle the Result with postfix `try` or `catch`. |
-| `print does not support type Buffer` | Convert first: `buffer.to-text(b) try`. To look at any other value, `print(value.show(x))` — `print` itself stays strict. |
+| `print does not support type Buffer` | Convert first: `buffer.to-text(buffer) try`. To look at any other value, `print(value.show(x))` — `print` itself stays strict. |
 | `branch result types must match: X and Y` | Give both arms one type, or put the block on an ordinary line to drop the values. |
 | `this value is not used` | Write `return …` in a word that answers that type, bind it with `let`, or remove the line; calls stay allowed for their effects. |
 
 Unknown names that look like a visible name or word also get a did-you-mean suggestion.
-A name that people know from another language gets the Zhex word: `map.has` points to `map.contains(values, key)`, and `int.max` to `math.max(a, b)` with its `use std/math`. A close name in your own program comes first.
+A name that people know from another language gets the Zhex word: `map.has` points to `map.contains(map: values, key: key)`, and `int.max` to `math.max(left, right)` with its `use std/math`. A close name in your own program comes first.
 
 ## Values in failures and `value.show`
 

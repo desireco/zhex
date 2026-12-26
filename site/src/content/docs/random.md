@@ -11,7 +11,7 @@ The reserved `random` namespace holds three words over the operating system's cr
 
 | Signature | Result and behavior |
 | --- | --- |
-| `random.secure-bytes(n: Int) -> Result<Bytes, Error>` | Exactly `n` bytes for `0 <= n <= 1_048_576`; `n == 0` returns empty [Bytes](bytes.html) without reading entropy. |
+| `random.secure-bytes(count: Int) -> Result<Bytes, Error>` | Exactly `count` bytes for `0 <= count <= 1_048_576`; `count == 0` returns empty [Bytes](bytes.html) without reading entropy. |
 | `random.secure-int(min: Int, max: Int) -> Result<Int, Error>` | A uniform integer in `[min, max]` inclusive, by rejection sampling with no modulo bias over the full signed 128-bit range; `min == max` returns `min` without reading entropy. |
 | `random.uuid() -> Result<String, Error>` | An RFC 4122 version 4 UUID as a lowercase hyphenated string: `xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx`, 36 characters. |
 

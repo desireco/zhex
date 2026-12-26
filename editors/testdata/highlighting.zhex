@@ -114,5 +114,6 @@ const joined-values = $""">
     hello {next.phase}
     """
 let mark = if count == 1 then "ticket" else "tickets"
+let marked = text.pad-left("7", width: 3, fill: "0")
 let tag = (then: "now", label: "x")
 print($"{count} {if count == 1 then "ticket" else "tickets"}")

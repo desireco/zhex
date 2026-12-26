@@ -400,7 +400,7 @@ func TestSessionUseStd(t *testing.T) {
 	}
 	words := s.Words()
 	if !slices.ContainsFunc(words, func(w string) bool {
-		return strings.HasPrefix(w, "math.min(a: Int, b: Int) -> Int\n")
+		return strings.HasPrefix(w, "math.min(left: Int, right: Int) -> Int\n")
 	}) {
 		t.Fatalf("words missing math.min: %q", words)
 	}

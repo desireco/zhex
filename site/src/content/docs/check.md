@@ -12,9 +12,9 @@ The `check` namespace provides built-in assertions for tests and verification sc
 ## Operations
 
 - `check.equal(actual, expected, label = "") -> Unit` — checks that `actual` and `expected` have the same static type and are structurally equal at runtime. Fails with `check-equal`.
-- `check.not-equal(actual, unexpected, label = "") -> Unit` — checks that `actual` and `unexpected` have the same static type and differ structurally at runtime. Fails with `check-not-equal`.
-- `check.true(condition, label = "") -> Unit` — requires a `Bool` condition and fails with `check-true` when it is `false`.
-- `check.false(condition, label = "") -> Unit` — requires a `Bool` condition and fails with `check-false` when it is `true`.
+- `check.not-equal(actual, expected, label = "") -> Unit` — checks that `actual` and `expected` have the same static type and differ structurally at runtime. Fails with `check-not-equal`.
+- `check.true(value, label = "") -> Unit` — requires a `Bool` value and fails with `check-true` when it is `false`.
+- `check.false(value, label = "") -> Unit` — requires a `Bool` value and fails with `check-false` when it is `true`.
 - `check.fail(message) -> Unit` — always fails with `check-fail` and the given message.
 
 ```zhex

@@ -308,7 +308,7 @@ func TestValueShowArityAndTry(t *testing.T) {
 		{"two args", "print(value.show(1, 2))\n", CodeArgumentCount},
 		{"try", "let s = value.show(1) try\nprint(s)\n", CodeTryInput},
 		{"catch", "let s = value.show(1) catch \"x\"\nprint(s)\n", CodeTryInput},
-		{"named arg", "print(value.show(value: 1))\n", CodeArgumentType},
+		{"unknown named arg", "print(value.show(value: 1))\n", CodeUnknownName},
 		{"never", "print(value.show(console.exit(1)))\n", CodeArgumentType},
 		{"result", "print(value.show(text.to-int(\"42\")))\n", CodeArgumentType},
 	} {

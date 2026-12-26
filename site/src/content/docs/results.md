@@ -186,7 +186,7 @@ These built-in operations return a `Result` directly:
 | --- | --- | --- |
 | `read-line(prompt)` | `Result<String, Error>` | End of input (reason detail `end-of-file`), invalid UTF-8, or input error (`read-failed`). |
 | `text.to-int(text)` | `Result<Int, Error>` | Input is not a signed 128-bit decimal integer. |
-| `console.arg(i)` | `Result<String, Error>` | Argument index is outside the supplied arguments. |
+| `console.arg(index)` | `Result<String, Error>` | Argument index is outside the supplied arguments. |
 | `net.fetch(method, url, headers, body, timeout-ms = 300_000)` | `Result<NetResponse, Error>` | Transport or validation failure under the `net-request` code (reasons `invalid-url`, `invalid-argument`, `invalid-header`, `dns`, `connect`, `tls`, `timeout`, `refused`, `other`) or the `cancelled` error; every HTTP status is `Ok(NetResponse)`. See [network](net.html). |
 | `file.read(path)` | `Result<String, Error>` | File cannot be opened or is invalid UTF-8. |
 | `file.read-bytes(path, max-bytes = 67_108_864)` | `Result<Bytes, Error>` | File cannot be opened, a `max-bytes` outside `0..67_108_864` or a file over the bound (`file-read` reasons `invalid-argument`/`too-large`), or the read fails (`read-failed`); never invalid UTF-8. |
@@ -199,7 +199,7 @@ These built-in operations return a `Result` directly:
 | `file.set-mode(path, mode)` | `Result<Unit, Error>` | Mode outside `0..0o777` (`file-mode` `invalid-argument`, rejected before the syscall), or the chmod fails (`not-found`, `permission-denied`, or `other`). |
 | `file.write-private(contents, path)` | `Result<Unit, Error>` | The path cannot be opened for writing (`file-write`, phase `open`), the write fails, or closing fails; the file is created at `0o600` and chmodded `0o600`. |
 | `file.make-folder-private(path, parents = false)` | `Result<Unit, Error>` | Missing parent with `parents = false` (`file-mode` `not-found`), the leaf exists and is not a folder or already exists without `parents = true` (`file-mode` `other`), or the process may not create the folder. |
-| `file.lock(path, shared = false, blocking = false)` | `Result<Lock, Error>` | Another holder owns the lock and `blocking = false` (`file-lock` `busy`), the path is a symbolic link (`file-lock` `other`), or the lock file cannot be opened or created; a blocking wait interrupted by SIGINT/SIGTERM fails with `cancelled`. |
+| `file.lock(path, shared = false, wait = false)` | `Result<Lock, Error>` | Another holder owns the lock and `wait = false` (`file-lock` `busy`), the path is a symbolic link (`file-lock` `other`), or the lock file cannot be opened or created; a blocking wait interrupted by SIGINT/SIGTERM fails with `cancelled`. |
 | `net.listen(host, port)` | `Result<NetListener, Error>` | Invalid host or port outside `0..65535` (`net-listen` `invalid-argument`), the address is already bound (`address-in-use`), permission denied, or the bind failed otherwise (`other`). |
 | `net.accept(listener, timeout-ms = 0)` | `Result<Option<NetRequest>, Error>` | Negative timeout (`net-accept` `invalid-argument`), closed listener (`closed`), a failed or oversized request head (`other`), or cancellation (`cancelled`). A positive timeout that elapses is `Ok(Option.None)`. |
 | `net.respond(request, status, status-text, headers, body)` | `Result<Unit, Error>` | Status outside `100..599` or invalid status text (`net-respond` `invalid-argument`), invalid or framing header (`invalid-header`), already responded (`already-responded`), closed request (`closed`), failed write (`write-failed`), or cancellation (`cancelled`). |
@@ -209,8 +209,8 @@ These built-in operations return a `Result` directly:
 | `buffer.to-text(buffer)` | `Result<String, Error>` | The buffer holds bytes that are not valid UTF-8 (`buffer-utf8`); use `buffer.to-text-lossy` for the replacement decoding. |
 
 `buffer.line-count` stays a plain `Int`: over bytes that are not valid UTF-8 it raises the runtime `buffer-utf8` diagnostic instead of returning a `Result`, and `buffer.to-bytes` and `buffer.to-text-lossy` never fail. The growing words (`buffer.append`, `buffer.append-bytes`, `buffer.add-line`) fail with the runtime `bytes-limit` diagnostic past the cap and leave the buffer unchanged.
-| `buffer.line(buffer, i)` | `Result<String, Error>` | Index is outside the buffer's `\n`-delimited lines (`buffer-range`), or the buffer holds bytes that are not valid UTF-8 (`buffer-utf8`). |
-| `buffer.set-line(buffer, i, line)` | `Result<Buffer, Error>` | Index is outside the buffer's lines (`buffer-range`), the bytes are not valid UTF-8 (`buffer-utf8`), or the replacement would pass the 64 MiB cap (`bytes-limit`); success returns the buffer. |
+| `buffer.line(buffer, index)` | `Result<String, Error>` | Index is outside the buffer's `\n`-delimited lines (`buffer-range`), or the buffer holds bytes that are not valid UTF-8 (`buffer-utf8`). |
+| `buffer.set-line(buffer, index, text)` | `Result<Buffer, Error>` | Index is outside the buffer's lines (`buffer-range`), the bytes are not valid UTF-8 (`buffer-utf8`), or the replacement would pass the 64 MiB cap (`bytes-limit`); success returns the buffer. |
 | `list.try-map(list, transform)` | `Result<List<U>, Error>` | The `(T) -> Result<U, Error>` transform failed; that callback's own error is preserved unchanged, later callbacks are not called, and no partial list is exposed. |
 
 List and array operations normally return ordinary values and report invalid operations as runtime diagnostics. Put `try` or `catch` directly on the operation to opt into the checked `Result` shown below; `try` unwraps success to the operation's ordinary result type:
@@ -219,7 +219,7 @@ List and array operations normally return ordinary values and report invalid ope
 | --- | --- | --- |
 | `list.append(list, value)` | `Result<List<T>, Error>` | The collection is being iterated (`collection-iterating`) or the size limit is exceeded (`collection-limit`); success returns the list. |
 | `list.concat(lists)` | `Result<List<T>, Error>` | The summed source lengths exceed the size limit (`collection-limit`) before any result list is allocated; success returns the fresh flattened list. |
-| `list.append-all(list, items)` | `Result<List<T>, Error>` | The receiver is being iterated (`collection-iterating`) or the combined size exceeds the limit (`collection-limit`) before any change; success returns the receiver. |
+| `list.append-all(list, more)` | `Result<List<T>, Error>` | The receiver is being iterated (`collection-iterating`) or the combined size exceeds the limit (`collection-limit`) before any change; success returns the receiver. |
 | `list.remove-at(list, index)` | `Result<List<T>, Error>` | The receiver is being iterated (`collection-iterating`) or `index` is outside `-length .. length - 1` (`list-range`, with `index` and `length` details); failure leaves the list unchanged and success returns the receiver. |
 | `list.insert(list, index, value)` | `Result<List<T>, Error>` | The collection is being iterated (`collection-iterating`), the size limit is exceeded (`collection-limit`), or the insertion point is outside `0 .. length` (`list-range`); success returns the list. |
 | `list.first(list)` / `list.last(list)` | `Result<T, Error>` | The list is empty (`list-range`, with `index` and `length` details); success returns the end element. |

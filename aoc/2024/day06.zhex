@@ -63,12 +63,12 @@ word _walk(grid: List<String>, ob-r: Int, ob-c: Int) -> Walk
     var looping = false
     var inside = true
     while inside and not looping
-        map.put(cells, "" + r + ":" + c, true)
+        map.put(cells, "" + r + ":" + c, value: true)
         let state = "" + r + ":" + c + ":" + direction
         if map.contains(states, state)
             looping = true
         else
-            map.put(states, state, true)
+            map.put(states, state, value: true)
             let nr = r + _dr(direction)
             let nc = c + _dc(direction)
             if nr < 0 or nr >= list.length(grid) or nc < 0 or nc >= text.length(grid[0])

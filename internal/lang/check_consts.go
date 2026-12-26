@@ -385,6 +385,9 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 	case "inline-record":
 		return c.evalConstInlineRecord(x, expected, depth)
 	case "call":
+		if err := c.normalizeCall(x, nil); err != nil {
+			return value{}, "", err
+		}
 		for _, arg := range x.args {
 			if arg.kind == "hole" {
 				return value{}, "", withSpan(errorAt(x.pos, CodeConstExpr, "constant expression cannot use partial application"), x)
@@ -584,20 +587,40 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 	}
 	fieldVals := make([]value, len(record.fields))
 	present := make([]bool, len(record.fields))
-	for i, arg := range x.args {
-		index := i
-		if len(x.argNames) != 0 {
-			index = x.argFields[i]
-		}
+	evaluateArg := func(index int, arg *expression) error {
 		want := record.fields[index].typ
 		v, t, err := c.evalConstExpr(arg, want, depth+1)
 		if err != nil {
-			return value{}, "", err
+			return err
 		}
 		if t != want {
-			return value{}, "", errorAt(arg.pos, CodeArgumentType, "%s argument %d requires %s, found %s", x.text, i+1, want, t)
+			return errorAt(arg.pos, CodeArgumentType, "%s argument %d requires %s, found %s", x.text, index+1, want, t)
 		}
 		fieldVals[index], present[index] = v, true
+		return nil
+	}
+	if len(x.sourceArgs) > 0 {
+		for k, arg := range x.sourceArgs {
+			if arg.kind == "hole" || arg.kind == "default" {
+				continue
+			}
+			if err := evaluateArg(x.sourceParams[k], arg); err != nil {
+				return value{}, "", err
+			}
+		}
+	} else {
+		for i, arg := range x.args {
+			if arg.kind == "default" {
+				continue
+			}
+			index := i
+			if len(x.argNames) != 0 {
+				index = x.argFields[i]
+			}
+			if err := evaluateArg(index, arg); err != nil {
+				return value{}, "", err
+			}
+		}
 	}
 	defaultChecker := c
 	if record.module != "" && record.origin() != c.module {

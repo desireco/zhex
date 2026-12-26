@@ -134,7 +134,7 @@ word _graph(grid: List<String>, slopes: Bool) -> Graph
     let nodes = _nodes(grid)
     let node-at: Map<Int, Bool> = {}
     for key in nodes
-        map.put(node-at, key, true)
+        map.put(node-at, key, value: true)
     let adj: List<List<Int>> = []
     for key in nodes
         list.append(adj, [])
@@ -178,12 +178,12 @@ word _longest(graph: Graph) -> Int
 
 ## The step count of the longest hike that never disobeys a slope.
 word part-one(grid: List<String>) -> Int
-    let graph = _graph(grid, true)
+    let graph = _graph(grid, slopes: true)
     _longest(graph)
 
 ## The step count of the longest hike when slopes count as plain path.
 word part-two(grid: List<String>) -> Int
-    let graph = _graph(grid, false)
+    let graph = _graph(grid, slopes: false)
     _longest(graph)
 
 # Advent of Code 2023, day 23 — A Long Walk.

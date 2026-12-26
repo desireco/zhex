@@ -59,14 +59,14 @@ word parse(text: String) -> List<String>
 word part-one(lines: List<String>) -> Int
     var total = 0
     for line in lines
-        total = total + _line-value(line, false)
+        total = total + _line-value(line, spelled: false)
     total
 
 ## Sum the values with spelled-out digits counted too.
 word part-two(lines: List<String>) -> Int
     var total = 0
     for line in lines
-        total = total + _line-value(line, true)
+        total = total + _line-value(line, spelled: true)
     total
 
 # Advent of Code 2023, day 1 — Trebuchet?!.

@@ -624,6 +624,24 @@ func (s *returnInference) passAware(before error, passes bool, other *typeConstr
 	s.err = withHint(s.err, passHint(want))
 }
 
+func (s *returnInference) callableBinding(env inferScope) func(string) bool {
+	return func(name string) bool {
+		t := env[name]
+		if t == nil {
+			return false
+		}
+		root := t.root()
+		if root.name == "@function" {
+			return true
+		}
+		if root.name == "" {
+			word, _ := s.checker.resolveWord(name)
+			return word == nil && !HostWord(name)
+		}
+		return false
+	}
+}
+
 func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env inferScope) *typeConstraint {
 	seed := s.expr(stmt.expr, env, false)
 	value := seed
@@ -636,17 +654,35 @@ func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env in
 				return freshType()
 			}
 		}
+		if err := s.checker.normalizeFlowStep(step, s.callableBinding(env)); err != nil {
+			if s.err == nil {
+				s.err = err
+			}
+			return freshType()
+		}
 		// A with block pins the seed as every step's first argument;
 		// a threaded flow hands each step the previous result.
 		first := value
 		if stmt.with != "" {
 			first = seed
 		}
-		args := []*typeConstraint{first}
-		for _, arg := range step.args {
-			args = append(args, s.expr(arg, env, false))
+		if step.normalized {
+			args := make([]*typeConstraint, len(step.args))
+			for i, arg := range step.args {
+				if arg.kind == "flow-value" {
+					args[i] = first
+					continue
+				}
+				args[i] = s.expr(arg, env, false)
+			}
+			value = s.termCall(step, args, env, step.propagate, 0)
+		} else {
+			args := []*typeConstraint{first}
+			for _, arg := range step.args {
+				args = append(args, s.expr(arg, env, false))
+			}
+			value = s.termCall(step, args, env, step.propagate, 1)
 		}
-		value = s.termCall(step, args, env, step.propagate, 1)
 		if step.propagate {
 			var family *typeConstraint
 			value, family = s.unwrapParts(value, step.pos, nil, "try")
@@ -895,6 +931,11 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 		return termFromType(x.typ)
 	case "hole":
 		return freshType()
+	case "default":
+		if x.typ != "" {
+			return termFromType(x.typ)
+		}
+		return freshType()
 	case "inline-record":
 		terms := make(map[string]*typeConstraint, len(x.args))
 		names := make([]string, 0, len(x.args))
@@ -991,6 +1032,10 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 		s.constrain(key, x.pos, "Int", "String", "Bool")
 		return namedType("Map", key, value)
 	case "call":
+		if err := s.checker.normalizeCall(x, s.callableBinding(env)); err != nil {
+			s.err = err
+			return freshType()
+		}
 		args := make([]*typeConstraint, len(x.args))
 		for i, arg := range x.args {
 			args[i] = s.expr(arg, env, false)
@@ -1954,7 +1999,7 @@ func (s *returnInference) callArgument(x *expression, args []*typeConstraint, i 
 			if i >= offset && i-offset < len(x.args) {
 				span = x.args[i-offset]
 			}
-			msg := fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, required, found)
+			msg := fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), x.text, required, found)
 			s.err = valueError(x.pos, span, CodeArgumentType, msg, argumentHint(x.text, required, found), span)
 		}
 	}

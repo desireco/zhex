@@ -41,7 +41,7 @@ word _score(grid: List<String>, start-r: Int, start-c: Int) -> Int
         let c = pos % width
         let key = "" + r + ":" + c
         if not map.contains(visited, key)
-            map.put(visited, key, true)
+            map.put(visited, key, value: true)
             if _height(grid, r, c) == 9
                 nines = nines + 1
             else

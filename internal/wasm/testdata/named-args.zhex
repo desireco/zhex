@@ -1,0 +1,52 @@
+type P = record
+    a: Int
+    b: Int = 2
+    c: Int = 3
+
+word say(n: Int) -> Int
+    print("say " + n)
+    n
+
+word later() -> Int
+    print("default")
+    40
+
+word greet(name: String, greeting: String = "Hello", mark: String = "!") -> String
+    greeting + " " + name + mark
+
+word three(a: Int, b: Int = later(), c: Int = 7) -> Int
+    a * 10000 + b * 100 + c
+
+word may(a: Int, b: Int = 1) -> Int
+    if a < 0
+        fail("neg", "negative")
+    a + b
+
+print(greet("Ada", mark: "?"))
+print(greet(mark: "?", name: "Bo"))
+print(three(c: say(1), a: say(2)))
+print(three(say(1), c: say(2), b: say(3)))
+let p = P(1, c: 5)
+print(value.show(p))
+print(value.show(P(c: say(9), a: say(8))))
+print("Ada" |> greet(mark: "?"))
+let q = "Ada" |> greet(mark: "?") |> greet(greeting: "Yo")
+print(q)
+let g = greet(_, mark: "#")
+print(g("Zed"))
+let h = greet("Al", greeting: _)
+print(h("Hey"))
+print(may(b: 5, a: 1) catch 0)
+print(may(b: 5, a: -1) catch 77)
+let xs = [greet(name: n, mark: ".") for n in ["x", "y"]]
+print(text.join(xs, separator: ","))
+print($"in {greet("T", mark: "~")} text")
+print(text.replace("aXa", new: "b", old: "X"))
+print(text.slice("hello", start: 1))
+print(text.slice("hello", end: 3, start: 1))
+for i in range(0, 6, 2)
+    print(i)
+word d(n: Int) -> Unit
+    defer print(greet("defer", mark: "" + say(n)))
+    print("body")
+d(4)

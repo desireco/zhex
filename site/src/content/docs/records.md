@@ -21,7 +21,7 @@ print(display-name(ada))
 print(display-name(ada-by-name))
 ```
 
-Construct a record either positionally in declaration order or with field names. Named fields can be supplied in any order:
+Construct a record positionally in declaration order, with field names in any order, or with positional arguments first and named fields after:
 
 ```zhex
 type Settings = record
@@ -35,7 +35,7 @@ print(verbose.retries)
 print(verbose.verbose)
 ```
 
-This prints `3`, `3`, and `true`. Required fields come first; trailing defaulted fields may be omitted. A constructor call must use all positional arguments or all named arguments; the forms cannot be mixed. This named-argument syntax applies only to record constructors: word calls, built-ins, and choice alternatives remain positional. A named record constructor can be a flow seed, as in `flow Settings(verbose: true)`; flow steps still receive the current value as their positional first argument and do not accept named arguments. The checker verifies constructor arguments and field reads. Field paths may be nested, and an indexed read and a field read mix freely in one postfix chain: `space.bytes[i].x` reads the field of an element and means the same as naming the intermediate first. Record fields are immutable after construction. Record types are nominal: two record declarations with the same fields still name distinct types. Type names cannot collide with a word or another type in the same module. You can use a declared record type in binding annotations, word signatures, and other field declarations; `let` and `var` infer the type as before. Recursive record declarations, including cycles through collections, are not supported.
+This prints `3`, `3`, and `true`. Required fields come first; defaulted fields may be omitted, including one in the middle when a later field is named. Record constructors follow the same named-argument rule as words: positional arguments first in field order, named fields after in any order, each field supplied once, and a missing required field refused with its name. Choice alternatives remain positional. A named record constructor can be a flow seed, as in `flow Settings(verbose: true)`; flow steps receive the current value as their positional first argument, and named arguments after it, as `flow 1` then `Point(y: 2)` for `Point(x: Int, y: Int)`. The checker verifies constructor arguments and field reads. Field paths may be nested, and an indexed read and a field read mix freely in one postfix chain: `space.bytes[i].x` reads the field of an element and means the same as naming the intermediate first. Record fields are immutable after construction. Record types are nominal: two record declarations with the same fields still name distinct types. Type names cannot collide with a word or another type in the same module. You can use a declared record type in binding annotations, word signatures, and other field declarations; `let` and `var` infer the type as before. Recursive record declarations, including cycles through collections, are not supported.
 
 An explicit annotation can be written on a binding as `let name: Type = expression` or `var name: Type = expression`. An annotation checks the value against the declared type; it does not convert the value.
 
@@ -57,7 +57,7 @@ print(named.retries)
 print(named.verbose)
 ```
 
-Required fields must precede defaulted fields. Named fields may be listed in any order, but each field can be supplied only once. Explicit arguments evaluate once in source order; omitted defaults then evaluate in field declaration order, in the type's defining module, each time a record is constructed. Defaults cannot refer to caller bindings or other fields and cannot propagate a Result. Fresh list or map expressions create independent collections; explicitly supplied collections keep their shared identity.
+Required fields must precede defaulted fields. Positional fields come first and named fields follow in any order; a defaulted field in the middle may be skipped by naming a later field. Each field can be supplied only once. Explicit arguments evaluate once in source order; omitted defaults then evaluate in field declaration order, in the type's defining module, each time a record is constructed. Defaults cannot refer to caller bindings or other fields and cannot propagate a Result. Fresh list or map expressions create independent collections; explicitly supplied collections keep their shared identity.
 
 ## Changing a field with `with`
 

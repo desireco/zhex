@@ -164,7 +164,7 @@ Learn: https://desireco.github.io/zhex/errors.html#check-fail
 
 ## check-false
 
-`check.false(condition, label = "")` failed because the condition evaluated to `true`.
+`check.false(value, label = "")` failed because the condition evaluated to `true`.
 
 Fix: Inspect the expression and fix the code under test or the expectation.
 
@@ -172,7 +172,7 @@ Learn: https://desireco.github.io/zhex/errors.html#check-false
 
 ## check-not-equal
 
-`check.not-equal(actual, unexpected, label = "")` failed because both values are structurally equal.
+`check.not-equal(actual, expected, label = "")` failed because both values are structurally equal.
 
 Fix: Fix the code under test or the expectation.
 
@@ -180,7 +180,7 @@ Learn: https://desireco.github.io/zhex/errors.html#check-not-equal
 
 ## check-true
 
-`check.true(condition, label = "")` failed because the condition evaluated to `false`.
+`check.true(value, label = "")` failed because the condition evaluated to `false`.
 
 Fix: Inspect the expression and fix the code under test or the expectation.
 
@@ -372,7 +372,7 @@ Learn: https://desireco.github.io/zhex/errors.html#empty-block
 
 `encoding.base64-decode`, `encoding.base64url-decode`, `encoding.hex-decode`, `encoding.url-decode`, or `encoding.form-decode` received malformed input.
 
-Fix: The failure lives inside the `Result`, the operation names the word, and `error.detail(problem, "reason")` tells the cases apart: `invalid-character` (whitespace or a character outside the alphabet, with an `offset` detail), `bad-padding` (a length or padding shape the alphabet cannot have, or non-canonical trailing bits), `odd-length` (hex text of odd length, with a `length` detail), `invalid-escape` (a `%` not followed by two hex digits, with an `offset` detail), `invalid-utf8` (percent-decoded bytes that are not valid UTF-8), `too-large` (the decoded `Bytes` would exceed the 64 MiB cap, checked before allocation; the `limit` detail carries it), or `other` (a decode failure outside the classified cases). Fix the input, or handle the failure with `catch`.
+Fix: The failure lives inside the `Result`, the operation names the word, and `error.detail(error, "reason")` tells the cases apart: `invalid-character` (whitespace or a character outside the alphabet, with an `offset` detail), `bad-padding` (a length or padding shape the alphabet cannot have, or non-canonical trailing bits), `odd-length` (hex text of odd length, with a `length` detail), `invalid-escape` (a `%` not followed by two hex digits, with an `offset` detail), `invalid-utf8` (percent-decoded bytes that are not valid UTF-8), `too-large` (the decoded `Bytes` would exceed the 64 MiB cap, checked before allocation; the `limit` detail carries it), or `other` (a decode failure outside the classified cases). Fix the input, or handle the failure with `catch`.
 
 Learn: https://desireco.github.io/zhex/errors.html#encoding-decode
 
@@ -426,7 +426,7 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-token
 
 `file.delete` or `file.delete-tree` could not delete the path.
 
-Fix: `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `file.delete-tree` also refuses a path whose last part is `.` or `..` before anything is removed, trailing slashes included, with one message on every target: name the folder itself. `error.detail(problem, "reason")` is `not-found`, `permission-denied`, or `other`.
+Fix: `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `file.delete-tree` also refuses a path whose last part is `.` or `..` before anything is removed, trailing slashes included, with one message on every target: name the folder itself. `error.detail(error, "reason")` is `not-found`, `permission-denied`, or `other`.
 
 Learn: https://desireco.github.io/zhex/errors.html#file-delete
 
@@ -456,7 +456,7 @@ Learn: https://desireco.github.io/zhex/errors.html#file-list
 
 ## file-lock
 
-`file.lock` could not take the advisory lock: the lock file could not be opened or created (missing parent, permission — reasons `not-found`/`permission-denied`/`other`), the path is a symbolic link (`reason` `other` — lock files are never followed through symlinks), or another holder already owns the lock and `blocking` is false (`reason` `busy`).
+`file.lock` could not take the advisory lock: the lock file could not be opened or created (missing parent, permission — reasons `not-found`/`permission-denied`/`other`), the path is a symbolic link (`reason` `other` — lock files are never followed through symlinks), or another holder already owns the lock and `wait` is false (`reason` `busy`).
 
 Fix: Locks are advisory and per open file description: locking the same path twice from the same process contends exactly like two processes. The failure lives inside the `Result` and surfaces through `try`.
 
@@ -840,9 +840,9 @@ Learn: https://desireco.github.io/zhex/errors.html#process-spawn
 
 ## random-error
 
-`random.secure-bytes`, `random.secure-int`, or `random.uuid` failed inside the `Result`; the operation names the word and `error.detail(problem, "reason")` carries the case.
+`random.secure-bytes`, `random.secure-int`, or `random.uuid` failed inside the `Result`; the operation names the word and `error.detail(error, "reason")` carries the case.
 
-Fix: `invalid-argument`: `random.secure-bytes(n)` with `n` below 0 or above 1,048,576 (the `limit` detail carries the bound), or `random.secure-int(min, max)` with `min` greater than `max`. `entropy`: the operating system's secure random source could not be read — retry or handle the failure; a random value is never fabricated from a weaker source.
+Fix: `invalid-argument`: `random.secure-bytes(count)` with `count` below 0 or above 1,048,576 (the `limit` detail carries the bound), or `random.secure-int(min, max)` with `min` greater than `max`. `entropy`: the operating system's secure random source could not be read — retry or handle the failure; a random value is never fabricated from a weaker source.
 
 Learn: https://desireco.github.io/zhex/errors.html#random-error
 

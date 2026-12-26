@@ -59,6 +59,8 @@ call s:Check('= 0o600', 2, 'zhexNumber')
 call s:Check('= 0b1010_0101', 2, 'zhexNumber')
 call s:Check('= 1_000_000', 2, 'zhexNumber')
 call s:Check('text.reverse(value)', 0, 'zhexBuiltin')
+" A named word argument is a parameter name (#528).
+call s:Check('width: 3', 0, 'zhexParameter')
 call s:Check('count - 1', 6, 'zhexOperator')
 call s:Check('"zhex" |> text.upper', 7, 'zhexOperator')
 call s:Check('|> text.length', 0, 'zhexOperator')

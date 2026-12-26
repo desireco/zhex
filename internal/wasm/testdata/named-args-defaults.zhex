@@ -1,0 +1,19 @@
+word g(a: Int, b: Int = 2, c: Int = 3) -> Int
+    a * 100 + b * 10 + c
+word f(m: Int, n: Int = g(1, c: 5)) -> Int
+    m + n
+word k(n: Int = g(c: 4, a: 2), m: Int = 1) -> Int
+    m + n
+print(f(1))
+print(f(2))
+print(k())
+print(k(m: 2))
+print(k(m: 3))
+let w = f(m: _)
+print(w(1) + w(2))
+word h(x: Int = 1, y: Int = 2) -> Int
+    x * 10 + y
+print(h(y: 5))
+let z = h(y: _)
+print(z(7))
+print(5 |> h(y: 5))

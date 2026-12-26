@@ -10,7 +10,7 @@ let work = base + "/zhex-work"
 if file.exists(work)
     file.delete-tree(work) try
 
-file.make-folder(work, true) try
+file.make-folder(work, parents: true) try
 file.write("invoices: 2\n", work + "/invoices.txt") try
 file.write("credits: 7\n", work + "/credits.txt") try
 

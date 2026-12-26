@@ -132,7 +132,7 @@ Arguments are the words after the source filename in the `run` command:
 zhex run examples/text-stats.zhex examples/text-stats-sample.txt
 ```
 
-In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(0) -> Result<String, Error>` returns a result containing the sample file path. Use `try` with `console.arg`; a negative or out-of-range index fails with `argument-missing`.
+In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(index) -> Result<String, Error>` returns a result containing the sample file path. Use `try` with `console.arg`; a negative or out-of-range index fails with `argument-missing`.
 
 `zhex run -` reads the program itself from standard input instead of a file. It is called `-` in messages, arguments after it pass to the program as always, and `console.lines()` in such a program finds the end at once because the input was the program (`console.read-all()` returns `""`). `zhex run /dev/stdin` still names a path and goes on to work:
 

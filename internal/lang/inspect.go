@@ -550,9 +550,45 @@ func (f *FileInfo) hoverInStmt(s *statement, line, col int) (HoverInfo, bool) {
 	return HoverInfo{}, false
 }
 
+func (f *FileInfo) hoverNamedArg(x *expression, line, col int) (HoverInfo, bool) {
+	if x == nil || x.kind != "call" {
+		return HoverInfo{}, false
+	}
+	for k, name := range x.sourceNames {
+		if name == "" || k >= len(x.sourceNamePos) {
+			continue
+		}
+		p := x.sourceNamePos[k]
+		end := p.column + utf8.RuneCountInString(name)
+		if p.line == line && col >= p.column && col < end {
+			typ := valueType("")
+			for _, param := range callParameters(x) {
+				if param.name == name {
+					typ = param.typ
+					break
+				}
+			}
+			if typ == "" {
+				typ = "unknown"
+			}
+			return HoverInfo{
+				Contents:    fmt.Sprintf("```zhex\n%s: %s\n```", name, typ),
+				StartLine:   line,
+				StartColumn: p.column,
+				EndLine:     line,
+				EndColumn:   end,
+			}, true
+		}
+	}
+	return HoverInfo{}, false
+}
+
 func (f *FileInfo) hoverInExpr(x *expression, line, col int) (HoverInfo, bool) {
 	if x == nil {
 		return HoverInfo{}, false
+	}
+	if info, ok := f.hoverNamedArg(x, line, col); ok {
+		return info, true
 	}
 	if x.statement != nil {
 		if info, ok := f.hoverInStmt(x.statement, line, col); ok {
@@ -1091,6 +1127,131 @@ func (f *FileInfo) defByIdent(ident string) (LocationInfo, bool) {
 	return LocationInfo{}, false
 }
 
+func insideCallArgs(x *expression, line, col int) bool {
+	if x == nil || x.kind != "call" || !posContains(x.pos, x.end, line, col) {
+		return false
+	}
+	nameEnd := x.pos.column + utf8.RuneCountInString(x.text)
+	if line == x.pos.line && col <= nameEnd {
+		return false
+	}
+	return true
+}
+
+func (f *FileInfo) callAt(line, col int) *expression {
+	if f == nil || f.program == nil {
+		return nil
+	}
+	for _, w := range f.program.words {
+		for _, p := range w.params {
+			if p.defaultExpr != nil {
+				if c := callInExpr(p.defaultExpr, line, col); c != nil {
+					return c
+				}
+			}
+		}
+		if c := callInStmts(w.body, line, col); c != nil {
+			return c
+		}
+	}
+	for _, cd := range f.program.consts {
+		if cd.expr != nil {
+			if c := callInExpr(cd.expr, line, col); c != nil {
+				return c
+			}
+		}
+	}
+	for _, r := range f.program.records {
+		for _, field := range r.fields {
+			if field.defaultExpr != nil {
+				if c := callInExpr(field.defaultExpr, line, col); c != nil {
+					return c
+				}
+			}
+		}
+	}
+	return callInStmts(f.program.body, line, col)
+}
+
+func callInStmts(stmts []*statement, line, col int) *expression {
+	for _, s := range stmts {
+		if s == nil {
+			continue
+		}
+		for _, expr := range []*expression{s.expr, s.end, s.step} {
+			if c := callInExpr(expr, line, col); c != nil {
+				return c
+			}
+		}
+		for _, step := range s.steps {
+			if c := callInExpr(step, line, col); c != nil {
+				return c
+			}
+		}
+		if c := callInStmts(s.body, line, col); c != nil {
+			return c
+		}
+		if c := callInStmts(s.otherwise, line, col); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+func callInExpr(x *expression, line, col int) *expression {
+	if x == nil {
+		return nil
+	}
+	if x.statement != nil {
+		if c := callInStmts([]*statement{x.statement}, line, col); c != nil {
+			return c
+		}
+	}
+	for _, arg := range x.args {
+		if c := callInExpr(arg, line, col); c != nil {
+			return c
+		}
+	}
+	if c := callInExpr(x.left, line, col); c != nil {
+		return c
+	}
+	if c := callInExpr(x.right, line, col); c != nil {
+		return c
+	}
+	for i := range x.arms {
+		if c := callInStmts(x.arms[i].body, line, col); c != nil {
+			return c
+		}
+	}
+	if c := callInStmts(x.handler, line, col); c != nil {
+		return c
+	}
+	if c := callInEntries(x.entries, line, col); c != nil {
+		return c
+	}
+	if x.kind == "call" && posContains(x.pos, x.end, line, col) {
+		return x
+	}
+	return nil
+}
+
+func callInEntries(entries []*collectEntry, line, col int) *expression {
+	for _, e := range entries {
+		for _, expr := range []*expression{e.expr, e.rangeEnd, e.rangeStep} {
+			if c := callInExpr(expr, line, col); c != nil {
+				return c
+			}
+		}
+		if c := callInEntries(e.body, line, col); c != nil {
+			return c
+		}
+		if c := callInEntries(e.otherwise, line, col); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
 // CompletionsAt returns completion candidates at 1-based (line, col) for prefix.
 func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemInfo {
 	if f == nil {
@@ -1112,6 +1273,17 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 		items = append(items, item)
 	}
 
+	// Inside a call its parameter names stand beside everything else that may
+	// be written there.
+	if call := f.callAt(line, col); call != nil && insideCallArgs(call, line, col) {
+		for _, param := range callParameters(call) {
+			detail := param.name
+			if param.typ != "" {
+				detail += ": " + string(param.typ)
+			}
+			add(CompletionItemInfo{Label: param.name, Kind: "field", Detail: detail})
+		}
+	}
 	if f.program != nil {
 		for _, w := range f.program.words {
 			add(CompletionItemInfo{

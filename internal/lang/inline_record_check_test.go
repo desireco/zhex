@@ -91,15 +91,17 @@ func TestInlineRecordLiteralUnknownMissingAndDuplicateFields(t *testing.T) {
 
 func TestInlineRecordShortFormCallNamedArgsHint(t *testing.T) {
 	code, msg := compileErr(t, "print (cols: 1, rows: 2)\n")
-	if code != "argument-type" || !strings.Contains(msg, "named arguments require a record constructor") {
+	if code != "unknown-name" || !strings.Contains(msg, `print has no parameter "cols"`) {
 		t.Fatalf("code=%s msg=%s", code, msg)
 	}
-	if !strings.Contains(msg, "parenthesize an inline named record literal") {
-		t.Fatalf("hint missing: %s", msg)
+	if !strings.Contains(msg, "print has parameters: value") {
+		t.Fatalf("parameter hint missing: %s", msg)
 	}
-	code, msg = compileErr(t, "print(value: 1)\n")
-	if code != "argument-type" || strings.Contains(msg, "parenthesize an inline named record literal") {
-		t.Fatalf("single named arg got inline hint: code=%s msg=%s", code, msg)
+	if _, err := Compile("test.zhex", "print(value: 1)\n"); err != nil {
+		t.Fatalf("named word argument refused: %v", err)
+	}
+	if _, err := Compile("test.zhex", "print((cols: 1, rows: 2))\n"); err != nil {
+		t.Fatalf("parenthesized inline record argument refused: %v", err)
 	}
 }
 

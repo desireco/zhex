@@ -34,7 +34,7 @@ word run-jobs(path: String) -> Int
 word main()
     let base = console.arg(0) try
     let path = base + "/zhex-jobs.txt"
-    file.make-folder(base, true) try
+    file.make-folder(base, parents: true) try
     file.write("# nightly\nbackup\n\nreport\nstop\npurge\n", path) try
     defer file.delete(path + ".lock") catch problem
         console.err(error.message(problem))

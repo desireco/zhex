@@ -11,11 +11,11 @@ The reserved `encoding` namespace holds ten deterministic codec words over [Byte
 
 | Signature | Result and behavior |
 | --- | --- |
-| `encoding.base64-encode(data: Bytes) -> String` | RFC 4648 §4 standard alphabet (`A-Z a-z 0-9 + /`), padded with `=` to a multiple of four; empty `Bytes` → `""`. |
+| `encoding.base64-encode(bytes: Bytes) -> String` | RFC 4648 §4 standard alphabet (`A-Z a-z 0-9 + /`), padded with `=` to a multiple of four; empty `Bytes` → `""`. |
 | `encoding.base64-decode(text: String) -> Result<Bytes, Error>` | Strict: padding required, no whitespace, no character outside the alphabet, no non-canonical trailing bits. |
-| `encoding.base64url-encode(data: Bytes) -> String` | RFC 4648 §5 URL alphabet (`A-Z a-z 0-9 - _`), unpadded — the OAuth and JWT shape; empty `Bytes` → `""`. |
+| `encoding.base64url-encode(bytes: Bytes) -> String` | RFC 4648 §5 URL alphabet (`A-Z a-z 0-9 - _`), unpadded — the OAuth and JWT shape; empty `Bytes` → `""`. |
 | `encoding.base64url-decode(text: String) -> Result<Bytes, Error>` | Accepts unpadded (`Zg`, `Zm8`, `Zm9v`) and correctly padded (`Zg==`, `Zm8=`) input; rejects whitespace, `+`, `/`, and any other character outside the alphabet. |
-| `encoding.hex-encode(data: Bytes) -> String` | Lowercase `0-9a-f`, two characters per byte. |
+| `encoding.hex-encode(bytes: Bytes) -> String` | Lowercase `0-9a-f`, two characters per byte. |
 | `encoding.hex-decode(text: String) -> Result<Bytes, Error>` | Either case; a non-hex character fails before an odd length does. |
 | `encoding.url-encode(text: String) -> String` | RFC 3986 percent-encoding of the UTF-8 bytes: `A-Z a-z 0-9 - . _ ~` stay literal, everything else becomes `%XX` with uppercase hex — space is `%20` and `+` becomes `%2B`. |
 | `encoding.url-decode(text: String) -> Result<String, Error>` | Percent-decodes `%XX` (hex in either case); `+` stays a literal `+`. |

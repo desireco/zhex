@@ -31,7 +31,7 @@ print(b.delay)
 }
 
 func TestNamedRecordArgumentsRejectInvalidCallsBeforeEffects(t *testing.T) {
-	for _, call := range []string{"Settings(verbose: true)", "Settings(retries: 1, retries: 2)", "Settings(retry: 1)", "Settings(retries: false)", "Settings(1, verbose: true)", "print(value: 1)", "Option.Some(value: 1)"} {
+	for _, call := range []string{"Settings(verbose: true)", "Settings(retries: 1, retries: 2)", "Settings(retry: 1)", "Settings(retries: false)", "Option.Some(value: 1)"} {
 		source := "type Settings = record\n    retries: Int\n    verbose: Bool = false\nprint(\"before\")\nlet x = " + call + "\n"
 		var out bytes.Buffer
 		if err := Run("test.zhex", source, strings.NewReader(""), &out); err == nil || out.Len() != 0 {

@@ -76,7 +76,7 @@ word _count(grid: List<String>, steps: Int, wrap: Bool) -> Int
     var even = 1
     var odd = 0
     let seen: Map<Int, Bool> = {}
-    map.put(seen, (start.y + 500) * 1001 + start.x + 500, true)
+    map.put(seen, (start.y + 500) * 1001 + start.x + 500, value: true)
     var current: List<Int> = [(start.y + 500) * 1001 + start.x + 500]
     var distance = 0
     while distance < steps and not list.is-empty(current)
@@ -94,7 +94,7 @@ word _count(grid: List<String>, steps: Int, wrap: Bool) -> Int
                 if not blocked
                     let nkey = (ny + 500) * 1001 + nx + 500
                     if not map.contains(seen, nkey)
-                        map.put(seen, nkey, true)
+                        map.put(seen, nkey, value: true)
                         list.append(next, nkey)
                         if (distance + 1) % 2 == 0
                             even = even + 1
@@ -106,12 +106,12 @@ word _count(grid: List<String>, steps: Int, wrap: Bool) -> Int
 
 ## The plots reachable in exactly 64 steps inside the mapped garden.
 word part-one(grid: List<String>, steps: Int = 64) -> Int
-    _count(grid, steps, false)
+    _count(grid, steps, wrap: false)
 
 ## The plots reachable in exactly `steps` steps when the garden repeats
 ## infinitely in every direction.
 word count-at(grid: List<String>, steps: Int) -> Int
-    _count(grid, steps, true)
+    _count(grid, steps, wrap: true)
 
 ## Plots reachable in exactly `steps` steps on the infinite tiling. With S
 ## centered, a total that is the half width plus a whole number of widths

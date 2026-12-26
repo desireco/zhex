@@ -1580,13 +1580,20 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		}
 		result := typ
 		for index, step := range s.steps {
-			if len(step.argNames) != 0 {
-				return "", errorAt(step.pos, CodeArgumentType, "named arguments cannot be used in a flow step")
-			}
 			if s.with != "" {
 				if err := c.checkWithStep(step, s.with, func(name string) bool { return env.find(name) != nil }); err != nil {
 					return "", err
 				}
+			}
+			if err := c.normalizeFlowStep(step, func(name string) bool {
+				b := env.find(name)
+				if b == nil {
+					return false
+				}
+				_, _, ok := functionTypeParts(b.typ)
+				return ok
+			}); err != nil {
+				return "", err
 			}
 			if step.propagate && c.inDefer > 0 {
 				return "", withHint(errorAt(step.pos, CodeDeferResult, "try cannot escape a deferred call"),
@@ -1609,7 +1616,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			if step.text == "err" || step.text == "ok" && typ == errorType {
 				return "", errorAt(step.pos, CodeArgumentType, "construct Error Results with a direct call")
 			}
-			step.args = append([]*expression{{kind: "flow-value", pos: step.pos, end: step.end, typ: typ}}, step.args...)
+			if step.normalized && len(step.args) > 0 && step.args[0].kind == "flow-value" {
+				step.args[0].typ = typ
+			} else {
+				step.args = append([]*expression{{kind: "flow-value", pos: step.pos, end: step.end, typ: typ}}, step.args...)
+			}
 			expected := valueType("")
 			if index == len(s.steps)-1 {
 				expected = c.flowExpected
@@ -2004,6 +2015,16 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 		typ = x.binding.typ
 	case "call":
+		if err := c.normalizeCall(x, func(name string) bool {
+			b := env.find(name)
+			if b == nil {
+				return false
+			}
+			_, _, ok := functionTypeParts(b.typ)
+			return ok
+		}); err != nil {
+			return "", err
+		}
 		if typ, handled, err := c.checkFunctionCall(x, env); handled {
 			return typ, err
 		}
@@ -2176,6 +2197,25 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				} else if i == 1 && args[0] != "" {
 					expected = args[0]
 				}
+			}
+			if arg.kind == "default" {
+				typ := arg.typ
+				if typ == "" {
+					typ = expected
+				}
+				if typ == "" && i < len(params) {
+					typ = params[i]
+				}
+				if typ == "" {
+					if x.word != nil && i < len(x.word.params) {
+						typ = x.word.params[i].typ
+					} else if record := c.types.visible[x.text]; record != nil && i < len(record.fields) {
+						typ = record.fields[i].typ
+					}
+				}
+				arg.typ = typ
+				args[i] = typ
+				continue
 			}
 			var err error
 			args[i], err = c.expressionExpected(arg, env, expected)
@@ -3787,7 +3827,7 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			if x.text == "ok" && i == 0 && callsFallible(span) && isResult(typ) && !isResult(params[i]) {
 				return "", okOfFallibleCall(x, span)
 			}
-			msg := fmt.Sprintf("argument %d of %s requires type %s, found %s", i+1, x.text, params[i], typ)
+			msg := fmt.Sprintf("%s of %s requires type %s, found %s", argumentLabel(x, i), x.text, params[i], typ)
 			return "", valueError(x.pos, span, CodeArgumentType, msg, argumentHint(x.text, params[i], typ), operands...)
 		}
 	}

@@ -996,9 +996,9 @@ word close(client: Client, timeout-ms: Int = 5000) -> Unit
 
 ## Build an ACP clientCapabilities object advertising only the enabled
 ## keys: fs.readTextFile, fs.writeTextFile, and terminal.
-## > json.encode(client-capabilities(true)) try
+## > json.encode(client-capabilities(read-text: true)) try
 ## {"fs":{"readTextFile":true}}
-## > json.encode(client-capabilities(true, true, true)) try
+## > json.encode(client-capabilities(true, true, terminal: true)) try
 ## {"fs":{"readTextFile":true,"writeTextFile":true},"terminal":true}
 ## > json.encode(client-capabilities()) try
 ## {}

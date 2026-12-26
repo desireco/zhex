@@ -42,7 +42,7 @@ word _in-bounds(grid: List<String>, r: Int, c: Int) -> Bool
 # Add an in-bounds position to the antinode set.
 word _mark(grid: List<String>, nodes: Map<String, Bool>, r: Int, c: Int) -> Unit
     if _in-bounds(grid, r, c)
-        map.put(nodes, _key(r, c), true)
+        map.put(nodes, _key(r, c), value: true)
 
 # The greatest common divisor of two nonnegative numbers.
 word _gcd(a: Int, b: Int) -> Int

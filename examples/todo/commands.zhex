@@ -38,13 +38,13 @@ word _help() -> String
 ## Run the command in args. today is a date such as 2026-12-24.
 word run(args: List<String>, path: String, today: String) -> String
     if list.is-empty(args)
-        return _list([], path, today, false) try
+        return _list([], path, today, everything: false) try
     let rest = args[1:]
     let command = args[0]
     if command == "list"
-        _list(rest, path, today, false) try
+        _list(rest, path, today, everything: false) try
     elif command == "all"
-        _list(rest, path, today, true) try
+        _list(rest, path, today, everything: true) try
     elif command == "next"
         _next(rest, path, today) try
     elif command == "week"
@@ -244,7 +244,7 @@ word _add(raw: String, path: String, today: String) -> String
         return err(_wrong("say what: todo add <text>"))
     let before = _read(path) try
     let start = if before == "" or text.ends-with(before, "\n") then "" else "\n"
-    file.write(start + line + "\n", path, true) try
+    file.write(start + line + "\n", path, append: true) try
     _show(_Shown(list.length(text.split(before + start, "\n")), task), today)
 
 # --------------------------------------------------------------- changing ---
@@ -254,7 +254,7 @@ word _done(numbers: List<String>, path: String, today: String) -> String
         return err(_wrong("say which: todo done <number>"))
     let before = _read(path) try
     let lines = text.split(before, "\n")
-    let picked = list.unique([_pick(shown, lines, false) try for shown in numbers])
+    let picked = list.unique([_pick(shown, lines, done: false) try for shown in numbers])
     let said: List<String> = []
     let again: List<String> = []
     for number in picked
@@ -369,7 +369,7 @@ word _replace(path: String, before: String, contents: String) -> Unit
     if file.read(real) try != before
         file.delete(next) try
         return err(_wrong(path + " was changed by another program; nothing was written, try again"))
-    file.move(next, real, true) try
+    file.move(next, real, overwrite: true) try
 
 word _tool(argv: List<String>) -> String
     let ran = process.run(argv) try

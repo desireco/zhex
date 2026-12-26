@@ -17,14 +17,14 @@ order: 75
 | --- | --- |
 | `bytes.empty() -> Bytes` | The empty `Bytes` value. |
 | `bytes.from-list(values: List<Int>) -> Result<Bytes, Error>` | Validates every element is 0 through 255 before allocating; the first offender fails `bytes-range` naming the value (`bytes.from-list byte <value> is outside 0..255`). Empty list → empty `Bytes`. |
-| `bytes.to-list(data: Bytes) -> List<Int>` | One `Int` per byte in order; fails `collection-limit` past 1,000,000 bytes. Plain `List<Int>` (no `try`/`catch` form). |
-| `bytes.length(data: Bytes) -> Int` | Number of bytes. |
-| `bytes.at(data: Bytes, index: Int) -> Int` | One byte 0..255 with the list negative-index law (`-length .. length - 1`, `-1` is last). A plain call raises runtime `bytes-range` (`byte index is out of range`, details `index`/`length`); `try`/`catch` selects the checked `Result<Int, Error>` form. |
-| `bytes.slice(data: Bytes, start: Int, end: Int) -> Bytes` | Total clamped half-open slice with negative bounds; never fails, `try`/`catch` rejected. |
+| `bytes.to-list(bytes: Bytes) -> List<Int>` | One `Int` per byte in order; fails `collection-limit` past 1,000,000 bytes. Plain `List<Int>` (no `try`/`catch` form). |
+| `bytes.length(bytes: Bytes) -> Int` | Number of bytes. |
+| `bytes.at(bytes: Bytes, index: Int) -> Int` | One byte 0..255 with the list negative-index law (`-length .. length - 1`, `-1` is last). A plain call raises runtime `bytes-range` (`byte index is out of range`, details `index`/`length`); `try`/`catch` selects the checked `Result<Int, Error>` form. |
+| `bytes.slice(bytes: Bytes, start: Int, end: Int) -> Bytes` | Total clamped half-open slice with negative bounds; never fails, `try`/`catch` rejected. |
 | `bytes.concat(chunks: List<Bytes>) -> Bytes` | Joins chunks in order in one allocation after pre-checking the 64 MiB cap; empty list → empty `Bytes`. A plain call raises runtime `bytes-limit` on overflow; `try`/`catch` selects the checked `Result<Bytes, Error>` form. |
 | `bytes.from-utf8(text: String) -> Bytes` | Encodes a `String` (always valid UTF-8) to `Bytes`; total, with runtime `bytes-limit` over the cap. |
-| `bytes.to-utf8(data: Bytes) -> Result<String, Error>` | Strict RFC 3629 decoding; invalid input fails `bytes-utf8` with `bytes.to-utf8 input is not valid UTF-8`. |
-| `bytes.to-utf8-lossy(data: Bytes) -> String` | Total; valid UTF-8 decodes identically to `bytes.to-utf8`, invalid sequences follow the pinned maximal-subpart replacement rule below. |
+| `bytes.to-utf8(bytes: Bytes) -> Result<String, Error>` | Strict RFC 3629 decoding; invalid input fails `bytes-utf8` with `bytes.to-utf8 input is not valid UTF-8`. |
+| `bytes.to-utf8-lossy(bytes: Bytes) -> String` | Total; valid UTF-8 decodes identically to `bytes.to-utf8`, invalid sequences follow the pinned maximal-subpart replacement rule below. |
 
 See the [bytes example](../examples/bytes.html), which builds the start of a PNG image and reads its size back.
 
@@ -95,4 +95,4 @@ Pinned vectors, identical in every target:
 
 ## Files and buffers
 
-`file.write-bytes(data: Bytes, path, append = false) -> Result<Unit, Error>` writes a `Bytes` value directly — data first, as `file.write` does (path first before #399, a breaking change) — and `append` means the same too: omitted or `false` creates or truncates, `true` adds to the end. It shares `file.write`'s parent-directory, mode, symlink, and phase rules. The 64 MiB cap limits one value, not a file: [copy a larger file in pieces](files.html#copying-in-pieces). `Bytes` is immutable; the mutable byte-backed `Buffer` for incremental building ships in [buffers](buffers.html) and reuses the same 64 MiB cap and UTF-8 helpers: `buffer.append-bytes` accumulates `Bytes` values, `buffer.to-bytes` snapshots a buffer as a `Bytes` value, and `buffer.to-text` / `buffer.to-text-lossy` are the strict and lossy counterparts of `bytes.to-utf8` / `bytes.to-utf8-lossy`. See [files](files.html).
+`file.write-bytes(bytes: Bytes, path, append = false) -> Result<Unit, Error>` writes a `Bytes` value directly — data first, as `file.write` does (path first before #399, a breaking change) — and `append` means the same too: omitted or `false` creates or truncates, `true` adds to the end. It shares `file.write`'s parent-directory, mode, symlink, and phase rules. The 64 MiB cap limits one value, not a file: [copy a larger file in pieces](files.html#copying-in-pieces). `Bytes` is immutable; the mutable byte-backed `Buffer` for incremental building ships in [buffers](buffers.html) and reuses the same 64 MiB cap and UTF-8 helpers: `buffer.append-bytes` accumulates `Bytes` values, `buffer.to-bytes` snapshots a buffer as a `Bytes` value, and `buffer.to-text` / `buffer.to-text-lossy` are the strict and lossy counterparts of `bytes.to-utf8` / `bytes.to-utf8-lossy`. See [files](files.html).

@@ -56,9 +56,9 @@ print(text.line-count(merged))
 | Signature | Behavior |
 | --- | --- |
 | `file.open(String) -> Result<File, Error>` | On success, open the file in line mode. |
-| `file.read-line(File) -> Result<Option<String>, Error>` | On success, the next line as `Option.Some`, or `Option.None` at end of file. |
+| `file.read-line(file: File) -> Result<Option<String>, Error>` | On success, the next line as `Option.Some`, or `Option.None` at end of file. |
 | `file.open-bytes(String) -> Result<File, Error>` | On success, open the file in byte mode. |
-| `file.read-chunk(File, Int = 65_536) -> Result<Option<Bytes>, Error>` | On success, the next available chunk as `Option.Some`, or `Option.None` at end of file. |
+| `file.read-chunk(file: File, max-bytes: Int = 65_536) -> Result<Option<Bytes>, Error>` | On success, the next available chunk as `Option.Some`, or `Option.None` at end of file. |
 | `file.close(File) -> Unit` | Close the file, in either mode. Calling it more than once is safe. |
 
 These signatures show built-in return values. User words can omit a return annotation when the body determines one concrete success type; when a `try` can escape, the checker infers the word's effective `Result<T, E>` signature. Explicit return and Result signatures remain supported; see [results and error handling](results.html).
@@ -76,15 +76,15 @@ The `file.stream` form is available only as the source of a `for` loop.
 
 ### Chunked byte reads
 
-`file.read-line(f)` returns each line, chomped, as `Option.Some` and answers end of file with `Option.None`; an empty line is `Option.Some("")`, and once `None` is returned every later call on that handle returns it too. Before 0.1 this is a breaking change: the old word returned `Result<String, Error>` and failed at end of file with `reason` `end-of-file`.
+`file.read-line(file)` returns each line, chomped, as `Option.Some` and answers end of file with `Option.None`; an empty line is `Option.Some("")`, and once `None` is returned every later call on that handle returns it too. Before 0.1 this is a breaking change: the old word returned `Result<String, Error>` and failed at end of file with `reason` `end-of-file`.
 
 ```zhex
 # old
-let line = file.read-line(f) catch problem
+let line = file.read-line(handle) catch problem
     "" # end of file, or any other failure
 
 # new
-match file.read-line(f) try
+match file.read-line(handle) try
     case Option.None
         print("end")
     case Option.Some(line)
@@ -93,16 +93,16 @@ match file.read-line(f) try
 
 One `File` handle carries a mode: `file.open` (and `file.stream`) open line mode, `file.open-bytes` opens byte mode, and one handle never mixes the two — `file.read-line` on a byte-mode handle fails `file-read` with `reason` `wrong-mode`, as does `file.read-chunk` on a line-mode handle; a closed handle fails with `reason` `closed`, which wins when both apply. `file.close` works on either mode and stays safe to call twice.
 
-`file.read-chunk(f, max-bytes)` returns the next available chunk as `Option.Some(Bytes)` — between 1 and `max-bytes` bytes, and it may be shorter than the bound, since one read returns whatever is available — or a sticky `Option.None` at end of file: once `None` is returned, every later call returns `None` without reading, even if the file grows. The default `max-bytes` is `65_536` (a built-in trailing constant default), and the valid range is `1..16_777_216`; outside it the call fails `file-read` with `reason` `invalid-argument`. Loop until `None` and process chunks incrementally, or accumulate them in a [`Buffer`](buffers.html) with `buffer.append-bytes` and snapshot once with `buffer.to-bytes` — bounded working memory for files of any size:
+`file.read-chunk(file, max-bytes)` returns the next available chunk as `Option.Some(Bytes)` — between 1 and `max-bytes` bytes, and it may be shorter than the bound, since one read returns whatever is available — or a sticky `Option.None` at end of file: once `None` is returned, every later call returns `None` without reading, even if the file grows. The default `max-bytes` is `65_536` (a built-in trailing constant default), and the valid range is `1..16_777_216`; outside it the call fails `file-read` with `reason` `invalid-argument`. Loop until `None` and process chunks incrementally, or accumulate them in a [`Buffer`](buffers.html) with `buffer.append-bytes` and snapshot once with `buffer.to-bytes` — bounded working memory for files of any size:
 
 ```zhex
-let f = file.open-bytes("photo.jpg") try
-defer file.close(f)
+let handle = file.open-bytes("photo.jpg") try
+defer file.close(handle)
 
 let acc = buffer.new()
 let more = true
 while more
-    let c = file.read-chunk(f) try
+    let c = file.read-chunk(handle) try
     match c
         case Option.None
             more = false
@@ -118,13 +118,13 @@ A missing path fails `file-open`; a read failure after the open fails `file-read
 | Signature | Result and behavior |
 | --- | --- |
 | `file.write(String, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the contents are written to the path. The optional third argument appends instead of truncating. |
-| `file.write-bytes(Bytes, String, Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. The optional third argument appends instead of truncating. |
+| `file.write-bytes(bytes: Bytes, path: String, append: Bool = false) -> Result<Unit, Error>` | On success, `Unit`: the `Bytes` value is written to the path. The optional third argument appends instead of truncating. |
 
 `file.write(contents, path, append)` takes the contents first, then the path. Omitting `append` (or passing `false`) creates the file or truncates an existing one; `append = true` appends and creates the file if it is missing. The trailing `append` argument is a built-in constant default: calls may omit it, and a partial such as `file.write(_, "out.txt")` keeps it deferred, like a user-word default.
 
 No parent directory is created, and the write is not atomic — a failure can leave a partial or truncated file. The open, write, and close happen inside the operation, so no writable file resource escapes. A created file uses mode 0644 subject to the process umask, and the write follows symlinks.
 
-`file.write-bytes(data, path, append)` is the binary counterpart: an immutable `Bytes` value first, then the path, as in `file.write`. This order is a breaking change: the old `file.write-bytes(path, data)` is now a type error that names the new order. `append` means what it does on `file.write`, including the deferred default in a partial, and the word shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, and WebAssembly targets carry `file.write-bytes`; the browser engine fences it with the other file words. See [Bytes](bytes.html).
+`file.write-bytes(bytes, path, append)` is the binary counterpart: an immutable `Bytes` value first, then the path, as in `file.write`. This order is a breaking change: the old `file.write-bytes(path, data)` is now a type error that names the new order. `append` means what it does on `file.write`, including the deferred default in a partial, and the word shares `file.write`'s parent-directory, mode, and phase rules. `Bytes` already guarantees the 0..255 domain, so there is no per-call range check; construct values with `bytes.from-list(...) try` or `bytes.from-utf8(...)`, where invalid input fails before the write. Bytes no UTF-8 text write can produce (a lone `0xFF`, a NUL) land on disk unchanged, and [the byte reads above](#reading-bytes) bring them back. This is how binary formats start (a ZIP's `mimetype` entry, a fixed-width header), because `file.write` encodes its text as UTF-8 and a code point at or above U+0080 never lands as one byte. The interpreter, native target, and WebAssembly targets carry `file.write-bytes`; the browser engine fences it with the other file words. See [Bytes](bytes.html).
 
 ```zhex
 let saved = file.write-bytes(bytes.from-utf8("application/epub+zip"), "/tmp/mimetype") catch problem
@@ -149,7 +149,7 @@ word copy(source: String, target: String)
     while more
         match file.read-chunk(input) try
             case Option.Some(chunk)
-                file.write-bytes(chunk, target, true) try
+                file.write-bytes(chunk, target, append: true) try
             case Option.None
                 more = false
 ```
@@ -241,7 +241,7 @@ A path whose last part is `.` or `..` names the folder before it, so `file.delet
 `file.move(source, target, overwrite)` is rename-based, so it moves folders as well as files. With `overwrite` omitted or `false` it fails when the target exists; with `overwrite = true` it replaces an existing file only — an existing folder target fails under both values, and a cross-device move fails with the platform's error rather than copying. The check of the target and the rename have an unavoidable check-then-act window: a target that appears in between is left to the rename itself.
 
 ```zhex
-file.make-folder("out/reports", true) try
+file.make-folder("out/reports", parents: true) try
 file.move("draft.txt", "out/reports/report.txt") try
 ```
 
@@ -260,7 +260,7 @@ See the [file-work example](../examples/file-work.html), which builds a work fol
 ```zhex
 file.write(text, path + ".tmp") try
 file.sync(path + ".tmp") try
-file.move(path + ".tmp", path, true) try
+file.move(path + ".tmp", path, overwrite: true) try
 file.sync(file.directory-of(path)) try
 ```
 
@@ -283,7 +283,7 @@ file.set-mode("secrets", 0o700) try
 
 The mode is validated `0..0o777` before the operating system is asked: an out-of-range value (including setuid/setgid/sticky bits) fails `file-mode` with `reason` `invalid-argument` and touches nothing; other failures carry `not-found`, `permission-denied`, or `other`. On Windows the bits map only onto the read-only attribute — real privacy there needs profile/ACL tooling.
 
-`file.write-private(contents, path)` writes create-or-truncate contents-first like `file.write`, but the file is opened at `0o600` and chmodded `0o600` immediately, so it never exists with group or other bits — there is no `0o644` window, whatever the process umask is. It shares `file.write`'s phase taxonomy (`file-write` with the `open`/`write`/`close` phase) and follows symlinks like `file.write`. It is never atomic: compose a temporary file with `file.move(temp, target, true)` for atomic replacement, and `file.sync` the temp before the move for durability.
+`file.write-private(contents, path)` writes create-or-truncate contents-first like `file.write`, but the file is opened at `0o600` and chmodded `0o600` immediately, so it never exists with group or other bits — there is no `0o644` window, whatever the process umask is. It shares `file.write`'s phase taxonomy (`file-write` with the `open`/`write`/`close` phase) and follows symlinks like `file.write`. It is never atomic: compose a temporary file with `file.move(temp, target, overwrite: true)` for atomic replacement, and `file.sync` the temp before the move for durability.
 
 `file.make-folder-private(path, parents)` creates a folder race-free at `0o700`: every level the call creates is made at `0o700` and immediately chmodded `0o700`, so no `0o755` window ever exists. With `parents = true` missing ancestors are created at `0o700` while pre-existing ancestors are left untouched, and the leaf always ends `0o700` — an existing leaf folder is tightened, an existing leaf file (or an existing leaf with `parents = false`) fails `file-mode` with `reason` `other`. `file.make-folder` is unchanged and keeps its own `file-make-folder` code.
 
@@ -293,7 +293,7 @@ All three words are interpreter- and native-only; compiled WebAssembly and the b
 
 | Signature | Result and behavior |
 | --- | --- |
-| `file.lock(String, Bool = false, Bool = false) -> Result<Lock, Error>` | On success, a held advisory lock. `shared` selects a shared lock (default exclusive); `blocking` waits for release instead of failing on contention. |
+| `file.lock(path: String, shared: Bool = false, wait: Bool = false) -> Result<Lock, Error>` | On success, a held advisory lock. `shared` selects a shared lock (default exclusive); `wait` waits for release instead of failing on contention. |
 | `file.unlock(Lock) -> Unit` | Release the lock. Calling it more than once is safe. |
 
 `file.lock(path)` takes an advisory lock over a lock file created if missing at `0o600` (pre-existing lock files keep their mode). Locks are advisory and per open file description: locking the same path twice from one process contends exactly like two processes. Non-blocking contention fails `file-lock` with `reason` `busy`:
@@ -306,13 +306,13 @@ if l != ""
     file.unlock(l)
 ```
 
-`blocking = true` retries a non-blocking attempt every 25 ms and is interruptible like the other blocking words: a pending cancellation fails it with `cancelled`, operation `file.lock`, message `file.lock was cancelled`. Symlinks are refused: the path is never followed through a symlink (`reason` `other`).
+`wait = true` retries a non-blocking attempt every 25 ms and is interruptible like the other blocking words: a pending cancellation fails it with `cancelled`, operation `file.lock`, message `file.lock was cancelled`. Symlinks are refused: the path is never followed through a symlink (`reason` `other`).
 
 The held `Lock` is a resource like `File` and `Buffer`: it cannot be printed or compared. `file.unlock(lock)` releases it idempotently and returns plain `Unit`, so it composes with `defer`:
 
 ```zhex
 word rotate(path: String) -> Result<Unit, Error>
-    let l = file.lock(path, false, true) try
+    let l = file.lock(path, false, wait: true) try
     defer file.unlock(l)
     ok()
 ```

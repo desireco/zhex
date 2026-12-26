@@ -180,4 +180,23 @@ Arguments retain normal operator precedence. For example, `print 1 + 1` calls `p
 
 Parentheses also make ambiguous first arguments clear. Write `display(-1)` for a negative argument, or `first([7, 8])` for a list literal argument. Existing indexing remains indexing: `values [0]` still means the first element of `values`, not a call passing `[0]`.
 
-Named arguments remain specific to record constructors. Word arguments are positional, including in the short form. A word default can supply omitted trailing arguments; see [words and flows](words-and-flows.html#default-parameters) for evaluation order and scope.
+## Named arguments
+
+Every word parameter can be named, with or without a default, in a parenthesized call. Positional arguments come first, in order; named arguments follow in any order:
+
+```zhex
+word greet(name: String, greeting: String = "Hello", mark: String = "!") -> String
+    $"{greeting} {name}{mark}"
+
+print(greet("Ada", mark: "?"))
+print(greet(mark: "!", name: "Ada"))
+print(greet(greeting: "Hi", name: "Ada"))
+```
+
+This prints `Hello Ada?`, `Hello Ada!`, and `Hi Ada!`. `greet(mark: "?", "Ada")` is refused because a positional argument follows a named one. A defaulted parameter left out in the middle gets its default: `greet("Ada", mark: "?")` uses `"Hello"` for `greeting`. A parameter without a default must be supplied; a missing one is refused with its name. A parameter supplied twice, by position and by name or by name twice, is refused at the second place, and an unknown name is refused with the closest parameter name as a hint.
+
+Supplied arguments are worked out in the order written, then omitted defaults in parameter order. The same rule applies to words of modules, built-ins (`file.make-folder(path, parents: true)`, `file.write(contents, path, append: true)`), and record constructors (`Point(1, y: 2)`). In a flow the passed value is the first positional argument, so `flow "Ada"` then `greet(mark: "?")` calls `greet("Ada", mark: "?")`. Partials accept names too: `greet(_, mark: "?")` and `greet("Ada", mark: _)`; the default stays deferred until invocation.
+
+A word held in a name has a function type without parameter names, so calling it takes positional arguments only; the message says so. The bare form without parentheses takes no names, and `zhex fmt` neither adds nor removes them. Record constructors, choice alternatives, and `with` differ only where stated on the [records page](records.html): constructors follow the same rule, choice alternatives stay positional, and `with` takes named fields only.
+
+A word default can supply omitted defaulted parameters; see [words and flows](words-and-flows.html#default-parameters) for evaluation order and scope.

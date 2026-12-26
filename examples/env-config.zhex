@@ -5,7 +5,7 @@
 let base = console.arg(0) try
 let env-path = base + "/report.env"
 
-file.make-folder(base, true) try
+file.make-folder(base, parents: true) try
 
 # The title appears twice; the first assignment wins, so the report keeps
 # "Weekly status". An empty value after = is set, not missing.

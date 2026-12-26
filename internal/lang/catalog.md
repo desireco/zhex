@@ -28,11 +28,11 @@ A `Buffer` holds bytes that are not valid UTF-8, so `buffer.to-text`, `buffer.li
 
 ## encoding-decode
 
-`encoding.base64-decode`, `encoding.base64url-decode`, `encoding.hex-decode`, `encoding.url-decode`, or `encoding.form-decode` received malformed input. The failure lives inside the `Result`, the operation names the word, and `error.detail(problem, "reason")` tells the cases apart: `invalid-character` (whitespace or a character outside the alphabet, with an `offset` detail), `bad-padding` (a length or padding shape the alphabet cannot have, or non-canonical trailing bits), `odd-length` (hex text of odd length, with a `length` detail), `invalid-escape` (a `%` not followed by two hex digits, with an `offset` detail), `invalid-utf8` (percent-decoded bytes that are not valid UTF-8), `too-large` (the decoded `Bytes` would exceed the 64 MiB cap, checked before allocation; the `limit` detail carries it), or `other` (a decode failure outside the classified cases). Fix the input, or handle the failure with `catch`.
+`encoding.base64-decode`, `encoding.base64url-decode`, `encoding.hex-decode`, `encoding.url-decode`, or `encoding.form-decode` received malformed input. The failure lives inside the `Result`, the operation names the word, and `error.detail(error, "reason")` tells the cases apart: `invalid-character` (whitespace or a character outside the alphabet, with an `offset` detail), `bad-padding` (a length or padding shape the alphabet cannot have, or non-canonical trailing bits), `odd-length` (hex text of odd length, with a `length` detail), `invalid-escape` (a `%` not followed by two hex digits, with an `offset` detail), `invalid-utf8` (percent-decoded bytes that are not valid UTF-8), `too-large` (the decoded `Bytes` would exceed the 64 MiB cap, checked before allocation; the `limit` detail carries it), or `other` (a decode failure outside the classified cases). Fix the input, or handle the failure with `catch`.
 
 ## random-error
 
-`random.secure-bytes`, `random.secure-int`, or `random.uuid` failed inside the `Result`; the operation names the word and `error.detail(problem, "reason")` carries the case. `invalid-argument`: `random.secure-bytes(n)` with `n` below 0 or above 1,048,576 (the `limit` detail carries the bound), or `random.secure-int(min, max)` with `min` greater than `max`. `entropy`: the operating system's secure random source could not be read — retry or handle the failure; a random value is never fabricated from a weaker source.
+`random.secure-bytes`, `random.secure-int`, or `random.uuid` failed inside the `Result`; the operation names the word and `error.detail(error, "reason")` carries the case. `invalid-argument`: `random.secure-bytes(count)` with `count` below 0 or above 1,048,576 (the `limit` detail carries the bound), or `random.secure-int(min, max)` with `min` greater than `max`. `entropy`: the operating system's secure random source could not be read — retry or handle the failure; a random value is never fabricated from a weaker source.
 
 ## collection-iterating
 An active iteration prevents mutation of the traversed collection. Mutate a different collection or wait until traversal finishes.
@@ -349,7 +349,7 @@ A file's content, or a line of it, is not valid UTF-8. Only the strict text read
 `file.free-space` could not report the bytes available on the volume containing the path: the path does not exist, or the platform cannot answer for it. The message names the path and the reason; the failure lives inside the `Result` and surfaces through `try`.
 
 ## file-lock
-`file.lock` could not take the advisory lock: the lock file could not be opened or created (missing parent, permission — reasons `not-found`/`permission-denied`/`other`), the path is a symbolic link (`reason` `other` — lock files are never followed through symlinks), or another holder already owns the lock and `blocking` is false (`reason` `busy`). Locks are advisory and per open file description: locking the same path twice from the same process contends exactly like two processes. The failure lives inside the `Result` and surfaces through `try`.
+`file.lock` could not take the advisory lock: the lock file could not be opened or created (missing parent, permission — reasons `not-found`/`permission-denied`/`other`), the path is a symbolic link (`reason` `other` — lock files are never followed through symlinks), or another holder already owns the lock and `wait` is false (`reason` `busy`). Locks are advisory and per open file description: locking the same path twice from the same process contends exactly like two processes. The failure lives inside the `Result` and surfaces through `try`.
 
 ## file-mode
 `file.set-mode` or `file.make-folder-private` could not apply the permission bits. For `file.set-mode`: the mode is outside `0 .. 0o777` (`reason` `invalid-argument`, rejected before the operating system is asked — setuid/setgid/sticky are out of scope), or the chmod failed (`reason` `not-found`/`permission-denied`/`other`). For `file.make-folder-private`: a parent is missing while `parents` is false (`not-found`), the leaf already exists and is not a folder, or already exists while `parents` is false (`other`), or the process may not create or tighten the folder (`permission-denied`). The message names the path and the reason; the failure lives inside the `Result` and surfaces through `try`.
@@ -358,7 +358,7 @@ A file's content, or a line of it, is not valid UTF-8. Only the strict text read
 `file.make-folder` or `file.make-temp-folder` could not create the folder. For `file.make-folder`: a parent is missing (pass `parents: true` to create ancestors), or the target already exists (the default one-level form refuses it; `parents: true` tolerates an existing folder), or the process may not write the parent. For `file.make-temp-folder`: the prefix contains a path separator or NUL (`reason` `invalid-argument`, rejected before anything is created), or the system temporary folder could not be used (`reason` `not-found`/`permission-denied`/`other`). The message names the path or prefix and the operating system's reason; the failure lives inside the `Result` and surfaces through `try`. For a race-free `0o700` folder, use `file.make-folder-private`; for a private temporary folder, use `file.make-temp-folder`.
 
 ## file-delete
-`file.delete` or `file.delete-tree` could not delete the path. `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `file.delete-tree` also refuses a path whose last part is `.` or `..` before anything is removed, trailing slashes included, with one message on every target: name the folder itself. `error.detail(problem, "reason")` is `not-found`, `permission-denied`, or `other`.
+`file.delete` or `file.delete-tree` could not delete the path. `file.delete` removes a file or an empty folder only, so it fails on a missing path and on a folder that holds entries; `file.delete-tree` removes a folder with everything in it. Both refuse the top of the file system as `permission-denied`, and the operating system can refuse either. `file.delete-tree` also refuses a path whose last part is `.` or `..` before anything is removed, trailing slashes included, with one message on every target: name the folder itself. `error.detail(error, "reason")` is `not-found`, `permission-denied`, or `other`.
 
 ## file-move
 `file.move` could not rename the source to the target: the source is missing, the target exists (pass `overwrite: true` to replace an existing file), the target is a folder (never replaced in either mode), the two paths are on different devices (no copy fallback), or the process may not rename. The check-then-act window between the target check and the rename is inherent: a target that appears in between is left to the rename itself. The message names both paths and the reason; the failure lives inside the `Result` and surfaces through `try`.
@@ -483,15 +483,15 @@ A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of it
 
 ## check-not-equal
 
-`check.not-equal(actual, unexpected, label = "")` failed because both values are structurally equal. Fix the code under test or the expectation.
+`check.not-equal(actual, expected, label = "")` failed because both values are structurally equal. Fix the code under test or the expectation.
 
 ## check-true
 
-`check.true(condition, label = "")` failed because the condition evaluated to `false`. Inspect the expression and fix the code under test or the expectation.
+`check.true(value, label = "")` failed because the condition evaluated to `false`. Inspect the expression and fix the code under test or the expectation.
 
 ## check-false
 
-`check.false(condition, label = "")` failed because the condition evaluated to `true`. Inspect the expression and fix the code under test or the expectation.
+`check.false(value, label = "")` failed because the condition evaluated to `true`. Inspect the expression and fix the code under test or the expectation.
 
 ## check-fail
 

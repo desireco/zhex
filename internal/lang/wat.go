@@ -2607,6 +2607,16 @@ func (e *watEmitter) expr(x *expression) {
 			e.line("local.get " + e.flowCursor)
 			e.assertNonNull(e.flowCursorType)
 		}
+	case "default":
+		if x.left != nil {
+			e.expr(x.left)
+		} else {
+			e.emitBuiltinDefault(x)
+		}
+	case "wat-local":
+		e.line("local.get " + x.text)
+		e.assertNonNull(x.typ)
+	case "wat-noop":
 	case "map":
 		e.mapLiteral(x)
 	default:
@@ -3161,6 +3171,13 @@ func (e *watEmitter) call(x *expression) {
 		e.closureInvoke(x)
 		return
 	}
+	if x.normalized && len(x.sourceArgs) > 0 {
+		// The same call is written out again wherever a default holds it, so
+		// its arguments come back once this one is done.
+		placed := x.args
+		defer func() { x.args = placed }()
+		e.prepareNormalizedCall(x)
+	}
 	if x.record != nil {
 		e.constructorCall(x)
 		return
@@ -3212,6 +3229,98 @@ func (e *watEmitter) envGet(i int, t valueType) {
 	e.unboxPayload(t)
 }
 
+func (e *watEmitter) emitBuiltinDefault(arg *expression) {
+	d, ok := builtinTrailingDefaults[arg.text]
+	if !ok || len(d.values) == 0 {
+		watFence(arg.pos, "built-in parameter defaults")
+	}
+	first := d.arity - len(d.values)
+	index := arg.defaultIndex - first
+	if index < 0 || index >= len(d.values) {
+		watFence(arg.pos, "built-in parameter defaults")
+	}
+	v := d.values[index]
+	switch d.kind {
+	case intType:
+		if !v.number.Fits64() {
+			watFence(arg.pos, "integers beyond the signed 64-bit range")
+		}
+		e.linef("i64.const %d", v.number.AsInt64())
+	case stringType:
+		e.stringConst(v.text)
+	case errorDetailsType:
+		e.line("call $zhex_map_new_str_ref")
+	default:
+		if v.boolean {
+			e.line("i32.const 1")
+		} else {
+			e.line("i32.const 0")
+		}
+	}
+}
+
+// prepareNormalizedCall evaluates a named call's supplied arguments in
+// source order, then its defaults in parameter order, into parameter-order
+// locals; the call's arguments are then replaced by loads from those locals so
+// every target emitter keeps its parameter-order call shape without changing
+// the order of effects.
+func (e *watEmitter) prepareNormalizedCall(x *expression) {
+	temps := make([]string, len(x.args))
+	prefix, ctorID := "narg", ""
+	if x.record != nil && !x.record.choice {
+		prefix, ctorID = "ctor", e.nextID()
+	}
+	nextKey := func(i int) string {
+		if ctorID != "" {
+			return fmt.Sprintf("%s%s_%d", prefix, ctorID, i)
+		}
+		return fmt.Sprintf("%s%s_%d", prefix, e.nextID(), i)
+	}
+	for k, src := range x.sourceArgs {
+		idx := x.sourceParams[k]
+		if src.kind == "hole" {
+			continue
+		}
+		typ := x.args[idx].typ
+		if typ == "" {
+			typ = src.typ
+		}
+		e.expr(src)
+		if typ == unitType {
+			continue
+		}
+		temp := e.temp(nextKey(idx), e.watLocalType(typ))
+		e.line("local.set " + temp)
+		temps[idx] = temp
+	}
+	for i, arg := range x.args {
+		if arg.kind != "default" {
+			continue
+		}
+		typ := arg.typ
+		if typ == "" {
+			typ = x.args[i].typ
+		}
+		e.expr(arg)
+		if typ == unitType {
+			continue
+		}
+		temp := e.temp(nextKey(i), e.watLocalType(typ))
+		e.line("local.set " + temp)
+		temps[i] = temp
+	}
+	replaced := make([]*expression, len(x.args))
+	for i, arg := range x.args {
+		typ := arg.typ
+		if temps[i] != "" {
+			replaced[i] = &expression{kind: "wat-local", pos: arg.pos, end: arg.end, typ: typ, text: temps[i]}
+		} else {
+			replaced[i] = &expression{kind: "wat-noop", pos: arg.pos, end: arg.end, typ: typ}
+		}
+	}
+	x.args = replaced
+}
+
 // partialCreation emits a closure value at a partial site: the supplied
 // arguments evaluate left to right (holes skipped, standing as null slots)
 // into an env array of target arity, paired with a site-local thunk
@@ -3250,13 +3359,43 @@ func (e *watEmitter) partialCreation(x *expression) {
 		e.line("ref.as_non_null")
 		e.line("local.set " + tgt)
 	}
-	for _, a := range x.args {
-		if a.kind == "hole" {
-			e.line("ref.null eq")
-			continue
+	if x.binding == nil && x.normalized && len(x.sourceArgs) > 0 {
+		captured := make([]string, len(x.args))
+		for k, src := range x.sourceArgs {
+			idx := x.sourceParams[k]
+			if src.kind == "hole" || src.kind == "flow-value" {
+				continue
+			}
+			e.expr(src)
+			typ := x.args[idx].typ
+			if typ == "" {
+				typ = src.typ
+			}
+			if typ == unitType {
+				continue
+			}
+			temp := e.temp(fmt.Sprintf("pcap%s_%d", e.nextID(), idx), e.watLocalType(typ))
+			e.line("local.set " + temp)
+			captured[idx] = temp
 		}
-		e.expr(a)
-		e.boxEnv(a.typ)
+		for i, a := range x.args {
+			if a.kind == "hole" || a.kind == "default" || captured[i] == "" {
+				e.line("ref.null eq")
+				continue
+			}
+			e.line("local.get " + captured[i])
+			e.assertNonNull(a.typ)
+			e.boxEnv(a.typ)
+		}
+	} else {
+		for _, a := range x.args {
+			if a.kind == "hole" || a.kind == "default" {
+				e.line("ref.null eq")
+				continue
+			}
+			e.expr(a)
+			e.boxEnv(a.typ)
+		}
 	}
 	if x.binding != nil {
 		e.line("local.get " + tgt)
@@ -3331,6 +3470,18 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 			}
 			e.linef("local.get $a%d", at)
 			e.castFromEqref(t)
+			continue
+		}
+		if i < len(x.args) && x.args[i].kind == "default" {
+			// A named call's omitted default runs when the partial is invoked.
+			e.expr(x.args[i])
+			if t == unitType {
+				if x.word != nil {
+					e.line("i32.const 0")
+				} else {
+					e.line("ref.null eq")
+				}
+			}
 			continue
 		}
 		if x.word != nil && i >= len(x.args) {

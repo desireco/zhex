@@ -75,7 +75,7 @@ word part-one(text: String) -> Int
         if at < 0
             rest = ""
         else
-            let step = _step-mul(text.slice(rest, at + 4), true)
+            let step = _step-mul(text.slice(rest, at + 4), enabled: true)
             total = total + step.gained
             rest = step.rest
     total

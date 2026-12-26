@@ -11,8 +11,8 @@ The reserved `hash` namespace holds two total words over [Bytes](bytes.html). Bo
 
 | Signature | Result and behavior |
 | --- | --- |
-| `hash.sha256(data: Bytes) -> Bytes` | The FIPS 180-4 SHA-256 digest: 32 bytes, never fails. |
-| `hash.hmac-sha256(key: Bytes, data: Bytes) -> Bytes` | RFC 2104 HMAC over SHA-256 with the key first and the data second: 32 bytes, never fails. A key longer than the 64-byte block is hashed first, as RFC 2104 specifies; an empty key or empty data is valid. |
+| `hash.sha256(bytes: Bytes) -> Bytes` | The FIPS 180-4 SHA-256 digest: 32 bytes, never fails. |
+| `hash.hmac-sha256(key: Bytes, bytes: Bytes) -> Bytes` | RFC 2104 HMAC over SHA-256 with the key first and the data second: 32 bytes, never fails. A key longer than the 64-byte block is hashed first, as RFC 2104 specifies; an empty key or empty data is valid. |
 
 ## Digests as text
 

@@ -983,6 +983,7 @@ func (p *parser) flowStep(allowBareComma bool) *expression {
 	if p.accept("(") {
 		p.callArguments(x)
 	} else if p.bareArgumentStart() && p.current().pos.line == x.end.line && p.current().pos.column > x.end.column {
+		p.rejectBareNamedArg()
 		if allowBareComma {
 			x.args = p.bareArguments()
 		} else {
@@ -1103,9 +1104,17 @@ func (p *parser) argument() *expression {
 	}
 	return p.oneLineCatch(p.expression(0))
 }
+func (p *parser) rejectBareNamedArg() {
+	if p.current().kind == "name" && p.tokens[p.index+1].kind == ":" {
+		panic(withHint(errorAt(p.current().pos, CodeArgumentType, "named arguments require parentheses"),
+			`write the call with parentheses, as in greet("Ada", mark: "?")`))
+	}
+}
+
 func (p *parser) bareArguments() []*expression {
 	var args []*expression
 	for {
+		p.rejectBareNamedArg()
 		args = append(args, p.argument())
 		if !p.accept(",") {
 			break
@@ -1997,16 +2006,20 @@ func (p *parser) goesOnInNextLine() bool {
 
 func (p *parser) callArguments(x *expression) {
 	var names []string
+	var positions []position
 	anyNamed := false
 	if !p.at(")") {
 		for {
 			name := ""
+			var namePos position
 			if p.current().kind == "name" && p.tokens[p.index+1].kind == ":" {
-				name = p.fieldName().text
+				n := p.fieldName()
+				name, namePos = n.text, n.pos
 				p.require(":")
 				anyNamed = true
 			}
 			names = append(names, name)
+			positions = append(positions, namePos)
 			arg := p.argument()
 			if arg.kind != "hole" && p.at("|>") {
 				arg = p.inlinePipeFlow(arg, false)
@@ -2023,6 +2036,7 @@ func (p *parser) callArguments(x *expression) {
 	}
 	if anyNamed {
 		x.argNames = names
+		x.argNamePos = positions
 	}
 	x.end = p.require(")").end
 }

@@ -3085,20 +3085,89 @@ func isFallibleCall(x *expression) bool {
 	return x.kind == "call" && x.word != nil && x.word.inferred && x.binding == nil && !x.partial
 }
 
+func (e *nativeEmitter) defaultValueExpr(arg *expression) string {
+	if arg.left != nil {
+		return e.expr(arg.left)
+	}
+	d, ok := builtinTrailingDefaults[arg.text]
+	if !ok || len(d.values) == 0 {
+		nativeFence(arg.pos, "built-in parameter defaults")
+	}
+	first := d.arity - len(d.values)
+	index := arg.defaultIndex - first
+	if index < 0 || index >= len(d.values) {
+		nativeFence(arg.pos, "built-in parameter defaults")
+	}
+	v := d.values[index]
+	switch d.kind {
+	case intType:
+		if v.number.Fits64() {
+			return fmt.Sprintf("zhexrt.I64(%d)", v.number.AsInt64())
+		}
+		return fmt.Sprintf("zhexrt.Int{Lo: %d, Hi: %d}", v.number.Lo, v.number.Hi)
+	case stringType:
+		return strconv.Quote(v.text)
+	case boolType:
+		if v.boolean {
+			return "true"
+		}
+		return "false"
+	case errorDetailsType:
+		return "zhexrt.NewMap[string, string]()"
+	}
+	nativeFence(arg.pos, "built-in parameter defaults")
+	return ""
+}
+
+// nativeCallArgs evaluates a normalized call's supplied arguments in source
+// order, then omitted defaults in parameter order, returning one value per
+// parameter. Each value is materialized in a temp so parameter order never
+// changes the order of side effects.
+func (e *nativeEmitter) nativeCallArgs(x *expression) []string {
+	values := make([]string, len(x.args))
+	for k, src := range x.sourceArgs {
+		idx := x.sourceParams[k]
+		if src.kind == "hole" {
+			continue
+		}
+		if src.kind == "flow-value" {
+			values[idx] = e.flowFirst
+			continue
+		}
+		temp := e.temp()
+		e.pre("%s := %s", temp, e.expr(src))
+		values[idx] = temp
+	}
+	for i, arg := range x.args {
+		if arg.kind != "default" {
+			continue
+		}
+		temp := e.temp()
+		e.pre("%s := %s", temp, e.defaultValueExpr(arg))
+		values[i] = temp
+	}
+	return values
+}
+
 // callValue emits a user-word call: pure words are plain expressions;
 // fallible words materialize a (value, error) pair. Word parameter
 // defaults evaluate inline at the call site (they are closed
 // expressions).
 func (e *nativeEmitter) callValue(x *expression) (v, errv string) {
-	arguments := append([]*expression(nil), x.args...)
-	for i := len(arguments); i < len(x.word.params); i++ {
-		defaultExpr := x.word.params[i].defaultExpr
-		if defaultExpr == nil {
-			nativeFence(x.pos, "word parameter defaults")
+	var args []string
+	if len(x.sourceArgs) > 0 {
+		args = e.nativeCallArgs(x)
+	} else {
+		arguments := append([]*expression(nil), x.args...)
+		for i := len(arguments); i < len(x.word.params); i++ {
+			defaultExpr := x.word.params[i].defaultExpr
+			if defaultExpr == nil {
+				nativeFence(x.pos, "word parameter defaults")
+			}
+			arguments = append(arguments, defaultExpr)
 		}
-		arguments = append(arguments, defaultExpr)
+		args = e.exprs(arguments)
 	}
-	args := e.exprs(arguments)
 	args = append(args, e.posVar(x.pos))
 	call := fmt.Sprintf("%s(%s)", e.wordAt(x.word, x.pos), strings.Join(args, ", "))
 	if !x.word.inferred {
@@ -3147,7 +3216,12 @@ func (e *nativeEmitter) call(x *expression) string {
 		// stage the error, then take the same early-error return a
 		// propagating try takes. The call text returned here is the
 		// unreachable placeholder statement value positions emit.
-		args := e.callArgs(x)
+		var args []string
+		if len(x.sourceArgs) > 0 {
+			args = e.nativeCallArgs(x)
+		} else {
+			args = e.callArgs(x)
+		}
 		call := fmt.Sprintf("zhexrt.ErrorNew(%s, %s, %s, nil)", e.posVar(x.pos), args[0], args[1])
 		temp := e.temp()
 		e.pre("%s := %s", temp, call)
@@ -3206,6 +3280,18 @@ func (e *nativeEmitter) choiceConstructor(r *recordType, variant int, args []str
 func (e *nativeEmitter) recordConstructor(x *expression) string {
 	r := x.record
 	name := e.packageName("t:"+r.id(), r.id())
+	if len(x.sourceArgs) > 0 {
+		values := e.nativeCallArgs(x)
+		fields := make([]string, 0, len(r.fields))
+		for i := range r.fields {
+			value := "nil"
+			if i < len(values) {
+				value = values[i]
+			}
+			fields = append(fields, e.recordFieldNames(r)[i]+": "+value)
+		}
+		return fmt.Sprintf("&%s{%s}", name, strings.Join(fields, ", "))
+	}
 	arguments := append([]*expression(nil), x.args...)
 	indices := make([]int, 0, len(r.fields))
 	present := make([]bool, len(r.fields))
@@ -3254,13 +3340,25 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 	// creation: each lands in a temp the closure reads, so later
 	// reassignment of a captured name never leaks in
 	captured := make([]string, len(x.args))
-	for i, arg := range x.args {
-		if arg.kind == "hole" {
-			continue
+	if len(x.sourceArgs) > 0 {
+		for k, src := range x.sourceArgs {
+			idx := x.sourceParams[k]
+			if src.kind == "hole" || src.kind == "flow-value" {
+				continue
+			}
+			temp := e.temp()
+			e.pre("%s := %s", temp, e.expr(src))
+			captured[idx] = temp
 		}
-		temp := e.temp()
-		e.pre("%s := %s", temp, e.expr(arg))
-		captured[i] = temp
+	} else {
+		for i, arg := range x.args {
+			if arg.kind == "hole" || arg.kind == "default" {
+				continue
+			}
+			temp := e.temp()
+			e.pre("%s := %s", temp, e.expr(arg))
+			captured[i] = temp
+		}
 	}
 	// the closure's parameters are the holes in order; params lists the
 	// RESULTING function's parameter types, so hole i maps to params[i]
@@ -3271,38 +3369,44 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 		paramNames = append(paramNames, name)
 		paramTypes = append(paramTypes, name+" "+e.goType(x.pos, params[i]))
 	}
-	// splice holes and captured slots back into the call shape
-	var callArgs []string
-	holeAt := 0
-	for i := range x.args {
-		if x.args[i].kind == "hole" {
-			callArgs = append(callArgs, paramNames[holeAt])
-			holeAt++
-			continue
-		}
-		callArgs = append(callArgs, captured[i])
-	}
 	// Inside the closure the partial's own position is the invocation's.
 	savedKey, savedUsed := e.invokedKey, e.invokedUsed
 	e.invokedKey, e.invokedUsed = fmt.Sprintf("%s:%d:%d", x.pos.file, x.pos.line, x.pos.column), false
 	defer func() { e.invokedKey, e.invokedUsed = savedKey, savedUsed }()
+	savedPre := e.fn.pre
+	e.fn.pre = &strings.Builder{}
+	// splice holes, captured slots, and deferred defaults back into the call shape
+	var callArgs []string
+	holeAt := 0
+	for i := range x.args {
+		arg := x.args[i]
+		if arg.kind == "hole" {
+			callArgs = append(callArgs, paramNames[holeAt])
+			holeAt++
+			continue
+		}
+		if arg.kind == "default" {
+			temp := e.temp()
+			e.pre("%s := %s", temp, e.defaultValueExpr(arg))
+			callArgs = append(callArgs, temp)
+			continue
+		}
+		callArgs = append(callArgs, captured[i])
+	}
 	var body string
 	if x.word != nil {
 		name := e.packageName(wordKey(x.word), wordGoName(x.word))
-		var defaults []*expression
 		for i := len(callArgs); i < len(x.word.params); i++ {
 			if x.word.params[i].defaultExpr == nil {
 				nativeFence(x.pos, "word parameter defaults")
 			}
-			defaults = append(defaults, x.word.params[i].defaultExpr)
+			temp := e.temp()
+			e.pre("%s := %s", temp, e.expr(x.word.params[i].defaultExpr))
+			callArgs = append(callArgs, temp)
 		}
-		// Omitted defaults run afresh when the closure is invoked.
-		savedPre := e.fn.pre
-		e.fn.pre = &strings.Builder{}
-		callArgs = append(callArgs, e.exprs(defaults)...)
+		callArgs = append(callArgs, e.posVar(x.pos))
 		defaultPre := e.fn.pre.String()
 		e.fn.pre = savedPre
-		callArgs = append(callArgs, e.posVar(x.pos))
 		if x.word.inferred {
 			body = defaultPre + fmt.Sprintf("__v, __e := %s(%s)\nreturn zhexrt.Result[%s]{Value: __v, Err: __e}", name, strings.Join(callArgs, ", "), e.goType(x.pos, x.word.success))
 		} else {
@@ -3312,8 +3416,6 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 		// Builtin preambles (print over an inline record allocates a temp)
 		// reference the closure's hole parameters, so they belong inside
 		// the closure body, not in the enclosing function.
-		savedPre := e.fn.pre
-		e.fn.pre = &strings.Builder{}
 		call := e.builtinCall(x, callArgs)
 		builtinPre := e.fn.pre.String()
 		e.fn.pre = savedPre
@@ -3394,7 +3496,12 @@ func (e *nativeEmitter) catchExpr(x *expression) string {
 // name, so the diagnostic names exactly what the program used. Checked
 // collection operations in their plain form harden the failure.
 func (e *nativeEmitter) builtin(x *expression) string {
-	args := e.callArgs(x)
+	var args []string
+	if len(x.sourceArgs) > 0 {
+		args = e.nativeCallArgs(x)
+	} else {
+		args = e.callArgs(x)
+	}
 	call := e.builtinCall(x, args)
 	if call == "" {
 		nativeFence(x.pos, x.text)

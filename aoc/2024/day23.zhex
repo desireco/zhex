@@ -23,7 +23,7 @@ word _link(adj: Map<String, Map<String, Bool>>, a: String, b: String) -> Unit
             set = neighbors
         case Option.None
             set = {}
-    map.put(set, b, true)
+    map.put(set, b, value: true)
     adj[a] = set
 
 word _build-adj(edges: List<String>) -> Map<String, Map<String, Bool>>
@@ -63,7 +63,7 @@ word part-one(edges: List<String>) -> Int
                 for second, mark in neighbors
                     if first != second and _connected(adj, first, second)
                         let trio = list.sort([name, first, second])
-                        map.put(triples, text.join(trio, ","), true)
+                        map.put(triples, text.join(trio, ","), value: true)
     map.length(triples)
 
 word _copy(values: List<String>) -> List<String>

@@ -79,10 +79,10 @@ word parse(text: String) -> List<Hand>
     hands
 
 word _part-one-key(hand: Hand) -> Int
-    _score(hand.cards, false)
+    _score(hand.cards, jokers: false)
 
 word _part-two-key(hand: Hand) -> Int
-    _score(hand.cards, true)
+    _score(hand.cards, jokers: true)
 
 # The total winnings once the hands are ranked weakest first.
 word _winnings(hands: List<Hand>) -> Int

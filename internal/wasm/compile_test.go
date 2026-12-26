@@ -1195,6 +1195,10 @@ func m3DifferentialCases() []m3Case {
 		openSeeds[fmt.Sprintf("f%d.txt", i)] = fmt.Sprintf("line-%d\n", i)
 	}
 	return []m3Case{
+		{name: "named-args"},
+		{name: "named-args-order"},
+		{name: "named-args-defaults"},
+		{name: "named-args-flows"},
 		{name: "several-patterns"},
 		{name: "number-bool-match"},
 		{name: "nested-patterns"},

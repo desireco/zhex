@@ -71,7 +71,7 @@ word part-two(secrets: List<Int>) -> Int
             if count >= 4
                 let window = d1 + "," + d2 + "," + d3 + "," + d4
                 if not map.contains(seen, window)
-                    map.put(seen, window, true)
+                    map.put(seen, window, value: true)
                     var added = 0
                     match totals[window]
                         case Option.Some(bananas)

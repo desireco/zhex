@@ -1,0 +1,71 @@
+type P = record
+    a: Int
+    b: Int = 2
+    c: List<Int> = []
+type S = choice
+    A(n: Int)
+    B
+
+word say(n: Int) -> Int
+    print("say " + n)
+    n
+word is(a: Int, b: Int) -> Bool
+    a < b
+word may(a: Int, b: Int = 1) -> Int
+    if a < 0
+        fail("neg", "negative")
+    a + b
+word opt(o: Option<Int>, xs: List<Int>, s: S = S.B, m: Map<String, Int> = {}) -> Int
+    let base = match o
+        case Option.Some(n)
+            n
+        case Option.None
+            0
+    let t = match s
+        case S.A(n)
+            n
+        case S.B
+            1000
+    list.append(xs, 1)
+    map.put(m, "k" + map.length(m), 1)
+    base + t + list.length(xs) * 100 + map.length(m) * 10000
+word apply(f: (Int) -> Int, n: Int = 5) -> Int
+    f(n)
+word opt3(a: Int, b: Int = 1) -> Int
+    a - b
+word unit(n: Int, m: Int = 3) -> Unit
+    print("u " + n + " " + m)
+
+let yes = false and is(b: say(2), a: say(1))
+print(value.show(yes))
+let no = true or is(b: say(2), a: say(1))
+print(value.show(no))
+var i = 0
+while is(b: 3, a: say(i))
+    i = i + 1
+print(if i == 3 then value.show(is(b: say(7), a: say(8))) else value.show(is(b: say(9), a: 1)))
+print(opt(xs: [], o: Option.None))
+print(opt(s: S.A(4), xs: [1, 2], o: Option.Some(3)))
+print(opt(Option.None, [], m: {"z": 1}))
+print(apply(n: 3, f: say(_)))
+print(apply(f: opt3(b: _, a: 10)) + 0)
+unit(m: 1, n: 2)
+unit(n: may(b: say(1), a: say(2)) catch 9)
+var x = 1
+word bump() -> Int
+    5
+print(is(b: x, a: bump()) == false)
+let ps = [P(c: [n], a: n) for n in [1, 2]]
+print(value.show(ps))
+let p = ps[0].with(b: 9)
+print(value.show(p))
+word tr() -> Int
+    let v = may(b: may(1, b: 2) try, a: say(4)) try
+    v * 2
+print(tr() catch 0)
+3 |> unit(m: 4)
+flow 4
+    opt3(b: 5)
+    unit(m: 8)
+let e = error.new(message: "m", code: "c")
+print(error.code(e))

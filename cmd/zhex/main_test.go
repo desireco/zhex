@@ -1409,7 +1409,7 @@ func TestReplStdModule(t *testing.T) {
 	if code != 0 || diagnostics.Len() != 0 {
 		t.Fatalf("code %d, stderr %q", code, diagnostics.String())
 	}
-	if !strings.Contains(out.String(), "4\n") || !strings.Contains(out.String(), "math.min(a: Int, b: Int) -> Int\n") {
+	if !strings.Contains(out.String(), "4\n") || !strings.Contains(out.String(), "math.min(left: Int, right: Int) -> Int\n") {
 		t.Fatalf("stdout %q misses std math output or signature", out.String())
 	}
 	if strings.Contains(out.String(), "_less") {

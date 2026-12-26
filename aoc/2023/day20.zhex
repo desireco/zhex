@@ -103,7 +103,7 @@ word _press(net: Network, parent: String, first-high: Map<String, Int>, press-no
     let q-from: List<String> = []
     let q-to: List<String> = []
     let q-high: List<Bool> = []
-    _send(q-from, q-to, q-high, "button", "broadcaster", false)
+    _send(q-from, q-to, q-high, "button", "broadcaster", high: false)
     var low = 1
     var high = 0
     var head = 0
