@@ -52,7 +52,7 @@ zhex> kept
 
 Every step receives the original seed, so the block's value is the last step's — see [words and flows](words-and-flows.html#fix-a-seed-with-a-with-block). A bare expression line cannot fuse with `with` in the REPL, because expression entries submit immediately.
 
-An `if`, `match`, `flow`, or `collect` block can be the whole value expression on the right side of a binding or assignment. The REPL keeps an entry open after a `match` header:
+An `if`, `match`, `flow`, or `collect` block can be the whole value expression on the right side of a binding or assignment, to a name or an indexed place. The REPL keeps an entry open after a `match` header:
 
 ```text
 zhex> let clean = flow "  ADA  "

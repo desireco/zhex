@@ -1148,8 +1148,11 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		if x.kind != "index" {
 			panic(errorAt(x.pos, CodeExpectedExpression, "assignment requires an indexed collection"))
 		}
-		right := p.expression(0)
-		p.require("newline")
+		// An assignment to a place takes the same right side as one to a
+		// name (#523): catch with a fallback or handler block, if, match,
+		// flow, collect, and the fused with block.
+		right := p.statementExpression(false)
+		right = p.fusedWithStatementValue(right)
 		return p.checkDepth(&expression{kind: "index-write", pos: x.pos, end: right.end, left: x, right: right})
 	}
 	if p.at("catch") {

@@ -1,0 +1,19 @@
+text-to-int
+10 20 30
+1 7 4
+2 8
+row
+column
+value
+4 9
+36 2
+list
+index
+condition
+arm
+5
+false
+true
+8
+-3
+8

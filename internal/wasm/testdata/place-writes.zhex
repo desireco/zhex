@@ -1,0 +1,71 @@
+# An assignment to a place takes every right side (#523), on every target.
+type Shape = choice
+    Square(side: Int)
+    Empty
+
+word said(what: String, n: Int) -> Int
+    print(what)
+    n
+
+word same(xs: List<Int>, what: String) -> List<Int>
+    print(what)
+    xs
+
+word stops(xs: List<Int>, raw: String) -> Bool
+    xs[0] = text.to-int(raw) catch
+        return false
+    true
+
+word passes(xs: List<Int>, raw: String) -> Int
+    xs[0] = text.to-int(raw) try
+    xs[0]
+
+let xs = [1, 2, 3]
+xs[0] = text.to-int("x") catch 10
+xs[1] = text.to-int("x") catch problem
+    print(error.code(problem))
+    20
+xs[2] = text.to-int("30") catch
+    print("not needed")
+    0
+print($"{xs[0]} {xs[1]} {xs[2]}")
+xs[0] = if xs[1] > 5
+    1
+else
+    2
+let shape = Shape.Square(7)
+xs[1] = match shape
+    case Shape.Square(side)
+        side
+    case Shape.Empty
+        0
+xs[2] = "a,b,c,d" |> text.split(",") |> list.length
+print($"{xs[0]} {xs[1]} {xs[2]}")
+let rows = [[0], [0]]
+rows[1] = collect
+    for n in xs
+        n * 2
+rows[0] = flow [5]
+    list.append(6)
+print($"{list.length(rows[0])} {rows[1][2]}")
+let grid = array.new([2, 2], 0)
+grid[1, 0] = text.to-int("4") catch 0
+grid[said("row", 0), said("column", 1)] = text.to-int("no") catch said("value", 9)
+print($"{grid[1, 0]} {grid[0, 1]}")
+let ages: Map<String, Int> = {}
+ages["Ada"] = text.to-int("36") catch 0
+ages["Bob"] = if list.is-empty(xs)
+    1
+else
+    2
+print($"{ages["Ada"] catch -1} {ages["Bob"] catch -1}")
+same(xs, "list")[said("index", 1)] = if said("condition", 1) == 1
+    said("arm", 5)
+else
+    0
+print(xs[1])
+print(stops(xs, "x"))
+print(stops(xs, "8"))
+print(xs[0])
+print(passes(xs, "z") catch -3)
+print(xs[0])

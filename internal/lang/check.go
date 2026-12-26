@@ -1897,7 +1897,10 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if isMap {
 			inner = mapValue
 		}
+		oldReads := c.valueReads
+		c.valueReads = true // an assignment right side is read, a name's too
 		valueType, err := c.expressionExpected(x.right, env, inner)
+		c.valueReads = oldReads
 		if err != nil {
 			return "", err
 		}

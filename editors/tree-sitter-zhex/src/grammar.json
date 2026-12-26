@@ -1467,8 +1467,29 @@
           "value": "="
         },
         {
-          "type": "SYMBOL",
-          "name": "_expression"
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_statement_value"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "if_header"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "flow_header"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "inline_flow"
+              }
+            ]
+          }
         }
       ]
     },
@@ -3557,6 +3578,10 @@
     ],
     [
       "binding",
+      "inline_flow"
+    ],
+    [
+      "indexed_assignment",
       "inline_flow"
     ],
     [

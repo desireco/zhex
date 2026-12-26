@@ -84,6 +84,7 @@ func TestNativeReviewEvaluationOrder(t *testing.T) {
 		{"named-record-inline-order", "type Pair = record\n    a: String\n    b: Int\nlet p = Pair(b: first(), a: second())\nprint(p.a + p.b)\n"},
 		{"index-order", "word values() -> List<Int>\n    print(\"receiver\")\n    [10, 20, 30]\nprint(values()[text.to-int(second()) try])\n"},
 		{"write-order", "let xs = [0, 0, 0]\nxs[first()] = text.to-int(second()) try\nprint(xs[1])\n"},
+		{"write-block-order", "let xs = [0, 0, 0]\nxs[first()] = if true\n    text.to-int(second()) try\nelse\n    0\nprint(xs[1])\n"},
 		{"default-order", "word defaulted() -> Int\n    print(\"default\")\n    2\nword finish(a: Int, b: Int = [defaulted()][0]) -> Int\n    a + b\nprint(finish(first()))\n"},
 		{"short-circuit-order", "word yes() -> Bool\n    print(\"left\")\n    true\nif yes() or text.to-int(second()) try == 2\n    print(\"true\")\n"},
 	} {

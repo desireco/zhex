@@ -120,14 +120,13 @@ Plain operations return ordinary values and raise runtime diagnostics when valid
 
 None of the new list words takes a trailing default; calls are positional. Wrong types fail at check time before effects: `list.concat requires a List of Lists`, `list.append-all requires two Lists with the same element type`, `list.reverse requires a List`, `list.remove-at requires a List and an Int index`, and `list.unique requires a List<Int> or List<String>, found ...`.
 
-Read and write a list element with one zero-based signed `Int` index; negative indexes count from the end (`-1` is the last element, `-length` is the first, valid range `-length .. length - 1`). A plain read returns the element and raises a `list-range` runtime diagnostic when the index is outside `-length .. length - 1` (including `-1` on an empty list). Write `items[i] try` or `items[i] catch` to handle that read as a Result. The error exposes `index` (the original supplied index) and `length` details. A plain indexed assignment returns `Unit`; an invalid index produces a runtime diagnostic. Parenthesize the assignment to handle that failure as a `Result<Unit, Error>` with `try` or `catch`:
+Read and write a list element with one zero-based signed `Int` index; negative indexes count from the end (`-1` is the last element, `-length` is the first, valid range `-length .. length - 1`). A plain read returns the element and raises a `list-range` runtime diagnostic when the index is outside `-length .. length - 1` (including `-1` on an empty list). Write `items[i] try` or `items[i] catch` to handle that read as a Result. The error exposes `index` (the original supplied index) and `length` details. A plain indexed assignment returns `Unit`; an invalid index produces a runtime diagnostic, and an indexed assignment is a statement, never an expression. An assignment to a place takes the same right side as an assignment to a name: `catch` on one line or with an indented handler, `if`, `match`, a `flow` block, a one-line `|>` flow, and `collect` all stand after the `=`. The list and the index are worked out before the value, and a right side that fails or leaves the word with `try` or `return` stores nothing:
 
 ```zhex
 let items: List<Int> = [10, 20]
 let second = items[1]
 items[0] = second
-(items[8] = 0) catch problem
-    print(error.code(problem))
+items[1] = text.to-int("bad") catch 0
 ```
 
 Slice a list over a half-open range `[start, end)` with `xs[start:end]` (omitting `start`, `end`, or both as `xs[:end]`, `xs[start:]`, or `xs[:]`) or with `list.slice(xs, start[, end])` when composing in flows or partials. Negative bounds count from the end (`-k` resolves to `length - k`), and both resolved bounds clamp silently to `[0, length]`; when `start >= end`, the result is a fresh empty `List<T>`. Slicing is total — it returns a plain `List<T>` with no `try`/`catch` form — and builds a fresh shallow copy whose outer storage is independent of the source list, so slicing is safe during active iteration. Slicing applies to `List<T>` only (slice assignment is rejected at check time, and `text.slice` is unchanged):
@@ -190,14 +189,13 @@ Rank is the number of dimensions; length is the total number of elements. Arrays
 | `array.length(array)` | `Int` | Return the total element count. |
 | `array.select(array, predicate)` | `Array<T>` | Keep the rows of a rank-2 array whose `(List<T>) -> Bool` predicate holds: one row per call, left to right, each row a fresh `List<T>`; kept rows are unmodified and the rectangle (row width) is preserved in a fresh outer array. A rank other than 2 raises the `array-rank` runtime diagnostic. |
 
-Array reads and writes use zero-based bracket indexing with per-axis negative coordinates counting from the end (`grid[-1, -1]` is the bottom-right cell, valid range `-extent .. extent - 1` on each axis). Use exactly one index for each axis. Plain reads return the element and raise a runtime diagnostic on invalid rank or coordinates. Apply `try` or `catch` directly to a read to handle its failure as a Result. A plain indexed assignment returns `Unit`; an invalid rank or coordinate produces a runtime diagnostic. Parenthesize the assignment when the caller needs a recoverable `Result<Unit, Error>`:
+Array reads and writes use zero-based bracket indexing with per-axis negative coordinates counting from the end (`grid[-1, -1]` is the bottom-right cell, valid range `-extent .. extent - 1` on each axis). Use exactly one index for each axis. Plain reads return the element and raise a runtime diagnostic on invalid rank or coordinates. Apply `try` or `catch` directly to a read to handle its failure as a Result. A plain indexed assignment returns `Unit`; an invalid rank or coordinate produces a runtime diagnostic, and an indexed assignment is a statement, never an expression. An indexed assignment takes the same right side as an assignment to a name — `catch`, `if`, `match`, a `flow` block, a one-line `|>` flow, and `collect` — with the array and the coordinates worked out before the value, and nothing stored when the right side fails or leaves the word:
 
 ```zhex
 let grid: Array<Int> = array.new([2, 3], 0)
 let first = grid[0, 0]
 grid[0, 1] = first + 1
-(grid[0, 3] = 9) catch problem
-    print(error.code(problem))
+grid[0, 0] = text.to-int("bad") catch 0
 ```
 
 An index is checked against every dimension and fails with `array-range` when it is outside the shape; details include `axis`, `index`, and `extent`. List indexing uses `list-range` with `index` and `length` details. `list.insert(list, index, value)` takes an insertion point rather than an element position — `0` through the length inclusive, so `list.insert(items, list.length(items), value)` appends and inserting into an empty list takes `0` — and follows `list.append`'s rules exactly: it returns the same list, mutates in place (so an actively iterated list fails `collection-iterating` before any change), enforces the element limit, and offers the checked `Result<List<T>, Error>` form through `try` or `catch`. Receivers, indices, and assigned values evaluate once, left to right. Failed writes leave the collection unchanged. Array traversal order is row-major: the last coordinate changes fastest. `array.resize` preserves values at overlapping coordinates; removed values are discarded. Newly introduced cells receive the supplied fill value. When the fill value is itself a mutable collection, each new cell refers to that same collection; resize does not make deep copies.

@@ -426,3 +426,46 @@ func TestFormatDefer(t *testing.T) {
 		t.Fatalf("error %v; want expected-expression", err)
 	}
 }
+
+func TestFormatIndexedWriteRightSides(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{
+			name: "one-line catch",
+			in:   "var values = [1]\nvalues[0] = text.to-int( \"bad\" ) catch  0\n",
+			want: "var values = [1]\nvalues[0] = text.to-int(\"bad\") catch 0\n",
+		},
+		{
+			name: "catch with block handler",
+			in:   "var values = [1]\nvalues[0] = text.to-int(\"x\") catch problem\n    print( error.code( problem ) )\n    -1\n",
+			want: "var values = [1]\nvalues[0] = text.to-int(\"x\") catch problem\n    print(error.code(problem))\n    -1\n",
+		},
+		{
+			name: "if block",
+			in:   "var values = [1]\nvalues[0] = if ready\n    1\nelse\n    2\n",
+			want: "var values = [1]\nvalues[0] = if ready\n    1\nelse\n    2\n",
+		},
+		{
+			name: "one-line flow",
+			in:   "var values = [1]\nvalues[0] = \"12\"|>text.length\n",
+			want: "var values = [1]\nvalues[0] = \"12\" |> text.length\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Format("test.zhex", tc.in)
+			if err != nil {
+				t.Fatalf("Format failed: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("Format mismatch:\ngot:\n%q\nwant:\n%q", got, tc.want)
+			}
+			again, err := Format("test.zhex", got)
+			if err != nil {
+				t.Fatalf("second Format failed: %v", err)
+			}
+			if again != got {
+				t.Fatalf("Format not idempotent:\nfirst:\n%q\nsecond:\n%q", got, again)
+			}
+		})
+	}
+}

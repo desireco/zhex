@@ -2699,7 +2699,29 @@ func (e *nativeEmitter) sliceExpr(x *expression) string {
 func (e *nativeEmitter) indexWrite(x *expression) string {
 	idx := x.left
 	operands := append([]*expression{idx.left}, idx.args...)
-	values := e.exprs(append(operands, x.right))
+	var values []string
+	if x.right.kind == "statement-value" || x.right.kind == "match" {
+		// A block right side (#523) emits statements, not a plain expression:
+		// the receiver and indices are worked out first, their values held in
+		// temps, then the block's value lands in one the write reads.
+		values = e.exprs(operands)
+		for i := range values {
+			tmp := e.temp()
+			e.pre("%s := %s", tmp, values[i])
+			values[i] = tmp
+		}
+		e.flushPre()
+		tmp := e.temp()
+		e.linef("var %s %s", tmp, e.goType(x.right.pos, x.right.typ))
+		if x.right.kind == "match" {
+			e.emitMatch(x.right, tmp)
+		} else {
+			e.statement(x.right.statement, tmp)
+		}
+		values = append(values, tmp)
+	} else {
+		values = e.exprs(append(operands, x.right))
+	}
 	receiver, indices := values[0], values[1:len(values)-1]
 	value := values[len(values)-1]
 	pos := e.posVar(x.pos)

@@ -33,7 +33,7 @@ module.exports = grammar({
   externals: $ => [$._newline, $._line_break, '(', ')', '[', ']', '{', '}', $._string_close, $.text_block, $._value_open, $._block_open, $._block_text, $._block_close, $._error_sentinel],
   inline: $ => [$._field_name],
   word: $ => $.identifier,
-  conflicts: $ => [[$.type, $._expression], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow], [$.type, $.function_type], [$.inline_record_literal_field, $.named_argument]],
+  conflicts: $ => [[$.type, $._expression], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.indexed_assignment, $.inline_flow], [$.source_file, $.inline_flow], [$.type, $.function_type], [$.inline_record_literal_field, $.named_argument]],
   rules: {
     source_file: $ => seq(repeat(seq(optional($._statement), $._newline)), optional($._statement)),
     _field_name: $ => choice($.identifier, alias(choice(...keywords), $.identifier)),
@@ -75,7 +75,7 @@ module.exports = grammar({
     binding: $ => seq(choice('let', 'var', 'const'), choice(field('name', $.identifier), field('pattern', $.destructure_pattern)), optional(seq(':', $.type)), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     destructure_pattern: $ => seq('(', commas($.destructure_field), ')'),
     destructure_field: $ => choice(field('name', $.identifier), seq(field('name', $._field_name), ':', field('binding', $.identifier))),
-    indexed_assignment: $ => seq($.index_expression, '=', $._expression),
+    indexed_assignment: $ => seq($.index_expression, '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     assignment: $ => seq(field('name', $.identifier), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     if_header: $ => seq('if', $._expression),
     elif_header: $ => seq('elif', $._expression),

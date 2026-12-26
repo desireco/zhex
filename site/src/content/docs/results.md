@@ -115,7 +115,7 @@ let count = text.to-int("bad") catch 3
 
 A name directly before the newline still names the error for an indented handler, so `catch problem` followed by an indented block keeps its meaning.
 
-`true` and `false` are never names, so `catch false` is a fallback, not an error binding. The one-line fallback binds wherever an expression can: on `let` and assignment right-hand sides, as a standalone statement, and inside call arguments. Within an argument, everything up to the argument's boundary — the next comma, the closing parenthesis, or the statement's newline — forms the fallback:
+`true` and `false` are never names, so `catch false` is a fallback, not an error binding. The one-line fallback binds wherever an expression can: on `let`, assignment, and indexed-assignment right-hand sides (`items[0] = text.to-int("bad") catch 0`), as a standalone statement, and inside call arguments. Within an argument, everything up to the argument's boundary — the next comma, the closing parenthesis, or the statement's newline — forms the fallback:
 
 ```zhex
 var count = 0
@@ -126,7 +126,7 @@ print(count)
 print(ys[1])
 ```
 
-This prints `0` twice: the assignment recovers with `0`, and the `catch` guards the second argument of the append. Guards bind where written: a `catch` on an argument guards that argument; guard a whole bare call by parenthesizing it and postfixing the guard. The indented-block handler and its lone-name error binding remain statement forms, and a `catch` on a flow-step argument guards that argument while whole steps keep `try`.
+This prints `0` twice: the assignment recovers with `0`, and the `catch` guards the second argument of the append. Guards bind where written: a `catch` on an argument guards that argument; guard a whole bare call by parenthesizing it and postfixing the guard. The indented-block handler and its lone-name error binding are statement forms — on a `let`, a name, or an indexed place alike, as in `items[0] = text.to-int("bad") catch problem` followed by an indented handler — and a `catch` on a flow-step argument guards that argument while whole steps keep `try`.
 
 Inside a word, a final `catch` expression can supply the word's success value directly:
 

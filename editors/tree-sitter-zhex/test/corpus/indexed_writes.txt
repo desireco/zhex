@@ -1,0 +1,142 @@
+==================
+Indexed writes take every right side
+==================
+var xs = [1, 2]
+xs[0] = text.to-int("bad") catch 0
+xs[1] = text.to-int("x") catch problem
+    -1
+xs[0] = if ready
+    1
+else
+    2
+xs[0] = match Option.Some(9)
+    case Option.Some(n)
+        n
+    case Option.None
+        0
+xs[0] = "12" |> text.length
+xs[0] = flow " 40 "
+    text.trim
+    text.length
+var grid = array.new([2, 2], 0)
+grid[0, 0] = 5
+grid[0, 1] = if ready
+    6
+else
+    7
+var counts = {}
+counts["a"] = text.to-int("bad") catch 0
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (list_literal
+      (integer)
+      (integer)))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (catch_expression
+      (call_expression
+        (identifier)
+        (string))
+      (integer)))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (catch_expression
+      (call_expression
+        (identifier)
+        (string))
+      (identifier)))
+  (expression_statement
+    (unary_expression
+      (integer)))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (if_header
+      (identifier)))
+  (expression_statement
+    (integer))
+  (else_header)
+  (expression_statement
+    (integer))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (match_expression
+      (call_expression
+        (identifier)
+        (integer))))
+  (case_header
+    (call_expression
+      (identifier)
+      (identifier)))
+  (expression_statement
+    (identifier))
+  (case_header
+    (identifier))
+  (expression_statement
+    (integer))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (inline_flow
+      (string)
+      (identifier)))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (flow_header
+      (string)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (identifier))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (list_literal
+        (integer)
+        (integer))
+      (integer)))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer)
+      (integer))
+    (integer))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (integer)
+      (integer))
+    (if_header
+      (identifier)))
+  (expression_statement
+    (integer))
+  (else_header)
+  (expression_statement
+    (integer))
+  (binding
+    (identifier)
+    (map_literal))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (string))
+    (catch_expression
+      (call_expression
+        (identifier)
+        (string))
+      (integer))))

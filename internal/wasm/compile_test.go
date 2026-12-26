@@ -1233,6 +1233,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "text-blocks"},
 		{name: "text-values"},
 		{name: "joined-blocks"},
+		{name: "place-writes"},
 		{name: "lines"},
 		{name: "range-step"},
 	}

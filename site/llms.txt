@@ -107,7 +107,7 @@
 
 ## Block values
 
-- `if`, `match`, and `flow` can be the entire right-hand side of a `let`, `var`, or assignment.
+- `if`, `match`, and `flow` can be the entire right-hand side of a `let`, `var`, or assignment — to a name or an indexed place, `xs[0] = ...` (`catch` and `collect` take the same right side).
 - The block's final value is used, and a `with` continuation under the seed line composes the same way.
 - They are not general nested expressions or call arguments.
 - A flow may also be written on one line with `|>`: `let n = [4] |> list.append 4 |> list.length` means the block form with the same seed and steps — the value on the left of each `|>` becomes that step's first argument and each step's result feeds the next step.
