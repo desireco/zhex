@@ -4806,7 +4806,8 @@ func (e *watEmitter) matchExpr(x *expression) {
 // withValue=false, each arm drops its own tail, the ordinary-line rule of
 // #226 for a match standing as a statement.
 func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
-	m := e.temp("m", "(ref null eq)")
+	subject := x.left.typ
+	m := e.temp("m_"+watTypeKey(e.subjectLocalType(subject)), e.subjectLocalType(subject))
 	e.expr(x.left)
 	e.line("local.set " + m)
 	withValue := !neutral && x.typ != unitType && x.typ != neverType
@@ -4816,26 +4817,11 @@ func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
 	}
 	for i := 0; i < len(x.arms)-1; i++ {
 		arm := &x.arms[i]
-		if x.left.typ == stringType {
-			e.line("local.get " + m)
-			e.line("ref.cast (ref $zhex_string)")
-			e.stringConst(arm.literal)
-			e.line("call " + watStrEq)
-		} else {
-			e.line("local.get " + m)
-			e.linef("ref.test (ref %s)", e.variantStruct(x.left.typ, arm))
-		}
-		for _, pattern := range arm.more {
-			if x.left.typ == stringType {
-				e.line("local.get " + m)
-				e.line("ref.cast (ref $zhex_string)")
-				e.stringConst(pattern.literal)
-				e.line("call " + watStrEq)
-			} else {
-				e.line("local.get " + m)
-				e.linef("ref.test (ref %s)", e.variantStruct(x.left.typ, &pattern))
+		for pi := range arm.patterns {
+			e.patternTest(subject, &arm.patterns[pi], "local.get "+m)
+			if pi > 0 {
+				e.line("i32.or")
 			}
-			e.line("i32.or")
 		}
 		if withValue {
 			e.linef("if (result %s)", vtype)
@@ -4858,35 +4844,130 @@ func (e *watEmitter) matchExprMode(x *expression, neutral bool) {
 	}
 }
 
-// armBody casts the subject to the arm's variant struct, stores the payload
-// bindings, and emits the arm's block value.
-func (e *watEmitter) armBody(x *expression, arm *matchArm, m string, neutral bool) {
-	if arm.variant >= 0 {
-		v := e.variantStruct(x.left.typ, arm)
-		for j, b := range arm.bindings {
-			if b == nil {
+// subjectLocalType is the local type a match subject of type t is staged in:
+// the unboxed spec for numbers, an eq reference for everything else.
+func (e *watEmitter) subjectLocalType(t valueType) string {
+	switch t {
+	case intType:
+		return "i64"
+	case boolType:
+		return "i32"
+	}
+	return "(ref null eq)"
+}
+
+// patternTest emits instructions leaving one i32 on the stack: whether the
+// value where read reads it matches the pattern.
+func (e *watEmitter) patternTest(t valueType, p *matchPattern, read string) {
+	switch p.kind {
+	case "wildcard", "bind":
+		e.line("i32.const 1")
+	case "text":
+		e.line(read)
+		e.line("ref.cast (ref " + watTypeString + ")")
+		e.stringConst(p.literal)
+		e.line("call " + watStrEq)
+	case "number":
+		if !p.number.Fits64() {
+			// The WAT lane carries Ints as i64; the interpreter's 128-bit
+			// width fences here rather than truncating the literal.
+			watFence(p.pos, "integers beyond the signed 64-bit range")
+		}
+		e.line(read)
+		e.linef("i64.const %d", p.number.AsInt64())
+		e.line("i64.eq")
+	case "bool":
+		e.line(read)
+		if p.boolean {
+			e.line("i32.const 1")
+		} else {
+			e.line("i32.const 0")
+		}
+		e.line("i32.eq")
+	default:
+		v := e.variantStructFor(t, p)
+		e.line(read)
+		e.linef("ref.test (ref %s)", v)
+		if !patternNeedsFields(p) {
+			return
+		}
+		// the payload tests read the struct, so they run only where the
+		// ref.test already matched: a cast of the other variants traps
+		e.linef("if (result i32)")
+		e.depth++
+		holder := e.temp("p"+e.nextID(), "(ref null "+v+")")
+		e.line(read)
+		e.linef("ref.cast (ref %s)", v)
+		e.line("local.set " + holder)
+		first := true
+		for i := range p.fields {
+			field := &p.fields[i]
+			if field.kind == "wildcard" || field.kind == "bind" {
 				continue
 			}
-			field := fmt.Sprintf("$f%d", j) // payload names skip the padding fields
-			if strings.HasPrefix(v, "$zhex_some_") {
-				field = "$value" // the prelude's Some struct names its payload
+			ft := e.watLocalType(p.types[i])
+			if v == watTypeSomeRef {
+				ft = "(ref null eq)"
 			}
-			// each payload read re-casts: struct.get consumes its receiver
-			e.line("local.get " + m)
-			e.linef("ref.cast (ref %s)", v)
-			e.linef("struct.get %s %s", v, field)
-			if b.typ == unitType {
-				e.line("drop")
+			ftemp := e.temp("f"+e.nextID(), ft)
+			e.line("local.get " + holder)
+			e.linef("struct.get %s %s", v, payloadFieldName(v, i))
+			e.line("local.set " + ftemp)
+			e.patternTest(p.types[i], field, "local.get "+ftemp)
+			if first {
+				first = false
 			} else {
-				// the generic Some's payload is eqref; narrow it to the
-				// binding's type (Option<String> and friends)
-				if v == watTypeSomeRef {
-					e.linef("ref.cast %s", e.watLocalType(b.typ))
-				}
-				e.line("local.set " + e.local(b))
+				e.line("i32.and")
+			}
+		}
+		e.depth--
+		e.line("else")
+		e.depth++
+		e.line("i32.const 0")
+		e.depth--
+		e.line("end")
+	}
+}
+
+// payloadFieldName is the struct field holding payload field i: the Option
+// prelude structs name it $value, user variants $f0 and up.
+func payloadFieldName(structType string, i int) string {
+	if strings.HasPrefix(structType, "$zhex_some_") {
+		return "$value"
+	}
+	return fmt.Sprintf("$f%d", i)
+}
+
+// patternNeedsFields reports whether a variant pattern tests any payload
+// field, so the condition has to read them.
+func patternNeedsFields(p *matchPattern) bool {
+	for i := range p.fields {
+		if p.fields[i].kind != "wildcard" && p.fields[i].kind != "bind" {
+			return true
+		}
+	}
+	return false
+}
+
+// patternBinds reports whether a pattern binds a name anywhere inside.
+func patternBinds(p *matchPattern) bool {
+	switch p.kind {
+	case "bind":
+		return true
+	case "variant":
+		for i := range p.fields {
+			if patternBinds(&p.fields[i]) {
+				return true
 			}
 		}
 	}
+	return false
+}
+
+// armBody binds the arm's pattern names from the matched subject, then emits
+// the arm's block value.
+func (e *watEmitter) armBody(x *expression, arm *matchArm, m string, neutral bool) {
+	e.bindPattern(x.left.typ, &arm.patterns[0], "local.get "+m, false)
 	if neutral {
 		e.blockNeutral(arm.body)
 		return
@@ -4894,24 +4975,68 @@ func (e *watEmitter) armBody(x *expression, arm *matchArm, m string, neutral boo
 	e.blockValue(arm.body)
 }
 
-// variantStruct is the wasm struct type of one arm's variant: user choices
-// are struct-per-variant; Option uses the per-repr Some struct and the
-// shared None struct (§2).
-func (e *watEmitter) variantStruct(subject valueType, arm *matchArm) string {
+// bindPattern stores every name a matched pattern binds. eqref says the read
+// yields a plain eq reference (an Option Some payload) that needs narrowing.
+func (e *watEmitter) bindPattern(t valueType, p *matchPattern, read string, eqref bool) {
+	switch p.kind {
+	case "bind":
+		if p.binding == nil {
+			return
+		}
+		e.line(read)
+		if eqref {
+			e.castFromEqref(p.binding.typ)
+		}
+		if p.binding.typ == unitType {
+			e.line("drop")
+		} else {
+			e.line("local.set " + e.local(p.binding))
+		}
+	case "variant":
+		if !patternBinds(p) {
+			return
+		}
+		v := e.variantStructFor(t, p)
+		holder := e.temp("p"+e.nextID(), "(ref null "+v+")")
+		e.line(read)
+		e.linef("ref.cast (ref %s)", v)
+		e.line("local.set " + holder)
+		for i := range p.fields {
+			field := &p.fields[i]
+			if !patternBinds(field) {
+				continue
+			}
+			ft := e.watLocalType(p.types[i])
+			if v == watTypeSomeRef {
+				ft = "(ref null eq)"
+			}
+			ftemp := e.temp("f"+e.nextID(), ft)
+			e.line("local.get " + holder)
+			e.linef("struct.get %s %s", v, payloadFieldName(v, i))
+			e.line("local.set " + ftemp)
+			e.bindPattern(p.types[i], field, "local.get "+ftemp, v == watTypeSomeRef)
+		}
+	}
+}
+
+// variantStructFor is the wasm struct type of one pattern's variant: user
+// choices are struct-per-variant; Option uses the per-repr Some struct and
+// the shared None struct (§2).
+func (e *watEmitter) variantStructFor(subject valueType, p *matchPattern) string {
 	base, args, applied := typeApplication(subject)
 	lookup := string(subject)
 	if applied {
 		lookup = base
 	}
 	if lookup == "Option" {
-		if arm.variant == 0 {
+		if p.variant == 0 {
 			return watTypeNone
 		}
 		payload := valueType(unitType)
 		if len(args) == 1 {
 			payload = args[0]
-		} else if len(arm.bindings) > 0 && arm.bindings[0] != nil {
-			payload = arm.bindings[0].typ
+		} else if len(p.types) > 0 {
+			payload = p.types[0]
 		}
 		return watSomeType(watSpecOf(payload))
 	}
@@ -4919,7 +5044,7 @@ func (e *watEmitter) variantStruct(subject valueType, arm *matchArm) string {
 	if r == nil {
 		watFence(e.pos, string(subject))
 	}
-	return watVariantName(r, arm.variant)
+	return watVariantName(r, p.variant)
 }
 
 // tryExpr unwraps a Result: the success payload on tag 0, else the failure

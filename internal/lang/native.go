@@ -1409,100 +1409,141 @@ func (e *nativeEmitter) emitIf(s *statement, target string) {
 	e.line("}")
 }
 
-// emitMatch writes a match as a switch over the subject's tag (choices,
-// Json) or Some flag (Option), binding payloads per arm.
+// emitMatch writes a match as a switch of pattern conditions: literals and
+// variant tags per arm, payload patterns folded with && (#531).
 func (e *nativeEmitter) emitMatch(x *expression, target string) {
 	e.fn.pre = &strings.Builder{}
 	subject := e.expr(x.left)
 	e.flushPre()
 	temp := e.temp()
 	e.linef("%s := %s", temp, subject)
-	subjectType := x.left.typ
-	switch {
-	case subjectType == stringType:
-		e.linef("switch %s {", temp)
-	case subjectType == jsonType:
-		e.linef("switch %s.Kind {", temp)
-	case e.optionInner(subjectType) != "":
-		e.line("switch {")
-	case e.byID[string(subjectType)] != nil && e.byID[string(subjectType)].choice:
-		e.linef("switch %s.tag {", temp)
-	default:
-		nativeFence(x.pos, "match on "+string(subjectType))
-	}
+	e.line("_ = " + temp)
+	e.line("switch {")
 	for _, arm := range x.arms {
-		if arm.name == "_" && !arm.isLiteral {
+		conds := make([]string, 0, len(arm.patterns))
+		for pi := range arm.patterns {
+			if cond := e.patternCond(x.left.typ, &arm.patterns[pi], temp); cond != "" {
+				conds = append(conds, cond)
+			}
+		}
+		if len(conds) == 0 {
 			e.depth--
 			e.line("default:")
 			e.depth++
 		} else {
 			e.depth--
-			switch {
-			case subjectType == stringType:
-				labels := []string{strconv.Quote(arm.literal)}
-				for _, pattern := range arm.more {
-					labels = append(labels, strconv.Quote(pattern.literal))
-				}
-				e.linef("case %s:", strings.Join(labels, ", "))
-			case e.byID[string(subjectType)] != nil && e.byID[string(subjectType)].choice:
-				labels := []string{strconv.Itoa(arm.variant)}
-				for _, pattern := range arm.more {
-					labels = append(labels, strconv.Itoa(pattern.variant))
-				}
-				e.linef("case %s:", strings.Join(labels, ", "))
-			case subjectType == jsonType:
-				e.linef("case %d:", arm.variant)
-			case e.optionInner(subjectType) != "":
-				if arm.variant == 0 {
-					e.linef("case !%s.Some:", temp)
-				} else {
-					e.linef("case %s.Some:", temp)
-				}
-			default:
-				e.linef("case %d:", arm.variant)
-			}
+			e.linef("case %s:", strings.Join(conds, " || "))
 			e.depth++
 		}
 		e.depth++
-		e.emitMatchBindings(x, arm, temp)
+		e.bindPattern(x.left.typ, &arm.patterns[0], temp)
 		e.statements(arm.body, target)
 		e.depth--
 	}
 	e.line("}")
 }
 
-// emitMatchBindings assigns the arm's payload names from the subject.
-func (e *nativeEmitter) emitMatchBindings(x *expression, arm matchArm, temp string) {
-	subjectType := x.left.typ
-	if subjectType == stringType {
-		return
-	}
-	if subjectType == jsonType {
-		for _, b := range arm.bindings {
-			if b == nil || !e.fn.refs[b] {
-				continue
-			}
-			field := map[int]string{1: "Bool", 2: "Text", 3: "Text", 4: "List", 5: "Object"}[arm.variant]
-			e.linef("%s := %s.%s", e.localName(b.name), temp, field)
+// patternCond builds the Go boolean one pattern matches: "" for a wildcard or
+// a binding, which matches everything.
+func (e *nativeEmitter) patternCond(t valueType, p *matchPattern, read string) string {
+	switch p.kind {
+	case "wildcard", "bind":
+		return ""
+	case "text":
+		return fmt.Sprintf("%s == %s", read, strconv.Quote(p.literal))
+	case "number":
+		if p.number.Fits64() {
+			return fmt.Sprintf("%s == zhexrt.I64(%d)", read, p.number.AsInt64())
 		}
-		return
+		return fmt.Sprintf("%s == zhexrt.Int{Lo: %d, Hi: %d}", read, p.number.Lo, p.number.Hi)
+	case "bool":
+		return fmt.Sprintf("%s == %t", read, p.boolean)
 	}
-	if e.optionInner(subjectType) != "" {
-		for _, b := range arm.bindings {
-			if b != nil && e.fn.refs[b] {
-				e.linef("%s := %s.Value", e.localName(b.name), temp)
+	if inner := e.optionInner(t); inner != "" {
+		if p.variant == 0 {
+			return fmt.Sprintf("!%s.Some", read)
+		}
+		cond := fmt.Sprintf("%s.Some", read)
+		if sub := e.patternCond(inner, &p.fields[0], read+".Value"); sub != "" {
+			cond += " && " + sub
+		}
+		return "(" + cond + ")"
+	}
+	if t == jsonType {
+		cond := fmt.Sprintf("%s.Kind == %d", read, p.variant)
+		for j := range p.fields {
+			if sub := e.patternCond(p.types[j], &p.fields[j], read+"."+jsonPayloadField(p.variant)); sub != "" {
+				cond += " && " + sub
 			}
 		}
-		return
+		return "(" + cond + ")"
 	}
-	record := e.byID[string(subjectType)]
+	record := e.byID[string(t)]
+	if record == nil {
+		nativeFence(p.pos, "pattern of type "+string(t))
+	}
 	names := e.recordFieldNames(record)
-	base := e.variantFieldBase(record, arm.variant)
-	for i, b := range arm.bindings {
-		if b != nil && e.fn.refs[b] {
-			e.linef("%s := %s.%s", e.localName(b.name), temp, names[base+i])
+	base := e.variantFieldBase(record, p.variant)
+	cond := fmt.Sprintf("%s.tag == %d", read, p.variant)
+	for j := range p.fields {
+		if sub := e.patternCond(p.types[j], &p.fields[j], read+"."+names[base+j]); sub != "" {
+			cond += " && " + sub
 		}
 	}
+	return "(" + cond + ")"
+}
+
+// bindPattern assigns the names a matched pattern binds.
+func (e *nativeEmitter) bindPattern(t valueType, p *matchPattern, read string) {
+	switch p.kind {
+	case "bind":
+		if p.binding == nil || !e.fn.refs[p.binding] {
+			return
+		}
+		e.linef("%s := %s", e.localName(p.binding.name), read)
+	case "variant":
+		if !patternBinds(p) {
+			return
+		}
+		if inner := e.optionInner(t); inner != "" {
+			if p.variant != 0 {
+				e.bindPattern(inner, &p.fields[0], read+".Value")
+			}
+			return
+		}
+		if t == jsonType {
+			for j := range p.fields {
+				e.bindPattern(p.types[j], &p.fields[j], read+"."+jsonPayloadField(p.variant))
+			}
+			return
+		}
+		record := e.byID[string(t)]
+		if record == nil {
+			nativeFence(p.pos, "pattern of type "+string(t))
+		}
+		names := e.recordFieldNames(record)
+		base := e.variantFieldBase(record, p.variant)
+		for j := range p.fields {
+			e.bindPattern(p.types[j], &p.fields[j], read+"."+names[base+j])
+		}
+	}
+}
+
+// jsonPayloadField is the zhexrt.Json field holding the payload of the
+// builtin Json alternative at variant: Bool, Text (Text's value or Number's
+// literal), List, or Object.
+func jsonPayloadField(variant int) string {
+	switch variant {
+	case 1:
+		return "Bool"
+	case 2, 3:
+		return "Text"
+	case 4:
+		return "List"
+	case 5:
+		return "Object"
+	}
+	return ""
 }
 
 // optionInner returns Option<T>'s inner type, or "".

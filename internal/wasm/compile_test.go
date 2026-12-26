@@ -1196,6 +1196,8 @@ func m3DifferentialCases() []m3Case {
 	}
 	return []m3Case{
 		{name: "several-patterns"},
+		{name: "number-bool-match"},
+		{name: "nested-patterns"},
 		{name: "option-catch"},
 		{name: "paths"},
 		{name: "files"},

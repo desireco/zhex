@@ -2202,12 +2202,20 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			lookup = baseType
 		}
 		choice := c.types.all[lookup]
-		textMatch := subject == stringType
-		if !textMatch && (choice == nil || !choice.choice) {
-			return "", errorAt(x.pos, CodeArgumentType, "match requires a choice or String value")
+		mode := ""
+		switch {
+		case subject == stringType:
+			mode = "text"
+		case subject == intType:
+			mode = "number"
+		case subject == boolType:
+			mode = "bool"
+		case choice != nil && choice.choice:
+			mode = "choice"
+		default:
+			return "", errorAt(x.pos, CodeArgumentType, "match requires a choice, String, Int, or Bool value")
 		}
-		seen := make(map[int]bool)
-		seenText := make(map[string]bool)
+		covered := make([]matchPattern, 0, 4)
 		hasDefault := false
 		branchType := valueType("")
 		passArm := false
@@ -2215,84 +2223,29 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			arm := &x.arms[i]
 			scope := newScope(env)
 			arm.variant = -1
-			if arm.name == "_" && !arm.isLiteral {
-				if len(arm.names) > 0 || hasDefault || i != len(x.arms)-1 || (!textMatch && len(seen) == len(choice.variants)) {
-					return "", errorAt(arm.pos, CodeArgumentType, "default case must be last and reachable")
-				}
-				hasDefault = true
-			} else if textMatch {
-				if !arm.isLiteral {
-					return "", withHint(errorAt(arm.pos, CodeArgumentType, "case %s is not a String literal", arm.name), "write the text in double quotes: case \""+arm.name+"\"")
-				}
-				if seenText[arm.literal] {
-					return "", errorAt(arm.pos, CodeDuplicateName, "duplicate case %q", arm.literal)
-				}
-				seenText[arm.literal] = true
-			} else {
-				if arm.isLiteral {
-					return "", errorAt(arm.pos, CodeArgumentType, "case %q is not a variant of %s", arm.literal, subject)
-				}
-				candidate, index := c.resolveVariant(arm.name)
-				if candidate != choice || index < 0 {
-					return "", errorAt(arm.pos, CodeArgumentType, "case %q is not a variant of %s", arm.name, subject)
-				}
-				if seen[index] {
-					return "", errorAt(arm.pos, CodeDuplicateName, "duplicate case %q", arm.name)
-				}
-				seen[index] = true
-				arm.variant = index
-				fields := append([]parameter(nil), choice.variants[index].fields...)
-				if choice.typeParam != "" && len(typeArgs) == 1 {
-					for i := range fields {
-						fields[i].typ = substituteType(fields[i].typ, choice.typeParam, typeArgs[0])
+			arm.bindings = nil
+			for pi := range arm.patterns {
+				pattern := &arm.patterns[pi]
+				if pattern.kind == "wildcard" {
+					if _, open := c.missingForm(subject, covered); !open || len(arm.patterns) > 1 || hasDefault || i != len(x.arms)-1 {
+						return "", withHint(errorAt(pattern.pos, CodeArgumentType, "default case must be last and reachable"), "remove the default case")
 					}
+					hasDefault = true
+					continue
 				}
-				if len(arm.names) != len(fields) {
-					return "", errorAt(arm.pos, CodeArgumentCount, "case %s requires %d payload bindings", arm.name, len(fields))
+				if err := c.checkPattern(pattern, subject, typeArgs, scope, len(arm.patterns) > 1, arm); err != nil {
+					return "", err
 				}
-				arm.bindings = make([]*binding, len(fields))
-				for n, name := range arm.names {
-					if name == "_" {
-						continue
+				if !c.adds([]valueType{subject}, coveredRows(covered), []matchPattern{*pattern}) {
+					if q := subsumingPattern(pattern, covered); q != nil && q.equal(pattern) {
+						return "", errorAt(pattern.pos, CodeDuplicateName, "duplicate case %s", pattern.spelling())
 					}
-					if strings.Contains(name, ".") {
-						return "", errorAt(arm.pos, CodeExpectedName, "case binding must be a simple name")
-					}
-					b, err := c.define(scope, arm.pos, name, fields[n].typ, false)
-					if err != nil {
-						return "", err
-					}
-					arm.bindings[n] = b
+					return "", withHint(errorAt(pattern.pos, CodeArgumentType, "case can never be reached: the cases before it already match these values"), "remove this case, or move it up")
 				}
-			}
-			for n := range arm.more {
-				pattern := &arm.more[n]
-				if textMatch {
-					if !pattern.isLiteral {
-						return "", errorAt(pattern.pos, CodeArgumentType, "case patterns on String must be literals")
-					}
-					if seenText[pattern.literal] {
-						return "", errorAt(pattern.pos, CodeDuplicateName, "duplicate case %q", pattern.literal)
-					}
-					seenText[pattern.literal] = true
-				} else {
-					if pattern.isLiteral {
-						return "", errorAt(pattern.pos, CodeArgumentType, "case %q is not a variant of %s", pattern.literal, subject)
-					}
-					candidate, index := c.resolveVariant(pattern.name)
-					if candidate != choice || index < 0 {
-						return "", errorAt(pattern.pos, CodeArgumentType, "case %q is not a variant of %s", pattern.name, subject)
-					}
-					if len(candidate.variants[index].fields) > 0 {
-						return "", withHint(errorAt(pattern.pos, CodeArgumentType, "case %q carries a value and stands alone in its case", pattern.name),
-							"give it a case of its own that names the value, or _ for one that is not needed")
-					}
-					if seen[index] {
-						return "", errorAt(pattern.pos, CodeDuplicateName, "duplicate case %q", pattern.name)
-					}
-					seen[index] = true
-					pattern.variant = index
+				if pattern.variant >= 0 && arm.variant < 0 {
+					arm.variant = pattern.variant
 				}
+				covered = append(covered, *pattern)
 			}
 			passArm = passArm || endsInPass(arm.body)
 			previousExpected := c.blockExpected
@@ -2322,11 +2275,21 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				armResult = result
 			}
 		}
-		if textMatch && !hasDefault {
-			return "", errorAt(x.pos, CodeArgumentType, "match on String must have a default case")
-		}
-		if !textMatch && !hasDefault && len(seen) != len(choice.variants) {
-			return "", errorAt(x.pos, CodeArgumentType, "match must cover every variant or have a default case")
+		if !hasDefault {
+			switch mode {
+			case "text":
+				return "", errorAt(x.pos, CodeArgumentType, "match on String must have a default case")
+			case "number":
+				return "", errorAt(x.pos, CodeArgumentType, "match on Int must have a default case")
+			case "bool":
+				if form, ok := c.missingForm(subject, covered); ok {
+					return "", errorAt(x.pos, CodeArgumentType, "match on Bool must have a default case: no case matches %s", form)
+				}
+			case "choice":
+				if form, ok := c.missingForm(subject, covered); ok {
+					return "", errorAt(x.pos, CodeArgumentType, "match must cover every variant or have a default case: no case matches %s", form)
+				}
+			}
 		}
 		if !matchReads {
 			// An ordinary line: the arms' values drop, so they may end

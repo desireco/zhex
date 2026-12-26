@@ -742,6 +742,10 @@
       "required": true,
       "types": [
         {
+          "type": "boolean",
+          "named": true
+        },
+        {
           "type": "call_expression",
           "named": true
         },
@@ -750,11 +754,19 @@
           "named": true
         },
         {
+          "type": "integer",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
         {
           "type": "text_block",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
           "named": true
         }
       ]

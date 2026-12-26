@@ -80,6 +80,8 @@ Only the block form ends a value in `try`, or leaves the word with `return` or `
 
 Inside a `collect` block, an `if`/`elif`/`else` entry conditionally appends entries to the fresh list instead of producing a value: conditions must be `Bool`, and an `if` without `else` contributes nothing when false. A list comprehension uses `if` as a filter clause instead — `[x for x in xs if x > 0]` keeps only combinations whose `Bool` filter holds, and multiple filters evaluate in source order. See [lists and arrays](collections.html#construct-with-collect) and [comprehensions](collections.html#comprehensions).
 
+When the same question is asked of one value — a choice, a `String`, an `Int`, or a `Bool` — `match` states each case once and checks coverage. See [choices and matching](choices.html) and [patterns inside patterns](choices.html#patterns-inside-patterns).
+
 ## Repeat a range
 
 `range(start, end)` iterates upward from `start` and stops before `end`. Both bounds are evaluated once. If `start >= end`, the loop body does not run. The iteration name is an immutable `Int`, local to the loop.

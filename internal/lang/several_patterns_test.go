@@ -26,8 +26,8 @@ func TestSeveralPatternsRefused(t *testing.T) {
 		{"let o: Option<Int> = Option.None\nmatch o\n    case Option.None, Option.Some\n        print(1)\n", "3:23", "carries a value and stands alone in its case"},
 		{"word f(s: String) -> Bool\n    match s\n        case \"x\",\n            true\n        case _\n            false\n", "3:18", "expected pattern after comma"},
 		{"word f(s: String) -> Bool\n    match s\n        case \"x\", \"x\"\n            true\n        case _\n            false\n", "3:19", "duplicate case"},
-		{"type S = choice\n    Empty\n    Full(n: Int)\nword f(s: S) -> Bool\n    match s\n        case S.Full(n), S.Empty\n            true\n        case _\n            false\n", "6:9", "a pattern that gives names stands alone in its case"},
-		{"word f(s: String) -> Bool\n    match s\n        case _, \"x\"\n            true\n        case _\n            false\n", "3:9", "case _ already takes everything"},
+		{"type S = choice\n    Empty\n    Full(n: Int)\nword f(s: S) -> Bool\n    match s\n        case S.Full(n), S.Empty\n            true\n        case _\n            false\n", "6:14", "a pattern that gives names stands alone in its case"},
+		{"word f(s: String) -> Bool\n    match s\n        case _, \"x\"\n            true\n        case _\n            false\n", "3:14", "case _ already takes everything"},
 		{"type S = choice\n    Empty\n    Full\nword f(s: S) -> Bool\n    match s\n        case S.Empty\n            true\n", "5:5", "match must cover every variant"},
 	}
 	for _, tc := range cases {

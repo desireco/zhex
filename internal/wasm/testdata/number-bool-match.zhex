@@ -1,0 +1,34 @@
+word status-label(status: Int) -> String
+    match status
+        case 200, 204
+            "fine"
+        case 404
+            "not there"
+        case 0xFF
+            "hex"
+        case -1
+            "negative"
+        case _
+            "something else"
+
+word ready(flag: Bool) -> String
+    match flag
+        case true
+            "on"
+        case false
+            "off"
+
+print(status-label(204))
+print(status-label(404))
+print(status-label(0xFF))
+print(status-label(-1))
+print(status-label(500))
+print(ready(true))
+print(ready(false))
+match 1_000
+    case 999
+        print("no")
+    case 1_000, 1_001
+        print("thousand")
+    case _
+        print("other")

@@ -1,0 +1,67 @@
+type Shape = choice
+    Empty
+    Circle
+    Square(side: Int)
+
+word area(found: Option<Shape>) -> Int
+    match found
+        case Option.Some(Shape.Square(side))
+            side * side
+        case Option.Some(_)
+            0
+        case Option.None
+            -1
+
+word yes(found: Option<String>) -> Bool
+    match found
+        case Option.Some("y"), Option.Some("yes")
+            true
+        case Option.Some(_)
+            false
+        case Option.None
+            false
+
+word count(pair: Option<Bool>) -> Int
+    match pair
+        case Option.Some(true)
+            1
+        case Option.Some(false), Option.None
+            0
+
+print(area(Option.Some(Shape.Square(3))))
+print(area(Option.Some(Shape.Circle)))
+print(area(Option.None))
+print(yes(Option.Some("yes")))
+print(yes(Option.Some("maybe")))
+print(yes(Option.None))
+print(count(Option.Some(true)))
+print(count(Option.Some(false)))
+print(count(Option.None))
+
+type Move = choice
+    Step(by: Option<Int>, back: Bool, name: String)
+    Stay
+
+word told(move: Move) -> String
+    match move
+        case Move.Step(Option.Some(1), _, "Ada")
+            "Ada, one"
+        case Move.Step(Option.Some(n), true, name)
+            $"{name} back {n}"
+        case Move.Step(Option.Some(n), false, _)
+            $"on {n}"
+        case Move.Step(Option.None, back, name)
+            if back then name else "nowhere"
+        case Move.Stay
+            "stays"
+
+for move in [Move.Step(Option.Some(1), true, "Ada"), Move.Step(Option.Some(2), true, "Ada"), Move.Step(Option.Some(3), false, "Bob"), Move.Step(Option.None, true, "Eve"), Move.Step(Option.None, false, "Eve"), Move.Stay]
+    print(told(move))
+let deep: Option<Option<Bool>> = Option.Some(Option.Some(false))
+match deep
+    case Option.Some(Option.Some(true))
+        print("yes")
+    case Option.Some(Option.Some(false))
+        print("no")
+    case Option.Some(Option.None), Option.None
+        print("nothing")

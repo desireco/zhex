@@ -66,7 +66,7 @@ match Status.Failed("network unavailable")
         print "Already running"
 ```
 
-The cases must cover every alternative exactly once unless the final arm is `case _`, which handles all remaining alternatives. Use `_` inside a payload pattern to ignore that field, as in `case Status.Failed(_)`. A wildcard is allowed at most once and must be last. Missing cases, repeated alternatives, a default after every alternative is already covered, and cases after a wildcard are checker errors.
+The cases must cover every alternative exactly once unless the final arm is `case _`, which handles all remaining alternatives. Use `_` inside a payload pattern to ignore that field, as in `case Status.Failed(_)`, or give a payload field a pattern of its own, as in `case Option.Some(Shape.Square(side))` (see [patterns inside patterns](#patterns-inside-patterns)). A wildcard is allowed at most once and must be last. Missing cases, repeated alternatives, a default after every alternative is already covered, and cases after a wildcard are checker errors. When coverage is incomplete the checker names one form no case matches, as in `no case matches Option.Some(Shape.Circle)`.
 
 Using the `Status` declaration above, a short match can handle one named alternative and use `_` for the rest:
 
@@ -97,7 +97,58 @@ When a missing value only needs a fallback, `catch` is shorter than a `match`: `
 
 This prints `2`. The `match` stands on its own line, so nothing reads what its arms return: one ends with the call `list.append` and the other with `print`.
 
-Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, nested patterns, or partial patterns in this slice. Choices compare with `==` and `!=` (see [comparing choices](#comparing-choices)), but cannot be printed directly; match them and print the selected payload values.
+Choice payload fields cannot contain `Result` values, including through a type argument such as `Maybe<Result<Int, Error>>`. As with record fields, a caught error is an ordinary `Error` value and stores as a payload directly. There are no guards, ranges, or patterns for lists and records in this slice. Choices compare with `==` and `!=` (see [comparing choices](#comparing-choices)), but cannot be printed directly; match them and print the selected payload values.
+
+## Match on numbers and truth values
+
+A match on `Int` compares whole numbers in every spelling — decimal, `0x`/`0o`/`0b` with `_` separators, negative ones too — and needs a final `case _` because no finite set of cases covers every number. A match on `Bool` needs `true` and `false`, which together cover everything, or a final `case _`. Numbers and truth values can share a case with a comma, and they never bind payloads:
+
+```zhex
+word describe(status: Int) -> String
+    match status
+        case 200, 204
+            "fine"
+        case 404
+            "not there"
+        case _
+            "something else"
+
+word label(flag: Bool) -> String
+    match flag
+        case true
+            "on"
+        case false
+            "off"
+
+print(describe(204))
+print(label(true))
+```
+
+This prints `fine` and `on`. A repeated number or truth value is an error, as is a case that is not a whole number or `true`/`false` on that subject.
+
+## Patterns inside patterns
+
+A payload pattern may itself be a literal or a variant with patterns for its fields, one level per alternative. A name inside binds that value, `_` ignores it, and the same subject evaluates once:
+
+```zhex
+type Shape = choice
+    Empty
+    Circle
+    Square(side: Int)
+
+word area(found: Option<Shape>) -> Int
+    match found
+        case Option.Some(Shape.Square(side))
+            side * side
+        case Option.Some(_)
+            0
+        case Option.None
+            -1
+
+print(area(Option.Some(Shape.Square(3))))
+```
+
+This prints `9`. A text or a number can stand inside too: `case Option.Some("y")` matches an `Option<String>` holding `"y"`, and several payload patterns without names may share a case, as in `case Option.Some(true), Option.Some(false)`. A pattern that binds a name still stands alone in its case. The checker knows whether the arms cover everything and names one form that is missing — `no case matches Option.Some(Shape.Circle)` — and refuses a case an earlier one already covers, because it can never be reached.
 
 ## Comparing choices
 
@@ -119,7 +170,7 @@ This prints `true`, `false`, `true`, and `true`. Two different choice types cann
 
 ## Match on text
 
-A `String` match compares each quoted case with the subject exactly. Several string literals can share a case, separated by commas. Include a final `case _` because a finite set of literals cannot cover every string. The subject is evaluated once, the first matching arm runs, and the default handles every other value.
+A `String` match compares each quoted case with the subject exactly. Several string literals can share a case, separated by commas. Include a final `case _` because a finite set of literals cannot cover every string. The subject is evaluated once, the first matching arm runs, and the default handles every other value. Numbers and truth values match too — see [match on numbers and truth values](#match-on-numbers-and-truth-values).
 
 ```zhex
 word describe(name: String) -> String

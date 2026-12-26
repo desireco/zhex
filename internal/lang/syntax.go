@@ -3,6 +3,7 @@ package lang
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"zhex/internal/zhexrt"
 )
@@ -341,16 +342,97 @@ type choiceVariant struct {
 	pos    position
 	fields []parameter
 }
+
+// matchPattern is one pattern in a case: a wildcard (`_`), a binding name,
+// a literal (text, number, or Bool), or a variant with a pattern per payload
+// field (#531).
+type matchPattern struct {
+	pos     position
+	kind    string // "wildcard", "bind", "text", "number", "bool", "variant"
+	name    string // variant name, or a binding's name
+	literal string // text literal
+	number  i128   // number literal
+	boolean bool   // Bool literal
+	fields  []matchPattern
+	variant int         // resolved variant index
+	types   []valueType // resolved payload field types
+	binding *binding    // the name a bind pattern defines
+}
+
+// spelling returns the pattern as it is written in a diagnostic: the literal,
+// the name with its payload patterns, or `_`.
+func (p *matchPattern) spelling() string {
+	switch p.kind {
+	case "text":
+		return strconv.Quote(p.literal)
+	case "number":
+		return p.number.String()
+	case "bool":
+		if p.boolean {
+			return "true"
+		}
+		return "false"
+	case "variant":
+		if len(p.fields) == 0 {
+			return p.name
+		}
+		parts := make([]string, len(p.fields))
+		for i := range p.fields {
+			parts[i] = p.fields[i].spelling()
+		}
+		return p.name + "(" + strings.Join(parts, ", ") + ")"
+	}
+	return p.name
+}
+
+// givesNames reports whether the pattern binds a name anywhere inside, which
+// keeps it alone in its case.
+func (p *matchPattern) givesNames() bool {
+	switch p.kind {
+	case "bind":
+		return true
+	case "variant":
+		for i := range p.fields {
+			if p.fields[i].givesNames() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// equal reports whether two patterns match exactly the same values; the
+// checker refuses the same pattern twice in one match.
+func (p *matchPattern) equal(q *matchPattern) bool {
+	if p.kind != q.kind || p.variant != q.variant {
+		return false
+	}
+	switch p.kind {
+	case "text":
+		return p.literal == q.literal
+	case "number":
+		return p.number == q.number
+	case "bool":
+		return p.boolean == q.boolean
+	case "variant":
+		if len(p.fields) != len(q.fields) {
+			return false
+		}
+		for i := range p.fields {
+			if !p.fields[i].equal(&q.fields[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 type matchArm struct {
-	pos       position
-	name      string
-	literal   string
-	isLiteral bool
-	more      []matchArm
-	names     []string
-	bindings  []*binding
-	variant   int
-	body      []*statement
+	pos      position
+	patterns []matchPattern
+	bindings []*binding
+	variant  int
+	body     []*statement
 }
 
 // origin returns the record's unique module origin ("std/<name>" for embedded

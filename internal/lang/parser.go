@@ -1462,52 +1462,21 @@ func (p *parser) parseMatch() *expression {
 	for !p.at("dedent") && !p.at("eof") {
 		c := p.require("case")
 		arm := matchArm{pos: c.pos}
-		if p.current().kind == "$open" {
-			panic(withHint(errorAt(p.current().pos, CodeTextValue, "a case cannot be a text with values"), "write the text without $, or compare with == in an if"))
-		}
-		if p.current().kind == "string" {
-			arm.literal = p.take().text
-			arm.isLiteral = true
-		} else {
-			arm.name = p.name().text
-		}
+		arm.patterns = append(arm.patterns, p.parsePattern(false))
 		for p.accept(",") {
-			if arm.name == "_" && !arm.isLiteral {
-				panic(errorAt(arm.pos, CodeArgumentType, "case _ already takes everything"))
-			}
-			if p.at("(") || len(arm.names) > 0 {
-				panic(errorAt(arm.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
-			}
 			if p.at("newline") || p.at("dedent") {
 				panic(errorAt(p.current().pos, CodeExpectedToken, "expected pattern after comma"))
 			}
-			if p.current().kind == "string" {
-				pattern := matchArm{pos: p.current().pos, literal: p.take().text, isLiteral: true, variant: -1}
-				arm.more = append(arm.more, pattern)
-			} else {
-				pattern := matchArm{pos: p.current().pos, name: p.name().text, variant: -1}
-				if pattern.name == "_" {
-					panic(errorAt(pattern.pos, CodeArgumentType, "case _ already takes everything"))
-				}
-				if p.at("(") {
-					panic(errorAt(pattern.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
-				}
-				arm.more = append(arm.more, pattern)
-			}
+			arm.patterns = append(arm.patterns, p.parsePattern(false))
 		}
-		if !arm.isLiteral && p.accept("(") {
-			if !p.at(")") {
-				for {
-					arm.names = append(arm.names, p.name().text)
-					if !p.accept(",") {
-						break
-					}
-				}
+		for i := range arm.patterns {
+			pattern := &arm.patterns[i]
+			if pattern.kind == "wildcard" && len(arm.patterns) > 1 {
+				panic(errorAt(pattern.pos, CodeArgumentType, "case _ already takes everything"))
 			}
-			p.require(")")
-		}
-		if len(arm.names) > 0 && p.at(",") {
-			panic(errorAt(arm.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
+			if pattern.givesNames() && len(arm.patterns) > 1 {
+				panic(errorAt(pattern.pos, CodeArgumentType, "a pattern that gives names stands alone in its case"))
+			}
 		}
 		arm.body = p.block()
 		x.arms = append(x.arms, arm)
@@ -1517,6 +1486,67 @@ func (p *parser) parseMatch() *expression {
 		panic(errorAt(t.pos, CodeEmptyBlock, "match requires at least one case"))
 	}
 	return x
+}
+
+// parsePattern reads one case pattern (#531): a wildcard, a binding name, a
+// text, number, or Bool literal, or a variant with a pattern per payload
+// field. Inside a payload, a simple name binds the field and a dotted name
+// names a variant; at the top of a case every name is a variant.
+func (p *parser) parsePattern(inField bool) matchPattern {
+	if p.current().kind == "$open" {
+		panic(withHint(errorAt(p.current().pos, CodeTextValue, "a case cannot be a text with values"), "write the text without $, or compare with == in an if"))
+	}
+	if p.at("-") && p.tokens[p.index+1].kind == "number" {
+		t := p.take()
+		n := p.take()
+		n.text = "-" + n.text
+		n.pos = t.pos
+		return p.numberPattern(n)
+	}
+	if p.current().kind == "number" {
+		return p.numberPattern(p.take())
+	}
+	if p.current().kind == "string" {
+		t := p.take()
+		return matchPattern{pos: t.pos, kind: "text", literal: t.text}
+	}
+	if p.at("true") || p.at("false") {
+		t := p.take()
+		return matchPattern{pos: t.pos, kind: "bool", boolean: t.text == "true"}
+	}
+	t := p.name()
+	if t.text == "_" {
+		return matchPattern{pos: t.pos, kind: "wildcard"}
+	}
+	if inField && !strings.Contains(t.text, ".") {
+		return matchPattern{pos: t.pos, kind: "bind", name: t.text}
+	}
+	pattern := matchPattern{pos: t.pos, kind: "variant", name: t.text}
+	if p.accept("(") {
+		if !p.at(")") {
+			for {
+				pattern.fields = append(pattern.fields, p.parsePattern(true))
+				if !p.accept(",") {
+					break
+				}
+			}
+		}
+		p.require(")")
+	}
+	return pattern
+}
+
+// numberPattern parses a number token into a number pattern, minus and all.
+func (p *parser) numberPattern(t token) matchPattern {
+	text, ok := normalizeIntLiteral(t.text)
+	if !ok {
+		panic(errorAt(t.pos, CodeIntegerLiteralRange, "integer literal is outside the signed 128-bit range"))
+	}
+	n, ok := zhexrt.Parse(text)
+	if !ok {
+		panic(errorAt(t.pos, CodeIntegerLiteralRange, "integer literal is outside the signed 128-bit range"))
+	}
+	return matchPattern{pos: t.pos, kind: "number", number: n}
 }
 
 func (p *parser) parseIf() *statement {

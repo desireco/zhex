@@ -1,0 +1,114 @@
+==================
+Patterns inside patterns
+==================
+let area = match found
+    case Option.Some(Shape.Square(side))
+        side * side
+    case Option.Some("y")
+        1
+    case Option.None
+        -1
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (match_expression
+      (identifier)))
+  (case_header
+    (call_expression
+      (identifier)
+      (call_expression
+        (identifier)
+        (identifier))))
+  (expression_statement
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (case_header
+    (call_expression
+      (identifier)
+      (string)))
+  (expression_statement
+    (integer))
+  (case_header
+    (identifier))
+  (expression_statement
+    (unary_expression
+      (integer))))
+
+==================
+Several patterns and payload patterns in one case
+==================
+let flag = match answer
+    case "y", "yes"
+        true
+    case Option.Some("y"), Option.None
+        1
+
+---
+
+(source_file
+  (binding
+    (identifier)
+    (match_expression
+      (identifier)))
+  (case_header
+    (string)
+    (string))
+  (expression_statement
+    (boolean))
+  (case_header
+    (call_expression
+      (identifier)
+      (string))
+    (identifier))
+  (expression_statement
+    (integer)))
+
+==================
+Numbers, truth values and several nested patterns
+==================
+match status
+    case 200, 204
+        1
+    case -1, 0x10
+        2
+    case true, false
+        3
+    case Option.Some("y"), Option.Some("yes"), Option.None
+        4
+
+---
+
+(source_file
+  (expression_statement
+    (match_expression
+      (identifier)))
+  (case_header
+    (integer)
+    (integer))
+  (expression_statement
+    (integer))
+  (case_header
+    (unary_expression
+      (integer))
+    (integer))
+  (expression_statement
+    (integer))
+  (case_header
+    (boolean)
+    (boolean))
+  (expression_statement
+    (integer))
+  (case_header
+    (call_expression
+      (identifier)
+      (string))
+    (call_expression
+      (identifier)
+      (string))
+    (identifier))
+  (expression_statement
+    (integer)))

@@ -1552,42 +1552,18 @@ func (s *returnInference) match(x *expression, env inferScope) *typeConstraint {
 	normal := false
 	for _, arm := range x.arms {
 		nested := copyInferScope(env)
-		if arm.isLiteral {
-			s.equal(subject, namedType(string(stringType)), arm.pos)
-		} else if arm.name != "_" {
-			choice, index := s.checker.resolveVariant(arm.name)
-			if choice == nil {
-				s.fail(arm.pos, "unknown choice variant %q", arm.name)
-				continue
-			}
-			param := freshType()
-			expected := namedType(choice.id())
-			if choice.typeParam != "" {
-				expected = namedType(choice.id(), param)
-			}
-			s.equal(subject, expected, arm.pos)
-			for i, name := range arm.names {
-				if name != "_" && i < len(choice.variants[index].fields) {
-					nested[name] = templateTerm(choice.variants[index].fields[i].typ, choice.typeParam, param)
-				}
-			}
-		}
-		for _, pattern := range arm.more {
-			if pattern.isLiteral {
+		for pi := range arm.patterns {
+			pattern := &arm.patterns[pi]
+			switch pattern.kind {
+			case "text":
 				s.equal(subject, namedType(string(stringType)), pattern.pos)
-				continue
+			case "number":
+				s.equal(subject, namedType(string(intType)), pattern.pos)
+			case "bool":
+				s.equal(subject, namedType(string(boolType)), pattern.pos)
+			case "variant":
+				s.bindPatternNames(pattern, subject, nested)
 			}
-			choice, _ := s.checker.resolveVariant(pattern.name)
-			if choice == nil {
-				s.fail(pattern.pos, "unknown choice variant %q", pattern.name)
-				continue
-			}
-			param := freshType()
-			expected := namedType(choice.id())
-			if choice.typeParam != "" {
-				expected = namedType(choice.id(), param)
-			}
-			s.equal(subject, expected, pattern.pos)
 		}
 		branch := s.block(arm.body, nested, reads, false)
 		if branch.root().name != string(neverType) && reads {
@@ -1604,6 +1580,35 @@ func (s *returnInference) match(x *expression, env inferScope) *typeConstraint {
 		return namedType(string(neverType))
 	}
 	return result
+}
+
+// bindPatternNames constrains the pattern's subject to the variant it names
+// and registers the names its fields bind, so a case body infers through them.
+func (s *returnInference) bindPatternNames(pattern *matchPattern, subject *typeConstraint, nested inferScope) {
+	switch pattern.kind {
+	case "bind":
+		nested[pattern.name] = subject
+		return
+	case "variant":
+	default:
+		return
+	}
+	choice, index := s.checker.resolveVariant(pattern.name)
+	if choice == nil {
+		s.fail(pattern.pos, "unknown choice variant %q", pattern.name)
+		return
+	}
+	param := freshType()
+	expected := namedType(choice.id())
+	if choice.typeParam != "" {
+		expected = namedType(choice.id(), param)
+	}
+	s.equal(subject, expected, pattern.pos)
+	for i := range pattern.fields {
+		if i < len(choice.variants[index].fields) {
+			s.bindPatternNames(&pattern.fields[i], templateTerm(choice.variants[index].fields[i].typ, choice.typeParam, param), nested)
+		}
+	}
 }
 
 // termCall carries callable terms through inference without creating a runtime

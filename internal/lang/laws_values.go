@@ -350,40 +350,13 @@ func (e *leanLawEmitter) choiceMatch(x *expression, env map[*binding]string) (st
 	name := e.temporary()
 	var branches strings.Builder
 	for _, arm := range x.arms {
-		if len(arm.more) > 0 {
-			return "", lawUnsupported(arm.more[0].pos, "several patterns in a case")
+		if len(arm.patterns) > 1 {
+			return "", lawUnsupported(arm.patterns[1].pos, "several patterns in a case")
 		}
-		pattern := "_"
 		var bound []*binding
-		if arm.variant >= 0 {
-			if isOption {
-				switch arm.variant {
-				case 0:
-					pattern = ".none"
-				case 1:
-					b := arm.bindings[0]
-					pattern = ".some _"
-					if b != nil {
-						binder := e.temporary()
-						env[b] = binder
-						bound = append(bound, b)
-						pattern = ".some " + binder
-					}
-				}
-			} else {
-				variant := rec.variants[arm.variant]
-				pattern = "." + leanVariantName(variant)
-				for _, b := range arm.bindings {
-					if b != nil {
-						binder := e.temporary()
-						env[b] = binder
-						bound = append(bound, b)
-						pattern += " " + binder
-					} else {
-						pattern += " _"
-					}
-				}
-			}
+		pattern, err := e.leanPattern(&arm.patterns[0], isOption, rec, env, &bound)
+		if err != nil {
+			return "", err
 		}
 		body, err := e.block(arm.body, env, arm.pos)
 		for _, b := range bound {
@@ -395,4 +368,48 @@ func (e *leanLawEmitter) choiceMatch(x *expression, env map[*binding]string) (st
 		fmt.Fprintf(&branches, " | %s => %s", pattern, body)
 	}
 	return leanBind(value, name, "match "+name+" with"+branches.String()), nil
+}
+
+// leanPattern renders one case pattern as a Lean match pattern, binding its
+// names into env. Literal patterns have no Lean counterpart here and fence.
+func (e *leanLawEmitter) leanPattern(p *matchPattern, isOption bool, rec *recordType, env map[*binding]string, bound *[]*binding) (string, error) {
+	switch p.kind {
+	case "wildcard":
+		return "_", nil
+	case "bind":
+		if p.binding == nil {
+			return "_", nil
+		}
+		binder := e.temporary()
+		env[p.binding] = binder
+		*bound = append(*bound, p.binding)
+		return binder, nil
+	case "variant":
+		if isOption {
+			switch p.variant {
+			case 0:
+				return ".none", nil
+			case 1:
+				inner, err := e.leanPattern(&p.fields[0], false, nil, env, bound)
+				if err != nil {
+					return "", err
+				}
+				return ".some " + inner, nil
+			}
+		}
+		if rec == nil {
+			return "", lawUnsupported(p.pos, "a pattern inside a pattern")
+		}
+		variant := rec.variants[p.variant]
+		pattern := "." + leanVariantName(variant)
+		for i := range p.fields {
+			field, err := e.leanPattern(&p.fields[i], false, nil, env, bound)
+			if err != nil {
+				return "", err
+			}
+			pattern += " " + field
+		}
+		return pattern, nil
+	}
+	return "", lawUnsupported(p.pos, "literal pattern in a case")
 }

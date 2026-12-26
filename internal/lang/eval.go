@@ -1086,16 +1086,18 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			return value{}, err
 		}
 		for _, arm := range x.arms {
-			matched := (arm.name == "_" && !arm.isLiteral) || (arm.isLiteral && subject.text == arm.literal) || (!arm.isLiteral && arm.name != "_" && arm.variant == subject.choice.variant)
-			for _, pattern := range arm.more {
-				matched = matched || (pattern.isLiteral && subject.text == pattern.literal) || (!pattern.isLiteral && pattern.name != "_" && pattern.variant == subject.choice.variant)
+			var pairs []boundValue
+			matched := false
+			for pi := range arm.patterns {
+				if r.patternMatches(&arm.patterns[pi], subject, &pairs) {
+					matched = true
+					break
+				}
 			}
 			if matched {
-				for i, b := range arm.bindings {
-					if b != nil {
-						env[b] = subject.choice.fields[i]
-						r.traceBinding(arm.pos, b, subject.choice.fields[i])
-					}
+				for _, pair := range pairs {
+					env[pair.b] = pair.v
+					r.traceBinding(arm.pos, pair.b, pair.v)
 				}
 				return r.block(arm.body, env)
 			}

@@ -52,7 +52,7 @@ func TestTextMatchCases(t *testing.T) {
 
 func TestTextMatchDiagnostics(t *testing.T) {
 	cases := []struct{ name, source, code, message string }{
-		{"non-string", "match 7\n    case _\n        pass\n", string(CodeArgumentType), "match requires a choice or String value"},
+		{"non-string", "match [1]\n    case _\n        pass\n", string(CodeArgumentType), "match requires a choice, String, Int, or Bool value"},
 		{"missing-default", "match \"x\"\n    case \"x\"\n        pass\n", string(CodeArgumentType), "match on String must have a default case"},
 		{"duplicate", "match \"x\"\n    case \"Ada\"\n        pass\n    case \"Ada\"\n        pass\n    case _\n        pass\n", string(CodeDuplicateName), "duplicate case \"Ada\""},
 		{"name-arm", "match \"x\"\n    case Ada\n        pass\n    case _\n        pass\n", string(CodeArgumentType), "case Ada is not a String literal"},
