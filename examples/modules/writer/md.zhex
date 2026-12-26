@@ -491,7 +491,7 @@ word remove-block(doc: Doc, at: Int) -> Result<Doc, Error>
 ## the Doc over exactly these blocks, total, no failure channel.
 ## > render(set-blocks(parse("old"), [Block.Paragraph("new")]))
 ## new
-word set-blocks(doc: Doc, blocks: List<Block>) -> Doc
+word set-blocks(_doc: Doc, blocks: List<Block>) -> Doc
     Doc(blocks)
 
 ## Folds the Stats record over a Doc: block-kind counts plus words and

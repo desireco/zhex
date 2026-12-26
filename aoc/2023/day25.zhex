@@ -128,7 +128,7 @@ word part-one(w: Wiring) -> Int
                 j = j + 1
             # to = count cannot be reached, so the search just marks the
             # dry side
-            let reached = _reaches(w, caps, 0, w.count, came)
+            let _reached = _reaches(w, caps, 0, w.count, came)
             var side = 1
             var k = 1
             while k < w.count

@@ -14,7 +14,7 @@ type Machine = record
 
 word _pow2(n: Int) -> Int
     var value = 1
-    for i in range(0, n)
+    for _i in range(0, n)
         value = value * 2
     value
 
@@ -58,7 +58,7 @@ word _fewest-presses(machine: Machine) -> Int
     if machine.target == 0
         0
     else
-        let visited = [false for i in range(0, _pow2(machine.lights))]
+        let visited = [false for _i in range(0, _pow2(machine.lights))]
         let states: List<Int> = []
         let depths: List<Int> = []
         list.append(states, 0)

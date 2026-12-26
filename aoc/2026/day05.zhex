@@ -51,7 +51,7 @@ word _number(digits: String, token: String) -> Int
 
 ## A number's digits read back as a number; anything unparsable is the fallback.
 word _to-int(digits: String, fallback: Int) -> Int
-    text.to-int(digits) catch failure
+    text.to-int(digits) catch _failure
         fallback
 
 ## The value shown after pressing a button.

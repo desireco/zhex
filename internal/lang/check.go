@@ -34,11 +34,11 @@ func (s *scope) names() []string {
 	}
 	return out
 }
-func (s *scope) define(pos position, name string, typ valueType, mutable bool) (*binding, error) {
+func (s *scope) define(pos, namePos position, name string, typ valueType, mutable bool) (*binding, error) {
 	if s.bindings[name] != nil {
 		return nil, errorAt(pos, CodeDuplicateName, "name %q is already defined in this scope", name)
 	}
-	b := &binding{name: name, pos: pos, typ: typ, mutable: mutable}
+	b := &binding{name: name, pos: pos, namePos: namePos, typ: typ, mutable: mutable}
 	s.bindings[name] = b
 	return b, nil
 }
@@ -661,11 +661,11 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 }
 
 // define binds a local name in s, rejecting shadowing of any module constant.
-func (c *checker) define(s *scope, pos position, name string, typ valueType, mutable bool) (*binding, error) {
+func (c *checker) define(s *scope, pos, namePos position, name string, typ valueType, mutable bool) (*binding, error) {
 	if c.consts[name] != nil {
 		return nil, errorAt(pos, CodeDuplicateName, "name %q is already defined as a constant", name)
 	}
-	return s.define(pos, name, typ, mutable)
+	return s.define(pos, namePos, name, typ, mutable)
 }
 
 // register adds a file's own words to the current view, rejecting
@@ -779,7 +779,7 @@ func (c *checker) checkWords(words []*word) error {
 		env := newScope(nil)
 		for i := range w.params {
 			param := &w.params[i]
-			binding, err := c.define(env, param.pos, param.name, param.typ, false)
+			binding, err := c.define(env, param.pos, param.pos, param.name, param.typ, false)
 			if err != nil {
 				return err
 			}
@@ -1302,7 +1302,7 @@ func collectEntryHasDefer(entry *collectEntry) bool {
 func (c *checker) checkLineLoop(s *statement, env *scope) (valueType, error) {
 	inner := newScope(env)
 	var err error
-	s.binding, err = c.define(inner, s.pos, s.name, stringType, false)
+	s.binding, err = c.define(inner, s.pos, s.namePos, s.name, stringType, false)
 	if err != nil {
 		return "", err
 	}
@@ -1393,7 +1393,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if typ == neverType && s.annotation != "" {
 			bindType = s.annotation
 		}
-		s.binding, err = c.define(env, s.pos, s.name, bindType, s.kind == "var")
+		s.binding, err = c.define(env, s.pos, s.namePos, s.name, bindType, s.kind == "var")
 		if err == nil {
 			s.binding.origin = originOf(s.expr)
 			if bindType == errorType && s.expr.binding != nil {
@@ -1497,7 +1497,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return "", errorAt(s.pos, CodeRangeType, "range bounds and step must have type Int")
 		}
 		inner := newScope(env)
-		s.binding, err = c.define(inner, s.pos, s.name, intType, false)
+		s.binding, err = c.define(inner, s.pos, s.namePos, s.name, intType, false)
 		if err != nil {
 			return "", err
 		}
@@ -1530,12 +1530,12 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				first = "List<Int>"
 			}
 		}
-		s.binding, err = c.define(inner, s.pos, s.name, first, false)
+		s.binding, err = c.define(inner, s.pos, s.namePos, s.name, first, false)
 		if err != nil {
 			return "", err
 		}
 		if s.secondName != "" {
-			s.secondBinding, err = c.define(inner, s.pos, s.secondName, element, false)
+			s.secondBinding, err = c.define(inner, s.pos, s.secondNamePos, s.secondName, element, false)
 			if err != nil {
 				return "", err
 			}
@@ -2393,7 +2393,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 				return "", withHint(errorAt(x.pos, CodeTryInput, "an Option has no error to name, only nothing"),
 					fmt.Sprintf("leave %s out; for a fallback on the same line write catch (%s)", x.text, x.text))
 			}
-			x.binding, err = c.define(handler, x.pos, x.text, errorType, false)
+			x.binding, err = c.define(handler, x.pos, x.namePos, x.text, errorType, false)
 			if err != nil {
 				return "", err
 			}
@@ -2606,7 +2606,7 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 					return errorAt(e.pos, CodeRangeType, "range bounds and step must have type Int")
 				}
 				innerScope := newScope(env)
-				e.binding, err = c.define(innerScope, e.pos, e.name, intType, false)
+				e.binding, err = c.define(innerScope, e.pos, e.namePos, e.name, intType, false)
 				if err != nil {
 					return err
 				}
@@ -2635,12 +2635,12 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 					first = "List<Int>"
 				}
 			}
-			e.binding, err = c.define(innerScope, e.pos, e.name, first, false)
+			e.binding, err = c.define(innerScope, e.pos, e.namePos, e.name, first, false)
 			if err != nil {
 				return err
 			}
 			if e.secondName != "" {
-				e.secondBinding, err = c.define(innerScope, e.pos, e.secondName, inner, false)
+				e.secondBinding, err = c.define(innerScope, e.pos, e.secondNamePos, e.secondName, inner, false)
 				if err != nil {
 					return err
 				}
@@ -4092,7 +4092,7 @@ func (c *checker) checkLetPattern(s *statement, rhs valueType, env *scope) error
 	}
 	for i := range s.pattern {
 		entry := &s.pattern[i]
-		b, err := c.define(env, entry.bindingPos, entry.name, byName[entry.field], false)
+		b, err := c.define(env, entry.bindingPos, entry.bindingPos, entry.name, byName[entry.field], false)
 		if err != nil {
 			return err
 		}

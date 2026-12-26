@@ -42,6 +42,12 @@ func (d *diagnostic) Error() string {
 	if d.spanStart.line == d.spanEnd.line {
 		spanStart, spanEnd = d.spanStart.column, d.spanEnd.column
 	}
+	message := d.message
+	if d.severity != "" && d.severity != "error" {
+		// A warning says so in its first line; the JSON report keeps the
+		// severity in its own field instead.
+		message = d.severity + ": " + message
+	}
 	called := ""
 	if c := d.caller; c != nil {
 		source := ""
@@ -50,7 +56,7 @@ func (d *diagnostic) Error() string {
 		}
 		called = zhexrt.RenderCalled(c.file, c.line, c.column, source)
 	}
-	return zhexrt.RenderDiag(d.pos.file, d.pos.line, d.pos.column, d.message, d.hint, d.line, spanStart, spanEnd, called, d.code.DocsURL())
+	return zhexrt.RenderDiag(d.pos.file, d.pos.line, d.pos.column, message, d.hint, d.line, spanStart, spanEnd, called, d.code.DocsURL())
 }
 
 // printed is the diagnostic as an Error value renders it — printed, echoed,
@@ -275,6 +281,7 @@ const (
 type binding struct {
 	name        string
 	pos         position
+	namePos     position // the name token, for the unread-name caret span
 	typ         valueType
 	mutable     bool
 	errorFamily string // concrete Result error family for a catch binding
@@ -538,7 +545,9 @@ type collectEntry struct {
 	body          []*collectEntry
 	otherwise     []*collectEntry
 	name          string
+	namePos       position
 	secondName    string
+	secondNamePos position
 	binding       *binding
 	secondBinding *binding
 }
@@ -547,6 +556,7 @@ type expression struct {
 	kind              string
 	pos               position
 	end               position // exclusive, one past the last rune
+	namePos           position // a catch binding's name token
 	text              string
 	number            i128
 	depth             int
@@ -598,7 +608,9 @@ type statement struct {
 	kind            string
 	pos             position
 	name            string
+	namePos         position
 	secondName      string
+	secondNamePos   position
 	secondBinding   *binding
 	annotation      valueType
 	expr, end       *expression

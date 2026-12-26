@@ -100,7 +100,7 @@ word part-one(boxes: List<Box>, connections: Int) -> Int
         let pair = pairs[index]
         _connect(owner, members, pair.a, pair.b)
     let sizes: List<Int> = []
-    for circuit, group in members
+    for _circuit, group in members
         list.append(sizes, list.length(group))
     let ranked = list.sort(sizes)
     let last = list.length(ranked) - 1

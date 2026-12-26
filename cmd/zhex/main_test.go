@@ -656,7 +656,7 @@ func TestConsoleExitReturnsRequestedStatus(t *testing.T) {
 	}{
 		{"console.exit(0)\nprint(\"after\")\n", 0},
 		{"word stop() -> Unit\n    console.exit(23)\nstop()\nprint(\"after\")\n", 23},
-		{"let n = text.to-int(\"bad\") catch problem\n    console.exit(255)\nprint(n)\n", 255},
+		{"let n = text.to-int(\"bad\") catch _problem\n    console.exit(255)\nprint(n)\n", 255},
 	} {
 		path := filepath.Join(t.TempDir(), "exit.zhex")
 		if err := os.WriteFile(path, []byte(tc.source), 0600); err != nil {
@@ -694,7 +694,7 @@ func TestReplConsoleExitReturnsStatus(t *testing.T) {
 func TestConsoleFailWritesStderrAndExits(t *testing.T) {
 	for _, source := range []string{
 		"print(\"before\")\nconsole.fail(\"failed\")\nprint(\"after\")\n",
-		"let n = text.to-int(\"bad\") catch problem\n    print(\"before\")\n    console.fail(\"failed\")\nprint(n)\n",
+		"let n = text.to-int(\"bad\") catch _problem\n    print(\"before\")\n    console.fail(\"failed\")\nprint(n)\n",
 	} {
 		path := filepath.Join(t.TempDir(), "fail.zhex")
 		if err := os.WriteFile(path, []byte(source), 0600); err != nil {

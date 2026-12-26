@@ -114,7 +114,7 @@ word expect-refused(built: Built, label: String) -> Unit
     match day24.solve(day24.parse(built.text))
         case day24.Outcome.Answer(names)
             check.fail(label + ": answered " + names)
-        case day24.Outcome.Refused(reason)
+        case day24.Outcome.Refused(_reason)
             check.true(true, label)
 
 word test-day24()

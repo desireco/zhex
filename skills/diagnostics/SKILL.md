@@ -1096,6 +1096,14 @@ Fix: The hint suggests the closest known word; check the spelling or define it.
 
 Learn: https://desireco.github.io/zhex/errors.html#unknown-word
 
+## unread-name
+
+A name nothing reads: a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, or a module in a `use`.
+
+Fix: It is often a mistake — a name that was meant and another one used, or something a change left behind. A `var` that is written and never read counts as not read, and a word that only its own body calls (alone or with words it only calls with) counts as not used. It is a warning, not an error: the program runs, and the exit status does not change. `zhex run` stays quiet; the warning shows in the language server, in `zhex run --report=json`, in `zhex test`, and in `zhex check`, which checks files and folders without running them and takes `--strict` to make a warning fail. Names that begin with `_` are never reported — a leading underscore marks the name as deliberately unread — except at the top of a file, where `_` makes a word, type, or constant private: there the use counts. Public words, types, and constants are never reported, since another file may use them, and neither are `test-*` words or `main`.
+
+Learn: https://desireco.github.io/zhex/errors.html#unread-name
+
 ## unsupported-code
 
 An internal invariant failed: the checker approved something the evaluator cannot run.

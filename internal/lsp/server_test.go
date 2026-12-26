@@ -573,7 +573,7 @@ func TestLSPServerRecordWithAnswersInsideTheParens(t *testing.T) {
 
 	dir := t.TempDir()
 	uri := pathToURI(filepath.Join(dir, "main.zhex"))
-	source := "type Land = record\n    phase: String\n    moves: Int = 0\nlet at = Land(phase: \"plan\")\nlet next = at.with(phase: \"push\")\n"
+	source := "type Land = record\n    phase: String\n    moves: Int = 0\nlet at = Land(phase: \"plan\")\nlet next = at.with(phase: \"push\")\nprint(next.phase)\n"
 	client.notify("textDocument/didOpen", didOpenParams{
 		TextDocument: textDocumentItem{URI: uri, LanguageID: "zhex", Version: 1, Text: source},
 	})

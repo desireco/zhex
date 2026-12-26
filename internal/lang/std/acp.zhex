@@ -709,7 +709,7 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                         cancel-started = instant.now()
                         signalled = Option.Some(trouble)
                         _state-put(client.state, "cancel:" + session-id, Json.Bool(true))
-                        let wrote = _write-cancel(client, session-id) catch w
+                        let _wrote = _write-cancel(client, session-id) catch w
                             problem = Option.Some(w)
                             done = true
                 elif cancelling and error.detail(trouble, "reason") == "timeout"
@@ -738,19 +738,19 @@ word _drain-turn(client: Client, session-id: String, expected: Int, method: Stri
                                         Json.Null
                                     found = Option.Some(value)
                             case jsonrpc.Message.Notification(note)
-                                let delivered = _deliver-update(client, note, on-update) catch update-problem
+                                let _delivered = _deliver-update(client, note, on-update) catch update-problem
                                     problem = Option.Some(update-problem)
                                     done = true
                                     abort = true
                             case jsonrpc.Message.Request(req)
-                                let answered = _answer-turn-request(client, session-id, req, cancelling, permit, on-reverse) catch w
+                                let _answered = _answer-turn-request(client, session-id, req, cancelling, permit, on-reverse) catch w
                                     problem = Option.Some(w)
                                     done = true
                 case Option.None
                     problem = Option.Some(error.new("acp-agent-exit", "the agent closed its output while " + method + " was in flight"))
                     done = true
     if abort and (not cancelling)
-        let sent = _write-cancel(client, session-id) catch ignored
+        let _sent = _write-cancel(client, session-id) catch _ignored
             pass
     match problem
         case Option.Some(real)
@@ -988,7 +988,7 @@ word cancel(client: Client, session-id: String)
 word close(client: Client, timeout-ms: Int = 5000) -> Unit
     proc.close-stdin(client.child)
     if timeout-ms > 0
-        let status = proc.wait(client.child, timeout-ms) catch problem
+        let _status = proc.wait(client.child, timeout-ms) catch _problem
             proc.kill(client.child)
             -1
     else
@@ -1038,12 +1038,12 @@ word update-kind(update: SessionUpdate) -> String
 ## The fallback reverse-request hook: refuses every request with JSON-RPC
 ## -32601. Pass `reject-reverse _` as the on-reverse argument of
 ## `load-session` or `prompt` when no hook is wanted.
-word reject-reverse(request: ReverseRequest) -> Reply
+word reject-reverse(_request: ReverseRequest) -> Reply
     Reply.Failure(jsonrpc.method-not-found, "Method not found")
 
 ## The fallback update sink: ignores every update. Pass `ignore-update _` as
 ## the on-update argument of `load-session` when updates are not wanted.
-word ignore-update(update: SessionUpdate) -> Unit
+word ignore-update(_update: SessionUpdate) -> Unit
     pass
 
 # ----------------------------------------------------------------- server ---
@@ -1086,7 +1086,7 @@ word _serve-line(agent: Agent, conn: Conn, line: String) -> Unit
 # One encoded error response line as a String; encode failures of the
 # module's own envelopes are impossible, so the fallback is a blank line.
 word _error-line(code: Int, message: String, id: Option<jsonrpc.Id>) -> String
-    jsonrpc.encode-error(id, jsonrpc.RpcError(code, message)) catch problem
+    jsonrpc.encode-error(id, jsonrpc.RpcError(code, message)) catch _problem
         ""
 
 # A line that is not a message: -32600 with the request's id when it is JSON
@@ -1098,7 +1098,7 @@ word _serve-bad-line(line: String, problem: Error) -> Unit
         _serve-write(_error-line(jsonrpc.parse-error, error.message(problem), Option.None))
 
 word _request-id-of(line: String) -> Option<jsonrpc.Id>
-    let doc = json.parse(line) catch unreadable
+    let doc = json.parse(line) catch _unreadable
         Json.Null
     match doc
         case Json.Object(fields)
@@ -1473,11 +1473,11 @@ word _write-file-request(turn: Turn, path: String, content: String) -> Result<Un
 
 # Agent-side reverse requests are module-framed, so encode failures of the
 # module's own envelopes fall back to a blank line that can never be sent.
-word _reverse-request(turn: Turn, id: Int, method: String, params: Json) -> Unit
+word _reverse-request(_turn: Turn, id: Int, method: String, params: Json) -> Unit
     _serve-write(_request-line(id, method, params))
 
 word _request-line(id: Int, method: String, params: Json) -> String
-    jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(id), method, Option.Some(params))) catch problem
+    jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(id), method, Option.Some(params))) catch _problem
         ""
 
 ## Whether a `session/cancel` arrived for this turn while the server was

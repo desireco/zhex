@@ -41,7 +41,7 @@ word _starting-beams(grid: List<String>) -> List<Int>
 # space a beam continues down, on a splitter it splits to the splitter's
 # left and right neighbors.
 word _advance(row: String, beams: List<Int>) -> List<Int>
-    let next = [0 for index in range(0, list.length(beams))]
+    let next = [0 for _index in range(0, list.length(beams))]
     for index in range(0, list.length(beams))
         let count = beams[index]
         if count > 0

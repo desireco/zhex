@@ -62,7 +62,7 @@ word resolve(when: String, today: String) -> String
     for i in range(0, 7)
         if _is-weekday(low, i)
             return plus(today, (i - _weekday(today) + 6) % 7 + 1) try
-    step(today, low) catch problem
+    step(today, low) catch _problem
         return err(_bad(when))
 
 word _is-weekday(low: String, at: Int) -> Bool

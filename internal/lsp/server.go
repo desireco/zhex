@@ -333,6 +333,10 @@ func (s *Server) analyzeAndPublish(uri string) error {
 	diags := []lspDiagnostic{}
 	if err != nil {
 		diags = append(diags, buildLSPDiagnostic(path, text, err))
+	} else if info != nil {
+		for _, warning := range info.Warnings() {
+			diags = append(diags, buildLSPDiagnosticInfo(path, text, warning))
+		}
 	}
 	return s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
 		URI:         uri,
@@ -350,7 +354,16 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 			Message:  err.Error(),
 		}
 	}
+	return buildLSPDiagnosticInfo(entryPath, entrySource, info)
+}
 
+// buildLSPDiagnosticInfo turns one structured diagnostic into its LSP form:
+// errors are severity 1, warnings severity 2 with the "unnecessary" tag.
+func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticInfo) lspDiagnostic {
+	severity, tags := 1, []int(nil)
+	if info.Severity == "warning" {
+		severity, tags = 2, []int{1} // DiagnosticTag.Unnecessary
+	}
 	msg := info.Message
 	if info.Hint != "" {
 		msg += "\nHint: " + info.Hint
@@ -365,7 +378,8 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 	if !sameFile {
 		modName := useModuleName(info.File)
 		diag := lspDiagnostic{
-			Severity:        1,
+			Severity:        severity,
+			Tags:            tags,
 			Code:            info.Code,
 			CodeDescription: desc,
 			Source:          "zhex",
@@ -402,7 +416,8 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 			Start: lspPosition{Line: line, Character: startChar},
 			End:   lspPosition{Line: line, Character: endChar},
 		},
-		Severity:        1,
+		Severity:        severity,
+		Tags:            tags,
 		Code:            info.Code,
 		CodeDescription: desc,
 		Source:          "zhex",
@@ -954,6 +969,7 @@ type codeDescription struct {
 type lspDiagnostic struct {
 	Range           lspRange         `json:"range"`
 	Severity        int              `json:"severity"`
+	Tags            []int            `json:"tags,omitempty"`
 	Code            string           `json:"code,omitempty"`
 	CodeDescription *codeDescription `json:"codeDescription,omitempty"`
 	Source          string           `json:"source"`

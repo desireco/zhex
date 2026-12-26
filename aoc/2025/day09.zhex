@@ -149,7 +149,7 @@ word part-two(tiles: List<Spot>) -> Int
     let distinct-ys = _distinct-sorted(ys)
     let rows = list.length(distinct-ys) + 2
     let cols = list.length(distinct-xs) + 2
-    let cells = [0 for index in range(0, rows * cols)]
+    let cells = [0 for _index in range(0, rows * cols)]
     _draw-border(cells, cols, tiles, distinct-xs, distinct-ys)
     _flood-outside(cells, rows, cols)
     var best = 0

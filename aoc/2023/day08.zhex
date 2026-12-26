@@ -85,7 +85,7 @@ word _lcm(a: Int, b: Int) -> Int
 ## least common multiple of the walkers' cycle lengths.
 word part-two(network: Network) -> Int
     var answer = 1
-    for name, junction in network.nodes
+    for name, _junction in network.nodes
         if text.ends-with(name, "A")
             answer = _lcm(answer, _ghost-length(network, name))
     answer
@@ -134,7 +134,7 @@ word guard(network: Network) -> String
         elif not _walk-finite(network, "AAA", any-z: false)
             "the walk from AAA never reaches ZZZ"
         else
-            for name, junction in network.nodes
+            for name, _junction in network.nodes
                 if text.length(problem) == 0 and text.ends-with(name, "A") and not _walk-finite(network, name, any-z: true)
                     problem = "the walk from " + name + " never reaches a node ending in Z"
             problem

@@ -37,6 +37,6 @@ if text.ends-with(doc, "%%EOF\n")
 if text.contains(pdf.font-body(), "/Helvetica")
     print "font: Helvetica base-14"
 
-let written = file.write(doc, "pdf-book.pdf") try
+let _written = file.write(doc, "pdf-book.pdf") try
 print "wrote pdf-book.pdf"
-let removed = file.delete("pdf-book.pdf") try
+let _removed = file.delete("pdf-book.pdf") try

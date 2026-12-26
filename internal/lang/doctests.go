@@ -89,9 +89,16 @@ func doctestColumn(w *word, t doctest) int {
 // doctest-check when the expression itself fails to check or evaluate.
 // Passing doctests return nothing.
 func RunDoctests(file, source string, input io.Reader, output io.Writer, resolve func(name string) (ModuleSource, bool)) []error {
+	failures, _ := RunDoctestsChecked(file, source, input, output, resolve)
+	return failures
+}
+
+// RunDoctestsChecked is RunDoctests that also returns the checked program
+// (nil when compilation failed), so a caller can show its warnings.
+func RunDoctestsChecked(file, source string, input io.Reader, output io.Writer, resolve func(name string) (ModuleSource, bool)) ([]error, *Program) {
 	p, err := CompileModules(file, source, resolve)
 	if err != nil {
-		return []error{err}
+		return []error{err}, nil
 	}
 	reader, ok := input.(*bufio.Reader)
 	if !ok {
@@ -136,7 +143,7 @@ func RunDoctests(file, source string, input io.Reader, output io.Writer, resolve
 		entry.consts[cd.name] = cd
 	}
 	check(entry, p.words)
-	return failures
+	return failures, p
 }
 
 // runDoctest checks and evaluates one example through the ordinary Enter

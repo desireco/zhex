@@ -24,7 +24,7 @@ word _fields(row: String) -> List<String>
 # One empty number list per problem, ready to fill.
 word _empty-columns(count: Int) -> List<List<Int>>
     let columns: List<List<Int>> = []
-    for problem in range(0, count)
+    for _problem in range(0, count)
         let numbers: List<Int> = []
         list.append(columns, numbers)
     columns

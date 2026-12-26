@@ -37,7 +37,7 @@ word _build-adj(edges: List<String>) -> Map<String, Map<String, Bool>>
 
 word _names(adj: Map<String, Map<String, Bool>>) -> List<String>
     let names: List<String> = []
-    for name, connected in adj
+    for name, _connected in adj
         list.append(names, name)
     list.sort(names)
 
@@ -59,8 +59,8 @@ word part-one(edges: List<String>) -> Int
     for name in _names(adj)
         if text.starts-with(name, "t")
             let neighbors = _neighbors(adj, name)
-            for first, mark in neighbors
-                for second, mark in neighbors
+            for first, _mark in neighbors
+                for second, _mark in neighbors
                     if first != second and _connected(adj, first, second)
                         let trio = list.sort([name, first, second])
                         map.put(triples, text.join(trio, ","), value: true)

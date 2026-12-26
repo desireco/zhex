@@ -35,7 +35,7 @@ word _split-lines(text: String) -> List<String>
 
 ## A fresh list of `count` zeros — the diagonal frontier array.
 word _zeros(count: Int) -> List<Int>
-    [0 for index in range(0, count)]
+    [0 for _index in range(0, count)]
 
 ## A fresh copy of an Int list — one trace snapshot.
 word _copy(values: List<Int>) -> List<Int>

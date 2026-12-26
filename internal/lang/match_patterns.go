@@ -74,7 +74,7 @@ func (c *checker) checkPattern(p *matchPattern, subject valueType, typeArgs []va
 			if strings.Contains(field.name, ".") {
 				return errorAt(field.pos, CodeExpectedName, "case binding must be a simple name")
 			}
-			b, err := c.define(scope, field.pos, field.name, fields[n].typ, false)
+			b, err := c.define(scope, field.pos, field.pos, field.name, fields[n].typ, false)
 			if err != nil {
 				return err
 			}

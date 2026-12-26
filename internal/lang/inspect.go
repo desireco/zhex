@@ -3,6 +3,7 @@ package lang
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,6 +48,27 @@ func UnwrapDiagnostic(err error) (DiagnosticInfo, bool) {
 		Hint:            d.hint,
 		URL:             d.code.DocsURL(),
 	}, true
+}
+
+// Warnings returns the file's own unread-name warnings as structured
+// diagnostics: empty when the file did not check, and never carrying a
+// module's warnings — a module is warned when it is checked itself.
+func (f *FileInfo) Warnings() []DiagnosticInfo {
+	if f == nil || !f.checked || f.program == nil {
+		return nil
+	}
+	var out []DiagnosticInfo
+	for _, warning := range UnreadWarnings(f.program) {
+		info, ok := UnwrapDiagnostic(warning)
+		if !ok {
+			continue
+		}
+		if info.File != "" && filepath.Clean(info.File) != filepath.Clean(f.entryPath) {
+			continue
+		}
+		out = append(out, info)
+	}
+	return out
 }
 
 // HostWords returns a sorted copy of all built-in host word names.

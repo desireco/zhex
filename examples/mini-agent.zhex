@@ -73,7 +73,7 @@ word main()
     let history = [Message("user", question)]
 
     # A limit, so a model that keeps asking for tools cannot run forever.
-    for turn in range(0, 5)
+    for _turn in range(0, 5)
         match take-turn(history) try
             case Option.None
                 break

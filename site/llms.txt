@@ -54,6 +54,8 @@
 ## Agent workflow
 
 - Write the program, then run `zhex run file.zhex --report=json` — checking happens before execution, so a clean run means names, types, and word connections resolved.
+- A name nothing reads warns `unread-name` (`count is never read`): a `let` or `var`, a parameter, a pattern, loop, or `catch name` binding, a private word, type, or constant, or a module in a `use` that no line of its own file reads. A `var` that is written and never read counts as not read, and a word only its own body calls counts as not used. A name that begins with `_` never warns (at the top of a file `_` means private, so it does); public words, types, and constants, `test-*` words, and `main` never warn, and a standard module is never reported.
+- A warning is not an error: the program runs and the exit status does not change. A plain `zhex run` stays quiet; the warning shows in `zhex run --report=json` (`"severity": "warning"`), in `zhex test` (after the results), in the language server (severity 2, tag "unnecessary"), and in `zhex check <path>... [-r|--recursive] [--report=text|json] [--strict]`, which checks files and folders' `.zhex` files without running them — status 0 with no error, 1 with an error (or a warning under `--strict`), 2 for wrong usage.
 - Read each report entry `{code, severity, file, line, column, message, hint}` (plus the additive `span_start_column`/`span_end_column` on checker diagnostics, `url` on catalog codes, and `caller_file`/`caller_line`/`caller_column` on a failure inside a standard module) and fix what it names.
 - The hint states the action, and human-readable diagnostics show the source line with a caret under the whole failing expression.
 - A word from another language, such as `map.has` or `println`, fails `unknown-word` with the Zhex word as its hint. Chained branches use `elif`, and an expression goes on in the next line only inside parentheses: `if (ready` and `    and checked)`.
@@ -105,6 +107,9 @@
 - `pass` is a statement that does nothing, for an empty branch or body; it is never a value.
 - An ordinary line whose value nothing uses must be a call or a `Unit` value; a literal, name, field, index, operator, comparison, record, list or map, partial, comprehension, or flow whose last step is one of these fails `unused-value` (`this value is not used`), with the caret under the whole expression.
 - Calls stay allowed whatever they return, also with `try` or `catch` behind them; the hint names `return …` in a word that answers that type and `let` elsewhere. `if`/`match` statements and `for`/`while` bodies look at their last line arm by arm; a word's last line, a binding right side, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
+- A name nothing reads warns `unread-name` (severity `warning`, not an error) instead of failing: `let` and `var` bindings, parameters, pattern, loop, and `catch name` bindings, private words, types, and constants, and `use` directives no line of their own file reads.
+- `_`-prefixed names never warn, except a private top-level declaration, where `_` is what makes it private and its use counts; public declarations, `test-*` words, `main`, and standard modules never warn. A doctest that names a word counts as reading it, a `var` written and never read counts as not read, and a word reached only from itself counts as not used.
+- It shows in the language server (severity 2, tag `unnecessary`), `zhex run --report=json`, `zhex test` (after the results, without changing the status), and `zhex check`; a plain `zhex run` stays quiet.
 
 ## Block values
 
@@ -375,7 +380,8 @@
 ## Tools
 
 - The REPL, diagnostics, [profiling and benchmarking](https://desireco.github.io/zhex/docs/performance.html), [Zhex Laws](https://desireco.github.io/zhex/docs/laws.html) (experimental Lean 4.36.0 proof checking), compiling to WebAssembly and native Go, canonical formatting (`zhex fmt [-w|--write] [--check] [path...]`), documentation generation (`zhex doc <file.zhex|std/<name>>` — stdout Markdown with public qualified signatures, `##` docs, and `## >` doctests as fenced transcripts; private declarations omitted; undocumented public declarations report on stderr without failing),
-  the stdio language server (`zhex lsp` — diagnostics with codes and learn URLs, hover, go-to-definition across sibling modules and into embedded `std/<name>.zhex` locations, document symbols, completions including `math.` members and `use std/` standard-module names, and formatting), and editor support.
+  checking without running (`zhex check <path>... [-r|--recursive] [--report=text|json] [--strict]` — errors as `zhex run` prints them and unread-name warnings with `warning:` before the message; `--strict` fails on a warning),
+  the stdio language server (`zhex lsp` — diagnostics with codes and learn URLs, warnings at severity 2 with the "unnecessary" tag, hover, go-to-definition across sibling modules and into embedded `std/<name>.zhex` locations, document symbols, completions including `math.` members and `use std/` standard-module names, and formatting), and editor support.
 
 ## Vocabulary
 
@@ -922,6 +928,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [unknown-name](https://desireco.github.io/zhex/errors.html#unknown-name): No binding, word, or record field has this name.
 - [unknown-type](https://desireco.github.io/zhex/errors.html#unknown-type): A written type is not valid: an unknown name, a recursive or generic definition where that is not supported, or a `Set` without exactly one element type of `Int`, `String`, or `Bool`.
 - [unknown-word](https://desireco.github.io/zhex/errors.html#unknown-word): No word with this name exists.
+- [unread-name](https://desireco.github.io/zhex/errors.html#unread-name): A name nothing reads: a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, or a module in a `use`.
 - [unsupported-code](https://desireco.github.io/zhex/errors.html#unsupported-code): An internal invariant failed: the checker approved something the evaluator cannot run.
 - [unterminated-string](https://desireco.github.io/zhex/errors.html#unterminated-string): A string literal has no closing quote before the end of the line.
 - [unterminated-text-block](https://desireco.github.io/zhex/errors.html#unterminated-text-block): A `"""` text block has no closing line — a line holding nothing but spaces before `"""`.

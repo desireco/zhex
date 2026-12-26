@@ -188,9 +188,9 @@ word part-two(net: Network) -> Int
         var press = 0
         while map.length(first-high) < wanted
             press = press + 1
-            let counts = _press(net, parent, first-high, press)
+            let _counts = _press(net, parent, first-high, press)
         var answer = 1
-        for input, press-no in first-high
+        for _input, press-no in first-high
             answer = _lcm(answer, press-no)
         answer
 

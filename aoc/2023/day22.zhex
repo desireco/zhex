@@ -73,7 +73,7 @@ word _settled(bricks: List<Brick>) -> List<Brick>
 # Each settled brick's supporting bricks, by settled position.
 word _supporters(settled: List<Brick>) -> List<List<Int>>
     let supporters: List<List<Int>> = []
-    for i in range(0, list.length(settled))
+    for _i in range(0, list.length(settled))
         list.append(supporters, [])
     for j in range(0, list.length(settled))
         let upon = settled[j]
@@ -89,7 +89,7 @@ word part-one(bricks: List<Brick>) -> Int
     let settled = _settled(bricks)
     let supporters = _supporters(settled)
     let sole-supported: List<Int> = []
-    for i in range(0, list.length(settled))
+    for _i in range(0, list.length(settled))
         list.append(sole-supported, 0)
     for j in range(0, list.length(settled))
         if list.length(supporters[j]) == 1
@@ -116,7 +116,7 @@ word part-two(bricks: List<Brick>) -> Int
     var total = 0
     for i in range(0, n)
         let fallen: List<Int> = []
-        for j in range(0, n)
+        for _j in range(0, n)
             list.append(fallen, 0)
         fallen[i] = 1
         var count = 0

@@ -20,7 +20,7 @@ word _seen(counts: Map<Int, Int>, stone: Int) -> Int
 # Ten to the power of the exponent, by repeated multiplication.
 word _power(exponent: Int) -> Int
     var result = 1
-    for digit in range(0, exponent)
+    for _digit in range(0, exponent)
         result = result * 10
     result
 
@@ -48,10 +48,10 @@ word _after(stones: List<Int>, blinks: Int) -> Int
     var counts: Map<Int, Int> = {}
     for stone in stones
         counts[stone] = _seen(counts, stone) + 1
-    for blink in range(0, blinks)
+    for _blink in range(0, blinks)
         counts = _blink(counts)
     var total = 0
-    for stone, count in counts
+    for _stone, count in counts
         total = total + count
     total
 

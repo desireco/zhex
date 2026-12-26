@@ -68,6 +68,8 @@ type testReporter struct {
 	output      io.Writer
 	diagnostics io.Writer
 	failures    []recordedFailure
+	warnings    []error
+	warningSeen map[string]bool
 }
 
 func newTestReporter(report string, output, diagnostics io.Writer) *testReporter {
@@ -76,6 +78,7 @@ func newTestReporter(report string, output, diagnostics io.Writer) *testReporter
 		report:      report,
 		output:      output,
 		diagnostics: diagnostics,
+		warningSeen: map[string]bool{},
 	}
 }
 
@@ -149,6 +152,33 @@ func (r *testReporter) passFile(file string, d time.Duration) {
 		return
 	}
 	fmt.Fprintf(r.output, "PASS %s\n", file)
+}
+
+// addWarnings collects a file's unread-name warnings; printWarnings shows
+// them after the results. A warning never changes the run's status.
+func (r *testReporter) addWarnings(errs []error) {
+	for _, err := range errs {
+		if info, ok := lang.UnwrapDiagnostic(err); ok {
+			key := fmt.Sprintf("%s:%d:%d:%s", info.File, info.Line, info.Column, info.Message)
+			if r.warningSeen[key] {
+				continue
+			}
+			r.warningSeen[key] = true
+		}
+		r.warnings = append(r.warnings, err)
+	}
+}
+
+func (r *testReporter) printWarnings() {
+	for _, warning := range r.warnings {
+		if r.report == "json" {
+			if jsonReport, ok := lang.Report(warning); ok {
+				fmt.Fprintln(r.diagnostics, jsonReport)
+				continue
+			}
+		}
+		fmt.Fprintln(r.diagnostics, warning)
+	}
 }
 
 func (r *testReporter) failFile(file, detail string, d time.Duration, fullDiag string) {
@@ -377,6 +407,7 @@ func runTestsOnce(ctx context.Context, root string, recursive bool, report, filt
 		return 1
 	}
 	rep.finish(passedFiles, failedFiles, passedTests, failedTests, time.Since(startAll))
+	rep.printWarnings()
 	if failedFiles+failedTests != 0 {
 		return 1
 	}
@@ -554,11 +585,16 @@ func testDoctests(file string, input io.Reader, rep *testReporter) bool {
 		return false
 	}
 	dir := filepath.Dir(file)
-	failures := guardedDoctests(file, func() []error {
-		return lang.RunDoctests(file, string(source), input, io.Discard, func(name string) (lang.ModuleSource, bool) {
+	var failures []error
+	var program *lang.Program
+	failures, program = guardedDoctestsChecked(file, func() ([]error, *lang.Program) {
+		return lang.RunDoctestsChecked(file, string(source), input, io.Discard, func(name string) (lang.ModuleSource, bool) {
 			return readModule(dir, name)
 		})
 	})
+	if program != nil {
+		rep.addWarnings(lang.UnreadWarnings(program))
+	}
 	if len(failures) == 0 {
 		rep.passFile(file, time.Since(start))
 		return true
@@ -594,6 +630,18 @@ func guardedDoctests(file string, run func() []error) (failures []error) {
 	return run()
 }
 
+// guardedDoctestsChecked is guardedDoctests for RunDoctestsChecked: the
+// recovered program is nil, since the panic cut the pass short.
+func guardedDoctestsChecked(file string, run func() ([]error, *lang.Program)) (failures []error, program *lang.Program) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			failures = []error{lang.TestFailure(file, fmt.Sprintf("internal panic in doctests: %v", rec), "")}
+			program = nil
+		}
+	}()
+	return run()
+}
+
 // testFile compiles one .test.zhex file: if it declares word test-*() words,
 // each matching test runs in isolation; otherwise it falls back to running the
 // script-style file as its own process.
@@ -622,6 +670,9 @@ func testFile(ctx context.Context, file string, input io.Reader, lowerFilter str
 		}
 		rep.failFile(file, firstLine(err.Error()), time.Since(start), err.Error())
 		return 0, 1, 0, 0
+	}
+	if suite.Program != nil {
+		rep.addWarnings(lang.UnreadWarnings(suite.Program))
 	}
 	if !suite.Discovered {
 		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {

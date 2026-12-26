@@ -136,7 +136,7 @@ word _graph(grid: List<String>, slopes: Bool) -> Graph
     for key in nodes
         map.put(node-at, key, value: true)
     let adj: List<List<Int>> = []
-    for key in nodes
+    for _key in nodes
         list.append(adj, [])
     for i in range(0, list.length(nodes))
         let x = nodes[i] % 1000
@@ -171,7 +171,7 @@ word _best(adj: List<List<Int>>, flags: List<Int>, node: Int, end: Int, dist: In
 # The longest hike over the junction graph, endpoint to endpoint.
 word _longest(graph: Graph) -> Int
     let flags: List<Int> = []
-    for key in graph.nodes
+    for _key in graph.nodes
         list.append(flags, 0)
     flags[0] = 1
     _best(graph.adj, flags, 0, list.length(graph.nodes) - 1, 0)

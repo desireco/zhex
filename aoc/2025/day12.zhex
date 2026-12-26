@@ -82,7 +82,7 @@ word _orientations(base: Form) -> List<Form>
     let forms: List<Form> = []
     let keys: List<String> = []
     var current = base
-    for turn in range(0, 4)
+    for _turn in range(0, 4)
         _add-form(forms, keys, current)
         _add-form(forms, keys, _flip-h(current))
         _add-form(forms, keys, _flip-v(current))
@@ -203,7 +203,7 @@ word _region-fits(farm: Farm, region: Region) -> Bool
     var max-width = 0
     var max-height = 0
     for shape in range(0, list.length(region.counts))
-        for copy in range(0, region.counts[shape])
+        for _copy in range(0, region.counts[shape])
             list.append(plan, shape)
             let first = farm.shapes[shape][0]
             needed = needed + first.pixels
@@ -235,7 +235,7 @@ word part-one(farm: Farm) -> Int
 
 ## The event's finale: with every star collected there is nothing left
 ## to compute — the customary completion answer is the star itself.
-word part-two(farm: Farm) -> String
+word part-two(_farm: Farm) -> String
     "*"
 
 # Advent of Code 2025, day 12 — Christmas Tree Farm.

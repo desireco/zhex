@@ -60,7 +60,7 @@ word part-one(schematics: Schematics) -> Int
     total
 
 ## The finale star: collected, not computed.
-word part-two(schematics: Schematics) -> String
+word part-two(_schematics: Schematics) -> String
     "*"
 
 # Advent of Code 2024, day 25 — Code Chronicle.

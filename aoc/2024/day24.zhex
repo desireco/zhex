@@ -63,7 +63,7 @@ word _evaluate(circuit: Circuit) -> Map<String, Bool>
 word part-one(circuit: Circuit) -> Int
     let known = _evaluate(circuit)
     let zs: List<String> = []
-    for name, value in known
+    for name, _value in known
         if text.starts-with(name, "z")
             list.append(zs, name)
     let ordered = list.sort(zs)
@@ -105,7 +105,7 @@ type Outcome = choice
 ## The number of input bits: one x wire per bit.
 word _bits(circuit: Circuit) -> Int
     var count = 0
-    for name, value in circuit.values
+    for name, _value in circuit.values
         if text.starts-with(name, "x")
             count = count + 1
     count
@@ -395,17 +395,17 @@ word _sums(walk: Walk, index: Index, order: List<Int>, x: Int, y: Int) -> Bool
 word _adds(walk: Walk, index: Index, order: List<Int>) -> Bool
     var full = 0
     var place = 1
-    for bit in range(0, index.bits)
+    for _bit in range(0, index.bits)
         full = full + place
         place = place * 2
     var ok = _sums(walk, index, order, 0, 0) and _sums(walk, index, order, full, full) and _sums(walk, index, order, 1, 1) and _sums(walk, index, order, full, 1)
     var state = 20241224
-    for vector in range(0, 64)
+    for _vector in range(0, 64)
         if ok
             var x = 0
             var y = 0
             place = 1
-            for bit in range(0, index.bits)
+            for _bit in range(0, index.bits)
                 state = state * 48271 % 2147483647
                 if state / 65536 % 2 == 1
                     x = x + place
@@ -511,7 +511,7 @@ word part-two(circuit: Circuit) -> String
     match solve(circuit)
         case Outcome.Answer(names)
             names
-        case Outcome.Refused(reason)
+        case Outcome.Refused(_reason)
             "pending"
 
 # Advent of Code 2024, day 24 — Crossed Wires.

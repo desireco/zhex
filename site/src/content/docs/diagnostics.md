@@ -21,7 +21,7 @@ learn: https://desireco.github.io/zhex/errors.html#print-type
 
 Type errors may say where a value came from. This can point to the operation that produced an unexpected result. Hints describe a specific action only when the checker knows a fix.
 
-The [error catalog](../errors.html) lists stable built-in diagnostic codes and their meanings. Codes supplied by `error.new` and `error.wrap` are application data and do not each have a catalog entry. On a language error, `zhex run file.zhex --report=json` emits a JSON object with `code`, `severity`, `file`, `line`, `column`, `message`, and `hint`. Checker diagnostics with an expression span can also include `span_start_column` and `span_end_column`; runtime diagnostics do not include these fields. Built-in catalog codes also carry `url`, that code's errors-page address. A failure inside a standard module also carries `caller_file`, `caller_line`, and `caller_column`, described [below](#errors-from-standard-modules). A successful run emits no report.
+The [error catalog](../errors.html) lists stable built-in diagnostic codes and their meanings. Codes supplied by `error.new` and `error.wrap` are application data and do not each have a catalog entry. On a language error, `zhex run file.zhex --report=json` emits a JSON object with `code`, `severity`, `file`, `line`, `column`, `message`, and `hint`. Checker diagnostics with an expression span can also include `span_start_column` and `span_end_column`; runtime diagnostics do not include these fields. Built-in catalog codes also carry `url`, that code's errors-page address. A failure inside a standard module also carries `caller_file`, `caller_line`, and `caller_column`, described [below](#errors-from-standard-modules). A successful run emits no report unless it has warnings; those print as lines with `"severity": "warning"` before it runs.
 
 A file the command itself cannot read is reported the same way. `zhex run missing.zhex --report=json` prints one line and exits 1:
 
@@ -32,6 +32,30 @@ A file the command itself cannot read is reported the same way. `zhex run missin
 Line and column are `0`: nothing was checked. `zhex doctests`, `zhex test`, and `zhex bench` report a program, test, doctest, or input file they cannot read under the same code, and a `--profile=pprof=<path>` output file that cannot be created reports `output-unwritable`. Without `--report=json` these print the operating system's line alone, as before.
 
 The same catalog ships inside the binary: `zhex errors` lists every code with its one-line meaning, `zhex errors <code>` prints the full entry with its learn URL (an unknown code suggests the closest and exits nonzero), and `zhex errors --json` emits the whole catalog as `[{code, text, url}]`. The generated repair workflow is also available as an installable [agent skill](agent-skills.html).
+
+## Names nothing read: warnings
+
+A name nothing reads warns instead of passing in silence — it is often a mistake: a name that was meant and another one used, or something a change left behind.
+
+```text
+app.zhex:3:9: warning: count is never read
+    let count = list.length(names)
+        ^^^^^
+hint: remove it, or begin its name with _ to keep it
+```
+
+Reported are a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, and a module in a `use` whose words, constants, and types no line of its own file reads. A `var` that is written and never read counts as not read, and a word that only its own body calls — alone or with words it only calls with — counts as not used. A doctest that names a word counts as reading it.
+
+Not reported: a name that begins with `_` — that is the way to keep one you meant to leave — except at the top of a file, where `_` makes a word, type, or constant private and its use counts; public words, types, and constants, since another file may use them; `test-*` words; and `main`. An imported module's names are reported when the module is checked itself, not when another file uses it, and a standard module is never reported.
+
+A warning is not an error: the program runs, and the exit status does not change. Where it shows:
+
+| Where | How |
+| --- | --- |
+| `zhex check <path>...` | The command that checks without running: errors as `zhex run` prints them, warnings in the same form with `warning:` before the message, one JSON line per diagnostic under `--report=json`. `-r` includes a folder's subfolders, `--strict` gives status 1 for a warning too. Status is 0 with no error (warnings or not), 1 with an error, 2 for wrong usage. |
+| `zhex run --report=json` | One JSON line per warning with `"severity": "warning"`, before the run. A plain `zhex run` stays quiet, so that a script does not write to stderr what its user cannot change. |
+| `zhex test` | After the results, without changing the status. |
+| The language server | Published diagnostics with severity 2 and the `unnecessary` tag. |
 
 ## Common mistakes the checker hints
 

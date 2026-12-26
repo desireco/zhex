@@ -21,7 +21,7 @@ word parse(text: String) -> Dish
 # n copies of a one-character string joined.
 word _repeat(ch: String, n: Int) -> String
     var out = ""
-    for index in range(0, n)
+    for _index in range(0, n)
         out = out + ch
     out
 
@@ -72,7 +72,7 @@ word _tilt-north(grid: List<String>) -> List<String>
 # The grid after one north-west-south-east spin.
 word _spin(grid: List<String>) -> List<String>
     var current = grid
-    for side in range(0, 4)
+    for _side in range(0, 4)
         current = _tilt-north(current)
         current = _rotate(current)
     current

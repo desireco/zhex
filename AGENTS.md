@@ -240,7 +240,7 @@ A card also moves to Archive once its issue has been closed for more than a week
 - `just test` must pass for any change. It covers the interpreter, the wasm and native differential gates, examples, AoC and the website build. It needs `wasm-tools`.
 - `go vet ./...` must be clean.
 - Tests are the language definition. Change behavior test-first.
-- Quick check of a program: `go run ./cmd/zhex run <file>`. A clean run means names and types resolved.
+- Quick check of a program: `go run ./cmd/zhex run <file>`. A clean run means names and types resolved. To check without running, `go run ./cmd/zhex check <file or folder> [-r]`; it also reports unread-name warnings, as `zhex run --report=json`, `zhex test`, and the language server do — a plain `zhex run` stays quiet.
 - Laws exporter, model or proof checks: also `just laws` (version pinned in `laws/lean-toolchain`). `just laws-targets` compares backends and needs Node and `wasm-tools`.
 - WebAssembly compiler changes: also `just corpus`.
 - Generated files are never edited by hand. `skills/diagnostics/SKILL.md` and the error-codes fence in `site/llms.txt` come from `internal/lang/catalog.md`; run `go generate ./internal/lang`.

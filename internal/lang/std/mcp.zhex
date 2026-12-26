@@ -603,7 +603,7 @@ word call-tool(client: Client, name: String, arguments: Json, retry: Option<Retr
     result = first
     if stale
         # The tool's header annotations may have changed: list and retry once.
-        let tools = list-tools(client) try
+        let _tools = list-tools(client) try
         result = _call(client, "tools/call", params, accepted, on-progress) try
     let kind = _result-kind(result)
     if kind == "input_required"
@@ -668,14 +668,14 @@ word task-update(client: Client, id: String, responses: Map<String, Json>) -> Re
     var params: Map<String, Json> = {}
     params = map.put(params, "taskId", Json.Text(id))
     params = map.put(params, "inputResponses", Json.Object(_copy(responses)))
-    let result = _call(client, "tasks/update", params, ["complete"], Option.None) try
+    let _result = _call(client, "tasks/update", params, ["complete"], Option.None) try
     ok()
 
 ## Ask the server to cancel a task. Cancellation is cooperative.
 word task-cancel(client: Client, id: String) -> Result<Unit, Error>
     var params: Map<String, Json> = {}
     params = map.put(params, "taskId", Json.Text(id))
-    let result = _call(client, "tasks/cancel", params, ["complete"], Option.None) try
+    let _result = _call(client, "tasks/cancel", params, ["complete"], Option.None) try
     ok()
 
 ## Open a `subscriptions/listen` subscription and wait for its
@@ -700,7 +700,7 @@ word next-event(client: Client, subscription: Subscription, timeout-ms: Int = 0)
     match client.transport
         case Transport.Stdio(child)
             ok(_stdio-next(client, child, subscription.id, timeout-ms) try)
-        case Transport.Http(url)
+        case Transport.Http(_url)
             ok(_http-next(client, subscription, timeout-ms) try)
 
 ## End a subscription. Plain `Unit` and idempotent.
@@ -717,7 +717,7 @@ word unlisten(client: Client, subscription: Subscription) -> Unit
         case Transport.Stdio(child)
             if open
                 _send-cancel(child, id)
-        case Transport.Http(url)
+        case Transport.Http(_url)
             _close-streams(subscription)
 
 ## Close the client. Over stdio: close the server's input, wait up to
@@ -731,13 +731,13 @@ word close(client: Client, timeout-ms: Int = 5000) -> Unit
     match client.transport
         case Transport.Stdio(child)
             _stop(child, timeout-ms)
-        case Transport.Http(url)
+        case Transport.Http(_url)
             pass
 
 word _stop(child: Proc, timeout-ms: Int) -> Unit
     proc.close-stdin(child)
     if timeout-ms > 0
-        let status = proc.wait(child, timeout-ms) catch problem
+        let _status = proc.wait(child, timeout-ms) catch _problem
             -1
     proc.kill(child)
 
@@ -869,7 +869,7 @@ word _bounded(client: Client, left: Int) -> Client
 # A write the operating system refused, or one after the input was closed,
 # means the server is gone.
 word _send(child: Proc, line: String) -> Result<Unit, Error>
-    let wrote = proc.write-line(child, line) catch problem
+    let _wrote = proc.write-line(child, line) catch problem
         let reason = error.detail(problem, "reason")
         if reason == "write-failed" or reason == "closed"
             return err(error.wrap("mcp-protocol", "the server is gone: writing to its input failed", problem))
@@ -882,7 +882,7 @@ word _send-cancel(child: Proc, id: Int) -> Unit
     params = map.put(params, "requestId", Json.Number(int.to-string(id)))
     let line = _notification-line("notifications/cancelled", Json.Object(params))
     if line != ""
-        let sent = _send(child, line) catch problem
+        let _sent = _send(child, line) catch _problem
             pass
 
 # Milliseconds left of a deadline: 0 when there is none, -1 once it passed.
@@ -1041,7 +1041,7 @@ word _stdio-listen(client: Client, child: Proc, id: Int, line: String) -> Result
             case jsonrpc.Message.Response(response)
                 if _answers(response, id)
                     _forget(client, id)
-                    let result = _result(response, ["complete"]) try
+                    let _result = _result(response, ["complete"]) try
                     return err(_protocol("the subscription ended before it was acknowledged"))
                 _note-response(client, response)
             case jsonrpc.Message.Notification(note)
@@ -1068,7 +1068,7 @@ word _stdio-next(client: Client, child: Proc, id: Int, timeout-ms: Int) -> Resul
             case jsonrpc.Message.Response(response)
                 if _answers(response, id)
                     _forget(client, id)
-                    let result = _result(response, ["complete"]) try
+                    let _result = _result(response, ["complete"]) try
                 else
                     _note-response(client, response)
             case jsonrpc.Message.Notification(note)
@@ -1267,7 +1267,7 @@ word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes:
 
 # A message off the wire. Nothing of the text goes into the error.
 word _wire-message(raw: String) -> Result<jsonrpc.Message, Error>
-    let message = jsonrpc.parse(raw) catch problem
+    let message = jsonrpc.parse(raw) catch _problem
         return err(_protocol("the server sent an invalid message"))
     ok(message)
 
@@ -1384,7 +1384,7 @@ word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json
     if response.status != 200 or not text.starts-with(_content-type(response), "text/event-stream")
         defer http.body-close(response.body)
         let answer = _http-answer(client, response, id, started) try
-        let result = _result(answer, ["complete"]) try
+        let _result = _result(answer, ["complete"]) try
         return err(_protocol("the subscription ended before it was acknowledged"))
     let subscription = Subscription(id, Json.Null, [response.body])
     let got = _sse-message(_reader-of(subscription), started, client.config.timeout-ms, client.config.max-bytes, "subscriptions/listen") catch problem
@@ -1401,7 +1401,7 @@ word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json
                         return ok(Subscription(id, _member(ack, "notifications"), subscription.streams, subscription.pending, subscription.ready, subscription.cursor, subscription.partial, subscription.tail))
                 case jsonrpc.Message.Response(answer)
                     http.body-close(response.body)
-                    let result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
+                    let _result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
                 case jsonrpc.Message.Request(_)
                     pass
         case Option.None
@@ -1426,7 +1426,7 @@ word _http-next(client: Client, subscription: Subscription, timeout-ms: Int) -> 
                             return ok(Option.Some(Event(note.method, params)))
                     case jsonrpc.Message.Response(answer)
                         _end(client, subscription)
-                        let result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
+                        let _result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
                     case jsonrpc.Message.Request(_)
                         pass
             case Option.None
@@ -1825,7 +1825,7 @@ word _fetch-document(url: String, started: Instant, timeout-ms: Int, max-bytes: 
     var found: Option<Json> = Option.None
     if response.status == 200
         let data = _read-body(response.body, started, timeout-ms, max-bytes) try
-        let document = json.parse(bytes.to-utf8-lossy(data)) catch problem
+        let document = json.parse(bytes.to-utf8-lossy(data)) catch _problem
             return err(_auth("an authorization metadata document is not JSON"))
         found = Option.Some(document)
     ok(found)
@@ -2250,7 +2250,7 @@ word _input-answer(server: Server, context: Context, input: InputRequired) -> _A
     fields = map.put(fields, "resultType", Json.Text("input_required"))
     var rejected: Option<_Answer> = Option.None
     var empty = true
-    for key, request in input.requests
+    for _key, request in input.requests
         empty = false
         if not list.contains(["elicitation/create", "sampling/createMessage", "roots/list"], _string(_members(request), "method"))
             rejected = Option.Some(_problem(jsonrpc.internal-error, "Internal error"))
@@ -2482,7 +2482,7 @@ word _tagged(listener: Listener, method: String, params: Map<String, Json>) -> S
 
 # An unencodable notification is reported on stderr and dropped.
 word _notification-line(method: String, params: Json) -> String
-    jsonrpc.encode-notification(jsonrpc.Notification(method, Option.Some(params))) catch problem
+    jsonrpc.encode-notification(jsonrpc.Notification(method, Option.Some(params))) catch _problem
         console.err("mcp: a notification could not be encoded")
         ""
 
@@ -2494,7 +2494,7 @@ word _deliver(hub: Hub, listener: Listener, line: String) -> Bool
             console.write(line + "\n")
         else
             for writer in listener.writers
-                let wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
+                let _wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
                     _note-signal(hub, problem)
                     sent = false
     sent
@@ -2521,7 +2521,7 @@ word _heartbeat(hub: Hub) -> Unit
     var index = 0
     for listener in hub.listeners
         for writer in listener.writers
-            let wrote = sse.write-comment(writer, "keep-alive") catch problem
+            let _wrote = sse.write-comment(writer, "keep-alive") catch problem
                 _note-signal(hub, problem)
                 list.append(dead, index)
                 pass
@@ -2531,7 +2531,7 @@ word _heartbeat(hub: Hub) -> Unit
 # True when a cancellation interrupted it.
 word _finish(writer: NetResponseWriter) -> Bool
     var cancelled-finish = false
-    let done = http.finish-response(writer) catch problem
+    let _done = http.finish-response(writer) catch problem
         cancelled-finish = error.code(problem) == "cancelled"
     cancelled-finish
 
@@ -2543,13 +2543,13 @@ word _close-listeners(server: Server, hub: Hub) -> Unit
         let meta = _server-meta(server)
         map.put(meta, _subscription-key, _id-json(listener.id))
         fields = map.put(fields, "_meta", Json.Object(meta))
-        let sent = _deliver(hub, listener, _result-line(listener.id, Json.Object(fields)))
+        let _sent = _deliver(hub, listener, _result-line(listener.id, Json.Object(fields)))
         var cancelled-params: Map<String, Json> = {}
         cancelled-params = map.put(cancelled-params, "requestId", _id-json(listener.id))
-        let told = _deliver(hub, listener, _tagged(listener, "notifications/cancelled", cancelled-params))
+        let _told = _deliver(hub, listener, _tagged(listener, "notifications/cancelled", cancelled-params))
         # The server is stopping already.
         for writer in listener.writers
-            let interrupted = _finish(writer)
+            let _interrupted = _finish(writer)
     while not list.is-empty(hub.listeners)
         list.remove-at(hub.listeners, 0)
 
@@ -2567,7 +2567,7 @@ word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String
                         pass
         if wanted
             # A stream whose client left is pruned at the next subscription.
-            let sent = _deliver(hub, listener, _tagged(listener, method, params))
+            let _sent = _deliver(hub, listener, _tagged(listener, method, params))
 
 ## Tell subscribers the tool list changed.
 word notify-tools-changed(context: Context) -> Unit
@@ -2626,10 +2626,10 @@ word _emit(context: Context, line: String) -> Unit
 word _stream(channel: Channel, line: String) -> Unit
     if not _flag(channel.state, "gone")
         if list.is-empty(channel.writers)
-            let opened = _start-stream(channel.exchanges[0], channel.writers) catch problem
+            let _opened = _start-stream(channel.exchanges[0], channel.writers) catch problem
                 _lost(channel, problem)
         for writer in channel.writers
-            let wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
+            let _wrote = sse.write(writer, sse.Event("message", line, "")) catch problem
                 _lost(channel, problem)
 
 word _lost(channel: Channel, problem: Error) -> Unit
@@ -2648,14 +2648,14 @@ word cancelled(context: Context) -> Bool
 # The response line for a result. A value JSON cannot hold becomes an
 # internal error for the same id.
 word _result-line(id: jsonrpc.Id, result: Json) -> String
-    jsonrpc.encode-result(id, result) catch problem
+    jsonrpc.encode-result(id, result) catch _problem
         console.err("mcp: a reply could not be encoded")
         _error-line(Option.Some(id), jsonrpc.internal-error, "Internal error", Option.None)
 
 # The error line; data JSON cannot hold is left out.
 word _error-line(id: Option<jsonrpc.Id>, code: Int, message: String, data: Option<Json>) -> String
-    jsonrpc.encode-error(id, jsonrpc.RpcError(code, message, data)) catch problem
-        jsonrpc.encode-error(id, jsonrpc.RpcError(code, message, Option.None)) catch again
+    jsonrpc.encode-error(id, jsonrpc.RpcError(code, message, data)) catch _problem
+        jsonrpc.encode-error(id, jsonrpc.RpcError(code, message, Option.None)) catch _again
             ""
 
 word _answer-line(id: jsonrpc.Id, answer: _Answer) -> String
@@ -2670,7 +2670,7 @@ word _answer-line(id: jsonrpc.Id, answer: _Answer) -> String
 # The id of a line that is JSON shaped like a request but not a valid
 # message.
 word _id-of(line: String) -> Option<jsonrpc.Id>
-    let doc = json.parse(line) catch unreadable
+    let doc = json.parse(line) catch _unreadable
         Json.Null
     let fields = _members(doc)
     if not _has-string(fields, "method")
@@ -2752,7 +2752,7 @@ word _serve-request(server: Server, hub: Hub, request: jsonrpc.Request) -> Unit
             answer = _dispatch(server, _context(hub, _channel([]), request.id, params), request.method, params)
     match answer
         case _Answer.Open
-            let sent = _acknowledge(hub, hub.listeners[_find-listener(hub, request.id)])
+            let _sent = _acknowledge(hub, hub.listeners[_find-listener(hub, request.id)])
         case _
             console.write(_answer-line(request.id, answer) + "\n")
 
@@ -2805,7 +2805,7 @@ word _send-http(exchange: http.ServerExchange, status: Int, headers: http.Header
     if body != ""
         payload = http.Body.Text(body)
     var cancelled-send = false
-    let sent = http.respond(exchange, http.Response(status, "", headers, payload)) catch problem
+    let _sent = http.respond(exchange, http.Response(status, "", headers, payload)) catch problem
         cancelled-send = error.code(problem) == "cancelled"
     cancelled-send
 
@@ -2864,7 +2864,7 @@ word _request-body(options: HttpOptions, exchange: http.ServerExchange) -> Resul
 # cancellation ended it.
 word _discard(options: HttpOptions, exchange: http.ServerExchange) -> Bool
     var cancelled-discard = false
-    let rest = _read-body(exchange.request.body, instant.now(), options.timeout-ms, _discard-bytes) catch problem
+    let _rest = _read-body(exchange.request.body, instant.now(), options.timeout-ms, _discard-bytes) catch problem
         cancelled-discard = error.code(problem) == "cancelled"
         bytes.empty()
     cancelled-discard
@@ -2959,12 +2959,12 @@ word _metadata-document(options: HttpOptions, resource: String) -> String
     if not list.is-empty(options.scopes)
         fields = map.put(fields, "scopes_supported", _texts(options.scopes))
     fields = map.put(fields, "bearer_methods_supported", _texts(["header"]))
-    json.encode(Json.Object(fields)) catch problem
+    json.encode(Json.Object(fields)) catch _problem
         "{}"
 
 word _serve-post(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange, body: Bytes) -> Bool
     var readable = true
-    let line = bytes.to-utf8(body) catch problem
+    let line = bytes.to-utf8(body) catch _problem
         readable = false
         ""
     var invalid = ""
@@ -3099,7 +3099,7 @@ word _serve-http-request(server: Server, hub: Hub, options: HttpOptions, exchang
 
 word _status(answer: _Answer) -> Int
     match answer
-        case _Answer.Problem(code, message, data)
+        case _Answer.Problem(code, _message, _data)
             _status-of(code)
         case _
             200
@@ -3120,7 +3120,7 @@ word _open-subscription(hub: Hub, exchange: http.ServerExchange) -> Bool
     let listener = hub.listeners[index]
     var cancelled-open = false
     var writers: List<NetResponseWriter> = listener.writers
-    let started = _start-stream(exchange, writers) catch problem
+    let _started = _start-stream(exchange, writers) catch problem
         cancelled-open = error.code(problem) == "cancelled"
     if list.is-empty(writers)
         list.remove-at(hub.listeners, index)
@@ -3207,10 +3207,10 @@ word _decode-header(value: String) -> Option<String>
         if _plain(value) then Option.Some(value) else Option.None
     else
         var good = true
-        let data = encoding.base64-decode(text.slice(value, 9, text.length(value) - 2)) catch problem
+        let data = encoding.base64-decode(text.slice(value, 9, text.length(value) - 2)) catch _problem
             good = false
             bytes.empty()
-        let decoded = bytes.to-utf8(data) catch problem
+        let decoded = bytes.to-utf8(data) catch _problem
             good = false
             ""
         if good then Option.Some(decoded) else Option.None

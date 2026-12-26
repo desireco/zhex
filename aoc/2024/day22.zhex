@@ -21,7 +21,7 @@ word parse(text: String) -> List<Int>
 word _xor24(a: Int, b: Int) -> Int
     var result = 0
     var place = 1
-    for bit in range(0, 24)
+    for _bit in range(0, 24)
         let left = (a / place) % 2
         let right = (b / place) % 2
         if left != right
@@ -41,7 +41,7 @@ word part-one(secrets: List<Int>) -> Int
     var total = 0
     for secret in secrets
         var current = secret
-        for step in range(0, 2000)
+        for _step in range(0, 2000)
             current = _evolve(current)
         total = total + current
     total
@@ -59,7 +59,7 @@ word part-two(secrets: List<Int>) -> Int
         var d3 = 0
         var d4 = 0
         var count = 0
-        for step in range(0, 2000)
+        for _step in range(0, 2000)
             current = _evolve(current)
             let price = current % 10
             d1 = d2
@@ -80,7 +80,7 @@ word part-two(secrets: List<Int>) -> Int
                             added = 0
                     totals[window] = added + price
     var best = 0
-    for window, bananas in totals
+    for _window, bananas in totals
         if bananas > best
             best = bananas
     best

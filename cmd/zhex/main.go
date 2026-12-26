@@ -32,7 +32,7 @@ func readModule(dir, name string) (lang.ModuleSource, bool) {
 	return lang.ModuleSource{Path: path, Source: string(source)}, true
 }
 
-const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=native|browser|wasi] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=native|browser|wasi] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> | zhex check <path>... [-r|--recursive] [--report=text|json] [--strict] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -66,6 +66,9 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 	}
 	if len(args) >= 1 && args[0] == "doc" {
 		return docCmd(args[1:], output, diagnostics)
+	}
+	if len(args) >= 1 && args[0] == "check" {
+		return checkCommand(args[1:], diagnostics)
 	}
 	if len(args) >= 1 && args[0] == "test" {
 		return testCommand(args[1:], input, output, diagnostics)
@@ -204,22 +207,38 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 			}
 		}()
 	}
-	err = lang.RunWithModulesOptions(file, string(source), input, output, lang.RunOptions{
-		Trace:             trace,
-		TraceMode:         traceMode,
-		TraceReportJSON:   report == "json",
-		Profile:           profile,
-		ProfileMode:       profileMode,
-		Heartbeat:         heartbeat,
-		HeartbeatInterval: heartbeatInterval,
-		Cost:              cost,
-		CostJSON:          report == "json",
-		Args:              programArgs,
-		Diagnostics:       diagnostics,
-		Cancel:            cancel,
-	}, func(name string) (lang.ModuleSource, bool) {
+	// The run checks the whole program first. A plain run stays quiet: its
+	// user cannot change a warning a script wrote, so only --report=json
+	// carries the unread-name warnings, as JSON lines before the run.
+	resolve := func(name string) (lang.ModuleSource, bool) {
 		return readModule(dir, name)
-	})
+	}
+	p, compileErr := lang.CompileModules(file, string(source), resolve)
+	if compileErr != nil {
+		err = compileErr
+	} else {
+		if report == "json" {
+			for _, warning := range lang.UnreadWarnings(p) {
+				if line, ok := lang.Report(warning); ok {
+					fmt.Fprintln(diagnostics, line)
+				}
+			}
+		}
+		err = p.RunWithOptions(input, output, lang.RunOptions{
+			Trace:             trace,
+			TraceMode:         traceMode,
+			TraceReportJSON:   report == "json",
+			Profile:           profile,
+			ProfileMode:       profileMode,
+			Heartbeat:         heartbeat,
+			HeartbeatInterval: heartbeatInterval,
+			Cost:              cost,
+			CostJSON:          report == "json",
+			Args:              programArgs,
+			Diagnostics:       diagnostics,
+			Cancel:            cancel,
+		})
+	}
 	if stopSignals != nil {
 		stopSignals()
 		stopSignals = nil

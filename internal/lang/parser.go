@@ -744,7 +744,8 @@ func (p *parser) parseStatement() *statement {
 			s.expr = p.fusedWithStatementValue(s.expr)
 			break
 		}
-		s.name = p.name().text
+		nameTok := p.name()
+		s.name, s.namePos = nameTok.text, nameTok.pos
 		if p.accept(":") {
 			s.annotation = p.parseType()
 		}
@@ -797,9 +798,11 @@ func (p *parser) parseStatement() *statement {
 		return s
 	case p.accept("for"):
 		s.kind = "for"
-		s.name = p.name().text
+		nameTok := p.name()
+		s.name, s.namePos = nameTok.text, nameTok.pos
 		if p.accept(",") {
-			s.secondName = p.name().text
+			secondTok := p.name()
+			s.secondName, s.secondNamePos = secondTok.text, secondTok.pos
 		}
 		p.require("in")
 		// range, file.stream, and console.lines are loop-only forms, but a binding
@@ -1188,10 +1191,12 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 	if p.at("catch") {
 		t := p.take()
 		name := ""
+		var namePos position
 		// A lone name before the newline stays the block form's error binding;
 		// any other same-line content is a one-line fallback expression.
 		if p.atErrorBinding() {
-			name = p.name().text
+			n := p.name()
+			name, namePos = n.text, n.pos
 		} else if p.current().kind != "newline" {
 			fallback := p.expression(0)
 			p.require("newline")
@@ -1202,7 +1207,7 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		if name != "" {
 			hint = "parenthesize a lone identifier fallback: catch (" + name + ")"
 		}
-		return &expression{kind: "catch", pos: t.pos, end: t.end, text: name, left: x, handler: p.blockWithHint(hint)}
+		return &expression{kind: "catch", pos: t.pos, end: t.end, namePos: namePos, text: name, left: x, handler: p.blockWithHint(hint)}
 	}
 	p.require("newline")
 	return x
@@ -1324,21 +1329,25 @@ func (p *parser) parseCollectIfFrom(t token) *collectEntry {
 }
 
 type forHeader struct {
-	pos        position
-	name       string
-	secondName string
-	expr       *expression
-	end        *expression
-	step       *expression
-	isRange    bool
+	pos           position
+	name          string
+	namePos       position
+	secondName    string
+	secondNamePos position
+	expr          *expression
+	end           *expression
+	step          *expression
+	isRange       bool
 }
 
 func (p *parser) parseForHeader() forHeader {
 	t := p.require("for")
 	h := forHeader{pos: t.pos}
-	h.name = p.name().text
+	nameTok := p.name()
+	h.name, h.namePos = nameTok.text, nameTok.pos
 	if p.accept(",") {
-		h.secondName = p.name().text
+		secondTok := p.name()
+		h.secondName, h.secondNamePos = secondTok.text, secondTok.pos
 	}
 	p.require("in")
 	if h.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
@@ -1367,8 +1376,8 @@ func (p *parser) parseForHeader() forHeader {
 func (p *parser) parseCollectFor() *collectEntry {
 	h := p.parseForHeader()
 	entry := &collectEntry{
-		kind: "for", pos: h.pos, name: h.name,
-		secondName: h.secondName, expr: h.expr,
+		kind: "for", pos: h.pos, name: h.name, namePos: h.namePos,
+		secondName: h.secondName, secondNamePos: h.secondNamePos, expr: h.expr,
 		rangeEnd: h.end, rangeStep: h.step,
 	}
 	entry.body = p.collectIndentedBlock(h.pos)
@@ -1380,6 +1389,8 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 		kind             string
 		pos              position
 		name, secondName string
+		namePos          position
+		secondNamePos    position
 		expr             *expression
 		end, step        *expression
 	}
@@ -1387,8 +1398,8 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 	for p.at("for") {
 		h := p.parseForHeader()
 		clauses = append(clauses, clause{
-			kind: "for", pos: h.pos, name: h.name,
-			secondName: h.secondName, expr: h.expr,
+			kind: "for", pos: h.pos, name: h.name, namePos: h.namePos,
+			secondName: h.secondName, secondNamePos: h.secondNamePos, expr: h.expr,
 			end: h.end, step: h.step,
 		})
 		if p.depth+len(clauses) > 256 {
@@ -1416,8 +1427,8 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 			continue
 		}
 		body = []*collectEntry{{
-			kind: "for", pos: c.pos, name: c.name,
-			secondName: c.secondName, expr: c.expr,
+			kind: "for", pos: c.pos, name: c.name, namePos: c.namePos,
+			secondName: c.secondName, secondNamePos: c.secondNamePos, expr: c.expr,
 			rangeEnd: c.end, rangeStep: c.step, body: body,
 		}}
 	}
@@ -1438,8 +1449,10 @@ func (p *parser) parseCollectValue() (*expression, bool) {
 	if p.at("catch") {
 		t := p.take()
 		name := ""
+		var namePos position
 		if p.atErrorBinding() {
-			name = p.name().text
+			n := p.name()
+			name, namePos = n.text, n.pos
 		} else if p.current().kind != "newline" && p.current().kind != "dedent" && p.current().kind != "eof" {
 			fallback := p.expression(0)
 			return &expression{kind: "catch", pos: t.pos, end: t.end, left: x,
@@ -1449,7 +1462,7 @@ func (p *parser) parseCollectValue() (*expression, bool) {
 		if name != "" {
 			hint = "parenthesize a lone identifier fallback: catch (" + name + ")"
 		}
-		return &expression{kind: "catch", pos: t.pos, end: t.end, text: name, left: x,
+		return &expression{kind: "catch", pos: t.pos, end: t.end, namePos: namePos, text: name, left: x,
 			handler: p.blockWithHint(hint)}, true
 	}
 	return x, false

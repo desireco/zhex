@@ -141,6 +141,13 @@ A word with this name already exists, or it collides with a host word. Rename on
 ## unused-value
 A line computes a value that nothing uses. Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
 
+## unread-name
+A name nothing reads: a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, or a module in a `use`. It is often a mistake — a name that was meant and another one used, or something a change left behind. A `var` that is written and never read counts as not read, and a word that only its own body calls (alone or with words it only calls with) counts as not used.
+
+It is a warning, not an error: the program runs, and the exit status does not change. `zhex run` stays quiet; the warning shows in the language server, in `zhex run --report=json`, in `zhex test`, and in `zhex check`, which checks files and folders without running them and takes `--strict` to make a warning fail.
+
+Names that begin with `_` are never reported — a leading underscore marks the name as deliberately unread — except at the top of a file, where `_` makes a word, type, or constant private: there the use counts. Public words, types, and constants are never reported, since another file may use them, and neither are `test-*` words or `main`.
+
 ## word-result
 The word's final statement produces a different type than its declared result. Make the last statement's type match the signature, or fix the signature.
 A `return` fails the same way when its value is not the word's result type, when it carries a value out of a word that returns nothing, when it is bare in a word that returns a value, or when it stands at the top level. In a word with no declared result, the message names the two places that disagree.

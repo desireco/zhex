@@ -96,7 +96,7 @@ word code-challenge(verifier: String) -> String
 ## `oauth-callback` (authorize side) or `oauth-token` (token side) before
 ## anything is bound or sent.
 word begin(provider: Provider) -> Result<SignIn, Error>
-    let checked = _check-provider(provider) try
+    let _checked = _check-provider(provider) try
     let verifier = random-token() try
     let state = random-token() try
     let nonce = random-token() try
@@ -538,7 +538,7 @@ word _reply(exchange: http.ServerExchange, status: Int, message: String) -> Resu
     headers = http.header-set(headers, "Referrer-Policy", "no-referrer")
     headers = http.header-set(headers, "X-Content-Type-Options", "nosniff")
     headers = http.header-set(headers, "Content-Security-Policy", "default-src 'none'")
-    let sent = http.respond(exchange, http.Response(status, "", headers, http.body-from-text(page))) catch problem
+    let _sent = http.respond(exchange, http.Response(status, "", headers, http.body-from-text(page))) catch problem
         if error.code(problem) == "cancelled"
             return err(problem)
     ok()
