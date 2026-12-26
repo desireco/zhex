@@ -194,6 +194,7 @@
 - Ungrouped on a bare call's argument it guards that argument — parenthesize the call to guard it whole.
 - A standalone `_` slot creates an explicit function value with required parameters in hole order.
 - The bare name of a word is the word where a value is passed on — argument, list or map element, record field: `list.map(names, text.upper)`, `run-twice(hello)` for a word without parameters. `let x = hello` still calls; keep the word with `let f: () -> Unit = hello` or `let g = double(_)`.
+- A word is called straight out of a value: `fs[0](2)`, `op.run(2)` for a field, `pick()(2)`; positional arguments only, `(` in the same line. A namespace or module word of that name wins, and `x.with(...)` is always the record update.
 - `_.field` is a function of one record that gives its field (`list.sort-by(people, _.age)`, `list.map(tickets, _.owner.name)`); its type comes from where it goes, or from an annotation (`let key: (Person) -> Int = _.age`). It stands alone: `_.age + 1`, `_.name == "x"`, `_.items[0]` and `|> _.name` are refused.
 - Supported built-ins and user words can be partially applied, with named arguments and skipped defaults too (`greet(_, mark: "?")`, `greet("Ada", mark: _)`).
 - Overloaded built-ins need an annotation or sufficient call-site constraints, while constructors, loop-only operations, `fail`, `console.exit`, and `console.fail` are excluded.

@@ -148,6 +148,35 @@ This prints `14`. A declared type does the same for a parameter's default, a rec
 
 A local name comes first, so inside `word double-all(double: Int)` the name `double` is the number. A built-in such as `list.length` that works on many types takes its type from the place it goes to; where nothing tells it, the checker asks for one. `range`, `file.stream`, `console.lines`, `fail` and the `check` words cannot be passed on.
 
+## Call a word out of a value
+
+A word that a list, a record or a call gives you can be called in place, with parentheses:
+
+```zhex
+type Step = record
+    name: String
+    run: (Int) -> Int
+
+word double(n: Int) -> Int
+    n * 2
+
+word add(left: Int, right: Int) -> Int
+    left + right
+
+word adder(more: Int) -> (Int) -> Int
+    add(more, _)
+
+let steps = [Step("double", double), Step("add ten", adder(10))]
+for step in steps
+    print(step.name + ": " + step.run(4))
+print(steps[0].run(5))
+print(adder(1)(2))
+```
+
+This prints `double: 8`, `add ten: 14`, `10` and `3`. The value is worked out first, then the arguments. As with a word held in a name, the arguments take no names and there are no defaults. The opening parenthesis stands in the same line; a line that begins with one is a line of its own.
+
+`step.run(4)` calls the field only where `step` is a value. The name of a module or a namespace keeps its meaning, so `text.trim(text)` calls the built-in also beside a parameter called `text`. `record.with(...)` always gives a changed copy; a field that is called `with` is called through a name. A map gives an `Option`, so take the word out first: `let run = table["a"] catch double(_)`.
+
 ## Read a field
 
 `_.name` is a function of one record that gives its field. It saves a word of its own where only a field is read:
