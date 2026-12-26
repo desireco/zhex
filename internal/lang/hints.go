@@ -15,19 +15,88 @@ func suggestHint(name string, candidates []string) string {
 	return ""
 }
 
-// retiredWordHints is the hint for a removed word, where the edit-distance
-// suggestion would miss the replacement or say too little about it.
-var retiredWordHints = map[string]string{
-	"list.select":        `did you mean "list.filter"?`,
+// otherWordHints is the hint for a name that is no word here: a removed one,
+// where the edit distance would miss the replacement or say too little about
+// it, or one that people bring from another language (#522). A call in a hint
+// is a call that compiles with that many arguments; TestOtherWordHints holds
+// every entry to it.
+var otherWordHints = map[string]string{
+	"println":            "use print(value)",
+	"printf":             "use print(value) with values in the text: print($\"{name}: {count}\")",
+	"echo":               "use print(value)",
+	"console.log":        "use print(value)",
+	"console.print":      "use print(value), or console.err(text) for stderr",
+	"console.read-line":  "use read-line(prompt)",
+	"input":              "use read-line(prompt)",
+	"len":                "use list.length(values), text.length(raw) or map.length(values)",
+	"str":                "use int.to-string(n), or put the value in a text: $\"{n}\"",
+	"exit":               "use console.exit(status), or console.fail(message) for status 1",
+	"panic":              "use console.fail(message) to end the program, or return err(...) to let the caller decide",
+	"sleep":              "use duration.sleep(time), with a time such as duration.from-milliseconds(200)",
+	"int.max":            "use math.max(a, b) with `use std/math`",
+	"int.min":            "use math.min(a, b) with `use std/math`",
+	"max":                "use math.max(a, b) with `use std/math`",
+	"min":                "use math.min(a, b) with `use std/math`",
+	"int.parse":          "use text.to-int(raw)",
+	"int.from-string":    "use text.to-int(raw)",
+	"int.to-text":        "use int.to-string(n), or put the value in a text: $\"{n}\"",
+	"text.from-int":      "use int.to-string(n), or put the value in a text: $\"{n}\"",
+	"text.uppercase":     "use text.upper(raw)",
+	"text.to-upper":      "use text.upper(raw)",
+	"text.lowercase":     "use text.lower(raw)",
+	"text.to-lower":      "use text.lower(raw)",
+	"text.substring":     "use text.slice(raw, start, end)",
+	"text.strip":         "use text.trim(raw)",
+	"text.includes":      "use text.contains(raw, part)",
+	"text.find":          "use text.index-of(raw, part)",
+	"text.size":          "use text.length(raw)",
+	"text.concat":        "use `+`, or text.join(parts, separator) for a list",
+	"text.format":        "put the values in the text: $\"{name}: {count}\"",
+	"list.push":          "use list.append(values, value)",
+	"list.add":           "use list.append(values, value)",
+	"list.extend":        "use list.append-all(values, more)",
+	"list.size":          "use list.length(values)",
+	"list.count":         "use list.length(values)",
+	"list.copy":          "use list.slice(values, 0): a new list with the same elements",
+	"list.join":          "use text.join(parts, separator)",
+	"list.includes":      "use list.contains(values, value)",
+	"list.reduce":        "use list.fold(values, start, step)",
+	"list.delete":        "use list.remove-at(values, index)",
+	"list.select":        "did you mean \"list.filter\"?",
+	"map.has":            "use map.contains(values, key)",
+	"map.has-key":        "use map.contains(values, key)",
+	"map.set":            "use map.put(values, key, value)",
+	"map.insert":         "use map.put(values, key, value)",
+	"map.delete":         "use map.remove(values, key)",
+	"map.size":           "use map.length(values)",
+	"map.entries":        "read keys and values in a loop: for key, value in values",
+	"map.new":            "write an empty map with its type: let counts: Map<String, Int> = {}",
+	"map.copy":           "merge into an empty map: map.merge({}, values) gives a new one",
 	"map.into":           "use map.merge(target, source): the target now comes first",
+	"set.has":            "use set.contains(values, value)",
+	"set.from-list":      "add each value to a new set: set.add(values, value) in a loop over the list",
+	"set.to-list":        "use set.values(values)",
+	"instant.add":        "use instant.add-duration(start, time)",
+	"instant.plus":       "use instant.add-duration(start, time)",
+	"env.var":            "use env.get(name)",
+	"file.remove":        "use file.delete(path)",
+	"file.rename":        "use file.move(source, target)",
+	"file.mkdir":         "use file.make-folder(path)",
+	"file.append":        "use file.write(contents, path, true)",
 	"file.delete-folder": "use file.delete(path) for a file or an empty folder, or file.delete-tree(path) to remove a folder with everything in it",
+	"process.exec":       "use process.run(argv, options) with `use std/process`",
+	"json.stringify":     "use json.encode(value)",
+	"json.dumps":         "use json.encode(value)",
+	"json.loads":         "use json.parse(raw), or json.decode(raw, defaults) for a record",
+	"Json.Array":         "use Json.List(values)",
+	"Json.String":        "use Json.Text(raw)",
 	"error.has-cause":    "error.cause returns Option<Error>: match on it, and Option.None means there is no cause",
 }
 
 // suggestWordHint is suggestHint for word calls, plus one more rule: a bare
 // name may spell a used module's importable word — gcd suggests math.gcd.
 func suggestWordHint(name string, candidates []string) string {
-	if hint, ok := retiredWordHints[name]; ok {
+	if hint, ok := otherWordHints[name]; ok {
 		return hint
 	}
 	if hint := suggestHint(name, candidates); hint != "" {
@@ -63,9 +132,17 @@ func shippedModuleHint(name string) string {
 	return fmt.Sprintf("`%s` is a shipped standard module; add `use std/%s`", name, name)
 }
 
-// unknownWordHint is the hint for a call that names no word: a closer
-// spelling first, else the import a shipped module's name is missing.
+// unknownWordHint is the hint for a call that names no word: a word of the
+// program that is close, then the closest of all, else the import a shipped
+// module's name is missing.
 func (c *checker) unknownWordHint(name string, local func(string) bool) string {
+	own := make([]string, 0, len(c.words))
+	for word := range c.words {
+		own = append(own, word)
+	}
+	if hint := suggestHint(name, own); hint != "" {
+		return hint
+	}
 	if hint := suggestWordHint(name, c.wordNames()); hint != "" {
 		return hint
 	}

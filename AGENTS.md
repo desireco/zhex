@@ -93,6 +93,7 @@ See [results](site/src/content/docs/results.md).
 ### Branches, loops and flows
 
 Conditions must be `Bool`. A value-producing `if` or `match` needs arms of one type; `match` covers every alternative or ends with `case _`; on a `String` its cases are string literals and `case _` is required.
+Write another `if` branch as `elif`. When `and` or `or` continues a condition on the next line, put the whole condition in parentheses.
 `for line in console.lines()` reads all input; `read-line(prompt)` asks for one value and fails at end of input. `range` and `file.stream` exist only in loop headers.
 `flow` and `|>` pass the value as the first argument. `with` gives every step the same seed. There is no currying; `_` makes a partial.
 Writing a list by index while a loop is reading it is an error.

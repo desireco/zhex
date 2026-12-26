@@ -23,6 +23,16 @@ word fizzbuzz(n: Int) -> String
         int.to-string(n)
 ```
 
+A condition ends with its line. A long one goes on in the next line inside parentheses:
+
+```zhex
+let ready = true
+let checked = true
+if (ready
+    and checked)
+    print("go")
+```
+
 An `if` whose value is used must have branches that all return the same type. Its value is used when it is the last line of a word that returns a value, as in `fizzbuzz`, or when it stands after `let`, `var`, or `=`. Without `else`, the missing branch supplies `Unit`, so every present branch must also return `Unit`; an `if` that produces a value needs an `else`.
 
 An `if` on its own line is an ordinary line: its branches' values are not read, so each arm's last line must be a call or a `Unit` value, and `else` is optional. The arms may return different types. A literal, name, field, index, operator, comparison, record, collection, partial, comprehension, or flow ending in one fails `unused-value` (`this value is not used`); a call stays allowed for what it does. Every line of a program's top level and of a loop body is an ordinary line, and the same arm-by-arm rule holds there and in a `catch` handler that gives no value.

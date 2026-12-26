@@ -55,6 +55,7 @@
 - Write the program, then run `zhex run file.zhex --report=json` — checking happens before execution, so a clean run means names, types, and word connections resolved.
 - Read each report entry `{code, severity, file, line, column, message, hint}` (plus the additive `span_start_column`/`span_end_column` on checker diagnostics, `url` on catalog codes, and `caller_file`/`caller_line`/`caller_column` on a failure inside a standard module) and fix what it names.
 - The hint states the action, and human-readable diagnostics show the source line with a caret under the whole failing expression.
+- A word from another language, such as `map.has` or `println`, fails `unknown-word` with the Zhex word as its hint. Chained branches use `elif`, and an expression goes on in the next line only inside parentheses: `if (ready` and `    and checked)`.
 - A report with line and column 0 means the command itself failed on a file: `source-unreadable` when it could not read the program, test, doctest, or benchmark input it was given, `output-unwritable` when it could not create its `--profile=pprof` output — `file` is the path and `message` the operating system's reason, and nothing was checked (the text report keeps the operating system's line).
 - Rerun until clean.
 - When a report names a code, `zhex errors <code>` prints that code's full catalog entry — meaning and fix plus its learn URL — offline from inside the binary (`zhex errors` lists every code, `zhex errors --json` emits the catalog as JSON, and an unknown code suggests the closest).

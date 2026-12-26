@@ -1460,6 +1460,9 @@ func (p *parser) parseIf() *statement {
 	if p.at("elif") {
 		s.otherwise = []*statement{p.parseIf()}
 	} else if p.accept("else") {
+		if p.at("if") {
+			panic(withHint(errorAt(p.current().pos, CodeExpectedToken, "expected newline, found %q", "if"), "write `elif` for another condition"))
+		}
 		s.otherwise = p.block()
 	}
 	return s
@@ -1792,8 +1795,29 @@ func (p *parser) primary() *expression {
 		err = withHint(err, "`pass` is a statement and gives no value; write a value here")
 	case t.kind == "name" && t.text == "return":
 		err = withHint(err, "`return` is a statement; write it on its own line")
+	case p.goesOnInNextLine():
+		err = withHint(err, "an expression goes on in the next line only inside parentheses, as in (ready and checked)")
 	}
 	panic(err)
+}
+
+// goesOnInNextLine reports an expression that somebody went on writing in the
+// next line: the operator ends the line above, or begins the one below.
+func (p *parser) goesOnInNextLine() bool {
+	operator := func(i int) bool {
+		if i < 0 || i >= len(p.tokens) {
+			return false
+		}
+		t := p.tokens[i]
+		return t.kind != "string" && t.kind != "field" && precedence(t.text) >= 0
+	}
+	switch p.current().kind {
+	case "newline":
+		return operator(p.index - 1)
+	case "indent":
+		return operator(p.index + 1)
+	}
+	return p.startsLine(p.index) && operator(p.index)
 }
 
 func (p *parser) callArguments(x *expression) {

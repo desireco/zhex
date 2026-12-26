@@ -1,6 +1,8 @@
 package lang
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -151,5 +153,69 @@ func TestPlainUseOfStdNameHints(t *testing.T) {
 	_, err := NewSession(strings.NewReader(""), &strings.Builder{}, nil, missing).Enter("use http")
 	if err == nil || !strings.Contains(err.Error(), "hint: "+useHint("http")) {
 		t.Fatalf("repl use http: %v", err)
+	}
+}
+
+// Every entry of otherWordHints is for a name that is no word, and every call
+// in its hint compiles as far as the word and the number of its arguments go
+// (#522), so a renamed word cannot leave a wrong hint behind.
+func TestOtherWordHints(t *testing.T) {
+	call := regexp.MustCompile(`([A-Za-z]+(?:[.-][A-Za-z]+)*)\(([^()]*)\)`)
+	for name, hint := range otherWordHints {
+		assertDiagnostic(t, name+"(1)\n", `unknown word "`+name+`"`, hint)
+		if slices.Contains(hostWords, name) {
+			t.Errorf("%s is a word", name)
+		}
+		found := call.FindAllStringSubmatch(hint, -1)
+		for _, one := range found {
+			word, args := one[1], one[2]
+			if word == "err" || word == "in" {
+				continue
+			}
+			module, _, _ := strings.Cut(word, ".")
+			source := ""
+			if _, std := StdModule(module); std && strings.Contains(hint, "use std/"+module) {
+				source = "use std/" + module + "\n"
+			}
+			var given []string
+			if args != "" {
+				for range strings.Split(args, ",") {
+					given = append(given, "1")
+				}
+			}
+			source += "word main() -> Unit\n    " + word + "(" + strings.Join(given, ", ") + ")\n"
+			_, err := Compile("t.zhex", source)
+			if d, ok := err.(*diagnostic); ok && (d.code == CodeUnknownWord || d.code == CodeArgumentCount || d.code == CodeUnknownName) {
+				t.Errorf("%s: its hint names %s: %v", name, one[0], err)
+			}
+		}
+		if len(found) == 0 && !strings.Contains(hint, `$"`) && !strings.Contains(hint, " = {}") && !strings.Contains(hint, "for key, value in") && name != "list.select" && name != "error.has-cause" {
+			t.Errorf("%s: its hint shows no call: %s", name, hint)
+		}
+	}
+}
+
+// A word of the program that is close to the name wins over the table.
+func TestOwnWordWinsOverOtherWordHint(t *testing.T) {
+	assertDiagnostic(t, "word printlns(a: String)\n    print(a)\nprintln(\"x\")\n", `unknown word "println"`, `did you mean "printlns"?`)
+}
+
+func TestSyntaxHints(t *testing.T) {
+	assertDiagnostic(t, "if true\n    pass\nelse if false\n    pass\n", `expected newline, found "if"`, "write `elif` for another condition")
+	goesOn := "an expression goes on in the next line only inside parentheses, as in (ready and checked)"
+	for _, source := range []string{
+		"let a = true\nif a\n    and a\n    pass\n",
+		"let a = true\nif a or\n    a\n    pass\n",
+		"let a = 1\nlet b = a\n    + a\n",
+		"let a = 1\nlet b = a +\n    a\n",
+	} {
+		if got := runError(t, source); !strings.Contains(got, "hint: "+goesOn) {
+			t.Errorf("%q: %s", source, got)
+		}
+	}
+	for _, source := range []string{"let a =\n", "if and true\n    pass\n", "print(1 + )\n"} {
+		if got := runError(t, source); strings.Contains(got, goesOn) {
+			t.Errorf("%q: %s", source, got)
+		}
 	}
 }

@@ -47,6 +47,7 @@ Each of these has a `hint:` line that names the fix. The first line of each mess
 | `this value is not used` | Write `return …` in a word that answers that type, bind it with `let`, or remove the line; calls stay allowed for their effects. |
 
 Unknown names that look like a visible name or word also get a did-you-mean suggestion.
+A name that people know from another language gets the Zhex word: `map.has` points to `map.contains(values, key)`, and `int.max` to `math.max(a, b)` with its `use std/math`. A close name in your own program comes first.
 
 ## Errors from standard modules
 
