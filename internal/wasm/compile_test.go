@@ -1236,6 +1236,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "place-writes"},
 		{name: "lines"},
 		{name: "range-step"},
+		{name: "list-contains"},
 	}
 }
 
@@ -1624,11 +1625,10 @@ func TestM3Fences(t *testing.T) {
 	}
 }
 
-// TestJSONRPCWasmFence pins #353's compiled-wasm ruling: the embedded
-// std/jsonrpc module reaches the list.contains fence after map.keys. The
-// program typechecks — a deliberately mistyped variant fails with a type
-// error before any fence — and the well-typed parser call names list.contains.
-func TestJSONRPCWasmFence(t *testing.T) {
+// TestJSONRPCWasmCompiles pins #534: std/jsonrpc parsing compiles now that
+// list.contains is available alongside map.keys. A mistyped variant still
+// fails during type checking before compilation.
+func TestJSONRPCWasmCompiles(t *testing.T) {
 	source := "use std/jsonrpc\n" + `let m = jsonrpc.parse("[]") catch problem
     print(error.code(problem))
     jsonrpc.Message.Notification(jsonrpc.Notification("#err", Option.None))
@@ -1640,15 +1640,8 @@ print("done")
 		if err == nil || !strings.Contains(err.Error(), "requires type String, found Int") {
 			t.Fatalf("mistyped program must fail type checking, not the fence; got %v", err)
 		}
-		err = Compile("jsonrpc-fence.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-		if err == nil {
-			t.Fatalf("std/jsonrpc compiled without a fence")
-		}
-		if !strings.Contains(err.Error(), "list.contains is not available in this build") {
-			t.Fatalf("fence does not name list.contains after map.keys: %v", err)
-		}
-		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
-			t.Fatalf("fence hint missing: %v", err)
+		if err = Compile("jsonrpc.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin); err != nil {
+			t.Fatalf("std/jsonrpc parser should compile: %v", err)
 		}
 	}
 }
@@ -1673,7 +1666,7 @@ print(text.join(http.header-names(h), ","))
 			t.Fatalf("mistyped program must fail type checking, not the fence; got %v", err)
 		}
 		err = Compile("http-fenced.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-		if err == nil || !strings.Contains(err.Error(), "NetStream is not available in this build") {
+		if err == nil || !strings.Contains(err.Error(), "encoding.base64url-encode is not available in this build") {
 			t.Fatalf("fenced program must name NetStream: %v", err)
 		}
 		if !strings.Contains(err.Error(), "this construct is not compiled by zhex compile yet; run it with zhex run instead") {
@@ -1708,23 +1701,26 @@ print("done")
 `
 	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
 		err := Compile("sse-fence.zhex", source, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-		if err == nil || !strings.Contains(err.Error(), "NetStream is not available in this build") {
+		if err == nil || !strings.Contains(err.Error(), "encoding.base64url-encode is not available in this build") {
 			t.Fatalf("sse.next must fence at NetStream: %v", err)
 		}
 	}
 }
 
-// TestOAuthWasmFence pins std/oauth's compiled-wasm ruling (#339): the
-// module stands on std/http, whose resource types the compiled subset does
-// not carry, so a program reaching the module fences; it typechecks first.
+// TestOAuthWasmFence pins std/oauth's remaining compiled-wasm blockers:
+// pure helpers reach encoding.base64url-encode, while refresh reaches the
+// std/http NetStream type. Both programs typecheck first.
 func TestOAuthWasmFence(t *testing.T) {
 	source := "use std/oauth\nprint(oauth.code-challenge(\"v\"))\nlet p = oauth.jwt-payload(\"a.b.c\") catch problem\n    Json.Null\n"
 	login := "use std/oauth\nlet t = oauth.refresh(oauth.Provider(\"https://a.example\", \"https://a.example\", \"c\"), \"r\") catch problem\n    oauth.OAuthTokens(\"\")\nprint(t.access-token)\n"
 	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
-		for _, program := range []string{source, login} {
-			err := Compile("oauth-fenced.zhex", program, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
-			if err == nil || !strings.Contains(err.Error(), "is not available in this build") {
-				t.Fatalf("std/oauth must fence: %v", err)
+		for _, tc := range []struct {
+			program string
+			blocked string
+		}{{source, "encoding.base64url-encode"}, {login, "NetStream"}} {
+			err := Compile("oauth-fenced.zhex", tc.program, filepath.Join(t.TempDir(), "out.wasm"), nil, skin)
+			if err == nil || !strings.Contains(err.Error(), tc.blocked+" is not available in this build") {
+				t.Fatalf("std/oauth must fence at %s: %v", tc.blocked, err)
 			}
 		}
 	}

@@ -625,6 +625,38 @@ const watM2Text = `
         (call $zhex_str_sub (local.get $t) (local.get $start) (local.get $n)))))
   (struct.new $zhex_list_ref (local.get $arr) (local.get $parts) (i32.const 0)))
 
+(func $zhex_list_contains_i64 (param $values (ref $zhex_list_i64)) (param $item i64) (result i32)
+  (local $items (ref null $zhex_arr_i64))
+  (local $n i32)
+  (local $i i32)
+  (local.set $items (struct.get $zhex_list_i64 $items (local.get $values)))
+  (local.set $n (struct.get $zhex_list_i64 $len (local.get $values)))
+  (block $absent
+    (loop $scan
+      (br_if $absent (i32.ge_u (local.get $i) (local.get $n)))
+      (if (i64.eq (array.get $zhex_arr_i64 (local.get $items) (local.get $i)) (local.get $item))
+        (then (return (i32.const 1))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $scan)))
+  (i32.const 0))
+
+(func $zhex_list_contains_str (param $values (ref $zhex_list_ref)) (param $item (ref $zhex_string)) (result i32)
+  (local $items (ref null $zhex_arr_ref))
+  (local $n i32)
+  (local $i i32)
+  (local.set $items (struct.get $zhex_list_ref $items (local.get $values)))
+  (local.set $n (struct.get $zhex_list_ref $len (local.get $values)))
+  (block $absent
+    (loop $scan
+      (br_if $absent (i32.ge_u (local.get $i) (local.get $n)))
+      (if (call $zhex_str_eq
+            (ref.cast (ref $zhex_string) (array.get $zhex_arr_ref (local.get $items) (local.get $i)))
+            (local.get $item))
+        (then (return (i32.const 1))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $scan)))
+  (i32.const 0))
+
 (func $zhex_text_lines (param $t (ref $zhex_string)) (result (ref $zhex_list_ref))
   (local $n i32) (local $i i32) (local $start i32) (local $end i32) (local $w i32)
   (local $parts i32) (local $arr (ref null $zhex_arr_ref))

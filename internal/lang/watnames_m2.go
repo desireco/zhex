@@ -35,22 +35,24 @@ const (
 // text.* prelude helpers (DESIGN-M2 §1); every word is a prelude call except
 // text.length, which the emitter inlines (array.len + i64.extend_i32_u).
 const (
-	watTextReverse    = "$zhex_text_reverse"
-	watTextSlice      = "$zhex_text_slice"
-	watTextIndexOf    = "$zhex_text_index_of"
-	watTextContains   = "$zhex_text_contains"
-	watTextUpper      = "$zhex_text_upper"
-	watTextLower      = "$zhex_text_lower"
-	watTextTrim       = "$zhex_text_trim"
-	watTextSplit      = "$zhex_text_split"
-	watTextLines      = "$zhex_text_lines"
-	watTextJoin       = "$zhex_text_join"
-	watTextReplace    = "$zhex_text_replace"
-	watTextStartsWith = "$zhex_text_starts_with"
-	watTextEndsWith   = "$zhex_text_ends_with"
-	watTextLineCount  = "$zhex_text_line_count"
-	watTextWordCount  = "$zhex_text_word_count"
-	watTextToInt      = "$zhex_text_to_int"
+	watTextReverse     = "$zhex_text_reverse"
+	watTextSlice       = "$zhex_text_slice"
+	watTextIndexOf     = "$zhex_text_index_of"
+	watTextContains    = "$zhex_text_contains"
+	watTextUpper       = "$zhex_text_upper"
+	watTextLower       = "$zhex_text_lower"
+	watTextTrim        = "$zhex_text_trim"
+	watTextSplit       = "$zhex_text_split"
+	watTextLines       = "$zhex_text_lines"
+	watListContainsI64 = "$zhex_list_contains_i64"
+	watListContainsStr = "$zhex_list_contains_str"
+	watTextJoin        = "$zhex_text_join"
+	watTextReplace     = "$zhex_text_replace"
+	watTextStartsWith  = "$zhex_text_starts_with"
+	watTextEndsWith    = "$zhex_text_ends_with"
+	watTextLineCount   = "$zhex_text_line_count"
+	watTextWordCount   = "$zhex_text_word_count"
+	watTextToInt       = "$zhex_text_to_int"
 )
 
 // Code-point string ordering (DESIGN-M2 §9), used by list.sort/sort-by on
@@ -147,3 +149,10 @@ func watListTryMap(in, out watSpec) string {
 	return "$zhex_list_try_map_" + string(in) + "_" + string(out)
 }
 func watArraySelect(t watSpec) string { return "$zhex_array_select_" + string(t) }
+
+func watListContains(t watSpec) string {
+	if t == watSpecI64 {
+		return watListContainsI64
+	}
+	return watListContainsStr
+}

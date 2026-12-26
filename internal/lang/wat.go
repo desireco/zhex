@@ -3161,7 +3161,7 @@ func watThunkableBuiltin(text string) bool {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
 		"text.upper", "text.lower", "text.trim", "text.split", "text.lines", "text.join", "text.replace",
 		"text.replace-once", "text.between",
-		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
+		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count", "list.contains",
 		"text.to-int", "int.to-string", "int.mod-floor", "print", "console.write", "list.slice",
 		"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at",
 		"bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
@@ -3243,6 +3243,9 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watIntToString)
 	case "int.mod-floor":
 		e.line("call " + watIntModFloor)
+	case "list.contains":
+		_, inner, _ := collectionInner(x.args[0].typ)
+		e.line("call " + watListContains(watSpecOf(inner)))
 	case "list.slice":
 		_, inner, _ := collectionInner(x.args[0].typ)
 		if len(x.args) == 2 {
@@ -3787,6 +3790,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.line("call " + watListLength(watSpecOf(inner)))
 		e.line("i64.eqz")
+	case "list.contains":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.expr(x.args[1])
+		e.line("call " + watListContains(watSpecOf(inner)))
 	case "list.first", "list.last":
 		// the end words (plain form only; try/catch fence with the other
 		// checked collection operations): first/last read index 0 / len-1

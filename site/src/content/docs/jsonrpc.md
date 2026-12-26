@@ -7,7 +7,7 @@ order: 111
 
 `std/jsonrpc` is an embedded pure-Zhex standard module (`use std/jsonrpc`, #353) providing strongly-typed JSON-RPC 2.0 message envelopes, strict single-message parsing over the `Json` tree, and compact single-line encoding. It adds no host words and no transport I/O: callers frame the strings themselves over `proc.spawn` stdio (NDJSON), `std/http` POST bodies, or SSE event payloads. Every encoded message is one line of JSON with no trailing newline and no embedded unescaped newline.
 
-The module is carried by the interpreter, the native target, and the browser engine. Compiled WebAssembly (browser and WASI) compiles the encoders, constants, and `map.keys`; `jsonrpc.parse` then reaches the existing `list.contains` fence, so programs that call the parser still fail `zhex compile` with `not-available-in-build` naming `list.contains`.
+The module is carried by the interpreter, the native target, and the browser engine. Compiled WebAssembly (browser and WASI) compiles the encoders, constants, `map.keys`, and `list.contains`, so programs that call the parser compile too.
 
 ## Types
 
@@ -95,4 +95,4 @@ Field order is pinned exactly as shown (canonical compact output, no whitespace)
 
 ## Tests
 
-Interpreter vectors, rejections, round-trips, and the 128-bit id boundaries live in `internal/lang/std_jsonrpc_test.go`; the native target runs the same programs byte-for-byte in `internal/native/jsonrpc_test.go`; `TestEngineJSONRPC` pins the browser engine; and `TestJSONRPCWasmFence` in `internal/wasm/compile_test.go` pins the compiled-wasm fence (the program typechecks, then fails `not-available-in-build` naming `list.contains`). The module's `##` docs and doctests run with the embedded standard-module suite.
+Interpreter vectors, rejections, round-trips, and the 128-bit id boundaries live in `internal/lang/std_jsonrpc_test.go`; the native target runs the same programs byte-for-byte in `internal/native/jsonrpc_test.go`; `TestEngineJSONRPC` pins the browser engine; and `TestJSONRPCWasmCompiles` in `internal/wasm/compile_test.go` pins parser compilation on both WebAssembly skins. The module's `##` docs and doctests run with the embedded standard-module suite.

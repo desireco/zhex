@@ -1,0 +1,27 @@
+# list.contains (#534) on every target.
+word numbers() -> List<Int>
+    print("values")
+    [3, 5, 8]
+
+word wanted() -> Int
+    print("item")
+    3
+
+print(list.contains([1, 2, 3], 1))
+print(list.contains([1, 2, 3], 2))
+print(list.contains([1, 2, 3], 3))
+print(list.contains([1, 2, 3], 4))
+let empty: List<Int> = []
+print(list.contains(empty, 1))
+print(list.contains(["", "é", "λ", "卐"], ""))
+print(list.contains(["", "é", "λ", "卐"], "λ"))
+print(list.contains(["", "é", "λ", "卐"], "卐"))
+print(list.contains(["", "é", "λ", "卐"], "x"))
+print(list.contains(numbers(), wanted()))
+if list.contains(["a", "b"], "b")
+    print("if-hit")
+let wanted-names = ["Ada", "Lin"]
+let names = ["Grace", "Lin", "Ada"]
+let selected = list.filter(names, list.contains(wanted-names, _))
+for name in selected
+    print(name)
