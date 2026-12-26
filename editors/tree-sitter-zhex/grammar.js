@@ -134,7 +134,9 @@ module.exports = grammar({
     inline_record_literal: $ => seq('(', commas($.inline_record_literal_field), ')'),
     inline_record_literal_field: $ => seq(field('name', $._field_name), ':', field('value', $._expression)),
     parenthesized_expression: $ => seq('(', choice($._expression, alias($._expression_flow, $.inline_flow)), ')'),
-    call_expression: $ => prec(9, seq(field('function', $.identifier), group('(', ')', choice($.named_argument, $._expression, alias($._arg_flow, $.inline_flow))))),
+    // A word is called by its name, or straight out of a value: fs[0](2),
+    // make().run(2), pick()(2). `op.run(2)` lexes as one identifier (#540).
+    call_expression: $ => prec.left(9, seq(field('function', choice($.identifier, $.index_expression, $.field_expression, $.call_expression)), group('(', ')', choice($.named_argument, $._expression, alias($._arg_flow, $.inline_flow))))),
     named_argument: $ => seq(field('name', $._field_name), ':', field('value', choice($._expression, alias($._arg_flow, $.inline_flow)))),
     catch_expression: $ => prec.right(0, seq($._expression, 'catch', optional($._expression))),
     try_expression: $ => prec.left(8, seq($._expression, 'try')),

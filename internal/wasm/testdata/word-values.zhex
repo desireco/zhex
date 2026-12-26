@@ -1,0 +1,73 @@
+# Words as values in a map's fallback and in a partial of a held word (#537),
+# and with three parameters and more (#543).
+word double(n: Int) -> Int
+    n * 2
+
+word add(a: Int, b: Int) -> Int
+    a + b
+
+word parsed(raw: String, more: Int) -> Int
+    (text.to-int(raw) try) + more
+
+word say(who: String, mark: String)
+    print(who + mark)
+
+word sum(a: Int, b: Int, c: Int) -> Int
+    a * 100 + b * 10 + c
+
+word line(a: String, b: Int, c: Bool, d: String) -> String
+    if c
+        return a + b + d
+    d
+
+word tell(a: Int, b: String, c: Int)
+    print(b + (a + c))
+
+word go(f: (Int, Int) -> Int) -> Int
+    let g = f(1, _)
+    g(5)
+
+word swapped(f: (Int, Int, Int) -> Int) -> Int
+    let g = f(_, 2, _)
+    let h = g(_, 3)
+    h(1)
+
+word safe(f: (String, Int) -> Result<Int, Error>, raw: String) -> Int
+    let g = f(_, 1)
+    g(raw) catch problem
+        print(error.code(problem) + " " + error.line(problem))
+        0
+
+word loud(f: (String, String) -> Unit)
+    let g = f(_, "!")
+    g("hey")
+
+word three(f: (Int, Int, Int) -> Int) -> Int
+    f(1, 2, 3)
+
+word four(f: (String, Int, Bool, String) -> String) -> String
+    f("a", 1, true, "z") + f("a", 1, false, "z")
+
+word shout(f: (Int, String, Int) -> Unit)
+    f(1, "n", 2)
+
+let known = {"d": double}
+let f = map.get(known, "x", add(_, 10))
+print(f(1))
+let d = map.get(known, "d", add(_, 10))
+print(d(1))
+print(go(add))
+print(swapped(sum))
+print(safe(parsed, "4"))
+print(safe(parsed, "x"))
+loud(say)
+print(three(sum))
+print(four(line))
+shout(tell)
+print(four(line(_, _, _, _)))
+var held: (Int, Int) -> Int = add
+let part = held(100, _)
+held = sum(_, _, 0)
+print(part(1))
+let replace: (String, String, String) -> String = text.replace
+print(replace("abc", "b", "x"))

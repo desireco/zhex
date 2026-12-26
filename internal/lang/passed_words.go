@@ -291,10 +291,18 @@ func bindPassedPattern(p *matchPattern, env passedScope) {
 // passArguments walks a call's arguments; offset is 1 for a flow step, whose
 // first argument is the value that flows.
 func (c *checker) passArguments(x *expression, env passedScope, offset int, result valueType) error {
+	c.callsField(x, env)
+	if err := c.passExpr(x.left, env, wantsNothing, result); err != nil {
+		return err
+	}
 	if x.text == "error.set-reporter" && !env.has(x.text) {
 		return nil // it takes the name of a word by a rule of its own
 	}
 	types, names := c.passedParameters(x.text, env)
+	if x.left != nil {
+		types, _, _ = functionTypeParts(c.calledType(x.left, env))
+		names = nil
+	}
 	walk := func(arg *expression, index int) error {
 		at := want("", true)
 		if x.text == "print" && !env.has(x.text) {

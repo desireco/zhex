@@ -1,0 +1,49 @@
+==================
+A call straight out of a value
+==================
+print(fs[0](2))
+let a = pick()(2)
+make().run(2, x)
+let b = fs[0]
+(b)
+fs[0](1)
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      (identifier)
+      (call_expression
+        (index_expression
+          (identifier)
+          (integer))
+        (integer))))
+  (binding
+    (identifier)
+    (call_expression
+      (call_expression
+        (identifier))
+      (integer)))
+  (expression_statement
+    (call_expression
+      (field_expression
+        (call_expression
+          (identifier))
+        (identifier))
+      (integer)
+      (identifier)))
+  (binding
+    (identifier)
+    (index_expression
+      (identifier)
+      (integer)))
+  (expression_statement
+    (parenthesized_expression
+      (identifier)))
+  (expression_statement
+    (call_expression
+      (index_expression
+        (identifier)
+        (integer))
+      (integer))))

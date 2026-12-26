@@ -2019,6 +2019,10 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 	} else {
 		e.deferCaptures = nil
 	}
+	calleeTemp := ""
+	if call.binding != nil && call.left != nil {
+		calleeTemp = e.calleeRef(call)
+	}
 	// Eager arguments in source order, including omitted word defaults.
 	arguments := append([]*expression(nil), call.args...)
 	if call.word != nil {
@@ -2036,8 +2040,7 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 		e.pre("%s := %s", temp, v)
 		argTemps[i] = temp
 	}
-	calleeTemp := ""
-	if call.binding != nil {
+	if call.binding != nil && call.left == nil {
 		calleeTemp = e.temp()
 		e.pre("%s := %s", calleeTemp, e.localName(call.binding.name))
 	}
@@ -3196,8 +3199,9 @@ func (e *nativeEmitter) call(x *expression) string {
 	}
 	if x.binding != nil {
 		// a captured function value invoked with the call's arguments
+		callee := e.calleeRef(x)
 		args := e.callArgs(x)
-		return e.bindingCall(x, e.bindingRef(x.binding), args)
+		return e.bindingCall(x, callee, args)
 	}
 	if x.record != nil {
 		if x.record.choice {
@@ -3336,6 +3340,11 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 	if x.record != nil {
 		nativeFence(x.pos, "constructor partials")
 	}
+	target := ""
+	if x.binding != nil {
+		target = e.temp()
+		e.pre("%s := %s", target, e.calleeRef(x))
+	}
 	// evaluate the captured arguments once, in source order, at
 	// creation: each lands in a temp the closure reads, so later
 	// reassignment of a captured name never leaks in
@@ -3394,7 +3403,13 @@ func (e *nativeEmitter) partialExpr(x *expression) string {
 		callArgs = append(callArgs, captured[i])
 	}
 	var body string
-	if x.word != nil {
+	if x.binding != nil {
+		// a partial of a word that is held in a name: what the name holds now
+		// is called later, whatever it holds then (#537)
+		callPre := e.fn.pre.String()
+		e.fn.pre = savedPre
+		body = callPre + fmt.Sprintf("return %s(%s)", target, strings.Join(callArgs, ", "))
+	} else if x.word != nil {
 		name := e.packageName(wordKey(x.word), wordGoName(x.word))
 		for i := len(callArgs); i < len(x.word.params); i++ {
 			if x.word.params[i].defaultExpr == nil {
@@ -3524,7 +3539,7 @@ func (e *nativeEmitter) builtin(x *expression) string {
 func (e *nativeEmitter) builtinCall(x *expression, args []string) string {
 	call := e.rawBuiltinCall(x, args)
 	result := x.typ
-	if _, output, ok := functionTypeParts(result); ok {
+	if _, output, ok := functionTypeParts(result); ok && x.partial {
 		result = output
 	}
 	// A built-in that runs a function value invokes it at its own position.
@@ -4136,6 +4151,10 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 		return fmt.Sprintf("zhexrt.MapContains(%s, %s)", args[0], args[1])
 	case "map.get":
 		need(3)
+		if _, _, ok := functionTypeParts(x.typ); ok && !x.partial {
+			// Go cannot tell a function literal's type from the map's named one.
+			return fmt.Sprintf("zhexrt.MapGet(%s, %s, %s(%s))", args[0], args[1], e.goType(x.pos, x.typ), args[2])
+		}
 		return fmt.Sprintf("zhexrt.MapGet(%s, %s, %s)", args[0], args[1], args[2])
 	case "map.put":
 		need(3)

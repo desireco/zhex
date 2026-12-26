@@ -523,6 +523,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			} else {
 				r.traceFlowStep(step, v)
 			}
+			if err := r.callee(step, env); err != nil {
+				return value{}, err
+			}
 			var callable *partialValue
 			if step.binding != nil {
 				callable = env[step.binding].function
@@ -593,6 +596,9 @@ func (r *runtime) pushDefer(s *statement, env frame) error {
 	if call != nil && call.kind == "catch" {
 		catch = call
 		call = call.left
+	}
+	if err := r.callee(call, env); err != nil {
+		return err
 	}
 	args, err := r.evalCallArgs(call, env)
 	if err != nil {
@@ -1121,6 +1127,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 	case "call":
 		if x.text == "error.set-reporter" {
 			return value{}, nil
+		}
+		if err := r.callee(x, env); err != nil {
+			return value{}, err
 		}
 		var callable *partialValue
 		if x.binding != nil {

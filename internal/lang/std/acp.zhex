@@ -1264,8 +1264,7 @@ word _new-session-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params:
         case Option.Some(_)
             match _mcp-servers(fields)
                 case Option.Some(_)
-                    let handle = agent.on-new-session
-                    _serve-reply(req, Turn(conn, ""), handle(conn, params))
+                    _serve-reply(req, Turn(conn, ""), agent.on-new-session(conn, params))
                 case Option.None
                     _serve-write-error(req.id, jsonrpc.invalid-params, "session/new params need a list mcpServers")
         case Option.None
@@ -1314,8 +1313,7 @@ word _load-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json, 
                         case Option.Some(_)
                             _state-put(conn.state, "cancelled:" + session-id, Json.Bool(false))
                             let turn = Turn(conn, session-id)
-                            let handle = agent.on-load-session
-                            _serve-reply(req, turn, handle(turn, params))
+                            _serve-reply(req, turn, agent.on-load-session(turn, params))
                         case Option.None
                             _serve-write-error(req.id, jsonrpc.invalid-params, "session/load params need a list mcpServers")
                 case Option.None
@@ -1390,8 +1388,7 @@ word _prompt-fields(agent: Agent, conn: Conn, req: jsonrpc.Request, params: Json
                 case Option.Some(_)
                     _state-put(conn.state, "cancelled:" + session-id, Json.Bool(false))
                     let turn = Turn(conn, session-id)
-                    let handle = agent.on-prompt
-                    _serve-reply(req, turn, handle(turn, params))
+                    _serve-reply(req, turn, agent.on-prompt(turn, params))
                 case Option.None
                     _serve-write-error(req.id, jsonrpc.invalid-params, "session/prompt params need a list prompt")
         case Option.None

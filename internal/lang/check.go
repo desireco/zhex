@@ -1600,6 +1600,10 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 					return "", err
 				}
 			}
+			env, err := c.called(step, env)
+			if err != nil {
+				return "", err
+			}
 			if err := c.normalizeFlowStep(step, func(name string) bool {
 				b := env.find(name)
 				if b == nil {
@@ -2030,6 +2034,10 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		}
 		typ = x.binding.typ
 	case "call":
+		env, err := c.called(x, env)
+		if err != nil {
+			return "", err
+		}
 		if err := c.normalizeCall(x, func(name string) bool {
 			b := env.find(name)
 			if b == nil {

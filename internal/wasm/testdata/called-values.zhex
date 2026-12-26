@@ -1,0 +1,86 @@
+# A word called straight out of a list, a record or a call (#540).
+type Op = record
+    name: String
+    run: (Int) -> Int
+    also: (tell: (String) -> Unit, size: Int)
+
+type Parser = record
+    parse: (String) -> Result<Int, Error>
+
+word hello()
+    print("hello")
+
+word double(n: Int) -> Int
+    n * 2
+
+word add(a: Int, b: Int) -> Int
+    a + b
+
+word say(what: String)
+    print("say " + what)
+
+word pick(big: Bool) -> (Int) -> Int
+    print("pick")
+    if big then double else add(_, 1)
+
+word adder(n: Int) -> (Int) -> Int
+    add(n, _)
+
+word maker() -> () -> (Int) -> Int
+    print("maker")
+    _inner
+
+word _inner() -> (Int) -> Int
+    double
+
+word noisy(n: Int) -> Int
+    print("arg " + n)
+    n
+
+word use-op(op: Op, n: Int) -> Int
+    op.also.tell(op.name)
+    op.run(n) + op.also.size
+
+word total(p: Parser, raw: String) -> Int
+    let one = p.parse(raw) try
+    one + p.parse("2") try
+
+word at-end(ops: List<Op>)
+    defer ops[0].also.tell("end")
+    defer pick(true)(noisy(3))
+    print("body")
+
+word trims(text: String) -> String
+    text.trim(text)
+
+let fs = [double, add(_, 5)]
+print(fs[0](2))
+print(fs[-1](2) + fs[0](fs[1](1)))
+let op = Op("twice", double, (tell: say, size: 100))
+print(op.run(4))
+print(use-op(op, 1))
+print(use-op(op.with(run: adder(3)), 1))
+print(pick(true)(noisy(4)))
+print(pick(false)(4))
+print(adder(10)(1))
+print(maker()()(6))
+let ops = [op, Op("none", adder(0), (tell: say, size: 0))]
+print(ops[1].run(9))
+ops[0].also.tell("hi")
+[hello, hello][1]()
+at-end(ops)
+print(total(Parser(text.to-int), "40") catch 0)
+print(trims(" t "))
+let part = [add, add][0](_, 7)
+print(part(1))
+let sum = 3 |> op.run |> op.run()
+print(sum)
+flow 5
+    op.run
+    print
+for i in range(0, 2)
+    print(fs[i](i) + [f(i) for f in fs][1])
+let failed = total(Parser(text.to-int), "x") catch problem
+    print(error.code(problem) + " " + error.line(problem))
+    -1
+print(failed)

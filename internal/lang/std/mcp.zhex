@@ -2172,8 +2172,7 @@ word _tools-call(server: Server, context: Context, params: Map<String, Json>) ->
             case Option.Some(entry)
                 match _arguments(params)
                     case Option.Some(arguments)
-                        let handler = entry.call
-                        _tool-answer(server, context, handler(context, arguments))
+                        _tool-answer(server, context, entry.call(context, arguments))
                     case Option.None
                         _invalid("arguments must be an object")
             case Option.None
@@ -2281,8 +2280,7 @@ word _resources-read(server: Server, context: Context, params: Map<String, Json>
                 found = Option.Some(entry)
         match found
             case Option.Some(entry)
-                let handler = entry.read
-                _resource-answer(server, context, handler(context, uri))
+                _resource-answer(server, context, entry.read(context, uri))
             case Option.None
                 _invalid("Resource not found")
 
@@ -2324,8 +2322,7 @@ word _prompt-call(server: Server, context: Context, entry: ServerPrompt, params:
             if absent != ""
                 _invalid("Missing required argument: " + absent)
             else
-                let handler = entry.get
-                _prompt-answer(server, context, handler(context, arguments))
+                _prompt-answer(server, context, entry.get(context, arguments))
         case Option.None
             _invalid("arguments must be an object")
 
@@ -2358,8 +2355,7 @@ word _task-answer(server: Server, context: Context, hooks: TaskHooks, method: St
     let id = _string(params, "taskId")
     var fields: Map<String, Json> = {}
     if method == "tasks/get"
-        let get = hooks.get
-        match get(context, id)
+        match hooks.get(context, id)
             case Option.Some(task)
                 _complete(server, _copy(_members(_task-json(task))))
             case Option.None
@@ -2369,8 +2365,7 @@ word _task-answer(server: Server, context: Context, hooks: TaskHooks, method: St
             case Option.Some(value)
                 match value
                     case Json.Object(responses)
-                        let update = hooks.update
-                        if update(context, id, _copy(responses))
+                        if hooks.update(context, id, _copy(responses))
                             _complete(server, fields)
                         else
                             _invalid("Task not found")
@@ -2379,8 +2374,7 @@ word _task-answer(server: Server, context: Context, hooks: TaskHooks, method: St
             case Option.None
                 _invalid("tasks/update needs inputResponses")
     else
-        let cancel = hooks.cancel
-        if cancel(context, id) then _complete(server, fields) else _invalid("Task not found")
+        if hooks.cancel(context, id) then _complete(server, fields) else _invalid("Task not found")
 
 # ------------------------------------------------------------- subscriptions ---
 

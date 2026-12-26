@@ -658,7 +658,8 @@ func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env in
 				return freshType()
 			}
 		}
-		if err := s.checker.normalizeFlowStep(step, s.callableBinding(env)); err != nil {
+		scope := s.called(step, env)
+		if err := s.checker.normalizeFlowStep(step, s.callableBinding(scope)); err != nil {
 			if s.err == nil {
 				s.err = err
 			}
@@ -679,13 +680,13 @@ func (s *returnInference) flowSteps(stmt *statement, steps []*expression, env in
 				}
 				args[i] = s.expr(arg, env, false)
 			}
-			value = s.termCall(step, args, env, step.propagate, 0)
+			value = s.termCall(step, args, scope, step.propagate, 0)
 		} else {
 			args := []*typeConstraint{first}
 			for _, arg := range step.args {
 				args = append(args, s.expr(arg, env, false))
 			}
-			value = s.termCall(step, args, env, step.propagate, 1)
+			value = s.termCall(step, args, scope, step.propagate, 1)
 		}
 		if step.propagate {
 			var family *typeConstraint
@@ -1050,7 +1051,11 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 		s.constrain(key, x.pos, "Int", "String", "Bool")
 		return namedType("Map", key, value)
 	case "call":
-		if err := s.checker.normalizeCall(x, s.callableBinding(env)); err != nil {
+		scope := s.called(x, env)
+		if s.err != nil {
+			return freshType()
+		}
+		if err := s.checker.normalizeCall(x, s.callableBinding(scope)); err != nil {
 			s.err = err
 			return freshType()
 		}
@@ -1058,7 +1063,7 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 		for i, arg := range x.args {
 			args[i] = s.expr(arg, env, false)
 		}
-		return s.termCall(x, args, env, checked, 0)
+		return s.termCall(x, args, scope, checked, 0)
 	case "try":
 		inner, family := s.unwrapParts(s.expr(x.left, env, true), x.pos, x, "try")
 		s.recordEffect(family, x.pos)
@@ -1709,6 +1714,10 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 		word, _ := s.checker.resolveWord(x.text)
 		if root.name == "@function" || (root.name == "" && word == nil && !HostWord(x.text)) {
 			result = freshType()
+			if count := len(root.args) - 1; root.name == "@function" && count != len(args) && s.err == nil {
+				s.err = argumentCountError(x, count, count, len(args), false)
+				return result
+			}
 			params := append(append([]*typeConstraint{}, args...), result)
 			// A binding with declared parameter types narrates a mismatched
 			// argument as the checking pass's function-value call does, instead

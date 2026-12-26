@@ -1743,7 +1743,11 @@ func (p *parser) unary() *expression {
 	if x.fieldWord && (p.at("[") || p.at("field")) {
 		panic(fieldWordEnds(x))
 	}
-	for p.at("[") || p.at("field") {
+	for p.at("[") || p.at("field") || p.callsValue(x) {
+		if p.at("(") {
+			x = p.calledValue(x)
+			continue
+		}
 		if p.at("field") {
 			t := p.take()
 			if t.text == "with" && p.current().kind == "(" {

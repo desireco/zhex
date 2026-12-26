@@ -3,6 +3,7 @@ package lang
 import (
 	encodingbinary "encoding/binary"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -116,6 +117,7 @@ type watEmitter struct {
 
 	thunks       []string      // site-local closure thunk texts, appended after $zhex_main
 	thunkNames   []string      // the thunks' function names, for the elem declare
+	cloTypes     []string      // signatures of function values the preludes do not hold
 	bytesData    []watBytesSeg // deduplicated passive data segments for const Bytes
 	bytesDataIdx map[string]string
 
@@ -393,6 +395,7 @@ func (e *watEmitter) emit() string {
 		}
 		fmt.Fprintf(&out, "(elem declare func %s)\n", strings.Join(e.thunkNames, " "))
 	}
+	e.emitCloTypes(&out)
 	if len(e.bytesData) > 0 {
 		out.WriteString("\n;; const bytes data\n")
 		for _, seg := range e.bytesData {
@@ -2260,6 +2263,9 @@ func (e *watEmitter) emitDeferStatement(s *statement) {
 	id := e.nextID()
 	env := e.temp("denv"+id, nullableRef("(ref "+watTypeArrRef+")"))
 	slots := 0
+	if call.binding != nil {
+		e.callee(call)
+	}
 	for _, arg := range call.args {
 		e.expr(arg)
 		e.boxEnv(arg.typ)
@@ -2420,7 +2426,7 @@ func (e *watEmitter) appendDeferThunk(name string, s *statement, call *expressio
 		if isUnitValue(fnResult) {
 			cloSpec = watCloVoid
 		}
-		cloName := watCloType(specs, cloSpec)
+		cloName := e.cloType(specs, cloSpec)
 		e.markInvocation(call.pos)
 		e.line("local.get " + tgt)
 		e.line("ref.as_non_null")
@@ -3354,7 +3360,7 @@ func (e *watEmitter) partialCreation(x *expression) {
 	if x.binding != nil {
 		// the callee evaluates first; its ref rides the env array's last slot
 		tgt = e.temp("envt"+id, nullableRef("(ref "+watTypeClosure+")"))
-		clo := e.local(x.binding)
+		clo := e.callee(x)
 		e.line("local.get " + clo)
 		e.line("ref.as_non_null")
 		e.line("local.set " + tgt)
@@ -3521,7 +3527,7 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 		if isUnitValue(targetResult) {
 			cloSpec = watCloVoid
 		}
-		cloName := watCloType(specs, cloSpec)
+		cloName := e.cloType(specs, cloSpec)
 		e.line("local.get " + tgt)
 		e.line("ref.as_non_null")
 		e.line("struct.get " + watTypeClosure + " $fn")
@@ -3542,6 +3548,29 @@ func (e *watEmitter) appendThunk(name string, x *expression, fnParams []valueTyp
 	e.thunkNames = append(e.thunkNames, name)
 }
 
+// cloType names a function value's signature. The preludes hold those of up to
+// two parameters; the program writes out the longer ones it uses (#543).
+func (e *watEmitter) cloType(params []watSpec, result watSpec) string {
+	name := watCloType(params, result)
+	if len(params) > 2 && !slices.ContainsFunc(e.cloTypes, func(row string) bool { return strings.HasPrefix(row, "(type "+name+" ") }) {
+		row := "(type " + name + " (func (param (ref " + watTypeClosure + "))"
+		for _, p := range params {
+			row += " (param " + watReprType(p) + ")"
+		}
+		if result != watCloVoid {
+			row += " (result " + watReprType(result) + ")"
+		}
+		e.cloTypes = append(e.cloTypes, row+"))")
+	}
+	return name
+}
+
+func (e *watEmitter) emitCloTypes(out *strings.Builder) {
+	if len(e.cloTypes) > 0 {
+		fmt.Fprintf(out, "\n;; function values of three parameters and more\n%s\n", strings.Join(e.cloTypes, "\n"))
+	}
+}
+
 // closureInvoke emits a fully-applied call of a bound closure: the closure
 // itself is argument 0, the args follow, then the typed funcref and call_ref
 // (DESIGN-M2 §4c; stack order — the funcref is call_ref's last operand).
@@ -3557,8 +3586,8 @@ func (e *watEmitter) closureInvoke(x *expression) {
 	if isUnitValue(fnResult) {
 		cloSpec = watCloVoid
 	}
-	cloName := watCloType(specs, cloSpec)
-	clo := e.local(x.binding)
+	cloName := e.cloType(specs, cloSpec)
+	clo := e.callee(x)
 	e.line("local.get " + clo)
 	e.line("ref.as_non_null")
 	for _, arg := range x.args {
