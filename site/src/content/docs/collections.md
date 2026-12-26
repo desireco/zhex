@@ -102,6 +102,7 @@ Plain operations return ordinary values and raise runtime diagnostics when valid
 | `list.reverse(list)` | `List<T>` | Return a total fresh outer copy in reverse order with shared elements and an unchanged source (empty and single-element lists get a fresh list); never fails, `try`/`catch` rejected, safe during active traversal. |
 | `list.unique(list)` | `List<T>` | Total first-occurrence dedupe for `List<Int>`/`List<String>` (exact code-point string equality), returning a fresh outer list with shared elements and an unchanged source; other element types fail at check time with `list.unique requires a List<Int> or List<String>, found ...` and a `list.any`/set hint; linear O(n²) scan. |
 | `list.length(list)` | `Int` | Return the number of elements. |
+| `list.is-empty(values)` | `Bool` | Return whether the list has no elements. |
 | `list.slice(list, start[, end])` | `List<T>` | Return a fresh shallow copy of the half-open range `[start, end)` (defaulting `end` to the list length), with negative bounds counting from the end and clamping silently to `[0, length]`. |
 | `list.map(list, transform)` | `List<U>` | Call `transform` (`(T) -> U`) once per element, left to right; fresh outer list, shared elements, source unchanged. |
 | `list.map-indexed(list, transform)` | `List<U>` | Call `transform(index, item)` (`(Int, T) -> U`) once per element left to right with a zero-based `Int` index; fresh outer list, shared elements, source unchanged, traversal guard held. |

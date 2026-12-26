@@ -27,7 +27,7 @@ word parse(text: String) -> Sorter
     let workflows: Map<String, List<Rule>> = {}
     let parts: List<List<Int>> = []
     var in-parts = false
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             if in-parts
                 let ratings: List<Int> = []

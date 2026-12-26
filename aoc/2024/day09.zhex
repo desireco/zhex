@@ -10,8 +10,8 @@
 ## Parse the dense map into one block list: file IDs, -1 for free space.
 word parse(text: String) -> List<Int>
     let blocks: List<Int> = []
-    for line in text.split(text, "\n")
-        if text.length(line) > 0 and list.length(blocks) == 0
+    for line in text.lines(text)
+        if text.length(line) > 0 and list.is-empty(blocks)
             var id = 0
             for index in range(0, text.length(line))
                 let size = text.to-int(text.slice(line, index, index + 1)) try

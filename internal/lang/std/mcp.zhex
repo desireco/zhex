@@ -743,7 +743,7 @@ word _stop(child: Proc, timeout-ms: Int) -> Unit
 
 # One counter, kept in the list's only element.
 word _next-id(ids: List<Int>) -> Int
-    if list.length(ids) == 0
+    if list.is-empty(ids)
         list.append(ids, 0)
     ids[0] = ids[0] + 1
     ids[0]
@@ -765,7 +765,7 @@ word _result-kind(result: Json) -> String
 word _put-retry(params: Map<String, Json>, retry: Option<Retry>) -> Map<String, Json>
     match retry
         case Option.Some(value)
-            if list.length(map.keys(value.input-responses)) > 0
+            if not list.is-empty(map.keys(value.input-responses))
                 map.put(params, "inputResponses", Json.Object(_copy(value.input-responses)))
             match value.request-state
                 case Option.Some(state)
@@ -784,9 +784,9 @@ word _filter-json(filter: Filter) -> Json
         fields = map.put(fields, "promptsListChanged", Json.Bool(true))
     if filter.resources
         fields = map.put(fields, "resourcesListChanged", Json.Bool(true))
-    if list.length(filter.resource-uris) > 0
+    if not list.is-empty(filter.resource-uris)
         fields = map.put(fields, "resourceSubscriptions", _texts(filter.resource-uris))
-    if list.length(filter.task-ids) > 0
+    if not list.is-empty(filter.task-ids)
         fields = map.put(fields, "taskIds", _texts(filter.task-ids))
     Json.Object(fields)
 
@@ -1195,7 +1195,7 @@ word _whole-length(data: Bytes) -> Int
 word _take-chunk(reader: _Reader, chunk: Bytes) -> Unit
     list.append(reader.tail, chunk)
     let data = bytes.concat(reader.tail)
-    while list.length(reader.tail) > 0
+    while not list.is-empty(reader.tail)
         list.remove-at(reader.tail, 0)
     let whole = _whole-length(data)
     if whole < bytes.length(data)
@@ -1213,7 +1213,7 @@ word _take-chunk(reader: _Reader, chunk: Bytes) -> Unit
 # here, over chunks, so that one deadline holds however slowly bytes arrive.
 word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<String>, Error>
     while true
-        if list.length(reader.cursor) == 0
+        if list.is-empty(reader.cursor)
             list.append(reader.cursor, 0)
         let at = reader.cursor[0]
         if at < list.length(reader.ready)
@@ -1227,11 +1227,11 @@ word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: I
         let got = http.body-read-chunk(reader.body, left, 65_536) try
         match got
             case Option.None
-                if buffer.byte-length(reader.partial) == 0 and list.length(reader.tail) == 0
+                if buffer.byte-length(reader.partial) == 0 and list.is-empty(reader.tail)
                     break
                 for rest in reader.tail
                     buffer.append(reader.partial, bytes.to-utf8-lossy(rest))
-                while list.length(reader.tail) > 0
+                while not list.is-empty(reader.tail)
                     list.remove-at(reader.tail, 0)
                 let last = buffer.to-text-lossy(reader.partial)
                 buffer.clear(reader.partial)
@@ -1274,7 +1274,7 @@ word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes:
             let events = sse.parse(reader.pending)
             _drop-lines(reader.pending)
             size = 0
-            if list.length(events) > 0
+            if not list.is-empty(events)
                 return ok(Option.Some(_wire-message(events[0].data) try))
     ok(Option.None)
 
@@ -1803,7 +1803,7 @@ word _decode-resource-metadata(document: Json, resources: List<String>) -> Resul
     for candidate in resources
         local = local or _local(candidate)
     let servers = _strings(fields, "authorization_servers")
-    if list.length(servers) == 0
+    if list.is-empty(servers)
         return err(_auth("the resource metadata names no authorization server"))
     if text.contains(servers[0], "?") or text.contains(servers[0], "#")
         return err(_auth("the authorization server issuer must not have a query or fragment"))
@@ -2055,21 +2055,21 @@ word _context(hub: Hub, channel: Channel, id: jsonrpc.Id, params: Map<String, Js
 word _dispatch(server: Server, context: Context, method: String, params: Map<String, Json>) -> _Answer
     if method == "server/discover"
         _discover-answer(server)
-    elif method == "tools/list" and list.length(server.tools) > 0
+    elif method == "tools/list" and not list.is-empty(server.tools)
         _tools-list(server, params)
-    elif method == "tools/call" and list.length(server.tools) > 0
+    elif method == "tools/call" and not list.is-empty(server.tools)
         _tools-call(server, context, params)
-    elif method == "resources/list" and list.length(server.resources) > 0
+    elif method == "resources/list" and not list.is-empty(server.resources)
         _resources-list(server, params)
-    elif method == "resources/templates/list" and list.length(server.resources) > 0
+    elif method == "resources/templates/list" and not list.is-empty(server.resources)
         var fields: Map<String, Json> = {}
         fields = map.put(fields, "resourceTemplates", Json.List([]))
         _cacheable(server, fields)
-    elif method == "resources/read" and list.length(server.resources) > 0
+    elif method == "resources/read" and not list.is-empty(server.resources)
         _resources-read(server, context, params)
-    elif method == "prompts/list" and list.length(server.prompts) > 0
+    elif method == "prompts/list" and not list.is-empty(server.prompts)
         _prompts-list(server, params)
-    elif method == "prompts/get" and list.length(server.prompts) > 0
+    elif method == "prompts/get" and not list.is-empty(server.prompts)
         _prompts-get(server, context, params)
     elif method == "tasks/get" or method == "tasks/update" or method == "tasks/cancel"
         _tasks(server, context, method, params)
@@ -2082,18 +2082,18 @@ word _dispatch(server: Server, context: Context, method: String, params: Map<Str
 
 word _server-capabilities(server: Server) -> Json
     var caps: Map<String, Json> = {}
-    if list.length(server.tools) > 0
+    if not list.is-empty(server.tools)
         var tools: Map<String, Json> = {}
         if server.notifications
             tools = map.put(tools, "listChanged", Json.Bool(true))
         caps = map.put(caps, "tools", Json.Object(tools))
-    if list.length(server.resources) > 0
+    if not list.is-empty(server.resources)
         var resources: Map<String, Json> = {}
         if server.notifications
             resources = map.put(resources, "listChanged", Json.Bool(true))
             resources = map.put(resources, "subscribe", Json.Bool(true))
         caps = map.put(caps, "resources", Json.Object(resources))
-    if list.length(server.prompts) > 0
+    if not list.is-empty(server.prompts)
         var prompts: Map<String, Json> = {}
         if server.notifications
             prompts = map.put(prompts, "listChanged", Json.Bool(true))
@@ -2157,7 +2157,7 @@ word _prompts-list(server: Server, params: Map<String, Json>) -> _Answer
     var items: List<Json> = []
     for entry in server.prompts
         let fields = _describe(entry.prompt.name, entry.prompt.description, entry.prompt.title)
-        if list.length(entry.prompt.arguments) > 0
+        if not list.is-empty(entry.prompt.arguments)
             map.put(fields, "arguments", Json.List(list.slice(entry.prompt.arguments, 0)))
         list.append(items, Json.Object(fields))
     _listed(server, params, "prompts", items)
@@ -2235,9 +2235,9 @@ word _needed(client-capabilities: Json, request: Json) -> Option<Json>
         match declared["elicitation"]
             case Option.Some(value)
                 let modes = _members(value)
-                if url and list.length(_present(modes, "url")) == 0
+                if url and list.is-empty(_present(modes, "url"))
                     Option.Some(capabilities(false, true))
-                elif (not url) and list.length(map.keys(modes)) > 0 and list.length(_present(modes, "form")) == 0
+                elif (not url) and not list.is-empty(map.keys(modes)) and list.is-empty(_present(modes, "form"))
                     Option.Some(capabilities(true))
                 else
                     Option.None
@@ -2441,10 +2441,10 @@ word _bounded-list(asked: Map<String, Json>, key: String) -> Bool
 word _register(server: Server, context: Context, asked: Map<String, Json>) -> _Answer
     if not _bounded-list(asked, "resourceSubscriptions") or not _bounded-list(asked, "taskIds")
         _invalid("Invalid subscription filter")
-    elif list.length(_items(asked, "taskIds")) > 0 and not _declares-tasks(context.capabilities)
+    elif not list.is-empty(_items(asked, "taskIds")) and not _declares-tasks(context.capabilities)
         _missing(capabilities(false, false, true))
     else
-        let streamed = list.length(context.channel.exchanges) > 0
+        let streamed = not list.is-empty(context.channel.exchanges)
         # HTTP clients number their requests independently, so only a stdio
         # id replaces a subscription.
         if streamed
@@ -2461,17 +2461,17 @@ word _register(server: Server, context: Context, asked: Map<String, Json>) -> _A
 word _honored(server: Server, asked: Map<String, Json>) -> Json
     var fields: Map<String, Json> = {}
     if server.notifications
-        if list.length(server.tools) > 0 and _flag(asked, "toolsListChanged")
+        if not list.is-empty(server.tools) and _flag(asked, "toolsListChanged")
             fields = map.put(fields, "toolsListChanged", Json.Bool(true))
-        if list.length(server.prompts) > 0 and _flag(asked, "promptsListChanged")
+        if not list.is-empty(server.prompts) and _flag(asked, "promptsListChanged")
             fields = map.put(fields, "promptsListChanged", Json.Bool(true))
-        if list.length(server.resources) > 0 and _flag(asked, "resourcesListChanged")
+        if not list.is-empty(server.resources) and _flag(asked, "resourcesListChanged")
             fields = map.put(fields, "resourcesListChanged", Json.Bool(true))
-        if list.length(server.resources) > 0 and list.length(_items(asked, "resourceSubscriptions")) > 0
+        if not list.is-empty(server.resources) and not list.is-empty(_items(asked, "resourceSubscriptions"))
             fields = map.put(fields, "resourceSubscriptions", Json.List(list.slice(_items(asked, "resourceSubscriptions"), 0)))
         match server.task-hooks
             case Option.Some(_)
-                if list.length(_items(asked, "taskIds")) > 0
+                if not list.is-empty(_items(asked, "taskIds"))
                     fields = map.put(fields, "taskIds", Json.List(list.slice(_items(asked, "taskIds"), 0)))
             case Option.None
                 pass
@@ -2576,7 +2576,7 @@ word _close-listeners(server: Server, hub: Hub) -> Unit
         # The server is stopping already.
         for writer in listener.writers
             let interrupted = _finish(writer)
-    while list.length(hub.listeners) > 0
+    while not list.is-empty(hub.listeners)
         list.remove-at(hub.listeners, 0)
 
 word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String, value: String) -> Unit
@@ -2642,7 +2642,7 @@ word progress(context: Context, value: Int, total: Option<Int> = Option.None, me
 
 word _emit(context: Context, line: String) -> Unit
     if line != ""
-        if list.length(context.channel.exchanges) == 0
+        if list.is-empty(context.channel.exchanges)
             console.write(line + "\n")
         else
             _stream(context.channel, line)
@@ -2651,7 +2651,7 @@ word _emit(context: Context, line: String) -> Unit
 # fails the client is gone and nothing more is sent.
 word _stream(channel: Channel, line: String) -> Unit
     if not _flag(channel.state, "gone")
-        if list.length(channel.writers) == 0
+        if list.is-empty(channel.writers)
             let opened = _start-stream(channel.exchanges[0], channel.writers) catch problem
                 _lost(channel, problem)
         for writer in channel.writers
@@ -2799,7 +2799,7 @@ word listen-http(port: Int = 0, host: String = "127.0.0.1") -> Result<NetListene
 word serve-http(server: Server, listener: NetListener, options: HttpOptions = HttpOptions()) -> Result<Unit, Error>
     match options.authorize
         case Option.Some(_)
-            if list.length(options.authorization-servers) == 0
+            if list.is-empty(options.authorization-servers)
                 return err(_auth("authorize needs authorization-servers"))
         case Option.None
             pass
@@ -2862,7 +2862,7 @@ word _loopback(host: String) -> Bool
 
 word _host-allowed(options: HttpOptions, header: String) -> Bool
     let name = text.lower(text.slice(header, 0, 1_024))
-    if list.length(options.allowed-hosts) > 0
+    if not list.is-empty(options.allowed-hosts)
         for entry in options.allowed-hosts
             if entry == "*" or text.lower(entry) == name
                 return true
@@ -2972,7 +2972,7 @@ word _challenge(resource: String, scopes: List<String>) -> String
             let url = _origin(parts) + _metadata-path(resource)
             if not text.contains(url, "\"")
                 challenge = challenge + " resource_metadata=\"" + url + "\""
-                if list.length(scopes) > 0
+                if not list.is-empty(scopes)
                     challenge = challenge + ", scope=\"" + text.join(scopes, " ") + "\""
         case Option.None
             pass
@@ -2982,7 +2982,7 @@ word _metadata-document(options: HttpOptions, resource: String) -> String
     var fields: Map<String, Json> = {}
     fields = map.put(fields, "resource", Json.Text(resource))
     fields = map.put(fields, "authorization_servers", _texts(options.authorization-servers))
-    if list.length(options.scopes) > 0
+    if not list.is-empty(options.scopes)
         fields = map.put(fields, "scopes_supported", _texts(options.scopes))
     fields = map.put(fields, "bearer_methods_supported", _texts(["header"]))
     json.encode(Json.Object(fields)) catch problem
@@ -3132,7 +3132,7 @@ word _status(answer: _Answer) -> Int
 
 word _send-answer(options: HttpOptions, channel: Channel, exchange: http.ServerExchange, status: Int, line: String) -> Bool
     var stop = false
-    if list.length(channel.writers) > 0 or (options.stream and status == 200)
+    if not list.is-empty(channel.writers) or (options.stream and status == 200)
         _stream(channel, line)
         for writer in channel.writers
             stop = _finish(writer) or stop
@@ -3148,7 +3148,7 @@ word _open-subscription(hub: Hub, exchange: http.ServerExchange) -> Bool
     var writers: List<NetResponseWriter> = listener.writers
     let started = _start-stream(exchange, writers) catch problem
         cancelled-open = error.code(problem) == "cancelled"
-    if list.length(writers) == 0
+    if list.is-empty(writers)
         list.remove-at(hub.listeners, index)
     elif not _acknowledge(hub, listener)
         list.remove-at(hub.listeners, index)
@@ -3267,7 +3267,7 @@ word _params-of(schema: Json) -> Option<List<_Param>>
     var seen: List<String> = []
     var valid = true
     var pending: List<_Node> = [_Node(schema, [], true)]
-    while list.length(pending) > 0 and valid
+    while not list.is-empty(pending) and valid
         let node = pending[list.length(pending) - 1]
         list.remove-at(pending, list.length(pending) - 1)
         match node.value
@@ -3276,7 +3276,7 @@ word _params-of(schema: Json) -> Option<List<_Param>>
                     let header = _string(fields, "x-mcp-header")
                     let kind = _string(fields, "type")
                     let primitive = kind == "string" or kind == "integer" or kind == "boolean"
-                    if node.reachable and list.length(node.path) > 0 and primitive and _token(header) and list.length(found) < 64 and not list.contains(seen, text.lower(header))
+                    if node.reachable and not list.is-empty(node.path) and primitive and _token(header) and list.length(found) < 64 and not list.contains(seen, text.lower(header))
                         list.append(seen, text.lower(header))
                         list.append(found, _Param(header, node.path, kind == "integer"))
                     else
@@ -3365,7 +3365,7 @@ word _decode-server-info(result: Json) -> Result<ServerInfo, Error>
                 list.append(versions, value)
             case _
                 return err(_protocol("supportedVersions must hold strings"))
-    if list.length(versions) == 0
+    if list.is-empty(versions)
         return err(_protocol("server/discover result has no supportedVersions"))
     let info = _members(_member(_member(result, "_meta"), _server-info-key))
     ok(ServerInfo(versions, _json(fields, "capabilities"), result, _string(info, "name"), _string(info, "version"), _string(fields, "instructions")))
@@ -3426,7 +3426,7 @@ word _decode-input-required(result: Json) -> Result<InputRequired, Error>
         case Option.None
             pass
     let requests = _copy(_members(_json(fields, "inputRequests")))
-    if list.length(map.keys(requests)) == 0
+    if list.is-empty(map.keys(requests))
         match state
             case Option.Some(_)
                 pass

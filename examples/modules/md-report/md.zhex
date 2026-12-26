@@ -789,7 +789,7 @@ word _item-text(rest: String, marker: String) -> String
 
 word _bullet-marker(rest: String) -> String
     let chars = text.split(rest, "")
-    if list.length(chars) == 0
+    if list.is-empty(chars)
         ""
     else
         let first = chars[0]
@@ -814,7 +814,7 @@ word _is-digit(c: String) -> Bool
     text.contains("0123456789", c)
 
 word _absorb(blocks: List<Block>, pending: List<String>) -> List<String>
-    if list.length(pending) > 0
+    if not list.is-empty(pending)
         list.append(blocks, Block.Paragraph(text.join(pending, "\n")))
     list.new()
 
@@ -864,7 +864,7 @@ word _table-at(lines: List<String>, i: Int) -> Bool
     else
         let head = _table-cells(lines[i])
         let dashes = _table-cells(lines[i + 1])
-        list.length(dashes) > 0 and list.length(dashes) == list.length(head) and _all-dash-cells(dashes)
+        not list.is-empty(dashes) and list.length(dashes) == list.length(head) and _all-dash-cells(dashes)
 
 word _all-dash-cells(cells: List<String>) -> Bool
     for cell in cells

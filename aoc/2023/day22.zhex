@@ -40,7 +40,7 @@ word _coords(text: String) -> List<Int>
 ## first corner is the lower one.
 word parse(text: String) -> List<Brick>
     let bricks: List<Brick> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let ends = text.split(line, "~")
             let a = _coords(ends[0]) try
@@ -127,7 +127,7 @@ word part-two(bricks: List<Brick>) -> Int
         fallen[i] = 1
         var count = 0
         for j in range(0, n)
-            if j != i and fallen[j] == 0 and list.length(supporters[j]) > 0 and _all-fallen(supporters[j], fallen)
+            if j != i and fallen[j] == 0 and not list.is-empty(supporters[j]) and _all-fallen(supporters[j], fallen)
                 fallen[j] = 1
                 count = count + 1
         total = total + count

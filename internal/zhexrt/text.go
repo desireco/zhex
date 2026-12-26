@@ -54,6 +54,28 @@ func TextLineCount(s string) Int {
 	return I64(count)
 }
 
+// TextLines answers the lines TextLineCount counts, without their ends. A \r
+// belongs to the line end only before a \n.
+func TextLines(pos Pos, s string) *List[string] {
+	count := strings.Count(s, "\n")
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		count++
+	}
+	if count > MaxElements {
+		Fail(pos, "collection-limit", "text.lines exceeds element limit")
+	}
+	lines := make([]string, 0, count)
+	for s != "" {
+		line, rest, ended := strings.Cut(s, "\n")
+		if ended {
+			line = strings.TrimSuffix(line, "\r")
+		}
+		lines = append(lines, line)
+		s = rest
+	}
+	return &List[string]{Items: lines}
+}
+
 func TextWordCount(s string) Int { return I64(int64(len(strings.Fields(s)))) }
 func TextUpper(s string) string  { return strings.ToUpper(s) }
 func TextLower(s string) string  { return strings.ToLower(s) }

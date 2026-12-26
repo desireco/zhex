@@ -3618,6 +3618,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "text.split":
 		need(2)
 		return fmt.Sprintf("zhexrt.TextSplit(%s, %s, %s)", pos, args[0], args[1])
+	case "text.lines":
+		need(1)
+		return fmt.Sprintf("zhexrt.TextLines(%s, %s)", pos, args[0])
 	case "text.join":
 		need(2)
 		return fmt.Sprintf("zhexrt.TextJoin(%s, %s)", args[0], args[1])
@@ -3705,6 +3708,9 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "list.length":
 		need(1)
 		return fmt.Sprintf("zhexrt.ListLength(%s)", args[0])
+	case "list.is-empty":
+		need(1)
+		return fmt.Sprintf("(zhexrt.ListLength(%s) == zhexrt.I64(0))", args[0])
 	case "list.map":
 		need(2)
 		return fmt.Sprintf("zhexrt.ListMap(%s, %s)", args[0], args[1])

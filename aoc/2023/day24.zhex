@@ -22,7 +22,7 @@ type Stone = record
 ## Parse the hailstone list.
 word parse(text: String) -> List<Stone>
     let stones: List<Stone> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let numbers: List<Int> = []
             for token in text.split(text.replace(line, "@", ","), ",")

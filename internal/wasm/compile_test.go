@@ -1230,6 +1230,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "record-with"},
 		{name: "text-blocks"},
 		{name: "text-values"},
+		{name: "lines"},
 	}
 }
 

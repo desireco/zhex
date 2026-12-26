@@ -9,7 +9,7 @@
 ## Parse every history into its numbers.
 word parse(text: String) -> List<List<Int>>
     let histories: List<List<Int>> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let history: List<Int> = []
             for token in text.split(line, " ")

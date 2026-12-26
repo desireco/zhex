@@ -77,9 +77,9 @@ var hostWords = []string{
 	"json.field", "json.at", "json.text", "json.int", "json.bool", "json.list", "json.object",
 	"map.length", "map.contains", "map.get", "map.remove", "map.put", "map.merge", "map.keys", "map.values",
 	"set.new", "set.add", "set.remove", "set.contains", "set.length", "set.values",
-	"list.new", "list.length", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
+	"list.new", "list.length", "list.is-empty", "list.append", "list.concat", "list.append-all", "list.reverse", "list.remove-at", "list.unique", "list.map", "list.filter", "list.fold", "list.find", "list.any", "list.all", "list.try-map", "list.map-indexed", "list.zip-with", "list.contains", "list.sort", "list.sort-by", "list.sort-with", "list.insert", "list.first", "list.last", "list.slice", "array.new", "array.resize", "array.shape", "array.rank", "array.length", "array.select", "ok", "err", "error.new", "error.wrap", "error.cause", "error.code", "error.message", "error.operation", "error.file", "error.line", "error.column", "error.detail", "print", "int.to-string", "int.mod-floor", "int.and", "int.or", "int.xor", "int.shift-left", "int.shift-right", "int.popcount", "int.count-trailing-zeros", "text.reverse", "text.to-int", "read-line", "range",
 	"text.length", "text.line-count", "text.word-count", "text.upper", "text.lower",
-	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.replace-once", "text.between", "text.split", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
+	"text.trim", "text.contains", "text.index-of", "text.code-at", "text.slice", "text.replace", "text.replace-once", "text.between", "text.split", "text.lines", "text.join", "text.to-code-points", "text.from-code-points", "text.starts-with", "text.ends-with", "text.repeat", "text.pad-left", "text.pad-right", "text.wrap", "text.insert", "text.remove", "text.sentences",
 	"buffer.new", "buffer.add-line", "buffer.line-count", "buffer.line", "buffer.set-line", "buffer.to-text",
 	"buffer.append", "buffer.append-bytes", "buffer.clear", "buffer.byte-length", "buffer.to-bytes", "buffer.to-text-lossy",
 	"bytes.empty", "bytes.from-list", "bytes.to-list", "bytes.length", "bytes.at", "bytes.slice", "bytes.concat", "bytes.from-utf8", "bytes.to-utf8", "bytes.to-utf8-lossy",
@@ -2911,6 +2911,15 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 				return "", errorAt(x.pos, CodeArgumentType, "list.length requires a List")
 			}
 			params, result = args, intType
+		case "list.is-empty":
+			if len(args) != 1 {
+				return "", errorAt(x.pos, CodeArgumentCount, "list.is-empty requires 1 argument, found %d", len(args))
+			}
+			kind, _, ok := collectionInner(args[0])
+			if !ok || kind != "List" {
+				return "", errorAt(x.pos, CodeArgumentType, "list.is-empty requires a List")
+			}
+			params, result = args, boolType
 		case "list.concat":
 			if len(args) != 1 {
 				return "", errorAt(x.pos, CodeArgumentCount, "list.concat requires 1 argument, found %d", len(args))
@@ -3246,6 +3255,8 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "text.length", "text.line-count", "text.word-count":
 			params = []valueType{stringType}
 			result = intType
+		case "text.lines":
+			params, result = []valueType{stringType}, "List<String>"
 		case "text.upper", "text.lower", "text.trim":
 			params = []valueType{stringType}
 			result = stringType

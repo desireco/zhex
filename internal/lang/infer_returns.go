@@ -1442,7 +1442,7 @@ func (s *returnInference) partialArity(x *expression, args []*typeConstraint, en
 // partial and a plain call report the same diagnostic for every entry.
 var inferenceArities = map[string][2]int{
 	"print":       {1, 1},
-	"list.append": {2, 2}, "list.length": {1, 1},
+	"list.append": {2, 2}, "list.length": {1, 1}, "list.is-empty": {1, 1},
 	"list.concat": {1, 1}, "list.append-all": {2, 2}, "list.reverse": {1, 1},
 	"list.remove-at": {2, 2}, "buffer.line": {2, 2}, "buffer.set-line": {3, 3}, "list.unique": {1, 1},
 	"list.map": {2, 2}, "list.filter": {2, 2}, "list.find": {2, 2},
@@ -1489,6 +1489,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("text.replace-once", stringResultType, stringType, stringType, stringType)
 	add("text.between", "Option<String>", stringType, stringType, stringType)
 	add("text.split", "List<String>", stringType, stringType)
+	add("text.lines", "List<String>", stringType)
 	add("text.join", stringType, "List<String>", stringType)
 	add("text.to-code-points", "List<Int>", stringType)
 	add("text.from-code-points", stringType, "List<Int>")
@@ -2007,13 +2008,16 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return termFromType(boolFileResultType)
 		}
 		return namedType("Bool")
-	case "list.length", "list.append", "list.insert":
+	case "list.length", "list.is-empty", "list.append", "list.insert":
 		element := freshType()
 		if len(args) > 0 {
 			s.equal(args[0], namedType("List", element), x.pos)
 		}
 		if x.text == "list.length" {
 			return namedType("Int")
+		}
+		if x.text == "list.is-empty" {
+			return namedType("Bool")
 		}
 		if x.text == "list.insert" {
 			if len(args) > 1 {
@@ -2029,6 +2033,7 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 			return namedType("Result", namedType("List", element), namedType("Error"))
 		}
 		return namedType("List", element)
+
 	case "list.first", "list.last":
 		element := freshType()
 		if len(args) > 0 {

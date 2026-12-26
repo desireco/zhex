@@ -48,6 +48,7 @@ const failMessages = {
   30: "text.replace-once old text is empty",
   31: "text.between from text is empty",
   32: "text.between to text is empty",
+  33: "text.lines exceeds element limit",
 };
 
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;

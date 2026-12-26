@@ -46,7 +46,7 @@ word parse(text: String) -> Network
     let names: List<String> = []
     let kinds: List<Int> = []
     let targets: List<List<String>> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let sides = text.split(line, " -> ")
             if text.starts-with(line, "%")

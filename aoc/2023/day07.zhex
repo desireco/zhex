@@ -79,7 +79,7 @@ word _score(cards: String, jokers: Bool) -> Int
 ## Parse the hands and their bids.
 word parse(text: String) -> List<Hand>
     let hands: List<Hand> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let parts = text.split(line, " ")
             let bid = text.to-int(parts[1]) try

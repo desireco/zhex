@@ -16,7 +16,7 @@ word parse(text: String) -> Layout
     let towels: List<String> = []
     let designs: List<String> = []
     var section = 0
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             if section == 0
                 for towel in text.split(line, ", ")

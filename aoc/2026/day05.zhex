@@ -117,7 +117,7 @@ word _step(buttons: List<Button>, current: List<Int>) -> List<Int>
 word reachable-forever(buttons: List<Button>) -> List<Int>
     var seen: Set<Int> = set.new()
     var current: List<Int> = [0]
-    while list.length(current) > 0
+    while not list.is-empty(current)
         for value in current
             seen = set.add(seen, value)
         current = _fresh(buttons, current, seen)

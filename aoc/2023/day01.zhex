@@ -50,7 +50,7 @@ word _line-value(line: String, spelled: Bool) -> Int
 ## Parse the calibration document into its nonempty lines.
 word parse(text: String) -> List<String>
     let lines: List<String> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             list.append(lines, line)
     lines

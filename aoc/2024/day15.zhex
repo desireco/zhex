@@ -23,7 +23,7 @@ type Offset = record
 word parse(text: String) -> Warehouse
     let sections = text.split(text, "\n\n")
     let lines: List<String> = []
-    for line in text.split(sections[0], "\n")
+    for line in text.lines(sections[0])
         if text.length(line) > 0
             list.append(lines, line)
     let rows = list.length(lines)
@@ -33,7 +33,7 @@ word parse(text: String) -> Warehouse
         for c in range(0, text.length(line))
             grid[r, c] = text.slice(line, c, c + 1)
     let moves: List<String> = []
-    for line in text.split(sections[1], "\n")
+    for line in text.lines(sections[1])
         for c in range(0, text.length(line))
             list.append(moves, text.slice(line, c, c + 1))
     Warehouse(grid, rows, cols, moves)

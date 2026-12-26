@@ -34,7 +34,7 @@ word parse(text: String) -> Schematics
     let locks: List<List<Int>> = []
     let keys: List<List<Int>> = []
     var group: List<String> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) == 0
             _take(group, locks, keys)
             group = []

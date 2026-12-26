@@ -364,6 +364,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return listSlice(args[0].list, args[1].number, i128{}, false), nil
 	case "list.length":
 		return value{number: zhexrt.I64(int64(len(args[0].list.items)))}, nil
+	case "list.is-empty":
+		return value{boolean: len(args[0].list.items) == 0}, nil
 	case "list.map":
 		source := args[0].list
 		source.active++
@@ -686,6 +688,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{number: zhexrt.TextLength(args[0].text)}, nil
 	case "text.line-count":
 		return value{number: zhexrt.TextLineCount(args[0].text)}, nil
+
 	case "text.word-count":
 		return value{number: zhexrt.TextWordCount(args[0].text)}, nil
 	case "text.upper":
@@ -732,8 +735,13 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		return rtStringResult(res), nil
-	case "text.split":
-		parts, err := rtFail(func() *zhexrt.List[string] { return zhexrt.TextSplit(rtPos(x.pos), args[0].text, args[1].text) })
+	case "text.split", "text.lines":
+		parts, err := rtFail(func() *zhexrt.List[string] {
+			if x.text == "text.lines" {
+				return zhexrt.TextLines(rtPos(x.pos), args[0].text)
+			}
+			return zhexrt.TextSplit(rtPos(x.pos), args[0].text, args[1].text)
+		})
 		if err != nil {
 			return value{}, err
 		}

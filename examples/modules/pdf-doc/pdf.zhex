@@ -155,7 +155,7 @@ word _title-page(title: String, lines: List<String>) -> String
 ## below one with chapters to place fails pdf-body-lines instead of
 ## building empty pages until the collection limit.
 word book-pages(chapters: List<Chapter>, width: Int, body-lines: Int) -> Result<List<String>, Error>
-    if body-lines < 1 and list.length(chapters) > 0
+    if body-lines < 1 and not list.is-empty(chapters)
         err(error.new("pdf-body-lines", "body-lines must be at least one line per page"))
     else
         var pages: List<String> = list.new()

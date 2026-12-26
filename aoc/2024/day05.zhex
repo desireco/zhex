@@ -15,7 +15,7 @@ type Manual = record
 word parse(text: String) -> Manual
     let rules: List<Rule> = []
     let updates: List<List<Int>> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.contains(line, "|")
             let bar = text.index-of(line, "|")
             let before = text.to-int(text.slice(line, 0, bar)) try

@@ -8,7 +8,7 @@
 ## Parse the space-separated engraving numbers.
 word parse(text: String) -> List<Int>
     let stones: List<Int> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             for stone in text.split(line, " ")
                 list.append(stones, text.to-int(stone) try)

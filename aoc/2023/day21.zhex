@@ -15,7 +15,7 @@ type Start = record
 ## Parse the garden map into its rows.
 word parse(text: String) -> List<String>
     let grid: List<String> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             list.append(grid, line)
     grid
@@ -79,7 +79,7 @@ word _count(grid: List<String>, steps: Int, wrap: Bool) -> Int
     map.put(seen, (start.y + 500) * 1001 + start.x + 500, true)
     var current: List<Int> = [(start.y + 500) * 1001 + start.x + 500]
     var distance = 0
-    while distance < steps and list.length(current) > 0
+    while distance < steps and not list.is-empty(current)
         let next: List<Int> = []
         for key in current
             let x = key % 1001 - 500

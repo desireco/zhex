@@ -11,7 +11,7 @@ type Lists = record
 word parse(text: String) -> Lists
     let left: List<Int> = []
     let right: List<Int> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let gap = text.index-of(line, " ")
             list.append(left, text.to-int(text.slice(line, 0, gap)) try)

@@ -16,7 +16,7 @@ word _floored-mod(value: Int, modulus: Int) -> Int
 ## negative for left turns.
 word parse(text: String) -> List<Int>
     let rotations: List<Int> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let clicks = text.to-int(text.slice(line, 1)) try
             if text.slice(line, 0, 1) == "L"

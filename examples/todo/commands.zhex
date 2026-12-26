@@ -37,7 +37,7 @@ word _help() -> String
 
 ## Run the command in args. today is a date such as 2026-12-24.
 word run(args: List<String>, path: String, today: String) -> String
-    if list.length(args) == 0
+    if list.is-empty(args)
         return _list([], path, today, false) try
     let rest = args[1:]
     let command = args[0]
@@ -127,12 +127,12 @@ word _list(wanted: List<String>, path: String, today: String, everything: Bool) 
     if everything
         list.append-all(found, waiting)
         list.append-all(found, _with([shown for shown in every if shown.task.done], wanted))
-    if list.length(found) == 0 and list.length(wanted) > 0
+    if list.is-empty(found) and not list.is-empty(wanted)
         return "No task has: " + text.join(wanted, " ")
     let lines = _shown-lines(found, today)
-    if list.length(lines) == 0
+    if list.is-empty(lines)
         list.append(lines, "Nothing to do. Add a task with: todo add <text>")
-    if not everything and list.length(waiting) > 0
+    if not everything and not list.is-empty(waiting)
         list.append(lines, "(" + list.length(waiting) + " not started yet; see them with: todo all)")
     text.join(lines, "\n")
 
@@ -178,10 +178,10 @@ word _next(wanted: List<String>, path: String, today: String) -> String
     for shown in _with(_open(path, today) try, wanted)
         let projects = tasks.marks(shown.task.text, "+")
         let new = [project for project in projects if not list.contains(seen, project)]
-        if list.length(projects) == 0 or list.length(new) > 0
+        if list.is-empty(projects) or not list.is-empty(new)
             list.append(found, shown)
         list.append-all(seen, new)
-    if list.length(found) == 0
+    if list.is-empty(found)
         return "Nothing to do next."
     text.join(_shown-lines(found, today), "\n")
 
@@ -197,12 +197,12 @@ word _week(path: String, today: String) -> String
         else
             days.weekday(day) + " " + day
         _group(lines, name, [shown for shown in found if shown.task.due == day])
-    if list.length(lines) == 0
+    if list.is-empty(lines)
         return "Nothing is late, and nothing is due in the coming seven days."
     text.join(lines, "\n")
 
 word _group(lines: List<String>, name: String, found: List<_Shown>) -> Unit
-    if list.length(found) == 0
+    if list.is-empty(found)
         return
     list.append(lines, name)
     for shown in found
@@ -224,7 +224,7 @@ word _marks(mark: String, path: String, today: String) -> String
         else
             ", next due " + first
         list.append(lines, name + "  " + map.get(count, name, 0) + " open" + when)
-    if list.length(lines) == 0
+    if list.is-empty(lines)
         return "No open task has a word that begins with " + mark
     text.join(lines, "\n")
 
@@ -269,7 +269,7 @@ word _add(raw: String, path: String, today: String) -> String
 # --------------------------------------------------------------- changing ---
 
 word _done(numbers: List<String>, path: String, today: String) -> String
-    if list.length(numbers) == 0
+    if list.is-empty(numbers)
         return err(_wrong("say which: todo done <number>"))
     let before = _read(path) try
     let lines = text.split(before, "\n")
@@ -291,7 +291,7 @@ word _done(numbers: List<String>, path: String, today: String) -> String
 
 # New lines go to the end, so that no task changes its number.
 word _append(lines: List<String>, new: List<String>) -> Unit
-    if list.length(new) == 0
+    if list.is-empty(new)
         return
     if lines[-1] == ""
         list.remove-at(lines, list.length(lines) - 1)

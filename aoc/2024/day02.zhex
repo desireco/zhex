@@ -6,7 +6,7 @@
 ## Parse the space-separated level rows into one list per report.
 word parse(text: String) -> List<List<Int>>
     let reports: List<List<Int>> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let levels: List<Int> = []
             for field in text.split(line, " ")

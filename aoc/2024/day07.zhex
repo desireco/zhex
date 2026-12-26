@@ -22,7 +22,7 @@ word _numbers(section: String) -> List<Int>
 ## Parse the calibration document into its equations.
 word parse(text: String) -> List<Equation>
     let equations: List<Equation> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let halves = text.split(line, ":")
             list.append(equations, Equation(text.to-int(halves[0]) try, _numbers(halves[1]) try))

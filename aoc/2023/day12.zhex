@@ -14,7 +14,7 @@ type Row = record
 ## Parse the condition records into spring rows and their group sizes.
 word parse(text: String) -> List<Row>
     let rows: List<Row> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let halves = text.split(line, " ")
             let groups: List<Int> = []

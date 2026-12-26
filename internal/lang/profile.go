@@ -257,6 +257,7 @@ var allocatingBuiltins = map[string]bool{
 	"text.replace-once":         true,
 	"text.between":              true,
 	"text.split":                true,
+	"text.lines":                true,
 	"text.join":                 true,
 	"text.to-code-points":       true,
 	"text.from-code-points":     true,

@@ -3068,7 +3068,7 @@ func (e *watEmitter) closureInvoke(x *expression) {
 func watThunkableBuiltin(text string) bool {
 	switch text {
 	case "text.reverse", "text.length", "text.slice", "text.index-of", "text.contains",
-		"text.upper", "text.lower", "text.trim", "text.split", "text.join", "text.replace",
+		"text.upper", "text.lower", "text.trim", "text.split", "text.lines", "text.join", "text.replace",
 		"text.replace-once", "text.between",
 		"text.starts-with", "text.ends-with", "text.line-count", "text.word-count",
 		"text.to-int", "int.to-string", "int.mod-floor", "print", "console.write", "list.slice",
@@ -3119,6 +3119,8 @@ func (e *watEmitter) builtinCore(x *expression) {
 		e.line("call " + watTextTrim)
 	case "text.split":
 		e.line("call " + watTextSplit)
+	case "text.lines":
+		e.line("call " + watTextLines)
 	case "text.join":
 		e.line("call " + watTextJoin)
 	case "text.replace":
@@ -3658,6 +3660,11 @@ func (e *watEmitter) builtinCall(x *expression) {
 		_, inner, _ := collectionInner(x.inputType)
 		e.expr(x.args[0])
 		e.line("call " + watListLength(watSpecOf(inner)))
+	case "list.is-empty":
+		_, inner, _ := collectionInner(x.inputType)
+		e.expr(x.args[0])
+		e.line("call " + watListLength(watSpecOf(inner)))
+		e.line("i64.eqz")
 	case "list.first", "list.last":
 		// the end words (plain form only; try/catch fence with the other
 		// checked collection operations): first/last read index 0 / len-1
@@ -3726,6 +3733,9 @@ func (e *watEmitter) builtinCall(x *expression) {
 		e.expr(x.args[0])
 		e.expr(x.args[1])
 		e.line("call " + watTextContains)
+	case "text.lines":
+		e.expr(x.args[0])
+		e.line("call " + watTextLines)
 	case "text.split":
 		e.expr(x.args[0])
 		e.expr(x.args[1])

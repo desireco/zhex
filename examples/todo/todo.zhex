@@ -23,7 +23,7 @@ type _Target = record
     args: List<String>
 
 word _file(args: List<String>) -> _Target
-    if list.length(args) > 0 and args[0] == "-f"
+    if not list.is-empty(args) and args[0] == "-f"
         if list.length(args) < 2
             return err(error.new("todo", "say which file: todo -f <file>"))
         return _Target(args[1], args[2:])

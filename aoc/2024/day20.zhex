@@ -20,7 +20,7 @@ type Track = record
 ## Parse the racetrack into its rows.
 word _rows(text: String) -> List<String>
     let grid: List<String> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             list.append(grid, line)
     grid

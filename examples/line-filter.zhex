@@ -9,7 +9,7 @@ quote-77;paid
 """
 
 let shipped: List<String> = []
-for line in text.split(records, "\n")
+for line in text.lines(records)
     if text.starts-with(line, "inv-") and text.ends-with(line, "paid")
         list.append(shipped, text.split(line, ";")[0])
 print("shipped: " + text.join(shipped, ", "))

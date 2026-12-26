@@ -43,6 +43,7 @@ const (
 	watTextLower      = "$zhex_text_lower"
 	watTextTrim       = "$zhex_text_trim"
 	watTextSplit      = "$zhex_text_split"
+	watTextLines      = "$zhex_text_lines"
 	watTextJoin       = "$zhex_text_join"
 	watTextReplace    = "$zhex_text_replace"
 	watTextStartsWith = "$zhex_text_starts_with"

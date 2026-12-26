@@ -21,7 +21,7 @@ word _abs(value: Int) -> Int
 ## Parse newline-separated x,y pairs into the red tiles in input order.
 word parse(text: String) -> List<Spot>
     let tiles: List<Spot> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let halves = text.split(line, ",")
             let x = text.to-int(halves[0]) try
@@ -45,7 +45,7 @@ word part-one(tiles: List<Spot>) -> Int
 word _distinct-sorted(values: List<Int>) -> List<Int>
     let out: List<Int> = []
     for value in list.sort(values)
-        if list.length(out) == 0 or value != out[list.length(out) - 1]
+        if list.is-empty(out) or value != out[list.length(out) - 1]
             list.append(out, value)
     out
 

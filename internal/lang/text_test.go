@@ -12,6 +12,7 @@ func TestTextWords(t *testing.T) {
 	cases := []struct{ name, source, want string }{
 		{"length counts code points", "print(text.length(\"héllo\"))\n", "5\n"},
 		{"line-count", "print(text.line-count(\"\"))\nprint(text.line-count(\"a\"))\nprint(text.line-count(\"a\\n\"))\nprint(text.line-count(\"a\\nb\"))\n", "0\n1\n1\n2\n"},
+
 		{"word-count splits on Unicode whitespace", "print(text.word-count(\"  a\\u00a0b\\tc \"))\n", "3\n"},
 		{"upper maps Unicode", "print(text.upper(\"éà\"))\n", "ÉÀ\n"},
 		{"lower maps Unicode", "print(text.lower(\"ÉÀ\"))\n", "éà\n"},

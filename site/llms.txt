@@ -40,7 +40,7 @@
 - [Agent skills](https://desireco.github.io/zhex/docs/agent-skills.html): install the repository's Agent Skills with `npx skills add desireco/zhex` (or `--skill zhex-diagnostics` / `--skill zhex-performance` / `--skill zhex-laws`); the diagnostics, performance, and proof workflows are the canonical `SKILL.md` files under `skills/`.
 - [Profiling and benchmarking](https://desireco.github.io/zhex/docs/performance.html): `--profile` (`calls / allocs / bytes / self µs / total µs`), `--profile=json` (`alloc_bytes`), `--profile=pprof[=<path>]` (`calls`, `cpu`, `allocs`, `alloc_space`), `--heartbeat=<duration>`, `--cost` (static cost notes), and `zhex bench <file> [--stdin <file>]... [-n 7] [--report=text|json]` (`median ms`, `min ms`, `peak MB`/`peak_bytes`, `alloc MB`/`total_alloc_bytes`, `calls`, `top word`).
 - [Zhex Laws](https://desireco.github.io/zhex/docs/laws.html): Formal proof checking with Lean 4.36.0 via `zhex laws` (with embedded `laws/Laws.lean` and `laws/lean-toolchain`).
-- [Standard library direction](https://desireco.github.io/zhex/docs/standard-library.html): current library boundaries and proposed growth. The [complete 259-name inventory and comparative research](https://github.com/desireco/zhex/blob/main/docs/standard-library-plan.md) distinguishes shipped operations from unimplemented draft stories; do not generate programs using proposed APIs.
+- [Standard library direction](https://desireco.github.io/zhex/docs/standard-library.html): current library boundaries and proposed growth. The [complete 264-name inventory and comparative research](https://github.com/desireco/zhex/blob/main/docs/standard-library-plan.md) distinguishes shipped operations from unimplemented draft stories; do not generate programs using proposed APIs.
 
 ## Language notes
 
@@ -283,6 +283,7 @@
 
 ## Standard library
 
+- `list.is-empty(List<T>) -> Bool` reports whether a list has no elements. `text.lines(String) -> List<String>` removes LF and CRLF terminators, preserves lone CR and interior empty lines, and omits a trailing empty line after a final terminator; its length equals `text.line-count`.
 - Text, buffers, files, the [HTTP client seam](https://desireco.github.io/zhex/docs/net.html) (`net.*`), console operations, the [terminal](https://desireco.github.io/zhex/docs/terminal.html) vocabulary (TTY detection, raw mode, single-keypress reads, window size), [Bytes](https://desireco.github.io/zhex/docs/bytes.html), [encodings](https://desireco.github.io/zhex/docs/encoding.html), [hashing](https://desireco.github.io/zhex/docs/hash.html), [secure randomness](https://desireco.github.io/zhex/docs/random.html), [environment configuration](https://desireco.github.io/zhex/docs/env.html),
   and the [process](https://desireco.github.io/zhex/docs/process.html) seam.
 

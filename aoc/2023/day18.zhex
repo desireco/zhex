@@ -35,7 +35,7 @@ word parse(text: String) -> DigPlan
     let dists: List<Int> = []
     let hex-dirs: List<Int> = []
     let hex-dists: List<Int> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let parts = text.split(line, " ")
             list.append(dirs, text.index-of("RDLU", parts[0]))

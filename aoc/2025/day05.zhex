@@ -20,7 +20,7 @@ word parse(text: String) -> Database
     let ranges: List<IdRange> = []
     let ids: List<Int> = []
     var in-ranges = true
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if in-ranges and text.length(line) == 0
             in-ranges = false
         elif text.length(line) > 0

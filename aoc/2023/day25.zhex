@@ -37,7 +37,7 @@ word parse(text: String) -> Wiring
     var count = 0
     let adj: List<List<Int>> = []
     let far: List<Int> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let parts = text.split(line, ": ")
             let from = _name(ids, parts[0], count)

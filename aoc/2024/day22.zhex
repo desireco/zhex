@@ -10,7 +10,7 @@
 ## Parse the initial secrets: one per nonempty line.
 word parse(text: String) -> List<Int>
     let secrets: List<Int> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let secret = text.to-int(line) catch 0
             list.append(secrets, secret)

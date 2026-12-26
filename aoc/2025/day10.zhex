@@ -21,7 +21,7 @@ word _pow2(n: Int) -> Int
 ## Parse one machine per line: diagram, buttons, joltage.
 word parse(text: String) -> List<Machine>
     let machines: List<Machine> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             let tokens = text.split(line, " ")
             let diagram = text.slice(tokens[0], 1, text.length(tokens[0]) - 1)

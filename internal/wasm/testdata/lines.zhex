@@ -1,0 +1,25 @@
+# list.is-empty and text.lines (#524) on every target.
+word show(raw: String)
+    let lines = text.lines(raw)
+    print($"{list.length(lines)} = {text.line-count(raw)}: [{text.join(lines, "|")}]")
+
+for raw in ["", "\n", "a", "a\n", "a\nb", "a\nb\n", "a\r\nb\n", "a\n\nb", "\n\n", "\r\n", "a\r", "a\rb\n", "a\r\r\nb\r", "héllo\r\nδ 卐\n"]
+    show(raw)
+print(text.length(text.lines("a\r\nb\r")[0]))
+print(text.length(text.lines("a\r\nb\r")[1]))
+for line in text.lines("one\ntwo\n")
+    print(line)
+print("x\ny" |> text.lines |> list.length)
+let split-up = text.lines(_)
+print(list.length(split-up("a\nb\nc")))
+
+type Point = record
+    x: Int
+let none: List<Point> = []
+print(list.is-empty(none))
+print(list.is-empty([Point(1)]))
+print(not list.is-empty([1]) and list.is-empty(text.lines("")))
+let numbers = [1]
+list.remove-at(numbers, 0)
+if list.is-empty(numbers)
+    print("gone")

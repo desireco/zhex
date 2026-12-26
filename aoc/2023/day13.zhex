@@ -14,13 +14,13 @@ type Pattern = record
 word parse(text: String) -> List<Pattern>
     let patterns: List<Pattern> = []
     var rows: List<String> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             list.append(rows, line)
-        elif list.length(rows) > 0
+        elif not list.is-empty(rows)
             list.append(patterns, Pattern(rows))
             rows = []
-    if list.length(rows) > 0
+    if not list.is-empty(rows)
         list.append(patterns, Pattern(rows))
     patterns
 

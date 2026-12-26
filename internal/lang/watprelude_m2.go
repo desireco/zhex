@@ -625,6 +625,38 @@ const watM2Text = `
         (call $zhex_str_sub (local.get $t) (local.get $start) (local.get $n)))))
   (struct.new $zhex_list_ref (local.get $arr) (local.get $parts) (i32.const 0)))
 
+(func $zhex_text_lines (param $t (ref $zhex_string)) (result (ref $zhex_list_ref))
+  (local $n i32) (local $i i32) (local $start i32) (local $end i32) (local $w i32)
+  (local $parts i32) (local $arr (ref null $zhex_arr_ref))
+  (local.set $n (array.len (local.get $t)))
+  ;; as many lines as line ends, and one more for text behind the last one
+  (local.set $parts (i32.wrap_i64 (call $zhex_text_line_count (local.get $t))))
+  (if (i32.gt_u (local.get $parts) (i32.const 1000000))
+    (then (call $zhex_fail (i32.const 33))))
+  (local.set $arr (array.new_default $zhex_arr_ref (local.get $parts)))
+  (block $done
+    (loop $next
+      (br_if $done (i32.ge_u (local.get $w) (local.get $parts)))
+      (local.set $i (local.get $start))
+      (block $found
+        (loop $scan
+          (br_if $found (i32.ge_u (local.get $i) (local.get $n)))
+          (br_if $found (i32.eq (array.get $zhex_string (local.get $t) (local.get $i)) (i32.const 10)))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br $scan)))
+      ;; a \r belongs to the line end only before a \n
+      (local.set $end (local.get $i))
+      (if (i32.and (i32.lt_u (local.get $i) (local.get $n)) (i32.gt_u (local.get $i) (local.get $start)))
+        (then
+          (if (i32.eq (array.get $zhex_string (local.get $t) (i32.sub (local.get $i) (i32.const 1))) (i32.const 13))
+            (then (local.set $end (i32.sub (local.get $i) (i32.const 1)))))))
+      (array.set $zhex_arr_ref (local.get $arr) (local.get $w)
+        (call $zhex_str_sub (local.get $t) (local.get $start) (local.get $end)))
+      (local.set $start (i32.add (local.get $i) (i32.const 1)))
+      (local.set $w (i32.add (local.get $w) (i32.const 1)))
+      (br $next)))
+  (struct.new $zhex_list_ref (local.get $arr) (local.get $parts) (i32.const 0)))
+
 (func $zhex_text_join (param $values (ref $zhex_list_ref)) (param $sep (ref $zhex_string)) (result (ref $zhex_string))
   (local $items (ref null $zhex_arr_ref))
   (local $n i32)

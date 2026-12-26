@@ -104,14 +104,14 @@ word _region(line: String) -> Region
 word parse(text: String) -> Farm
     let blocks: List<List<String>> = []
     var block: List<String> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             list.append(block, line)
         else
-            if list.length(block) > 0
+            if not list.is-empty(block)
                 list.append(blocks, block)
                 block = []
-    if list.length(block) > 0
+    if not list.is-empty(block)
         list.append(blocks, block)
     let shapes: List<List<Form>> = []
     for i in range(0, list.length(blocks) - 1)
@@ -214,7 +214,7 @@ word _region-fits(farm: Farm, region: Region) -> Bool
     if needed > region.width * region.height
         false
     else
-        if list.length(plan) == 0
+        if list.is-empty(plan)
             true
         else
             if list.length(plan) <= (region.width / max-width) * (region.height / max-height)

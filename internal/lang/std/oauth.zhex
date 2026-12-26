@@ -381,7 +381,7 @@ word _loopback(authority: String) -> Bool
 # Whether value is 1 to width ASCII digits.
 word _digits(value: String, width: Int) -> Bool
     let points = text.to-code-points(value)
-    list.length(points) > 0 and list.length(points) <= width and list.all(points, _digit(_))
+    not list.is-empty(points) and list.length(points) <= width and list.all(points, _digit(_))
 
 word _digit(point: Int) -> Bool
     point >= 48 and point <= 57

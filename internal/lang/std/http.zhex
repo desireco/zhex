@@ -101,7 +101,7 @@ word header-values(headers: Headers, name: String) -> List<String>
 ## None
 word header-get(headers: Headers, name: String) -> Option<String>
     let values = header-values(headers, name)
-    if list.length(values) == 0
+    if list.is-empty(values)
         Option.None
     else
         Option.Some(text.join(values, ", "))
@@ -112,7 +112,7 @@ word header-get(headers: Headers, name: String) -> Option<String>
 ## > header-has(headers-new(), "X-Tag")
 ## false
 word header-has(headers: Headers, name: String) -> Bool
-    list.length(header-values(headers, name)) > 0
+    not list.is-empty(header-values(headers, name))
 
 ## Remove `name` (case-insensitive) and its values, returning the new
 ## Headers; an absent name is a no-op.

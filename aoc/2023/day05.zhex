@@ -31,20 +31,20 @@ word parse(text: String) -> Almanac
     let seeds: List<Int> = []
     let levels: List<List<RangeMap>> = []
     var current: List<RangeMap> = []
-    for line in text.split(text, "\n")
+    for line in text.lines(text)
         if text.length(line) > 0
             if text.starts-with(line, "seeds:")
                 for number in _numbers(text.slice(line, 7)) try
                     list.append(seeds, number)
             elif text.ends-with(line, "map:")
-                if list.length(current) > 0
+                if not list.is-empty(current)
                     list.append(levels, current)
                 let fresh: List<RangeMap> = []
                 current = fresh
             else
                 let numbers = _numbers(line) try
                 list.append(current, RangeMap(numbers[0], numbers[1], numbers[2]))
-    if list.length(current) > 0
+    if not list.is-empty(current)
         list.append(levels, current)
     Almanac(seeds, levels)
 
