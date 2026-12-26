@@ -370,12 +370,11 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 		}
 		return r.block(s.otherwise, env)
 	case "for":
-		end, err := r.expression(s.end, env)
+		end, step, err := r.rangeEndStep(s.end, s.step, env)
 		if err != nil {
 			return value{}, err
 		}
-		// n stays below end, so the successor cannot overflow i128.
-		for n := v.number; zhexrt.Cmp(n, end.number) < 0; n, _ = zhexrt.AddOvf(n, zhexrt.I64(1)) {
+		for n := v.number; rangeHas(n, end, step); {
 			if r.stop != nil && r.stop.Load() {
 				return value{}, errReplayStopped
 			}
@@ -385,11 +384,15 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 				if _, ok := err.(*breakSignal); ok {
 					break
 				}
-				if _, ok := err.(*continueSignal); ok {
-					continue
+				if _, ok := err.(*continueSignal); !ok {
+					return value{}, err
 				}
-				return value{}, err
 			}
+			next, ok := rangeNext(n, step)
+			if !ok {
+				break
+			}
+			n = next
 		}
 	case "for-collection":
 		if v.mapping != nil {
@@ -752,10 +755,68 @@ func (r *runtime) evalCollectEntries(entries []*collectEntry, env frame, items *
 	return nil
 }
 
+// rangeEndStep evaluates a range's end and step once (the start is already
+// evaluated by the caller), defaulting the step to 1 and failing range-step
+// on a zero step before any iteration.
+func (r *runtime) rangeEndStep(endExpr, stepExpr *expression, env frame) (i128, i128, error) {
+	end, err := r.expression(endExpr, env)
+	if err != nil {
+		return i128{}, i128{}, err
+	}
+	step := zhexrt.I64(1)
+	if stepExpr != nil {
+		v, err := r.expression(stepExpr, env)
+		if err != nil {
+			return i128{}, i128{}, err
+		}
+		if zhexrt.Cmp(v.number, zhexrt.I64(0)) == 0 {
+			return i128{}, i128{}, errorAt(stepExpr.pos, CodeRangeStep, "range step must not be 0")
+		}
+		step = v.number
+	}
+	return end.number, step, nil
+}
+
+func rangeHas(n, end, step i128) bool {
+	if zhexrt.Cmp(step, zhexrt.I64(0)) > 0 {
+		return zhexrt.Cmp(n, end) < 0
+	}
+	return zhexrt.Cmp(n, end) > 0
+}
+
+// rangeNext advances n by step; stepping past the edge of Int ends the loop
+// there instead of overflowing.
+func rangeNext(n, step i128) (i128, bool) {
+	next, overflow := zhexrt.AddOvf(n, step)
+	return next, !overflow
+}
+
 func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) error {
 	v, err := r.expression(e.expr, env)
 	if err != nil {
 		return err
+	}
+	if e.rangeEnd != nil {
+		end, step, err := r.rangeEndStep(e.rangeEnd, e.rangeStep, env)
+		if err != nil {
+			return err
+		}
+		for n := v.number; rangeHas(n, end, step); {
+			if r.stop != nil && r.stop.Load() {
+				return errReplayStopped
+			}
+			env[e.binding] = value{number: n}
+			r.traceBinding(e.pos, e.binding, value{number: n})
+			if err := r.evalCollectEntries(e.body, env, items); err != nil {
+				return err
+			}
+			next, ok := rangeNext(n, step)
+			if !ok {
+				break
+			}
+			n = next
+		}
+		return nil
 	}
 	if v.mapping != nil {
 		m := v.mapping

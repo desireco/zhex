@@ -28,9 +28,7 @@ word parse(text: String) -> List<List<Int>>
     let banks: List<List<Int>> = []
     for line in text.lines(text)
         if text.length(line) > 0
-            let digits: List<Int> = []
-            for index in range(0, text.length(line))
-                list.append(digits, text.to-int(text.slice(line, index, index + 1)) try)
+            let digits = [text.to-int(text.slice(line, index, index + 1)) try for index in range(0, text.length(line))]
             list.append(banks, digits)
     banks
 

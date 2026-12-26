@@ -271,6 +271,7 @@ func (e *watEmitter) walkStatements(list []*statement) {
 		}
 		e.walkExpr(s.expr)
 		e.walkExpr(s.end)
+		e.walkExpr(s.step)
 		e.walkStatements(s.body)
 		e.walkStatements(s.otherwise)
 		for _, step := range s.steps {
@@ -323,6 +324,8 @@ func (e *watEmitter) walkExpr(x *expression) {
 func (e *watEmitter) walkCollectEntries(entries []*collectEntry) {
 	for _, entry := range entries {
 		e.walkExpr(entry.expr)
+		e.walkExpr(entry.rangeEnd)
+		e.walkExpr(entry.rangeStep)
 		if entry.binding != nil {
 			e.addType(entry.binding.typ)
 		}
@@ -1362,45 +1365,111 @@ func (e *watEmitter) nextIDInt() int {
 	return e.idCount
 }
 
-// forRange emits `for n in range(start, end)`: a plain i64 counter loop,
-// empty when start >= end (eval.statement "for").
+// forRange emits `for n in range(start, end[, step])`: a plain i64 counter
+// loop, empty when the step leads away from the end (eval.statement "for").
 func (e *watEmitter) forRange(s *statement) {
+	e.forRangeBody(s.expr, s.end, s.step, s.binding, loopBodyContinues(s.body), false, func() {
+		for _, st := range s.body {
+			e.statementNeutral(st)
+		}
+	})
+}
+
+// forRangeBody emits one range loop. transparent is true for a collect
+// entry's range loop: it is not a Zhex loop target, so break and continue
+// inside it still reach the enclosing Zhex loop.
+func (e *watEmitter) forRangeBody(startExpr, endExpr, stepExpr *expression, binding *binding, needsCont, transparent bool, body func()) {
 	k := e.nextID()
-	n := e.local(s.binding)
+	n := e.local(binding)
 	end := e.temp("end"+k, "i64")
-	e.expr(s.expr)
+	step := e.temp("step"+k, "i64")
+	next := e.temp("next"+k, "i64")
+	e.expr(startExpr)
 	e.line("local.set " + n)
-	e.expr(s.end)
+	e.expr(endExpr)
 	e.line("local.set " + end)
+	if stepExpr != nil {
+		e.expr(stepExpr)
+	} else {
+		e.line("i64.const 1")
+	}
+	e.line("local.set " + step)
+	e.line("local.get " + step)
+	e.line("i64.eqz")
+	e.line("if")
+	e.depth++
+	e.linef("i32.const %d", watFailRangeStep)
+	e.line("call " + watFail)
+	e.depth--
+	e.line("end")
 	cont := ""
-	if loopBodyContinues(s.body) {
+	if needsCont && !transparent {
 		cont = "$cont" + k
 	}
-	e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
+	if !transparent {
+		e.loopLabels = append(e.loopLabels, watLoopLabel{exit: "$exit" + k, cont: cont, cleanupMark: len(e.cleanups), streamMark: len(e.streams)})
+	}
 	e.line("block $exit" + k)
 	e.depth++
 	e.line("loop $loop" + k)
 	e.depth++
+	// (step > 0 && n < end) || (step < 0 && n > end)
+	e.line("local.get " + step)
+	e.line("i64.const 0")
+	e.line("i64.gt_s")
 	e.line("local.get " + n)
 	e.line("local.get " + end)
 	e.line("i64.lt_s")
+	e.line("i32.and")
+	e.line("local.get " + step)
+	e.line("i64.const 0")
+	e.line("i64.lt_s")
+	e.line("local.get " + n)
+	e.line("local.get " + end)
+	e.line("i64.gt_s")
+	e.line("i32.and")
+	e.line("i32.or")
 	e.line("if")
 	e.depth++
 	if cont != "" {
 		e.line("block " + cont)
 		e.depth++
 	}
-	for _, st := range s.body {
-		e.statementNeutral(st)
-	}
+	body()
 	if cont != "" {
 		e.depth--
 		e.line("end")
 	}
+	// Advance by the step; stepping past the edge of Int ends the loop
+	// there (n becomes end) instead of wrapping.
 	e.line("local.get " + n)
-	e.line("i64.const 1")
+	e.line("local.get " + step)
 	e.line("i64.add")
+	e.line("local.set " + next)
+	e.line("local.get " + step)
+	e.line("i64.const 0")
+	e.line("i64.gt_s")
+	e.line("local.get " + next)
+	e.line("local.get " + n)
+	e.line("i64.lt_s")
+	e.line("i32.and")
+	e.line("local.get " + step)
+	e.line("i64.const 0")
+	e.line("i64.lt_s")
+	e.line("local.get " + next)
+	e.line("local.get " + n)
+	e.line("i64.gt_s")
+	e.line("i32.and")
+	e.line("i32.or")
+	e.line("if")
+	e.depth++
+	e.line("local.get " + end)
 	e.line("local.set " + n)
+	e.line("else")
+	e.line("local.get " + next)
+	e.line("local.set " + n)
+	e.depth--
+	e.line("end")
 	e.line("br $loop" + k)
 	e.depth--
 	e.line("end")
@@ -1408,7 +1477,9 @@ func (e *watEmitter) forRange(s *statement) {
 	e.line("end")
 	e.depth--
 	e.line("end")
-	e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+	if !transparent {
+		e.loopLabels = e.loopLabels[:len(e.loopLabels)-1]
+	}
 }
 
 // whileStatement emits `while cond` — a Unit statement supporting break and
@@ -1802,11 +1873,11 @@ func statementContinues(s *statement) bool {
 	case "continue":
 		return true
 	case "for", "for-collection", "for-lines", "for-console", "while":
-		return exprContinues(s.expr) || exprContinues(s.end)
+		return exprContinues(s.expr) || exprContinues(s.end) || exprContinues(s.step)
 	case "defer":
 		return false
 	}
-	if exprContinues(s.expr) || exprContinues(s.end) ||
+	if exprContinues(s.expr) || exprContinues(s.end) || exprContinues(s.step) ||
 		loopBodyContinues(s.body) || loopBodyContinues(s.otherwise) {
 		return true
 	}
@@ -1850,7 +1921,7 @@ func exprContinues(x *expression) bool {
 }
 
 func collectEntryContinues(entry *collectEntry) bool {
-	if exprContinues(entry.expr) {
+	if exprContinues(entry.expr) || exprContinues(entry.rangeEnd) || exprContinues(entry.rangeStep) {
 		return true
 	}
 	for _, e := range entry.body {
@@ -2313,6 +2384,12 @@ func (e *watEmitter) collectEntries(entries []*collectEntry, b string, inner val
 			}
 			e.line("end")
 		case "for":
+			if entry.rangeEnd != nil {
+				e.forRangeBody(entry.expr, entry.rangeEnd, entry.rangeStep, entry.binding, false, true, func() {
+					e.collectEntries(entry.body, b, inner)
+				})
+				continue
+			}
 			e.forCollectionBody(entry.expr, entry.pos, entry.name, entry.secondName, entry.binding, entry.secondBinding, false, true, func() {
 				e.collectEntries(entry.body, b, inner)
 			})

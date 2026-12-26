@@ -65,10 +65,8 @@ word _transpose(grid: List<String>) -> List<String>
 
 # The grid with every column tilted north.
 word _tilt-north(grid: List<String>) -> List<String>
-    let columns: List<String> = []
     let source = _transpose(grid)
-    for index in range(0, list.length(source))
-        list.append(columns, _tilt-line(source[index]))
+    let columns = [_tilt-line(source[index]) for index in range(0, list.length(source))]
     _transpose(columns)
 
 # The grid after one north-west-south-east spin.

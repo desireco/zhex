@@ -840,15 +840,23 @@ Learn: https://desireco.github.io/zhex/errors.html#random-error
 
 ## range-context
 
-`range`, `file.stream`, and `console.lines` exist only inside a `for` loop header — `for n in range(start, end)`, `for line in file.stream(path)`, and `for line in console.lines()`.
+`range`, `file.stream`, and `console.lines` exist only in a `for` header — a loop, a `collect` entry, or a comprehension clause: `for n in range(start, end)`, `for line in file.stream(path)`, and `for line in console.lines()`.
 
-Fix: They cannot be called elsewhere.
+Fix: They cannot be called elsewhere, and `range` is never a value.
 
 Learn: https://desireco.github.io/zhex/errors.html#range-context
 
+## range-step
+
+The step of `range(start, end, step)` must not be 0.
+
+Fix: A literal 0 fails before the program runs; any other zero fails when the loop is reached.
+
+Learn: https://desireco.github.io/zhex/errors.html#range-step
+
 ## range-type
 
-The bounds of `range(start, end)` must both be `Int`; the path of `file.stream(path)` must be `String`.
+The bounds and step of `range(start, end[, step])` must all be `Int`; the path of `file.stream(path)` must be `String`.
 
 Learn: https://desireco.github.io/zhex/errors.html#range-type
 

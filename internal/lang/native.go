@@ -562,6 +562,7 @@ func (e *nativeEmitter) walkStatement(s *statement) {
 		}
 	}
 	e.walkExpression(s.end)
+	e.walkExpression(s.step)
 	e.walkStatements(s.body)
 	e.walkStatements(s.otherwise)
 	for _, step := range s.steps {
@@ -628,6 +629,8 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 func (e *nativeEmitter) walkCollectEntries(entries []*collectEntry) {
 	for _, entry := range entries {
 		e.walkExpression(entry.expr)
+		e.walkExpression(entry.rangeEnd)
+		e.walkExpression(entry.rangeStep)
 		if entry.binding != nil {
 			e.addType(entry.binding.typ)
 		}
@@ -1527,22 +1530,44 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 	e.line("}")
 }
 
-// emitForRange writes `for n in range(start, end)` — exclusive end.
-func (e *nativeEmitter) emitForRange(s *statement) {
-	e.fn.pre = &strings.Builder{}
-	start := e.expr(s.expr)
+// rangeTemps evaluates a range's start, end, and step once, in source
+// order, into temporaries and checks the step is not zero. An omitted step
+// is the literal 1.
+func (e *nativeEmitter) rangeTemps(startExpr, endExpr, stepExpr *expression) (string, string, string) {
+	start := e.expr(startExpr)
 	e.flushPre()
 	startTemp := e.temp()
 	e.linef("%s := %s", startTemp, start)
-	end := e.expr(s.end)
+	end := e.expr(endExpr)
 	e.flushPre()
 	endTemp := e.temp()
 	e.linef("%s := %s", endTemp, end)
-	start, end = startTemp, endTemp
+	stepTemp := "zhexrt.I64(1)"
+	stepPos := endExpr.pos
+	if stepExpr != nil {
+		step := e.expr(stepExpr)
+		e.flushPre()
+		stepTemp = e.temp()
+		e.linef("%s := %s", stepTemp, step)
+		stepPos = stepExpr.pos
+	}
+	e.linef("zhexrt.RangeStep(%s, %s)", e.posVar(stepPos), stepTemp)
+	return startTemp, endTemp, stepTemp
+}
+
+func rangeCondition(name, end, step string) string {
+	return fmt.Sprintf("((zhexrt.Cmp(%s, zhexrt.I64(0)) > 0 && zhexrt.Cmp(%s, %s) < 0) || (zhexrt.Cmp(%s, zhexrt.I64(0)) < 0 && zhexrt.Cmp(%s, %s) > 0))",
+		step, name, end, step, name, end)
+}
+
+// emitForRange writes `for n in range(start, end[, step])` — exclusive end.
+func (e *nativeEmitter) emitForRange(s *statement) {
+	e.fn.pre = &strings.Builder{}
+	start, end, step := e.rangeTemps(s.expr, s.end, s.step)
 	name := e.localName(s.name)
 	label := e.newLoopLabel(loopNeedsControl(s.body))
 	e.emitLoopLabel(label)
-	e.linef("for %s := %s; zhexrt.Cmp(%s, %s) < 0; %s, _ = zhexrt.AddOvf(%s, zhexrt.I64(1)) {", name, start, name, end, name, name)
+	e.linef("for %s := %s; %s; %s = zhexrt.RangeNext(%s, %s, %s) {", name, start, rangeCondition(name, end, step), name, name, step, end)
 	e.depth++
 	e.pushLoopLabel(label)
 	e.statements(s.body, "")
@@ -1811,11 +1836,11 @@ func statementHasLoopControl(s *statement) bool {
 	case "while", "for", "for-collection", "for-lines", "for-console":
 		// A nested loop owns its body's break/continue; its header still
 		// evaluates in this loop's body.
-		return exprHasLoopControl(s.expr) || exprHasLoopControl(s.end)
+		return exprHasLoopControl(s.expr) || exprHasLoopControl(s.end) || exprHasLoopControl(s.step)
 	case "defer":
 		return false
 	}
-	if exprHasLoopControl(s.expr) || exprHasLoopControl(s.end) {
+	if exprHasLoopControl(s.expr) || exprHasLoopControl(s.end) || exprHasLoopControl(s.step) {
 		return true
 	}
 	if statementsHaveLoopControl(s.body) || statementsHaveLoopControl(s.otherwise) {
@@ -1864,7 +1889,7 @@ func collectEntryHasLoopControl(entry *collectEntry) bool {
 	if entry == nil {
 		return false
 	}
-	if exprHasLoopControl(entry.expr) {
+	if exprHasLoopControl(entry.expr) || exprHasLoopControl(entry.rangeEnd) || exprHasLoopControl(entry.rangeStep) {
 		return true
 	}
 	for _, inner := range entry.body {
@@ -2180,6 +2205,16 @@ func (e *nativeEmitter) collectEntries(entries []*collectEntry, out string, inne
 			}
 			e.line("}")
 		case "for":
+			if entry.rangeEnd != nil {
+				start, end, step := e.rangeTemps(entry.expr, entry.rangeEnd, entry.rangeStep)
+				name := e.localName(entry.name)
+				e.linef("for %s := %s; %s; %s = zhexrt.RangeNext(%s, %s, %s) {", name, start, rangeCondition(name, end, step), name, name, step, end)
+				e.depth++
+				e.collectEntries(entry.body, out, inner)
+				e.depth--
+				e.line("}")
+				continue
+			}
 			e.emitCollectionLoop(entry.expr, entry.name, entry.secondName, entry.binding, entry.secondBinding, "", true, func() {
 				e.collectEntries(entry.body, out, inner)
 			})

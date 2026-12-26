@@ -81,7 +81,7 @@ module.exports = grammar({
     elif_header: $ => seq('elif', $._expression),
     else_header: _ => 'else',
     for_header: $ => seq('for', field('name', $.identifier), optional(seq(',', field('value', $.identifier))), 'in', choice(
-      seq('range', '(', $._expression, ',', $._expression, ')'),
+      seq('range', '(', $._expression, ',', $._expression, optional(seq(',', $._expression)), ')'),
       seq('file.stream', '(', $._expression, ')'),
       $._expression,
     )),
@@ -115,7 +115,10 @@ module.exports = grammar({
       )),
       ']',
     ),
-    comprehension_for: $ => seq('for', field('name', $.identifier), optional(seq(',', field('value', $.identifier))), 'in', $._expression),
+    comprehension_for: $ => seq('for', field('name', $.identifier), optional(seq(',', field('value', $.identifier))), 'in', choice(
+      seq('range', '(', $._expression, ',', $._expression, optional(seq(',', $._expression)), ')'),
+      $._expression,
+    )),
     comprehension_if: $ => seq('if', $._expression),
     index_expression: $ => prec.left(9, seq($._expression, strictGroup('[', ']', $._expression))),
     slice_expression: $ => prec.left(9, seq($._expression, '[', optional(field('start', $._expression)), ':', optional(field('end', $._expression)), ']')),

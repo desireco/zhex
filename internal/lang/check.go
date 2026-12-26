@@ -954,6 +954,7 @@ func (c *checker) rewriteWithSteps(body []*statement) {
 		c.rewriteWithSteps(s.otherwise)
 		c.rewriteWithExpr(s.expr)
 		c.rewriteWithExpr(s.end)
+		c.rewriteWithExpr(s.step)
 		for _, step := range s.steps {
 			c.rewriteWithExpr(step)
 		}
@@ -982,6 +983,8 @@ func (c *checker) rewriteWithExpr(x *expression) {
 func (c *checker) rewriteWithCollectEntries(entries []*collectEntry) {
 	for _, e := range entries {
 		c.rewriteWithExpr(e.expr)
+		c.rewriteWithExpr(e.rangeEnd)
+		c.rewriteWithExpr(e.rangeStep)
 		c.rewriteWithCollectEntries(e.body)
 		c.rewriteWithCollectEntries(e.otherwise)
 	}
@@ -1168,6 +1171,7 @@ func deferHandlerCaptures(body []*statement, enclosing map[*binding]bool) []*bin
 			}
 			walkExpr(s.expr)
 			walkExpr(s.end)
+			walkExpr(s.step)
 			walkBlock(s.body)
 			walkBlock(s.otherwise)
 			for _, step := range s.steps {
@@ -1181,6 +1185,8 @@ func deferHandlerCaptures(body []*statement, enclosing map[*binding]bool) []*bin
 				continue
 			}
 			walkExpr(e.expr)
+			walkExpr(e.rangeEnd)
+			walkExpr(e.rangeStep)
 			walkEntries(e.body)
 			walkEntries(e.otherwise)
 		}
@@ -1235,7 +1241,7 @@ func statementHasDefer(s *statement) bool {
 			return true
 		}
 	}
-	return exprHasDefer(s.expr) || exprHasDefer(s.end)
+	return exprHasDefer(s.expr) || exprHasDefer(s.end) || exprHasDefer(s.step)
 }
 
 func exprHasDefer(x *expression) bool {
@@ -1273,7 +1279,7 @@ func collectEntryHasDefer(entry *collectEntry) bool {
 	if entry == nil {
 		return false
 	}
-	if exprHasDefer(entry.expr) {
+	if exprHasDefer(entry.expr) || exprHasDefer(entry.rangeEnd) || exprHasDefer(entry.rangeStep) {
 		return true
 	}
 	for _, inner := range entry.body {
@@ -1466,8 +1472,18 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
-		if typ != intType || end != intType {
-			return "", errorAt(s.pos, CodeRangeType, "range bounds must have type Int")
+		step := intType
+		if s.step != nil {
+			step, err = c.expression(s.step, env)
+			if err != nil {
+				return "", err
+			}
+			if literalZeroRangeStep(s.step) {
+				return "", rangeStepError(s.step)
+			}
+		}
+		if typ != intType || end != intType || step != intType {
+			return "", errorAt(s.pos, CodeRangeType, "range bounds and step must have type Int")
 		}
 		inner := newScope(env)
 		s.binding, err = c.define(inner, s.pos, s.name, intType, false)
@@ -2525,6 +2541,34 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 			if err != nil {
 				return err
 			}
+			if e.rangeEnd != nil {
+				end, err := c.expressionExpected(e.rangeEnd, env, "")
+				if err != nil {
+					return err
+				}
+				step := intType
+				if e.rangeStep != nil {
+					step, err = c.expressionExpected(e.rangeStep, env, "")
+					if err != nil {
+						return err
+					}
+					if literalZeroRangeStep(e.rangeStep) {
+						return rangeStepError(e.rangeStep)
+					}
+				}
+				if source != intType || end != intType || step != intType {
+					return errorAt(e.pos, CodeRangeType, "range bounds and step must have type Int")
+				}
+				innerScope := newScope(env)
+				e.binding, err = c.define(innerScope, e.pos, e.name, intType, false)
+				if err != nil {
+					return err
+				}
+				if err := c.checkCollectEntries(e.body, innerScope, element); err != nil {
+					return err
+				}
+				continue
+			}
 			kind, inner, ok := collectionInner(source)
 			mapKey, mapValue, isMap := mapTypes(source)
 			if isMap {
@@ -2563,6 +2607,27 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 		}
 	}
 	return nil
+}
+
+// literalZeroRangeStep reports a step written as the literal 0 (or -0):
+// it fails at check time, before anything runs. Any other zero step is a
+// runtime range-step diagnostic.
+func literalZeroRangeStep(x *expression) bool {
+	if x == nil {
+		return false
+	}
+	switch x.kind {
+	case "int":
+		return zhexrt.Cmp(x.number, zhexrt.I64(0)) == 0
+	case "unary":
+		return x.text == "-" && literalZeroRangeStep(x.left)
+	}
+	return false
+}
+
+func rangeStepError(step *expression) error {
+	return withHint(withSpan(errorAt(step.pos, CodeRangeStep, "range step must not be 0"), step),
+		"give range a non-zero step, such as range(0, 3, 1) or range(3, 0, -1)")
 }
 
 // call types a call of a word or built-in; env names the values in scope at
@@ -3658,7 +3723,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 		case "read-line":
 			params = []valueType{stringType}
 			result = stringResultType
-		case "range", "file.stream", "console.lines":
+		case "range":
+			return "", withHint(errorAt(x.pos, CodeRangeContext, "%s is only available in a for loop", x.text),
+				"use range in a for loop or a comprehension: for n in range(0, 3) or [n for n in range(0, 3)]")
+		case "file.stream", "console.lines":
 			return "", errorAt(x.pos, CodeRangeContext, "%s is only available in a for loop", x.text)
 		default:
 			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownWord, "unknown word %q", x.text), c.unknownWordHint(x.text, env.has)), x)

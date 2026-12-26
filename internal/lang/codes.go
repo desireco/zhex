@@ -80,6 +80,7 @@ const (
 	CodeConditionType   Code = "condition-type"
 	CodeBranchType      Code = "branch-type"
 	CodeRangeType       Code = "range-type"
+	CodeRangeStep       Code = "range-step"
 	CodeTryInput        Code = "try-input"
 	CodeUnhandledResult Code = "unhandled-result"
 	CodeUnaryType       Code = "unary-type"
@@ -185,7 +186,7 @@ var diagnosticCodes = []Code{
 	CodeLoopControl, CodeDeferLocation, CodeDeferResult, CodeIntegerLiteralRange, CodeIntegerLiteral, CodeExpectedExpression, CodeFlowStep, CodeFlowLocation,
 	CodeWithLocation, CodeWithSeed, CodeWithStep,
 	CodeUnknownName, CodeDuplicateName, CodeDuplicateWord, CodeWordResult, CodeUnusedValue, CodeImmutableName, CodeAssignmentType,
-	CodeConditionType, CodeBranchType, CodeRangeType, CodeTryInput, CodeUnhandledResult, CodeUnaryType, CodeOperandTypes, CodeBoolOperand,
+	CodeConditionType, CodeBranchType, CodeRangeType, CodeRangeStep, CodeTryInput, CodeUnhandledResult, CodeUnaryType, CodeOperandTypes, CodeBoolOperand,
 	CodeCompareType, CodeOrderingType, CodeAdditionType, CodeArithmeticType, CodeArgumentCount, CodeArgumentType,
 	CodeUnknownWord, CodePrintType, CodeRangeContext, CodeMainParameters,
 	CodeUseMissing, CodeUseCycle, CodeUseReserved, CodeUseLocation, CodeModuleBody, CodePrivateUse,

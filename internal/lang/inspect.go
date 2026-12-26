@@ -531,6 +531,11 @@ func (f *FileInfo) hoverInStmt(s *statement, line, col int) (HoverInfo, bool) {
 			return info, true
 		}
 	}
+	if s.step != nil {
+		if info, ok := f.hoverInExpr(s.step, line, col); ok {
+			return info, true
+		}
+	}
 	for _, step := range s.steps {
 		if info, ok := f.hoverInExpr(step, line, col); ok {
 			return info, true
@@ -852,6 +857,12 @@ func (f *FileInfo) hoverInCollectEntries(entries []*collectEntry, line, col int)
 		if info, ok := f.hoverInExpr(e.expr, line, col); ok {
 			return info, true
 		}
+		if info, ok := f.hoverInExpr(e.rangeEnd, line, col); ok {
+			return info, true
+		}
+		if info, ok := f.hoverInExpr(e.rangeStep, line, col); ok {
+			return info, true
+		}
 		if info, ok := f.hoverInCollectEntries(e.body, line, col); ok {
 			return info, true
 		}
@@ -897,6 +908,11 @@ func (f *FileInfo) defInStmt(s *statement, line, col int) (LocationInfo, bool) {
 	}
 	if s.end != nil {
 		if loc, ok := f.defInExpr(s.end, line, col); ok {
+			return loc, true
+		}
+	}
+	if s.step != nil {
+		if loc, ok := f.defInExpr(s.step, line, col); ok {
 			return loc, true
 		}
 	}
@@ -982,6 +998,12 @@ func (f *FileInfo) defInCollectEntries(entries []*collectEntry, line, col int) (
 			}
 		}
 		if loc, ok := f.defInExpr(e.expr, line, col); ok {
+			return loc, true
+		}
+		if loc, ok := f.defInExpr(e.rangeEnd, line, col); ok {
+			return loc, true
+		}
+		if loc, ok := f.defInExpr(e.rangeStep, line, col); ok {
 			return loc, true
 		}
 		if loc, ok := f.defInCollectEntries(e.body, line, col); ok {
@@ -1442,6 +1464,7 @@ func (f *FileInfo) collectStmtBindings(stmts []*statement, line int, out *[]*bin
 			if s.pos.line == line {
 				f.collectExprBindings(s.expr, s.pos, line, out)
 				f.collectExprBindings(s.end, s.pos, line, out)
+				f.collectExprBindings(s.step, s.pos, line, out)
 				for _, step := range s.steps {
 					f.collectExprBindings(step, s.pos, line, out)
 				}
@@ -1465,6 +1488,7 @@ func (f *FileInfo) collectStmtBlocks(s *statement, gate position, line int, out 
 	f.collectStmtBindings(s.otherwise, line, out)
 	f.collectExprBindings(s.expr, gate, line, out)
 	f.collectExprBindings(s.end, gate, line, out)
+	f.collectExprBindings(s.step, gate, line, out)
 	for _, step := range s.steps {
 		f.collectExprBindings(step, gate, line, out)
 	}
@@ -1499,6 +1523,8 @@ func (f *FileInfo) collectExprBindings(x *expression, gate position, line int, o
 func (f *FileInfo) collectCollectEntryBindings(entries []*collectEntry, line int, out *[]*binding, comprehension bool) {
 	for _, e := range entries {
 		f.collectExprBindings(e.expr, e.pos, line, out)
+		f.collectExprBindings(e.rangeEnd, e.pos, line, out)
+		f.collectExprBindings(e.rangeStep, e.pos, line, out)
 		if e.kind != "if" && e.kind != "for" {
 			continue
 		}

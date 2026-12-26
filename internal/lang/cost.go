@@ -121,6 +121,7 @@ func (a *costAnalyzer) walkStmt(s *statement, loopDepth int) {
 	}
 	a.walkExpr(s.expr, headerDepth)
 	a.walkExpr(s.end, loopDepth)
+	a.walkExpr(s.step, loopDepth)
 	if slices.Contains(loopKinds, s.kind) {
 		if blockHasCall(s.body) {
 			a.noteDepth(s.pos, loopDepth+1)
@@ -198,6 +199,8 @@ func (a *costAnalyzer) walkExpr(x *expression, loopDepth int) {
 func (a *costAnalyzer) walkCollectEntries(entries []*collectEntry, loopDepth int) {
 	for _, e := range entries {
 		a.walkExpr(e.expr, loopDepth)
+		a.walkExpr(e.rangeEnd, loopDepth)
+		a.walkExpr(e.rangeStep, loopDepth)
 		switch e.kind {
 		case "if":
 			a.walkCollectEntries(e.body, loopDepth)
@@ -260,7 +263,7 @@ func stmtHasCall(s *statement) bool {
 	if s == nil {
 		return false
 	}
-	if exprHasCall(s.expr) || exprHasCall(s.end) {
+	if exprHasCall(s.expr) || exprHasCall(s.end) || exprHasCall(s.step) {
 		return true
 	}
 	for _, step := range s.steps {
@@ -299,7 +302,7 @@ func exprHasCall(x *expression) bool {
 
 func collectHasCall(entries []*collectEntry) bool {
 	for _, e := range entries {
-		if exprHasCall(e.expr) || collectHasCall(e.body) || collectHasCall(e.otherwise) {
+		if exprHasCall(e.expr) || exprHasCall(e.rangeEnd) || exprHasCall(e.rangeStep) || collectHasCall(e.body) || collectHasCall(e.otherwise) {
 			return true
 		}
 	}

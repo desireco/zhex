@@ -7,7 +7,7 @@ func hasPropagation(body []*statement) bool {
 		if stmt.kind == "return" && stmt.expr != nil && stmt.expr.kind == "call" && stmt.expr.text == "err" {
 			return true
 		}
-		if expressionHasPropagation(stmt.expr) || expressionHasPropagation(stmt.end) || hasPropagation(stmt.body) || hasPropagation(stmt.otherwise) {
+		if expressionHasPropagation(stmt.expr) || expressionHasPropagation(stmt.end) || expressionHasPropagation(stmt.step) || hasPropagation(stmt.body) || hasPropagation(stmt.otherwise) {
 			return true
 		}
 		for _, step := range stmt.steps {
@@ -60,7 +60,7 @@ func expressionHasPropagation(x *expression) bool {
 }
 func collectHasPropagation(entries []*collectEntry) bool {
 	for _, e := range entries {
-		if expressionHasPropagation(e.expr) || collectHasPropagation(e.body) || collectHasPropagation(e.otherwise) {
+		if expressionHasPropagation(e.expr) || expressionHasPropagation(e.rangeEnd) || expressionHasPropagation(e.rangeStep) || collectHasPropagation(e.body) || collectHasPropagation(e.otherwise) {
 			return true
 		}
 	}
@@ -116,7 +116,7 @@ func expressionHasFunction(x *expression) bool {
 }
 func collectHasFunction(entries []*collectEntry) bool {
 	for _, e := range entries {
-		if expressionHasFunction(e.expr) || collectHasFunction(e.body) || collectHasFunction(e.otherwise) {
+		if expressionHasFunction(e.expr) || expressionHasFunction(e.rangeEnd) || expressionHasFunction(e.rangeStep) || collectHasFunction(e.body) || collectHasFunction(e.otherwise) {
 			return true
 		}
 	}
@@ -124,7 +124,7 @@ func collectHasFunction(entries []*collectEntry) bool {
 }
 func blockHasFunction(body []*statement) bool {
 	for _, stmt := range body {
-		if typeHasFunction(stmt.annotation) || expressionHasFunction(stmt.expr) || expressionHasFunction(stmt.end) || blockHasFunction(stmt.body) || blockHasFunction(stmt.otherwise) {
+		if typeHasFunction(stmt.annotation) || expressionHasFunction(stmt.expr) || expressionHasFunction(stmt.end) || expressionHasFunction(stmt.step) || blockHasFunction(stmt.body) || blockHasFunction(stmt.otherwise) {
 			return true
 		}
 		for _, step := range stmt.steps {

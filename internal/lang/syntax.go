@@ -443,11 +443,15 @@ type Program struct {
 }
 
 // collectEntry is one entry in a collect block: a value expression, a
-// splice, an if/elif/else chain, or a collection for loop.
+// splice, an if/elif/else chain, or a for loop over a collection or a range.
+// A range entry keeps its start in expr and its end (and optional step) in
+// rangeEnd and rangeStep; a collection entry leaves both nil.
 type collectEntry struct {
 	kind          string // "expression", "splice", "if", "for"
 	pos           position
 	expr          *expression
+	rangeEnd      *expression
+	rangeStep     *expression
 	body          []*collectEntry
 	otherwise     []*collectEntry
 	name          string
@@ -509,6 +513,7 @@ type statement struct {
 	secondBinding   *binding
 	annotation      valueType
 	expr, end       *expression
+	step            *expression // a range loop's optional step; nil means 1
 	body, otherwise []*statement
 	steps           []*expression
 	source          *expression // a for-console loop's console.lines(), for waits

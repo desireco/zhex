@@ -181,7 +181,7 @@ func loopOwnBreak(body []*statement) bool {
 				return true
 			}
 		}
-		if exprHasBreak(s.expr) || exprHasBreak(s.end) {
+		if exprHasBreak(s.expr) || exprHasBreak(s.end) || exprHasBreak(s.step) {
 			return true
 		}
 	}

@@ -164,6 +164,8 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{"condition-type", "if 1\n    print(1)\n", "", nil, nil},
 		{"branch-type", "let v = if true\n    1\nelse\n    \"x\"\nprint(v)\n", "", nil, nil},
 		{"range-type", "for n in range(1, \"x\")\n    print(n)\n", "", nil, nil},
+		{"range-step", "for n in range(0, 3, 0)\n    print(n)\n", "", nil, nil},
+		{"range-step", "var step = 0\nfor n in range(0, 3, step)\n    print(n)\n", "", nil, nil},
 		{"try-input", "let x = 1 try\nprint(x)\n", "", nil, nil},
 		{"unary-type", "print(not 1)\n", "", nil, nil},
 		{"operand-types", "print(1 - \"a\")\n", "", nil, nil},

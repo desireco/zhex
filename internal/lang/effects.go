@@ -103,6 +103,7 @@ func (c *checker) effectBlock(body []*statement, env map[string]string, effects 
 	for _, s := range body {
 		c.effectExpr(s.expr, env, effects, found)
 		c.effectExpr(s.end, env, effects, found)
+		c.effectExpr(s.step, env, effects, found)
 		if s.kind == "return" && s.expr != nil && s.expr.kind == "call" && s.expr.text == "err" {
 			family := "Error"
 			if len(s.expr.args) == 1 && s.expr.args[0].kind == "name" {
@@ -195,6 +196,8 @@ func (c *checker) effectCollectEntries(entries []*collectEntry, env map[string]s
 			c.effectCollectEntries(e.otherwise, copyEffectsEnv(env), effects, found)
 		case "for":
 			c.effectExpr(e.expr, env, effects, found)
+			c.effectExpr(e.rangeEnd, env, effects, found)
+			c.effectExpr(e.rangeStep, env, effects, found)
 			c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
 		}
 	}

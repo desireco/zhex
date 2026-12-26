@@ -13,10 +13,9 @@ word main()
     print(shown)
 
 word _args() -> List<String>
-    let args: List<String> = []
-    for i in range(0, console.args-count())
-        list.append(args, console.arg(i) catch "")
-    args
+    collect
+        for i in range(0, console.args-count())
+            console.arg(i) catch ""
 
 type _Target = record
     path: String

@@ -32,10 +32,7 @@ word parse(text: String) -> Warehouse
     for r, line in lines
         for c in range(0, text.length(line))
             grid[r, c] = text.slice(line, c, c + 1)
-    let moves: List<String> = []
-    for line in text.lines(sections[1])
-        for c in range(0, text.length(line))
-            list.append(moves, text.slice(line, c, c + 1))
+    let moves = [text.slice(line, c, c + 1) for line in text.lines(sections[1]) for c in range(0, text.length(line))]
     Warehouse(grid, rows, cols, moves)
 
 # The robot's row and column in the grid.

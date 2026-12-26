@@ -70,6 +70,17 @@ Inside a `collect` block, an `if`/`elif`/`else` entry conditionally appends entr
 
 `range(start, end)` iterates upward from `start` and stops before `end`. Both bounds are evaluated once. If `start >= end`, the loop body does not run. The iteration name is an immutable `Int`, local to the loop.
 
+A third number is the step: `range(start, end, step)` adds `step` after each pass, and the end is never part of the range — `range(0, 5, 2)` is 0, 2, 4 and `range(3, 0, -1)` is 3, 2, 1:
+
+```zhex
+for i in range(10, 0, -1)
+    print(i)
+```
+
+A step that leads away from the end gives nothing — `range(0, 5, -1)`, `range(5, 0, 1)`, and the default `range(3, 0)` all run zero times. All three numbers are evaluated once, before the first pass. The step must not be 0: a literal 0 fails `range-step` before the program runs, and any other 0 fails `range-step` when the loop is reached. Stepping past the edge of `Int` ends the loop there instead of overflowing.
+
+`range` also stands in a `collect` `for` entry and in a comprehension clause, wherever a list may stand there and also as a later clause — `[n * n for n in range(0, 10)]` — with the same semantics and the 1,000,000-element limit. It is never a value: `let r = range(0, 3)` fails `range-context`, and the hint shows the comprehension form.
+
 ```zhex
 var total = 0
 for n in range(1, 5)
@@ -77,7 +88,7 @@ for n in range(1, 5)
 print(total)
 ```
 
-This prints `10`. The loop itself has type `Unit`; it does not produce a collection or a final value. `range` is available only in this loop syntax and is not a `collect` entry source or a comprehension clause source.
+This prints `10`. The loop itself has type `Unit`; it does not produce a collection or a final value.
 
 ## Stream lines
 

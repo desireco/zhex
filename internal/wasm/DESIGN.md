@@ -187,6 +187,7 @@ Inventory:
 | 30 | replace-empty (`text.replace-once`) | `runtime error: text.replace-once old text is empty` |
 | 31 | replace-empty (`text.between` from) | `runtime error: text.between from text is empty` |
 | 32 | replace-empty (`text.between` to) | `runtime error: text.between to text is empty` |
+| 34 | range-step | `runtime error: range step must not be 0` |
 
 Messages mirror `eval.go`/`collections.go` phrasing; the `runtime error: ` prefix replaces the
 interpreter's `file:line:column:` position, which the artifact does not carry in M1. After

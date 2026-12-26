@@ -159,7 +159,10 @@ When the checker can trace the value to the word that produced it, the message s
 The branches of an `if` or the cases of a `match` end in different types where the value is read. Give both arms the same type, or put the block on an ordinary line to drop what the arms produce.
 
 ## range-type
-The bounds of `range(start, end)` must both be `Int`; the path of `file.stream(path)` must be `String`.
+The bounds and step of `range(start, end[, step])` must all be `Int`; the path of `file.stream(path)` must be `String`.
+
+## range-step
+The step of `range(start, end, step)` must not be 0. A literal 0 fails before the program runs; any other zero fails when the loop is reached.
 
 ## try-input
 Postfix `try` needs a `Result` to unwrap, and `catch` a `Result` or an `Option`. Results come from fallible words and operations. `None` has no error, so `try` cannot pass it on and `catch` cannot name it: give a fallback, `env.get("HOME") catch "/tmp"`, or read the `Option` with `match`. Inside a word, propagation requires a declared Result with the same error type.
@@ -207,7 +210,7 @@ No word with this name exists. The hint suggests the closest known word; check t
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## range-context
-`range`, `file.stream`, and `console.lines` exist only inside a `for` loop header — `for n in range(start, end)`, `for line in file.stream(path)`, and `for line in console.lines()`. They cannot be called elsewhere.
+`range`, `file.stream`, and `console.lines` exist only in a `for` header — a loop, a `collect` entry, or a comprehension clause: `for n in range(start, end)`, `for line in file.stream(path)`, and `for line in console.lines()`. They cannot be called elsewhere, and `range` is never a value.
 
 ## main-parameters
 A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments. Remove the parameter list from `word main`, or rename the word. Beside top-level statements, in an imported file, and in the REPL, `main` is an ordinary word name.

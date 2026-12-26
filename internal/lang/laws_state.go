@@ -13,6 +13,8 @@ func outerAssignedBindings(stmts []*statement, env map[*binding]string) []*bindi
 	walkEntries = func(entries []*collectEntry) {
 		for _, entry := range entries {
 			walkExpr(entry.expr)
+			walkExpr(entry.rangeEnd)
+			walkExpr(entry.rangeStep)
 			walkEntries(entry.body)
 			walkEntries(entry.otherwise)
 		}
@@ -46,6 +48,7 @@ func outerAssignedBindings(stmts []*statement, env map[*binding]string) []*bindi
 			}
 			walkExpr(s.expr)
 			walkExpr(s.end)
+			walkExpr(s.step)
 			walkBlock(s.body)
 			walkBlock(s.otherwise)
 			for _, step := range s.steps {
@@ -130,6 +133,9 @@ func (e *leanLawEmitter) emitStateIf(s *statement, mutated []*binding, env map[*
 // emitForRange lowers `for n in range(start, end)` into Laws.forRange threading
 // the tuple of mutated outer bindings.
 func (e *leanLawEmitter) emitForRange(s *statement, mutated []*binding, env map[*binding]string) (string, error) {
+	if s.step != nil {
+		return "", lawUnsupported(s.step.pos, "range step")
+	}
 	startTerm, err := e.expression(s.expr, env)
 	if err != nil {
 		return "", err

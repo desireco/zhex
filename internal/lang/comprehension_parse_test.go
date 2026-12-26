@@ -142,7 +142,6 @@ func TestComprehensionRejectsMalformedAndReservedForms(t *testing.T) {
 	cases := []struct {
 		name, source, code, msg string
 	}{
-		{"range source", "let ys = [x for x in range(1, 3)]\n", "range-type", "collection loop requires a List, Array, or Map"},
 		{"file stream source", "let ys = [x for x in file.stream(\"a\")]\n", "range-type", "collection loop requires a List, Array, or Map"},
 		{"bare splice literal", "let ys = [...xs]\n", "expected-expression", `expected an expression, found "..."`},
 		{"comma before for", "let ys = [x for x in xs, y]\n", "expected-token", `expected ], found ","`},

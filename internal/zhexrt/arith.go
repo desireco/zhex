@@ -118,6 +118,25 @@ func ShiftRight(pos Pos, a, n Int) Int {
 	return shr(a, k)
 }
 
+// RangeStep fails range-step on a zero range step; a non-zero step passes.
+// The native emitter calls it once before a range loop's first pass.
+func RangeStep(pos Pos, step Int) {
+	if step.IsZero() {
+		FailOp(pos, "range-step", "range", "range step must not be 0")
+	}
+}
+
+// RangeNext advances a range counter by step. Stepping past the edge of Int
+// ends the loop there: it answers end, which the loop condition rejects, so
+// no overflow fault fires.
+func RangeNext(n, step, end Int) Int {
+	next, overflow := AddOvf(n, step)
+	if overflow {
+		return end
+	}
+	return next
+}
+
 // Word-call depth: the interpreter's 256-frame limit (#96) applies to
 // every user-word call, so every generated word enters and leaves. The
 // limit failure is a hard diagnostic (never catchable), hence a panic.

@@ -33,7 +33,7 @@ Each pass gets one line without its `LF` or `CRLF`. A blank line is a pass, a la
 
 The loop and `read-line` read the same input in order. `break`, an early `return`, or `read-line` inside the body leave the remaining lines to whatever reads next, and a line that `read-line` took is gone.
 
-Use `console.lines` to process every line, and `read-line` to ask for one value or to decide what a failure means. `console.lines()` is only the source of a `for` loop, like `range` and `file.stream`: it takes no arguments, is not a value, and is not a `collect` or comprehension source.
+Use `console.lines` to process every line, and `read-line` to ask for one value or to decide what a failure means. `console.lines()` is only the source of a `for` loop, like `file.stream`: it takes no arguments, is not a value, and is not a `collect` or comprehension source.
 
 A failed read (`console-input`), a line that is not UTF-8 (`console-utf8`), and a cancellation (`cancelled`), each with operation `console.lines`, stop the program. A `for` loop has no `catch`, so these cannot be handled; active `defer` calls still run, except in compiled WebAssembly, where the failure is a trap. A program that must recover from them reads with `read-line`. Pressing Ctrl-C on a pipeline such as `producer | zhex run app.zhex` stops both sides, and the loop then reports the cancellation, so cut-off input is not taken for complete input.
 

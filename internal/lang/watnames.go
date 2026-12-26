@@ -63,6 +63,7 @@ const (
 	watFailShiftWidth   = 21 // int-shift-width (count of 64 or more in the 64-bit build)
 	watFailDivisionZero = 19 // division-zero
 	watFailModFloorZero = 29 // int.mod-floor zero modulus (division-zero with the word's message)
+	watFailRangeStep    = 34 // range-step: range step is 0
 )
 
 // watSpec is the element specialization of a collection or Option payload:

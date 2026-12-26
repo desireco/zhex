@@ -5,7 +5,7 @@ section: Language
 order: 45
 ---
 
-The existing `for` statement traverses lists, arrays, and maps. The collection expression is evaluated once. An empty collection runs zero iterations, and each loop binding exists only inside the loop body. Traversal does not snapshot or copy the collection; element references keep their usual shared-reference behavior. A `collect` block's `for` entry and a comprehension's `for` clauses use the same bindings, order, and guards to append entries instead of yielding `Unit`; `range`, `file.stream`, and `console.lines` are not collect or comprehension sources. See [lists and arrays](collections.html#construct-with-collect) and [comprehensions](collections.html#comprehensions).
+The existing `for` statement traverses lists, arrays, and maps. The collection expression is evaluated once. An empty collection runs zero iterations, and each loop binding exists only inside the loop body. Traversal does not snapshot or copy the collection; element references keep their usual shared-reference behavior. A `collect` block's `for` entry and a comprehension's `for` clauses use the same bindings, order, and guards to append entries instead of yielding `Unit`; a `range(start, end[, step])` source (a single `Int` binding) is allowed there too, including as a later clause, but `file.stream` and `console.lines` are not collect or comprehension sources. See [ranges](control-flow.html#repeat-a-range) for the step rules. See [lists and arrays](collections.html#construct-with-collect) and [comprehensions](collections.html#comprehensions).
 
 For a list, bind each value or both its zero-based index and value:
 

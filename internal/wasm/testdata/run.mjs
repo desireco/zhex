@@ -41,6 +41,7 @@ const failMessages = {
   31: "text.between from text is empty",
   32: "text.between to text is empty",
   33: "text.lines exceeds element limit",
+  34: "range step must not be 0",
 };
 
 // Dynamic-message codes stage their message as UTF-8 at memory offset 0;

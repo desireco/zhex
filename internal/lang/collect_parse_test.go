@@ -69,7 +69,6 @@ func TestCollectRejectsMalformedEntries(t *testing.T) {
 		{"let entry", "let xs = collect\n    let y = 1\n", "expected-expression", "collect entries must be expressions"},
 		{"assignment entry", "let xs = collect\n    x = 1\n", "expected-expression", "collect entries cannot assign"},
 		{"while entry", "let xs = collect\n    while true\n        1\n", "expected-expression", "collect entries must be expressions"},
-		{"range for entry", "let xs = collect\n    for n in range(1, 3)\n        n\n", "range-type", "collection loop requires a List, Array, or Map"},
 		{"file stream for entry", "let xs = collect\n    for line in file.stream(\"a\")\n        line\n", "range-type", "collection loop requires a List, Array, or Map"},
 		{"bare splice", "let xs = collect\n    ...\n", "expected-expression", "expected an expression after ..."},
 		{"missing if indent", "let xs = collect\n    if true\n", "expected-indent", "expected an indented collect block"},

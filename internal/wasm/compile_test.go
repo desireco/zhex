@@ -1233,6 +1233,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "text-values"},
 		{name: "joined-blocks"},
 		{name: "lines"},
+		{name: "range-step"},
 	}
 }
 
@@ -1373,6 +1374,7 @@ func m3DiagnosticsCases() []m3Case {
 		{name: "dotdot-fail"},
 		{name: "env-fail-parse"},
 		{name: "env-fail-missing"},
+		{name: "range-step-zero"},
 	}
 }
 
@@ -1425,6 +1427,8 @@ func m3ExpectedStderr(name string) string {
 		return "runtime error: line 3 of \"bad.env\" is not a KEY=VALUE assignment: \"BAD LINE\"\n"
 	case "env-fail-missing":
 		return "runtime error: cannot read \".env\": open .env: no such file or directory\n"
+	case "range-step-zero":
+		return "runtime error: range step must not be 0\n"
 	}
 	panic("unknown diagnostics fixture " + name)
 }

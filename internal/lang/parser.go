@@ -798,6 +798,9 @@ func (p *parser) parseStatement() *statement {
 			s.expr = p.expression(0)
 			p.require(",")
 			s.end = p.expression(0)
+			if p.accept(",") {
+				s.step = p.expression(0)
+			}
 			p.require(")")
 		} else if s.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
 			p.take()
@@ -1292,6 +1295,9 @@ type forHeader struct {
 	name       string
 	secondName string
 	expr       *expression
+	end        *expression
+	step       *expression
+	isRange    bool
 }
 
 func (p *parser) parseForHeader() forHeader {
@@ -1303,7 +1309,17 @@ func (p *parser) parseForHeader() forHeader {
 	}
 	p.require("in")
 	if h.secondName == "" && p.at("range") && p.tokens[p.index+1].kind == "(" {
-		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
+		p.take()
+		p.require("(")
+		h.isRange = true
+		h.expr = p.expression(0)
+		p.require(",")
+		h.end = p.expression(0)
+		if p.accept(",") {
+			h.step = p.expression(0)
+		}
+		p.require(")")
+		return h
 	}
 	if h.secondName == "" && p.at("file.stream") && p.tokens[p.index+1].kind == "(" {
 		panic(errorAt(p.current().pos, CodeRangeType, "collection loop requires a List, Array, or Map"))
@@ -1320,6 +1336,7 @@ func (p *parser) parseCollectFor() *collectEntry {
 	entry := &collectEntry{
 		kind: "for", pos: h.pos, name: h.name,
 		secondName: h.secondName, expr: h.expr,
+		rangeEnd: h.end, rangeStep: h.step,
 	}
 	entry.body = p.collectIndentedBlock(h.pos)
 	return entry
@@ -1331,6 +1348,7 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 		pos              position
 		name, secondName string
 		expr             *expression
+		end, step        *expression
 	}
 	var clauses []clause
 	for p.at("for") {
@@ -1338,6 +1356,7 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 		clauses = append(clauses, clause{
 			kind: "for", pos: h.pos, name: h.name,
 			secondName: h.secondName, expr: h.expr,
+			end: h.end, step: h.step,
 		})
 		if p.depth+len(clauses) > 256 {
 			panic(errorAt(start, CodeNestingLimit, "syntax nesting limit exceeded"))
@@ -1365,7 +1384,8 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 		}
 		body = []*collectEntry{{
 			kind: "for", pos: c.pos, name: c.name,
-			secondName: c.secondName, expr: c.expr, body: body,
+			secondName: c.secondName, expr: c.expr,
+			rangeEnd: c.end, rangeStep: c.step, body: body,
 		}}
 	}
 	x.entries = body

@@ -23,9 +23,7 @@ word _count(cards: String, label: String) -> Int
 # to zero for high card. Counting how many labels occur 0 to 5 times keeps
 # the seven tiers a bucket check each.
 word _tier(cards: String) -> Int
-    let buckets: List<Int> = []
-    for _ in range(0, 6)
-        list.append(buckets, 0)
+    let buckets = [0 for _ in range(0, 6)]
     for index in range(0, 13)
         let label = text.slice("AKQJT98765432", index, index + 1)
         let count = _count(cards, label)

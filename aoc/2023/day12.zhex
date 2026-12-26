@@ -29,9 +29,7 @@ word _count(springs: String, groups: List<Int>) -> Int
     let g = list.length(groups)
     let stride = g + 1
     let cells = (n + 1) * stride
-    let table: List<Int> = []
-    for index in range(0, cells)
-        list.append(table, 0)
+    let table = [0 for index in range(0, cells)]
     table[0] = 1
     for i in range(0, n)
         let ch = text.slice(springs, i, i + 1)

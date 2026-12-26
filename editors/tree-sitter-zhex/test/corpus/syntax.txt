@@ -113,6 +113,40 @@ print(int.to-string(total))
         (identifier)))))
 
 ==================
+Stepped ranges in loops and comprehensions
+==================
+for n in range(10, 0, -1)
+    print(n)
+let evens = [n for n in range(0, 10, 2) if n > 4]
+
+---
+
+(source_file
+  (for_header
+    (identifier)
+    (integer)
+    (integer)
+    (unary_expression
+      (integer)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier)))
+  (binding
+    (identifier)
+    (list_literal
+      (identifier)
+      (comprehension_for
+        (identifier)
+        (integer)
+        (integer)
+        (integer))
+      (comprehension_if
+        (binary_expression
+          (identifier)
+          (integer))))))
+
+==================
 Use imports a module
 ==================
 use math

@@ -297,6 +297,9 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		case "for":
 			s.equal(first, namedType("Int"), stmt.pos)
 			s.equal(s.expr(stmt.end, env, false), namedType("Int"), stmt.pos)
+			if stmt.step != nil {
+				s.equal(s.expr(stmt.step, env, false), namedType("Int"), stmt.pos)
+			}
 			nested[stmt.name] = namedType("Int")
 		case "for-console":
 			nested[stmt.name] = namedType("String")
@@ -975,6 +978,16 @@ func (s *returnInference) collectEntries(entries []*collectEntry, env inferScope
 		case "for":
 			source := s.expr(e.expr, env, false)
 			nested := copyInferScope(env)
+			if e.rangeEnd != nil {
+				s.equal(source, namedType("Int"), e.pos)
+				s.equal(s.expr(e.rangeEnd, env, false), namedType("Int"), e.pos)
+				if e.rangeStep != nil {
+					s.equal(s.expr(e.rangeStep, env, false), namedType("Int"), e.pos)
+				}
+				nested[e.name] = namedType("Int")
+				s.collectEntries(e.body, nested, element)
+				continue
+			}
 			elementType, positionType := freshType(), freshType()
 			s.collectionParts(source, elementType, positionType, e.pos)
 			if e.secondName == "" {

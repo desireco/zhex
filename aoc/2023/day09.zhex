@@ -23,10 +23,7 @@ word _nonzero(value: Int) -> Bool
 
 # One rung down the ladder: the differences of neighboring values.
 word _differences(values: List<Int>) -> List<Int>
-    let next: List<Int> = []
-    for index in range(0, list.length(values) - 1)
-        list.append(next, values[index + 1] - values[index])
-    next
+    [values[index + 1] - values[index] for index in range(0, list.length(values) - 1)]
 
 ## The sum over all histories of the next value: every level's last number
 ## on the way down adds in.

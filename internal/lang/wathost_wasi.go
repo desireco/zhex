@@ -908,6 +908,7 @@ var watWasiFailTextsMap = map[int]string{
 	31: "text.between from text is empty",
 	32: "text.between to text is empty",
 	33: "text.lines exceeds element limit",
+	34: "range step must not be 0",
 }
 
 // watWasiFailTexts renders the runner's fixed fail strings (M1 §6a + M2 §2c)
