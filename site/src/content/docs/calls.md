@@ -148,6 +148,27 @@ This prints `14`. A declared type does the same for a parameter's default, a rec
 
 A local name comes first, so inside `word double-all(double: Int)` the name `double` is the number. A built-in such as `list.length` that works on many types takes its type from the place it goes to; where nothing tells it, the checker asks for one. `range`, `file.stream`, `console.lines`, `fail` and the `check` words cannot be passed on.
 
+### Constructors
+
+The constructor of a record or a choice is passed on like a word, whole or with some fields given:
+
+```zhex
+type Point = record
+    x: Int
+    y: Int
+
+type Shape = choice
+    Square(side: Int)
+    Empty
+
+let points = list.map([1, 2], Point(_, 0))
+let shapes = list.map([1, 2], Shape.Square)
+let found: (Int) -> Option<Int> = Option.Some
+print(points[1].x + list.length(shapes) + (found(5) catch 0))
+```
+
+This prints `9`. Record fields may be named, as in `Point(y: _, x: 1)`, and a field that is left out takes its default each time. An alternative without fields, such as `Shape.Empty`, stays a value. `Option.Some` takes its type from the place it goes to.
+
 ## Call a word out of a value
 
 A word that a list, a record or a call gives you can be called in place, with parentheses:
@@ -221,7 +242,7 @@ print(list.length(values))
 
 Here the intrinsic's `try` selects its checked form inside `append-checked`, so the partial's invocation returns a `Result` that its caller handles.
 
-Record and choice constructors are not partial targets. Loop-only `range`, `file.stream`, and `console.lines`, special reporter registration `error.set-reporter`, and the non-returning `console.exit` and `console.fail` are not partial targets either; call them directly where they are valid.
+Loop-only `range`, `file.stream`, and `console.lines`, special reporter registration `error.set-reporter`, and the non-returning `console.exit` and `console.fail` are not partial targets either; call them directly where they are valid.
 
 Function types are monomorphic arrows with a fixed argument tuple, such as `(Int) -> Unit`, `(String, Int) -> String`, or an inline named record parameter/result such as `((cols: Int, rows: Int)) -> Int` (written `(cols: Int, rows: Int) -> Int` in source for one parameter, normalized to the double-parenthesized form). They can annotate bindings and parameters, and can be passed to words, returned from words, used in flows, or stored in lists, records, and choices. A function's result type may be a `Result` to describe a failure that will occur when it is invoked; a `Result` cannot be an argument or a captured value. Function values cannot be printed, compared directly, or encoded as JSON. Caught errors are ordinary `Error` values: capture them directly for a function that accepts `Error`.
 

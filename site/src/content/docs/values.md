@@ -59,9 +59,32 @@ const banner: String = "Retries: " + max-retries
 
 `const` is allowed only at file top level; placing it inside a word or block is a `const-location` error. Assigning to a constant is an `immutable-name` error, and word parameters, `let`/`var` bindings, loop bindings, `match` arm bindings, and `catch` bindings cannot shadow a module constant (`duplicate-name`).
 
-A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, an inline named record whose fields are all deeply immutable, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`, `NetResponse`, `NetStream`), `Unit`, `Result`, `Error`, and function values are rejected (`const-type`).
+A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, a word, an inline named record whose fields are all deeply immutable, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`, `NetResponse`, `NetStream`), `Unit`, `Result`, and `Error` are rejected (`const-type`).
 
-Constant initializers are checked and folded at compile time from pure constant expressions: literals, unary and binary operators (including string-context `Int` `+`), grouping parentheses, references to other constants (local or imported `mod.name`) and record field reads on them, value-only record or choice constructors with constant field defaults, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Word calls, other built-in calls, partials, collection literals, `if`, `match`, `flow`, `with`, `try`, `catch`, and runtime bindings are rejected (`const-expr`). Cyclic references between constants fail `const-cycle`, and division or remainder by zero and integer overflow fail at check time. See [modules](modules.html) for cross-module constants and privacy.
+A constant can also hold a word: a partial with constant arguments, or a word by its bare name where a word type is declared. Records and choices with such a field can be constants too, so a module can offer a set of words:
+
+```zhex
+type Step = record
+    name: String
+    run: (Int) -> Int
+
+const add-ten = add(_, 10)
+const twice: (Int) -> Int = double
+const steps = (first: Step("ten more", add-ten), last: Step("twice", double))
+
+word add(left: Int, right: Int) -> Int
+    left + right
+
+word double(n: Int) -> Int
+    n * 2
+
+print(add-ten(1) + twice(3))
+print(steps.last.name + " " + steps.last.run(4))
+```
+
+This prints `17` and `twice 8`. The word does not run when the constant is made. Constants are worked out before types are inferred, so the types of the word have to be written: in its header, or as the constant's type, as in `const f: (Int) -> Int = guess(_)`. A constant never calls a word, so `const f = double` and `const n = double(2)` are refused.
+
+Constant initializers are checked and folded at compile time from pure constant expressions: literals, unary and binary operators (including string-context `Int` `+`), grouping parentheses, references to other constants (local or imported `mod.name`) and record field reads on them, value-only record or choice constructors with constant field defaults, and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Word calls, other built-in calls, collection literals, `if`, `match`, `flow`, `with`, `try`, `catch`, and runtime bindings are rejected (`const-expr`). Cyclic references between constants fail `const-cycle`, and division or remainder by zero and integer overflow fail at check time. See [modules](modules.html) for cross-module constants and privacy.
 
 ## Operators
 

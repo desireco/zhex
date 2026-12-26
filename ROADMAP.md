@@ -3,6 +3,8 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Language: constructors are partials and values like words (#541) — `Point(_, 0)`, `list.map(xs, Shape.Square)`, `Option.Some` — on every target.
+- Language: a constant can hold a word (#542) — `const add-one = add(_, 1)`, `const f: (Int) -> Int = double`, also inside a constant record or choice, so a module can offer a set of words; the word's types have to be written.
 - Language: a word is called straight out of a list, a record or a call (#540) — `fs[0](2)`, `op.run(2)`, `pick()(2)`, also as a partial, a flow step or in `defer`, on every target.
 - Compiler: words as values compile in three more places — a word as the fallback of `map.get` and a partial of a word held in a name on native (#537), and words with three parameters and more on WebAssembly (#543).
 - Language: the bare name of a word is the word where a value is passed on (#538, #539) — `list.map(names, text.upper)`, `run-twice(hello)` for a word without parameters, `[double, half]`, record fields, defaults and declared word types (`let f: () -> Unit = hello`), on every target; `let x = hello` still calls.
