@@ -37,9 +37,9 @@ func TestReplTextBlockWaitsForItsEnd(t *testing.T) {
 }
 
 func TestReplTextWithValues(t *testing.T) {
-	script := "let n = 2\n$\"{n}{n + 1}\"\nlet text = $\"\"\"\nfirst {n}\n\n{{last}}\n\"\"\"\nprint(text)\n"
+	script := "let n = 2\n$\"{n}{n + 1}\"\nlet text = $\"\"\"\nfirst {n}\n\n{{last}}\n\"\"\"\nlet joined = $\"\"\">\nfirst {n}\nsecond\n\"\"\"\nprint(text)\nprint(joined)\n"
 	var out, diagnostics bytes.Buffer
-	if code := run([]string{"repl"}, strings.NewReader(script), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "23") || !strings.Contains(out.String(), "first 2\n\n{last}\n") {
+	if code := run([]string{"repl"}, strings.NewReader(script), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "23") || !strings.Contains(out.String(), "first 2\n\n{last}\n") || !strings.Contains(out.String(), "first 2 second") {
 		t.Fatalf("exit %d out %q stderr %q", code, out.String(), diagnostics.String())
 	}
 }

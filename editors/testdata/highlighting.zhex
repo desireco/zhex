@@ -106,3 +106,10 @@ let framed = $"""
     word is {1 + 2} here
     """
 print(shown)
+const joined = """>
+    word joined lines
+    two
+    """
+const joined-values = $""">
+    hello {next.phase}
+    """

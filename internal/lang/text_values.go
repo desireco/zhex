@@ -309,7 +309,8 @@ func dollarText(file string, lines []string, lineIndex int, runes []rune, i, dep
 		tokens = append(tokens, pieces...)
 		return append(tokens, token{"$close", `"`, position{file: file, line: lineIndex + 1, column: next}, position{file: file, line: lineIndex + 1, column: next + 1}}), lineIndex, next, nil
 	}
-	if !blockOpensAlone(runes, i+4) {
+	marksEnd, joined := blockMarks(runes, i+4)
+	if !blockOpensAlone(runes, marksEnd) {
 		return nil, 0, 0, withHint(
 			errorAt(pos, CodeTextBlock, "a text block must open alone at the end of its line"),
 			`use $"abc" for a one-line string`)
@@ -321,13 +322,24 @@ func dollarText(file string, lines []string, lineIndex int, runes []rune, i, dep
 	tokens := []token{{"$open", `$"""`, pos, position{file: file, line: lineIndex + 1, column: i + 5}}}
 	for n, part := range parts {
 		line := lineIndex + 2 + n
-		if n > 0 {
-			tokens = append(tokens, lineBreak(position{file: file, line: line, column: 1}))
-		}
 		// The columns are those of the file, so the indentation goes back
 		// in front of the line while it is read.
-		whole := []rune(strings.Repeat(" ", closeIndent) + part)
-		pieces, _, err := lexTextPieces(file, line, whole, closeIndent, true, pos, depth)
+		whole, start := []rune(strings.Repeat(" ", closeIndent)+part), closeIndent
+		if joined {
+			whole = []rune(strings.TrimRight(string(whole), " "))
+			for start < len(whole) && whole[start] == ' ' {
+				start++
+			}
+			start = min(start, len(whole))
+		}
+		if n > 0 {
+			separator := lineBreak(position{file: file, line: line, column: 1})
+			if joined {
+				separator.text = joinedWith(parts[n-1], part)
+			}
+			tokens = append(tokens, separator)
+		}
+		pieces, _, err := lexTextPieces(file, line, whole, start, true, pos, depth)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -340,6 +352,38 @@ func dollarText(file string, lines []string, lineIndex int, runes []rune, i, dep
 // opensBlock reports three quotes at runes[i].
 func opensBlock(runes []rune, i int) bool {
 	return i+2 < len(runes) && runes[i] == '"' && runes[i+1] == '"' && runes[i+2] == '"'
+}
+
+// blockMarks answers where a block's opening marks end, and whether a > behind
+// the quotes, whose end is i, joins its lines (#527).
+func blockMarks(runes []rune, i int) (int, bool) {
+	if i < len(runes) && runes[i] == '>' {
+		return i + 1, true
+	}
+	return i, false
+}
+
+// joinedWith is what stands between two lines of a joined block: a space
+// inside a paragraph, and a line break beside an empty line. So a paragraph,
+// an empty line and a paragraph give one\n\ntwo, and two empty lines between
+// them one\n\n\ntwo.
+func joinedWith(before, after string) string {
+	if before == "" || after == "" {
+		return "\n"
+	}
+	return " "
+}
+
+// joinLines is the text of a joined block without values.
+func joinLines(lines []string) string {
+	var out strings.Builder
+	for i, line := range lines {
+		if i > 0 {
+			out.WriteString(joinedWith(lines[i-1], line))
+		}
+		out.WriteString(strings.Trim(line, " "))
+	}
+	return out.String()
 }
 
 // blockOpensAlone reports that nothing but spaces or a comment follows a

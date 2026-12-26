@@ -11,6 +11,8 @@ Zhex validates strings as UTF-8. Text length, reversal, indexing, and slicing us
 
 A `String` of several lines is written as a text block between `"""` marks. The opening marks stand alone at the end of their line — only spaces or a comment may follow — and the block begins on the next line; it ends at the first line holding nothing but spaces before `"""`. The spaces before the closing marks are stripped from every line, and the line breaks after the opening marks and before the closing marks are not part of the text.
 
+`""">` joins the lines of each paragraph into one: see [joined blocks](syntax.html#joined-blocks).
+
 ```zhex
 let report = """
     name  count

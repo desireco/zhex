@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Language: `""">` is a text block that joins the lines of a paragraph with a space (#527); an empty line stays and ends the paragraph, and `$""">` takes values too. On every target, in the formatter, the editors and the website.
 
 - Language: `fail(code, message)` is the short form of `return err(error.new(code, message))` (#521) — it leaves the word (from arms, handlers, loops, and tails) with that error placed at the `fail` call, `defer` still runs, callers handle it inferred or declared, and at the top level it is the unhandled error; refused in `collect` and `defer` and as a partial. `err`/`error.new`/`error.wrap` stay for errors passed around, and `console.fail` still ends the whole program; carried by the interpreter, native, compiled WebAssembly (as far as `error.new` compiles there), and the browser engine, and used by `examples/todo` and the `std/sse`, `std/process`, `std/oauth`, `std/jsonrpc`, and `std/acp` modules (`hostWords` 264 → 265).
 - Vocabulary: `list.is-empty(values) -> Bool` and `text.lines(raw) -> List<String>` (#524) — `text.lines` gives the lines that `text.line-count` counts, without their `\n` or `\r\n`, on every target.

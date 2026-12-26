@@ -206,9 +206,10 @@ func lexNested(file, source string, depth int) ([]token, error) {
 				continue
 			}
 			if opensBlock(runes, i) {
+				marksEnd, joined := blockMarks(runes, i+3)
 				// A text block opens at """ when nothing but spaces or a
 				// comment follows on its line (#507).
-				if !blockOpensAlone(runes, i+3) {
+				if !blockOpensAlone(runes, marksEnd) {
 					return nil, withHint(
 						errorAt(pos, CodeTextBlock, "a text block must open alone at the end of its line"),
 						`use "abc" for a one-line string`)
@@ -217,7 +218,11 @@ func lexNested(file, source string, depth int) ([]token, error) {
 				if err != nil {
 					return nil, err
 				}
-				tokens = append(tokens, token{"string", strings.Join(parts, "\n"), pos, position{file: file, line: closeLine + 1, column: closeIndent + 4}})
+				value := strings.Join(parts, "\n")
+				if joined {
+					value = joinLines(parts)
+				}
+				tokens = append(tokens, token{"string", value, pos, position{file: file, line: closeLine + 1, column: closeIndent + 4}})
 				// What follows the closing marks belongs to the program, so
 				// the rest of the closing line is lexed as ordinary source.
 				lineIndex = closeLine

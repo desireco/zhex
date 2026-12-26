@@ -99,12 +99,12 @@
     },
     "text-blocks": {
       "name": "string.quoted.double.zhex",
-      "begin": "\"\"\"(?=\\s*(?:#.*)?$)",
+      "begin": "\"\"\">?(?=\\s*(?:#.*)?$)",
       "end": "^\\s*\"\"\""
     },
     "value-text-blocks": {
       "name": "string.quoted.double.zhex",
-      "begin": "\\$\"\"\"(?=\\s*(?:#.*)?$)",
+      "begin": "\\$\"\"\">?(?=\\s*(?:#.*)?$)",
       "end": "^\\s*\"\"\"",
       "patterns": [
         {

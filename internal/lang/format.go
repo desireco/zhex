@@ -199,7 +199,7 @@ func opensBlockLine(toks []fmtToken) bool {
 		return false
 	}
 	last := toks[len(toks)-1].text
-	return last == `"""` || last == `$"""`
+	return last == `"""` || last == `$"""` || last == `""">` || last == `$""">`
 }
 
 type fmtToken struct {
@@ -307,6 +307,9 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 			// so nothing but spaces or a comment may follow): the block's
 			// body is passed through verbatim, so the line ends here.
 			if i += 3; c == '$' {
+				i++
+			}
+			if i < len(runes) && runes[i] == '>' {
 				i++
 			}
 			toks = append(toks, fmtToken{kind: "string", text: string(runes[start:i])})

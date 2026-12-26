@@ -103,4 +103,20 @@ match a
 
 ------------------
 
+==================
+Joined text with values
+==================
+let text = $""">
+    hello {name}
+    """
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (text_with_values
+      (text_value
+        (identifier)))))
+
 

@@ -167,6 +167,7 @@ bool tree_sitter_zhex_external_scanner_scan(void *payload, TSLexer *lexer, const
   if (valid_symbols[BLOCK_OPEN] && !recovering && lexer->lookahead == '$') {
     lexer->advance(lexer, false);
     if (!three_quotes(lexer)) return false;
+    if (lexer->lookahead == '>') lexer->advance(lexer, false);
     while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
     if (lexer->lookahead == '#') {
       while (lexer->lookahead != '\n' && !lexer->eof(lexer)) lexer->advance(lexer, false);
@@ -189,6 +190,7 @@ bool tree_sitter_zhex_external_scanner_scan(void *payload, TSLexer *lexer, const
       lexer->advance(lexer, false);
       if (lexer->lookahead == '"') {
         lexer->advance(lexer, false);
+        if (lexer->lookahead == '>') lexer->advance(lexer, false);
         while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
         if (lexer->lookahead == '#') {
           while (lexer->lookahead != '\n' && lexer->lookahead != '\0') lexer->advance(lexer, false);

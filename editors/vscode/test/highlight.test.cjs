@@ -99,6 +99,8 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('word is {1 + 2} here', 0, 'string.quoted.double.zhex');
   expectScope('word is {1 + 2} here', 9, 'constant.numeric.integer.zhex');
   expectScope('print(shown)', 0, 'support.function.builtin.zhex');
+  // A joined block (#527) is one string too.
+  expectScope('word joined lines', 0, 'string.quoted.double.zhex');
   assert.ok(!tokenized[lines.indexOf('print(shown)')][0].scopes.includes('string.quoted.double.zhex'));
 });
 

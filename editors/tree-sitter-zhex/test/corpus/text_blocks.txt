@@ -73,3 +73,18 @@ t
     (binary_expression
       (text_block)
       (boolean))))
+
+==================
+Joined text block
+==================
+let text = """>
+    one
+    two
+    """
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (text_block)))

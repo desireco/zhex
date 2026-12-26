@@ -39,12 +39,13 @@ func TestHighlightTextWithValues(t *testing.T) {
 	str := func(s string) string { return `<span class="tok-string">` + html.EscapeString(s) + `</span>` }
 	name := func(s string) string { return `<span class="tok-variable">` + s + `</span>` }
 	for source, want := range map[string]string{
-		`$"a {b} {{c}} \" d" + e`:    str(`$"a `) + `{` + name("b") + `}` + str(` {{c}} \" d"`) + " + " + name("e"),
-		`$"{b["}"]}"`:                str(`$"`) + `{` + name("b") + `[` + str(`"}"`) + `]}` + str(`"`),
-		`$"{$"{b}"}"`:                str(`$"`) + `{` + str(`$"`) + `{` + name("b") + `}` + str(`"`) + `}` + str(`"`),
-		"$\"\"\"\n  # {b}\n  \"\"\"": str("$\"\"\"\n  # ") + `{` + name("b") + `}` + str("\n  \"\"\""),
-		`$"open {b`:                  str(`$"open `) + `{` + name("b"),
-		`$"open`:                     str(`$"open`),
+		`$"a {b} {{c}} \" d" + e`:     str(`$"a `) + `{` + name("b") + `}` + str(` {{c}} \" d"`) + " + " + name("e"),
+		`$"{b["}"]}"`:                 str(`$"`) + `{` + name("b") + `[` + str(`"}"`) + `]}` + str(`"`),
+		`$"{$"{b}"}"`:                 str(`$"`) + `{` + str(`$"`) + `{` + name("b") + `}` + str(`"`) + `}` + str(`"`),
+		"$\"\"\"\n  # {b}\n  \"\"\"":  str("$\"\"\"\n  # ") + `{` + name("b") + `}` + str("\n  \"\"\""),
+		`$"open {b`:                   str(`$"open `) + `{` + name("b"),
+		`$"open`:                      str(`$"open`),
+		"\"\"\">\n  joined\n  \"\"\"": str("\"\"\">\n  joined\n  \"\"\""),
 	} {
 		if got := string(highlight(source)); got != want {
 			t.Errorf("highlight %s = %s; want %s", source, got, want)

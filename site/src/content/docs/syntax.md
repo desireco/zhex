@@ -88,6 +88,30 @@ two
 
 `"""abc"""` on one line is refused with a hint to write `"abc"`; an unclosed block is `unterminated-text-block`. In the REPL a block is entered until its closing line, a doctest line cannot begin one, and `zhex fmt` changes nothing inside a block.
 
+### Joined blocks
+
+`>` directly behind the opening marks joins the lines of a paragraph with one space, so a long paragraph can be written over several lines:
+
+```zhex
+let rules = """>
+    Use the program as its user would,
+    and write down what you see.
+
+    Never start a real agent.
+    """
+print(rules)
+```
+
+It prints two paragraphs with an empty line between them, each on one line:
+
+```text
+Use the program as its user would, and write down what you see.
+
+Never start a real agent.
+```
+
+An empty line stays an empty line and ends the paragraph. Spaces at both ends of a line are dropped, deeper indentation too. A list is joined like any other lines, so write it in a block without `>`. `$""">` takes values as well; line breaks inside a value stay.
+
 ### Texts with values
 
 `$` directly before the marks puts values into a text. A value stands between `{` and `}`:

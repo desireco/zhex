@@ -414,6 +414,9 @@ func highlight(source string) template.HTML {
 // nothing but spaces or a comment may follow it on its line.
 func textBlockOpenerAt(runes []rune, i int) bool {
 	j := i + 3
+	if j < len(runes) && runes[j] == '>' {
+		j++
+	}
 	for j < len(runes) && (runes[j] == ' ' || runes[j] == '\t') {
 		j++
 	}

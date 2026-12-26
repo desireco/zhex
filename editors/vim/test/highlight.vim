@@ -91,6 +91,8 @@ call s:Check('word is {1 + 2} here', 0, 'zhexTextLines')
 call s:Check('word is {1 + 2} here', 9, 'zhexNumber')
 call s:Check('word is {1 + 2} here', 16, 'zhexTextLines')
 call s:Check('print(shown)', 0, 'zhexBuiltin')
+" A joined block (#527) is one string region too.
+call s:Check('word joined lines', 0, 'zhexTextBlock')
 
 call append('$', ['let broken = "unfinished', 'print(1)'])
 call assert_equal('zhexBuiltin', synIDattr(synID(line('$'), 1, 1), 'name'))

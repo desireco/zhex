@@ -14,3 +14,11 @@ func TestNativeTextValues(t *testing.T) {
 	}
 	diffCase(t, "text-values", string(source), "")
 }
+
+func TestNativeJoinedBlocks(t *testing.T) {
+	source, err := os.ReadFile("../wasm/testdata/joined-blocks.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffCase(t, "joined-blocks", string(source), "")
+}

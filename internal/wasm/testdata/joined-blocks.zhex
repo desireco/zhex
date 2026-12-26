@@ -1,0 +1,66 @@
+const name = "Ada"
+const plain = """>
+    one
+    two
+    """
+const filled = $""">
+    hello {name}
+    and {1 + 1}
+    """
+const blank = """>
+    one
+
+    two
+    """
+const double-blank = """>
+    one
+
+
+    two
+    """
+const edge-blanks = """>
+
+    one
+    two
+
+    """
+const deep = """>
+    first
+        deeper
+    last
+    """
+const trailing = """>
+    first   
+    second
+    """
+const bullets = """>
+    - one
+    - two
+    """
+const multiline = """
+    value
+    with a newline
+    """
+const value-newline = $""">
+    before {multiline} after
+    """
+const braces = $""">
+    {{literal}} {name}
+    """
+const unicode = """>
+    café δ 卐
+    """
+const empty = """>
+    """
+print("[" + plain + "]")
+print("[" + filled + "]")
+print("[" + blank + "]")
+print("[" + double-blank + "]")
+print("[" + edge-blanks + "]")
+print("[" + deep + "]")
+print("[" + trailing + "]")
+print("[" + bullets + "]")
+print("[" + value-newline + "]")
+print("[" + braces + "]")
+print("[" + unicode + "]")
+print("[" + empty + "]")
