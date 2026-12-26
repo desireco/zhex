@@ -382,7 +382,7 @@ word _drain(stream: NetStream, timeout-ms: Int, max-bytes: Int, op: String) -> R
                 if total + bytes.length(data) > max-bytes
                     return err(_body-error("too-large", op + ": body exceeds max-bytes " + int.to-string(max-bytes)))
                 buffer.append-bytes(buf, data)
-                total = total + bytes.length(data)
+                total += bytes.length(data)
     ok(buf)
 
 # Doctest renderer: a private helper so Option-valued header reads can show

@@ -499,7 +499,7 @@ word _answer(sign-in: SignIn, exchange: http.ServerExchange) -> Result<Option<Ca
         _reply(exchange, 400, "Sign-in failed: " + reason + " " + description) try
         var message = "oauth: the provider returned an error: " + reason
         if description != ""
-            message = message + ": " + description
+            message += ": " + description
         fail("oauth-callback", message)
     let code = _param(params, "code")
     if code == "" or map.contains(repeated, "code") or map.contains(broken, "code") or map.contains(broken, "error_description")

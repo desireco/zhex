@@ -345,7 +345,7 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 		}
 		if i+1 < len(runes) {
 			pair := string(runes[i : i+2])
-			if pair == "->" || pair == "==" || pair == "!=" || pair == "<=" || pair == ">=" || pair == "|>" {
+			if pair == "->" || pair == "==" || pair == "!=" || pair == "<=" || pair == ">=" || pair == "|>" || pair == "+=" || pair == "-=" {
 				i += 2
 				toks = append(toks, fmtToken{kind: pair, text: pair})
 				continue

@@ -2503,7 +2503,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if isResult(right) && !isResult(left) {
 				nLeft, nRight = x.right, x.left
 			}
-			return "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), operandHint(x.text, left, right), nLeft, nRight)
+			return "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), operandHint(x, left, right), nLeft, nRight)
 		}
 		typ = left
 		if mixedConcat {

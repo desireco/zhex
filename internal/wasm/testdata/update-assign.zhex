@@ -1,0 +1,52 @@
+# count += 1 and count -= 1 (#544).
+type Grid = record
+    cells: List<Int>
+
+word parsed(raw: String) -> Int
+    text.to-int(raw) try
+
+word sum(raws: List<String>) -> Int
+    var total = 0
+    for raw in raws
+        total += parsed(raw) try
+    total
+
+word grow(grid: Grid, at: Int)
+    grid.cells[at + 1] += grid.cells[at]
+    grid.cells[-1] -= 1
+
+var n = 10
+n += 5
+n -= 3 - 1
+n += if n > 3 then 100 else 200
+n += text.to-int("x") catch 7
+n -= -1
+print(n)
+var line = "a"
+line += "b" + 1
+line += 2
+print(line)
+let counts = [0, 0, 0]
+for i in range(0, 5)
+    counts[i % 2] += i
+    if i == 3
+        continue
+    counts[2] -= 1
+print(value.show(counts))
+print(sum(["1", "20"]) catch 0)
+print(sum(["1", "x"]) catch -1)
+let grid = Grid([1, 2, 3])
+grow(grid, 0)
+print(value.show(grid.cells))
+let rows = [[1], [2]]
+rows[1][0] += 40
+print(value.show(rows))
+n = 1
+while n < 100
+    n += n
+print(n)
+n -= [1, 2, 3] |> list.length
+print(n)
+let words = ["x"]
+words[0] += "y"
+print(words[0])

@@ -869,6 +869,11 @@ func (p *parser) parseStatement() *statement {
 		p.require("=")
 		s.expr = p.statementExpression(false)
 		s.expr = p.fusedWithStatementValue(s.expr)
+	case t.kind == "name" && !Reserved(t.text) && (p.tokens[p.index+1].kind == "+=" || p.tokens[p.index+1].kind == "-="):
+		s.kind = "assign"
+		name := p.take()
+		s.name = name.text
+		s.expr = p.updatedValue(&expression{kind: "name", text: name.text, pos: name.pos, end: name.end})
 	default:
 		s.kind = "expression"
 		s.expr = p.statementExpression(true)
@@ -1180,6 +1185,10 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 		// A one-line flow as a binding or assignment right-hand side wraps
 		// the flow statement the way let n = flow ... does.
 		return &expression{kind: "statement-value", pos: x.pos, end: s.steps[len(s.steps)-1].end, statement: s}
+	}
+	if allowAssignment && x.kind == "index" && p.atUpdate() {
+		right := p.updatedValue(placeCopy(x))
+		return p.checkDepth(&expression{kind: "index-write", pos: x.pos, end: right.end, left: x, right: right})
 	}
 	if allowAssignment && p.accept("=") {
 		if x.kind == "slice" {
@@ -2012,7 +2021,17 @@ func (p *parser) primary() *expression {
 		found = "." + found
 	}
 	err := errorAt(t.pos, CodeExpectedExpression, "expected an expression, found %q", found)
+	previous := token{}
+	if p.index > 0 {
+		previous = p.tokens[p.index-1]
+	}
 	switch {
+	case (t.text == "+" && previous.text == "+" || t.kind == "newline" && previous.text == "-" && p.index > 1 && p.tokens[p.index-2].text == "-") && t.kind != "string":
+		err = withHint(err, "add one with count += 1, and take one away with count -= 1")
+	case t.kind == "+=" || t.kind == "-=":
+		err = withHint(err, fmt.Sprintf("%s is a statement: write it on its own line, as in count %s 1", t.kind, t.kind))
+	case t.kind == "=" && (previous.text == "*" || previous.text == "/" || previous.text == "%"):
+		err = withHint(err, fmt.Sprintf("only += and -= exist; write count = count %s 2", previous.text))
 	case t.kind == "name" && t.text == "pass":
 		err = withHint(err, "`pass` is a statement and gives no value; write a value here")
 	case t.kind == "name" && t.text == "return":

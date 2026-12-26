@@ -603,6 +603,7 @@ type expression struct {
 	checkedCollection bool
 	bare              bool
 	grouped           bool
+	update            bool // the sum or difference of a += or -= (#544)
 	partial           bool
 	passed            bool // a word's bare name, turned into a partial (#538, #539)
 	inferredPartial   valueType

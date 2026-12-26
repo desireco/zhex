@@ -712,7 +712,7 @@ word unlisten(client: Client, subscription: Subscription) -> Unit
     while index >= 0
         if _is(_subscription-of(client.inbox[index]), id)
             list.remove-at(client.inbox, index)
-        index = index - 1
+        index -= 1
     match client.transport
         case Transport.Stdio(child)
             if open
@@ -745,7 +745,7 @@ word _stop(child: Proc, timeout-ms: Int) -> Unit
 word _next-id(ids: List<Int>) -> Int
     if list.is-empty(ids)
         list.append(ids, 0)
-    ids[0] = ids[0] + 1
+    ids[0] += 1
     ids[0]
 
 word _declares-tasks(client-capabilities: Json) -> Bool
@@ -845,7 +845,7 @@ word _pages(client: Client, method: String, key: String) -> Result<List<Json>, E
         if list.length(items) + list.length(page) > _max-items
             return err(_protocol(method + " returned too many items"))
         list.append-all(items, page)
-        pages = pages + 1
+        pages += 1
         if not _has-string(fields, "nextCursor")
             return ok(items)
         let next = _string(fields, "nextCursor")
@@ -1024,7 +1024,7 @@ word _dequeue(client: Client, id: Int) -> Option<Event>
             let method = _string(params, "#method")
             map.remove(params, "#method")
             return Option.Some(Event(method, Json.Object(params)))
-        index = index + 1
+        index += 1
     Option.None
 
 word _stdio-listen(client: Client, child: Proc, id: Int, line: String) -> Result<Subscription, Error>
@@ -1152,7 +1152,7 @@ word _drop-lines(lines: List<String>) -> Unit
     var index = list.length(lines) - 1
     while index >= 0
         list.remove-at(lines, index)
-        index = index - 1
+        index -= 1
 
 word _reader(body: http.Body) -> _Reader
     _Reader(body, [], [], [0], buffer.new(), [])
@@ -1175,7 +1175,7 @@ word _whole-length(data: Bytes) -> Int
             break
         if byte < 128
             break
-        back = back + 1
+        back += 1
     whole
 
 # Add a chunk's lines to the reader.
@@ -1194,7 +1194,7 @@ word _take-chunk(reader: _Reader, chunk: Bytes) -> Unit
         if index < list.length(parts) - 1
             list.append(reader.ready, buffer.to-text-lossy(reader.partial))
             buffer.clear(reader.partial)
-        index = index + 1
+        index += 1
 
 # The next line of the stream, or Option.None at its end. Lines are framed
 # here, over chunks, so that one deadline holds however slowly bytes arrive.
@@ -1235,7 +1235,7 @@ word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: I
 word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<jsonrpc.Message>, Error>
     var size = 0
     for line in reader.pending
-        size = size + text.length(line) + 1
+        size += text.length(line) + 1
     var ended = false
     while not ended
         let got = _next-line(reader, started, timeout-ms, max-bytes, waiting) try
@@ -1251,7 +1251,7 @@ word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes:
                 if line == ""
                     complete = true
                 elif not text.starts-with(line, ":")
-                    size = size + text.length(line) + 1
+                    size += text.length(line) + 1
                     if size > max-bytes
                         return err(_protocol-too-large("a message exceeds max-bytes"))
                     if list.length(reader.pending) >= _max-lines
@@ -1455,7 +1455,7 @@ word _separator(byte: Int) -> Bool
 word _past-blanks(data: Bytes, from: Int) -> Int
     var index = from
     while index < bytes.length(data) and (bytes.at(data, index) == 32 or bytes.at(data, index) == 9)
-        index = index + 1
+        index += 1
     index
 
 word _byte-is(data: Bytes, index: Int, byte: Int) -> Bool
@@ -1467,10 +1467,10 @@ word _scan-challenge(data: Bytes, params: Map<String, String>) -> Unit
     let length = bytes.length(data)
     while index < length
         while index < length and _separator(bytes.at(data, index))
-            index = index + 1
+            index += 1
         let start = index
         while index < length and not (_separator(bytes.at(data, index)) or bytes.at(data, index) == 61)
-            index = index + 1
+            index += 1
         let name = text.lower(bytes.to-utf8-lossy(bytes.slice(data, start, index)))
         let next = _past-blanks(data, index)
         if not _byte-is(data, next, 61)
@@ -1480,20 +1480,20 @@ word _scan-challenge(data: Bytes, params: Map<String, String>) -> Unit
             index = _past-blanks(data, next + 1)
             var pieces: List<Bytes> = []
             if _byte-is(data, index, 34)
-                index = index + 1
+                index += 1
                 var from = index
                 while index < length and bytes.at(data, index) != 34
                     if bytes.at(data, index) == 92
                         list.append(pieces, bytes.slice(data, from, index))
-                        index = index + 1
+                        index += 1
                         from = index
-                    index = index + 1
+                    index += 1
                 list.append(pieces, bytes.slice(data, from, index))
-                index = index + 1
+                index += 1
             else
                 let from = index
                 while index < length and not _separator(bytes.at(data, index))
-                    index = index + 1
+                    index += 1
                 list.append(pieces, bytes.slice(data, from, index))
             if bearer
                 map.put(params, name, bytes.to-utf8-lossy(bytes.concat(pieces)))
@@ -1582,7 +1582,7 @@ word _host-text(host: String) -> Bool
             good = common or byte == 58 or byte == 91 or byte == 93
         else
             good = common or byte == 45 or byte == 95
-        index = index + 1
+        index += 1
     good
 
 # Loopback, private, link-local, and other addresses with no public host.
@@ -1619,7 +1619,7 @@ word _digits(value: String, base: Int) -> Int
             total = total * base + digit
         else
             total = -1
-        index = index + 1
+        index += 1
     total
 
 # A host whose last label is a number is read as an IPv4 address, however
@@ -1666,12 +1666,12 @@ word _ipv4(labels: List<String>) -> Int
             if part < 0 or part > 255
                 total = -1
             else
-                total = total + part * room
+                total += part * room
         elif part < 0 or part >= room
             total = -1
         else
-            total = total + part
-        index = index + 1
+            total += part
+        index += 1
     total
 
 # Whether an address is in the block of size addresses at base.
@@ -1701,7 +1701,7 @@ word _ipv6(value: String) -> List<Int>
     if text.contains(address, ".")
         var colon = text.length(address) - 1
         while colon >= 0 and text.slice(address, colon, colon + 1) != ":"
-            colon = colon - 1
+            colon -= 1
         let quad = text.split(text.slice(address, colon + 1), ".")
         let four = _ipv4(quad)
         if colon < 0 or list.length(quad) != 4 or four < 0
@@ -1727,7 +1727,7 @@ word _hex(value: Int) -> String
     var out = ""
     for shift in [4_096, 256, 16, 1]
         let digit = value / shift % 16
-        out = out + text.slice(digits, digit, digit + 1)
+        out += text.slice(digits, digit, digit + 1)
     out
 
 word _internal-v6(groups: List<Int>) -> Bool
@@ -2451,7 +2451,7 @@ word _find-listener(hub: Hub, id: jsonrpc.Id) -> Int
     while index < list.length(hub.listeners)
         if jsonrpc.id-equal(hub.listeners[index].id, id)
             found = index
-        index = index + 1
+        index += 1
     found
 
 word _remove-listener(hub: Hub, id: jsonrpc.Id) -> Unit
@@ -2507,7 +2507,7 @@ word _drop-at(hub: Hub, dead: List<Int>) -> Unit
     var index = list.length(dead) - 1
     while index >= 0
         list.remove-at(hub.listeners, dead[index])
-        index = index - 1
+        index -= 1
 
 # A comment on every HTTP stream finds the ones whose client left.
 word _heartbeat(hub: Hub) -> Unit
@@ -2519,7 +2519,7 @@ word _heartbeat(hub: Hub) -> Unit
                 _note-signal(hub, problem)
                 list.append(dead, index)
                 pass
-        index = index + 1
+        index += 1
     _drop-at(hub, dead)
 
 # True when a cancellation interrupted it.
@@ -2939,9 +2939,9 @@ word _challenge(resource: String, scopes: List<String>) -> String
         case Option.Some(parts)
             let url = _origin(parts) + _metadata-path(resource)
             if not text.contains(url, "\"")
-                challenge = challenge + " resource_metadata=\"" + url + "\""
+                challenge += " resource_metadata=\"" + url + "\""
                 if not list.is-empty(scopes)
-                    challenge = challenge + ", scope=\"" + text.join(scopes, " ") + "\""
+                    challenge += ", scope=\"" + text.join(scopes, " ") + "\""
         case Option.None
             pass
     challenge
@@ -3181,7 +3181,7 @@ word _plain(value: String) -> Bool
     while plain and index < length
         let byte = bytes.at(data, index)
         plain = byte == 9 or byte >= 32 and byte <= 126
-        index = index + 1
+        index += 1
     plain
 
 word _sentinel(value: String) -> Bool
@@ -3218,7 +3218,7 @@ word _token(value: String) -> Bool
     while good and index < length
         let byte = bytes.at(data, index)
         good = byte >= 48 and byte <= 57 or byte >= 65 and byte <= 90 or byte >= 97 and byte <= 122 or list.contains(symbols, byte)
-        index = index + 1
+        index += 1
     good
 
 # The `x-mcp-header` annotations of an input schema, or Option.None when one
@@ -3472,7 +3472,7 @@ word _rpc(problem: jsonrpc.RpcError) -> Error
                                 list.append(supported, _clean(value, 40))
                         case _
                             pass
-                message = message + " (server supports " + text.join(supported, ", ") + ")"
+                message += " (server supports " + text.join(supported, ", ") + ")"
             case Option.None
                 pass
     error.new("mcp-rpc", message, {"rpc-code": int.to-string(problem.code)})

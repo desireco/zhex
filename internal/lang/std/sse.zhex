@@ -153,7 +153,7 @@ word format(event: Event) -> String
         frame = "event: " + name + "\n"
     let id = _one-line(event.id)
     if id != "" and not _has-nul(id)
-        frame = frame + "id: " + id + "\n"
+        frame += "id: " + id + "\n"
     # One replace, not a split: data may hold more lines than a List can.
     frame + "data: " + text.replace(_unix-lines(event.data), "\n", "\ndata: ") + "\n\n"
 
@@ -237,8 +237,8 @@ word _longer-than(value: String, limit: Int) -> Bool
         var start = 0
         while start < length
             let piece = text.slice(value, start, start + _max-bytes / 4)
-            total = total + bytes.length(bytes.from-utf8(piece))
-            start = start + _max-bytes / 4
+            total += bytes.length(bytes.from-utf8(piece))
+            start += _max-bytes / 4
         total > limit
 
 # What a blank line or end of file dispatches: an event only when at least

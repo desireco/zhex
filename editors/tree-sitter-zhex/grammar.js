@@ -75,8 +75,9 @@ module.exports = grammar({
     binding: $ => seq(choice('let', 'var', 'const'), choice(field('name', $.identifier), field('pattern', $.destructure_pattern)), optional(seq(':', $.type)), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     destructure_pattern: $ => seq('(', commas($.destructure_field), ')'),
     destructure_field: $ => choice(field('name', $.identifier), seq(field('name', $._field_name), ':', field('binding', $.identifier))),
-    indexed_assignment: $ => seq($.index_expression, '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
-    assignment: $ => seq(field('name', $.identifier), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
+    // `count += 1` and `count -= 1` (#544) take one value; the checker says so.
+    indexed_assignment: $ => seq($.index_expression, field('operator', choice('=', '+=', '-=')), field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
+    assignment: $ => seq(field('name', $.identifier), field('operator', choice('=', '+=', '-=')), field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     if_header: $ => seq('if', $._expression),
     if_expression: $ => prec.right(1, seq('if', $._expression, 'then', $._expression, 'else', $._expression)),
     elif_header: $ => seq('elif', $._expression),

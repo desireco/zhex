@@ -1,0 +1,39 @@
+==================
+Updating a name and a place
+==================
+count += 1
+xs[i] -= n - 1
+line += ", " + word
+n += f(x) catch 0
+n += xs |> list.length
+
+---
+
+(source_file
+  (assignment
+    (identifier)
+    (integer))
+  (indexed_assignment
+    (index_expression
+      (identifier)
+      (identifier))
+    (binary_expression
+      (identifier)
+      (integer)))
+  (assignment
+    (identifier)
+    (binary_expression
+      (string)
+      (identifier)))
+  (assignment
+    (identifier)
+    (catch_expression
+      (call_expression
+        (identifier)
+        (identifier))
+      (integer)))
+  (assignment
+    (identifier)
+    (inline_flow
+      (identifier)
+      (identifier))))

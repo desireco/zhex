@@ -83,7 +83,14 @@ func operandBeside(x, operand *expression, other valueType, otherIsLeft bool, vi
 
 // operandHint is the hint for two operand types that differ: for == and !=
 // between an Option<T> and a plain T, name the wrapping.
-func operandHint(op string, left, right valueType) string {
+func operandHint(x *expression, left, right valueType) string {
+	op := x.text
+	if inner, ok := optionInner(left); ok && inner == right && (op == "+" || op == "-") {
+		if x.update {
+			return fmt.Sprintf("there may be no value yet; give a fallback, as in ages[name] = (ages[name] catch 0) %s 1", op)
+		}
+		return fmt.Sprintf("there may be no value; give a fallback in parentheses, as in (ages[name] catch 0) %s 1", op)
+	}
 	if op == "==" || op == "!=" {
 		for _, pair := range [2][2]valueType{{left, right}, {right, left}} {
 			if inner, ok := optionInner(pair[0]); ok && inner == pair[1] {

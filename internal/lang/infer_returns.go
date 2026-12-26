@@ -1201,7 +1201,7 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 				if isResult(rightType) && !isResult(leftType) {
 					nLeft, nRight = nRight, nLeft
 				}
-				s.err = valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, leftType, rightType), operandHint(x.text, leftType, rightType), nLeft, nRight)
+				s.err = valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, leftType, rightType), operandHint(x, leftType, rightType), nLeft, nRight)
 			}
 		}
 		if x.text == "==" || x.text == "!=" {
