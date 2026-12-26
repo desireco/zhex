@@ -353,7 +353,7 @@ word _bad-provider(code: String, message: String) -> Error
 # fragment) is refused.
 word _safe-url(url: String) -> Bool
     let marker = text.index-of(url, "://")
-    if marker < 0 or list.any(text.to-code-points(url), _unsafe-point(_))
+    if marker < 0 or list.any(text.to-code-points(url), _unsafe-point)
         false
     else
         let scheme = text.lower(text.slice(url, 0, marker))
@@ -378,7 +378,7 @@ word _loopback(authority: String) -> Bool
 # Whether value is 1 to width ASCII digits.
 word _digits(value: String, width: Int) -> Bool
     let points = text.to-code-points(value)
-    not list.is-empty(points) and list.length(points) <= width and list.all(points, _digit(_))
+    not list.is-empty(points) and list.length(points) <= width and list.all(points, _digit)
 
 word _digit(point: Int) -> Bool
     point >= 48 and point <= 57

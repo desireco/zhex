@@ -1269,7 +1269,7 @@ func callInExpr(x *expression, line, col int) *expression {
 	if c := callInEntries(x.entries, line, col); c != nil {
 		return c
 	}
-	if x.kind == "call" && posContains(x.pos, x.end, line, col) {
+	if x.kind == "call" && !x.passed && posContains(x.pos, x.end, line, col) {
 		return x
 	}
 	return nil

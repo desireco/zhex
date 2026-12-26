@@ -743,6 +743,10 @@ func (c *checker) checkWords(words []*word) error {
 			}
 		}
 	}
+	if err := c.passWords(words, c.inferenceBody, c.inferenceScope); err != nil {
+		return err
+	}
+	hasOmitted = hasOmitted || c.needsFunctionInference(words) || blockHasFunction(c.inferenceBody)
 	if hasOmitted {
 		inference := &returnInference{checker: c, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}}
 		for _, w := range words {
@@ -1984,7 +1988,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 					for _, part := range parts[1:] {
 						index, fieldType, names, ok := c.lookupField(typ, part)
 						if !ok {
-							return "", unknownFieldError(x.pos, typ, part, names)
+							return "", c.hiddenWordHint(unknownFieldError(x.pos, typ, part, names), x.text)
 						}
 						x.fields = append(x.fields, index)
 						typ = fieldType

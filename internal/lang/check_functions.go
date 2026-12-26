@@ -65,7 +65,7 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 			holes = append(holes, i)
 		}
 	}
-	if x.binding == nil && len(holes) == 0 {
+	if x.binding == nil && len(holes) == 0 && !x.passed {
 		return "", false, nil
 	}
 	if len(x.args) < minimum || len(x.args) > len(params) {
@@ -94,7 +94,7 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 	if len(x.args) > 0 {
 		x.inputType = params[0]
 	}
-	if len(holes) > 0 {
+	if len(holes) > 0 || x.passed {
 		x.partial, x.holes = true, holes
 		missing := make([]valueType, len(holes))
 		for i, pos := range holes {
@@ -107,6 +107,15 @@ func (c *checker) checkFunctionCall(x *expression, env *scope) (valueType, bool,
 	return x.typ, true, nil
 }
 
+func allConcrete(terms []*typeConstraint) bool {
+	for _, term := range terms {
+		if _, ok := constraintType(term); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // checkBuiltinPartial specializes a builtin once from its captures and any
 // contextual function type. Unresolved overloads require an annotation.
 func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, bool, error) {
@@ -116,7 +125,7 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 			holes = append(holes, i)
 		}
 	}
-	if len(holes) == 0 {
+	if len(holes) == 0 && !x.passed {
 		return "", false, nil
 	}
 	if choice, module := c.privateVariant(x.text); choice != nil {
@@ -180,6 +189,9 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 	}
 	if solver.err != nil {
 		return "", true, solver.err
+	}
+	if x.passed && (len(solver.pending) != 0 || !allConcrete(args)) {
+		return "", true, withSpan(withHint(errorAt(x.pos, CodeArgumentType, "nothing tells which types %s takes here", x.text), "give the type of the word, as in let f: (List<Int>) -> Int = list.length"), x)
 	}
 	if len(solver.pending) != 0 {
 		return "", true, withHint(errorAt(x.pos, CodeArgumentType, "cannot infer partial argument types"), "add a function type annotation")

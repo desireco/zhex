@@ -19,6 +19,9 @@ func TestWatNamesM4PinnedNames(t *testing.T) {
 		"(type " + watTypeXmlAttr + " (struct (field $name (ref $zhex_string)) (field $value (ref $zhex_string))))",
 		"(func " + watXmlDecode + " (param $raw (ref $zhex_string))",
 	}
+	for _, r := range []watSpec{watSpecI64, watSpecI32, watSpecRef, watCloVoid} {
+		pinned = append(pinned, "(type "+watCloType(nil, r)+" ")
+	}
 	for _, p := range []watSpec{watSpecI64, watSpecI32, watSpecRef} {
 		pinned = append(pinned,
 			"(type "+watCloType([]watSpec{p}, watCloVoid)+" ",

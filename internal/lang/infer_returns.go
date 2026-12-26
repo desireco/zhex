@@ -989,9 +989,12 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 		}
 		parts := strings.Split(x.text, ".")
 		if len(parts) > 1 && env[parts[0]] != nil {
-			result := env[parts[0]]
+			result, before := env[parts[0]], s.err
 			for _, field := range parts[1:] {
 				result = s.recordField(result, field, x.pos)
+			}
+			if before == nil {
+				s.err = s.checker.hiddenWordHint(s.err, x.text)
 			}
 			return result
 		}
@@ -1689,13 +1692,13 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 			holes = append(holes, args[i+offset])
 		}
 	}
-	if len(holes) > 0 {
+	if len(holes) > 0 || x.passed {
 		checked = false
 		if !s.partialArity(x, args, env, offset) {
 			return freshType()
 		}
 	}
-	if x.text == "fail" && len(holes) == 0 && env[x.text] == nil {
+	if x.text == "fail" && len(holes) == 0 && !x.passed && env[x.text] == nil {
 		// fail leaves the word with an Error, like return err(...): the
 		// enclosing word's effective signature is fallible (#521).
 		s.recordEffect(namedType("Error"), x.pos)
@@ -1744,7 +1747,7 @@ func (s *returnInference) termCall(x *expression, args []*typeConstraint, env in
 	if result == nil {
 		result = s.call(x, args, checked, offset)
 	}
-	if len(holes) == 0 {
+	if len(holes) == 0 && !x.passed {
 		return result
 	}
 	partial := namedType("@function", append(holes, result)...)

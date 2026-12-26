@@ -67,7 +67,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 			words = append(words, w)
 			views[w] = c
 		}
-		return nil
+		return c.passWords(declarations, nil, nil)
 	}
 	for _, m := range order {
 		c := &checker{module: m.key(), words: m.words, consts: make(map[string]*constDecl), uses: useNames(m.uses), modules: modules, moduleScope: moduleScope(modules, m.uses), types: namedTypeRegistry{all: all}}
@@ -128,6 +128,13 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 		return err
 	}
 	if err := prepare(c, p.words); err != nil {
+		return err
+	}
+	var top *scope
+	if session != nil {
+		top = session.scope
+	}
+	if err := c.passWords(nil, p.body, top); err != nil {
 		return err
 	}
 	solver := &returnInference{checker: c, views: views, entryView: c, entry: p.body, results: map[*word]*typeConstraint{}, params: map[*word][]*typeConstraint{}}

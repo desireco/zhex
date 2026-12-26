@@ -109,7 +109,7 @@ func watSetValues(k watMapKey) string { return "$zhex_set_values_" + string(k) }
 const watTypeClosure = "$zhex_closure"
 
 // watCloType names a callback signature type: $zhex_clo_<p1>_<p2>_r_<r> for
-// arity 2, $zhex_clo_<p>_r_<r> for arity 1 (the only arities M2 needs).
+// arity 2, $zhex_clo_<p>_r_<r> for arity 1, $zhex_clo_r_<r> for none (#538).
 func watCloType(params []watSpec, result watSpec) string {
 	name := "$zhex_clo"
 	for _, p := range params {

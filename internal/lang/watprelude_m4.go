@@ -53,9 +53,13 @@ const watM4Types = `
 `
 
 // watM4CloVoidRows: the `v` result marker of the closure functype grid
-// (§3a) — six void rows for arities 1-2 over the three element reprs. A
-// partial needs a hole, so arity 0 is impossible.
+// (§3a) — void rows for arities 1-2 over the three element reprs, and all
+// four rows for a word without parameters that is passed on (#538).
 const watM4CloVoidRows = `
+(type $zhex_clo_r_i64 (func (param (ref $zhex_closure)) (result i64)))
+(type $zhex_clo_r_i32 (func (param (ref $zhex_closure)) (result i32)))
+(type $zhex_clo_r_ref (func (param (ref $zhex_closure)) (result (ref null eq))))
+(type $zhex_clo_r_v (func (param (ref $zhex_closure))))
 (type $zhex_clo_i64_r_v (func (param (ref $zhex_closure)) (param i64)))
 (type $zhex_clo_i32_r_v (func (param (ref $zhex_closure)) (param i32)))
 (type $zhex_clo_ref_r_v (func (param (ref $zhex_closure)) (param (ref null eq))))

@@ -1196,6 +1196,7 @@ func m3DifferentialCases() []m3Case {
 	}
 	return []m3Case{
 		{name: "field-words"},
+		{name: "passed-words"},
 		{name: "named-args"},
 		{name: "named-args-order"},
 		{name: "named-args-defaults"},

@@ -967,6 +967,9 @@ func (c *checker) checkRecordDefaults(records []*recordType) error {
 			if field.defaultExpr == nil {
 				continue
 			}
+			if err := c.passExpr(field.defaultExpr, passedScope{}, want(field.typ, false), ""); err != nil {
+				return err
+			}
 			effects := map[string]bool{}
 			c.effectExpr(field.defaultExpr, map[string]string{}, nil, effects)
 			if len(effects) != 0 {

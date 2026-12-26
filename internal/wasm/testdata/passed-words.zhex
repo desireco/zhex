@@ -1,0 +1,90 @@
+# A word's bare name stands for the word (#538, #539).
+type Steps = record
+    first: (String) -> String
+    last: (String) -> String = text.upper
+
+type Job = choice
+    Run(action: () -> Unit)
+    Wait
+
+word hello()
+    print("hello")
+
+word seven() -> Int
+    7
+
+word risky() -> Int
+    text.to-int("x") try
+
+word double(n: Int) -> Int
+    n * 2
+
+word half(n: Int) -> Int
+    n / 2
+
+word greet(name: String, mark: String = "!") -> String
+    name + mark
+
+word run-twice(f: () -> Unit)
+    f()
+    f()
+
+word ask(f: () -> Int = seven) -> Int
+    f() + 1
+
+word or-zero(f: () -> Result<Int, Error>) -> Int
+    f() catch 0
+
+word both(f: (String, String) -> String) -> String
+    f("a", "b")
+
+word apply(f, n: Int) -> Int
+    f(n)
+
+word picked(big: Bool) -> (Int) -> Int
+    if big
+        return double
+    half
+
+word later() -> () -> Unit
+    hello
+
+word start(job: Job)
+    match job
+        case Job.Run(action)
+            action()
+        case Job.Wait
+            print("wait")
+
+run-twice(hello)
+run-twice(f: hello)
+print(ask(seven) + ask())
+print(or-zero(risky))
+print(value.show(list.map([1, 2], double)))
+print(value.show(["c"] |> list.map(greet) |> list.map(text.upper)))
+print(both(greet))
+print(list.fold([5, 3], 13, int.mod-floor))
+print(apply(double, 4))
+let big = picked(true)
+let small = picked(false)
+print(big(7) + small(7))
+let kept: () -> Unit = hello
+kept()
+let called: () -> Unit = later
+called()
+let answer = seven
+print(answer)
+let steps = Steps(first: text.trim)
+let first = steps.first
+let last = steps.last
+print(last(first("  x ")))
+let table = [double, half]
+for f in table
+    print(f(3))
+start(Job.Run(hello))
+start(Job.Wait)
+let chosen = apply(if answer > 3 then double else half, 5)
+print(chosen)
+let actions: List<() -> Unit> = [hello]
+for action in actions
+    action()

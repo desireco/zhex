@@ -602,6 +602,7 @@ type expression struct {
 	bare              bool
 	grouped           bool
 	partial           bool
+	passed            bool // a word's bare name, turned into a partial (#538, #539)
 	inferredPartial   valueType
 	holes             []int
 	jsonSchema        *jsonSchema
