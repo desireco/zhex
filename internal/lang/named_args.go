@@ -369,6 +369,24 @@ func normalizeNamedCallTo(x *expression, target *namedTarget, offset int, implic
 	return nil
 }
 
+// namedOutOfOrder reports the first argument written before one whose
+// parameter comes earlier. A proof works arguments out in the parameters'
+// order, which would tell of the wrong failure when two of them fail; names
+// and literals cannot fail and do not count.
+func (x *expression) namedOutOfOrder() (position, bool) {
+	last := -1
+	for k, arg := range x.sourceArgs {
+		if arg.kind == "name" || arg.kind == "int" || arg.kind == "string" || arg.kind == "bool" || arg.kind == "flow-value" {
+			continue
+		}
+		if x.sourceParams[k] < last {
+			return arg.pos, true
+		}
+		last = x.sourceParams[k]
+	}
+	return position{}, false
+}
+
 // argumentLabel says which argument a message is about: by its name where the
 // call gives one, by its place otherwise.
 func argumentLabel(x *expression, index int) string {

@@ -23,6 +23,16 @@ func warningPlaces(ds []*diagnostic) []string {
 	return out
 }
 
+// The name of an argument is no read of a local with the same name, and a
+// default that is left out in the middle still reads what it uses.
+func TestUnreadBesideNamedArguments(t *testing.T) {
+	source := "word _start() -> Int\n    3\nword add(a: Int, b: Int = _start(), c: Int = 1) -> Int\n    a + b + c\nword main() -> Unit\n    let c = 2\n    let z = 4\n    print(add(1, c: z))\n"
+	got := warningPlaces(unreadWarningsOf(t, source))
+	if len(got) != 1 || got[0] != "app.zhex:6:9: c is never read" {
+		t.Fatalf("warnings %q", got)
+	}
+}
+
 func TestUnreadNameKinds(t *testing.T) {
 	for _, tc := range []struct {
 		name, source string

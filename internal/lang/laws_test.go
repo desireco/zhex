@@ -68,6 +68,7 @@ word expects(n: Int, result: Int) -> Bool
 	for _, tc := range []struct{ name, dependency, want string }{
 		{"host call", "word target(n: Int) -> Int\n    console.args-count()\n", "call to console.args-count"},
 		{"host sync", "word target(n: Int) -> Int\n    file.sync(int.to-string(n)) try\n    1\n", "laws: expression type"},
+		{"named order", "word target(n: Int) -> Int\n    add(b: n + 1, a: n * 2)\nword add(a: Int, b: Int = 2, c: Int = 3) -> Int\n    a + b + c\n", "laws: named argument out of the parameters' order"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := CompileModules("law.zhex", entry, func(name string) (ModuleSource, bool) {

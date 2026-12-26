@@ -366,7 +366,12 @@ func (e *leanLawEmitter) expression(x *expression, env map[*binding]string) (str
 		name := e.temporary()
 		projected, err := e.recordFields(name, x.left.typ, x.fields, x.pos)
 		return leanBind(base, name, leanOK(projected)), err
+	case "default":
+		return "", lawUnsupported(x.pos, "default left out before a named argument")
 	case "call":
+		if pos, moved := x.namedOutOfOrder(); moved {
+			return "", lawUnsupported(pos, "named argument out of the parameters' order")
+		}
 		return e.emitCall(x, "", env)
 	case "unary":
 		if x.text != "not" && x.text != "-" {
