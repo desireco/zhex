@@ -20,7 +20,7 @@ word _best-output(bank: List<Int>, digits: Int) -> Int
                 best-index = index
         output = output * 10 + best-digit
         start = best-index + 1
-        remaining = remaining - 1
+        remaining -= 1
     output
 
 ## Parse the input into its banks, one digit list per line.
@@ -36,14 +36,14 @@ word parse(text: String) -> List<List<Int>>
 word part-one(banks: List<List<Int>>) -> Int
     var total = 0
     for bank in banks
-        total = total + _best-output(bank, 2)
+        total += _best-output(bank, 2)
     total
 
 ## Sum the largest twelve-digit number each bank can produce.
 word part-two(banks: List<List<Int>>) -> Int
     var total = 0
     for bank in banks
-        total = total + _best-output(bank, 12)
+        total += _best-output(bank, 12)
     total
 
 # Advent of Code 2025, day 3 — Lobby.

@@ -21,9 +21,9 @@ word main()
         let swap = current
         current = following
         following = swap
-        left = left - 1
+        left -= 1
     var total = 0
     for r in range(0, size)
         for c in range(0, size)
-            total = total + current[r, c]
+            total += current[r, c]
     print(total)

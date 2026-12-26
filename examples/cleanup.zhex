@@ -28,7 +28,7 @@ word run-jobs(path: String) -> Int
                 if job == "stop"
                     break
                 print("running " + job)
-                done = done + 1
+                done += 1
     done
 
 word main()

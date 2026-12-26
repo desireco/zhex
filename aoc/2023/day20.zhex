@@ -71,8 +71,8 @@ word parse(text: String) -> Network
                     list.append(kinds, 3)
                     list.append(targets, [])
                     settled = false
-                t = t + 1
-            at = at + 1
+                t += 1
+            at += 1
     # conjunction inputs: everyone targeting them
     let inputs: List<List<String>> = []
     let ff-on: Map<String, Bool> = {}
@@ -111,7 +111,7 @@ word _press(net: Network, parent: String, first-high: Map<String, Int>, press-no
         let from = q-from[head]
         let to = q-to[head]
         let pulse = q-high[head]
-        head = head + 1
+        head += 1
         if to == parent and pulse
             if not map.contains(first-high, from)
                 first-high[from] = press-no
@@ -143,9 +143,9 @@ word _press(net: Network, parent: String, first-high: Map<String, Int>, press-no
             for target in net.targets[at]
                 _send(q-from, q-to, q-high, to, target, send == 1)
                 if send == 1
-                    high = high + 1
+                    high += 1
                 else
-                    low = low + 1
+                    low += 1
     [low, high]
 
 ## The product of low and high pulse counts over 1000 presses.
@@ -155,8 +155,8 @@ word part-one(net: Network) -> Int
     var high = 0
     for press in range(1, 1001)
         let counts = _press(net, "", blank, press)
-        low = low + counts[0]
-        high = high + counts[1]
+        low += counts[0]
+        high += counts[1]
     low * high
 
 word _gcd(a: Int, b: Int) -> Int
@@ -187,7 +187,7 @@ word part-two(net: Network) -> Int
         let first-high: Map<String, Int> = {}
         var press = 0
         while map.length(first-high) < wanted
-            press = press + 1
+            press += 1
             let _counts = _press(net, parent, first-high, press)
         var answer = 1
         for _input, press-no in first-high

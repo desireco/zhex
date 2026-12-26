@@ -26,7 +26,7 @@ word _matches(line: String) -> Int
     let have = _numbers(halves[1]) try
     for number in have
         if list.any(winning, _is(_, number))
-            matches = matches + 1
+            matches += 1
     matches
 
 ## Parse the pile into each card's match count, in card order.
@@ -50,7 +50,7 @@ word part-one(matches: List<Int>) -> Int
     var total = 0
     for card-matches in matches
         if card-matches > 0
-            total = total + _double(card-matches)
+            total += _double(card-matches)
     total
 
 ## Count the whole pile after the copy cascade settles.
@@ -61,10 +61,10 @@ word part-two(matches: List<Int>) -> Int
     for index in range(0, list.length(matches))
         for won in range(index + 1, index + matches[index] + 1)
             if won < list.length(counts)
-                counts[won] = counts[won] + counts[index]
+                counts[won] += counts[index]
     var total = 0
     for count in counts
-        total = total + count
+        total += count
     total
 
 # Advent of Code 2023, day 4 — Scratchcards.

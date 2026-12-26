@@ -70,7 +70,7 @@ word expect-table(doc: md.Doc, i: Int, header: List<String>, rows: List<List<Str
             var j = 0
             while j < list.length(rows)
                 check.true(same-cells(got-rows[j], rows[j]), label + ": row " + j)
-                j = j + 1
+                j += 1
         case _
             check.fail(label + ": not a table")
 
@@ -140,7 +140,7 @@ word _case(seed: Int) -> Gen
         list.append(frags, _fragment(kinds[index], s))
         s = _step(s)
         prev = kinds[index]
-        j = j + 1
+        j += 1
     Gen(s, text.join(frags, "\n\n"))
 
 word test-md-parse-edit-and-stats()
@@ -550,7 +550,7 @@ word test-md-round-trip-law()
         let generated = _case(sweep-seed)
         sweep-seed = generated.seed
         _round-trips(generated.text, "sweep case " + sweep-i)
-        sweep-i = sweep-i + 1
+        sweep-i += 1
 
 word test-md-html-export()
     # the HTML export: md.to-html renders every block kind to an escaped

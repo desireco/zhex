@@ -71,7 +71,7 @@ word part-one(circuit: Circuit) -> Int
     var place = 1
     for name in ordered
         if _bool-at(known, name)
-            total = total + place
+            total += place
         place = place * 2
     total
 
@@ -107,7 +107,7 @@ word _bits(circuit: Circuit) -> Int
     var count = 0
     for name, _value in circuit.values
         if text.starts-with(name, "x")
-            count = count + 1
+            count += 1
     count
 
 ## The two-digit wire name of a prefix and a bit.
@@ -387,7 +387,7 @@ word _sums(walk: Walk, index: Index, order: List<Int>, x: Int, y: Int) -> Bool
     place = 1
     for bit in range(0, index.bits + 1)
         if _bool-at(known, _wire-name("z", bit))
-            total = total + place
+            total += place
         place = place * 2
     total == x + y
 
@@ -396,7 +396,7 @@ word _adds(walk: Walk, index: Index, order: List<Int>) -> Bool
     var full = 0
     var place = 1
     for _bit in range(0, index.bits)
-        full = full + place
+        full += place
         place = place * 2
     var ok = _sums(walk, index, order, 0, 0) and _sums(walk, index, order, full, full) and _sums(walk, index, order, 1, 1) and _sums(walk, index, order, full, 1)
     var state = 20241224
@@ -408,10 +408,10 @@ word _adds(walk: Walk, index: Index, order: List<Int>) -> Bool
             for _bit in range(0, index.bits)
                 state = state * 48271 % 2147483647
                 if state / 65536 % 2 == 1
-                    x = x + place
+                    x += place
                 state = state * 48271 % 2147483647
                 if state / 65536 % 2 == 1
-                    y = y + place
+                    y += place
                 place = place * 2
             ok = _sums(walk, index, order, x, y)
     ok
@@ -483,7 +483,7 @@ word _and-answer(circuit: Circuit) -> Outcome
                 done[want] = true
                 list.append(moved, circuit.outs[g])
                 list.append(moved, want)
-                pairs = pairs + 1
+                pairs += 1
             else
                 ok = false
     if not ok

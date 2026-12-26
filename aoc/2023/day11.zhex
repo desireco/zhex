@@ -28,7 +28,7 @@ word _gaps(empty: List<Bool>, a: Int, b: Int) -> Int
     var count = 0
     for index in range(low, high)
         if empty[index]
-            count = count + 1
+            count += 1
     count
 
 ## Parse the image into galaxies plus its empty-row and empty-column flags.
@@ -67,7 +67,7 @@ word _expand-total(universe: Universe, extra: Int) -> Int
             let b = universe.galaxies[j]
             let walk = _abs(a.row - b.row) + _abs(a.col - b.col)
             let gaps = _gaps(universe.row-empty, a.row, b.row) + _gaps(universe.col-empty, a.col, b.col)
-            total = total + walk + extra * gaps
+            total += walk + extra * gaps
     total
 
 ## Sum the pairwise distances with empty lines doubled.

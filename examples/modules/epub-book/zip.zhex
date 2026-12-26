@@ -36,9 +36,9 @@ word _xor32(a: Int, b: Int) -> Int
     var i = 0
     while i < 32
         if (a / bit) % 2 != (b / bit) % 2
-            out = out + bit
+            out += bit
         bit = bit * 2
-        i = i + 1
+        i += 1
     out
 
 ## One row of the reflected CRC32 table: eight shift-and-reduce steps
@@ -51,7 +51,7 @@ word _table-row(index: Int) -> Int
             c = _xor32(c / 2, 3988292384)
         else
             c = c / 2
-        round = round + 1
+        round += 1
     c
 
 ## The 256-entry table, rebuilt per crc32 call (see the module doc).
@@ -60,7 +60,7 @@ word _table() -> List<Int>
     var i = 0
     while i < 256
         table = list.append(table, _table-row(i))
-        i = i + 1
+        i += 1
     table
 
 ## The classic table-driven CRC32 of a Bytes value: the check value of
@@ -77,7 +77,7 @@ word crc32(data: Bytes) -> Int
     while i < n
         let b = data[i]
         crc = _xor32(crc / 256, table[_xor32(crc, b) % 256])
-        i = i + 1
+        i += 1
     _xor32(crc, 4294967295)
 
 ## Builds a Bytes value from a byte list; the checked failure is loud
@@ -179,9 +179,9 @@ word archive(entries: List<Entry>) -> Bytes
         chunks = list.append(chunks, e.bytes)
         let central = _central-header(name-bytes, crc, size, offset)
         directory = list.append(directory, central)
-        directory-size = directory-size + bytes.length(central)
-        offset = offset + bytes.length(local) + size
-        count = count + 1
+        directory-size += bytes.length(central)
+        offset += bytes.length(local) + size
+        count += 1
     for chunk in directory
         chunks = list.append(chunks, chunk)
     chunks = list.append(chunks, _eocd(count, directory-size, offset))

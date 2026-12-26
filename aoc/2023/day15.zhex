@@ -62,7 +62,7 @@ word _upsert(box: List<Lens>, label: String, focal: Int) -> List<Lens>
 word part-one(steps: List<String>) -> Int
     var total = 0
     for step in steps
-        total = total + _hash(step)
+        total += _hash(step)
     total
 
 ## Run the box operations over 256 boxes and sum the focusing power.
@@ -87,7 +87,7 @@ word part-two(steps: List<String>) -> Int
         let box = boxes[box-number]
         for slot in range(0, list.length(box))
             let lens = box[slot]
-            total = total + (box-number + 1) * (slot + 1) * lens.focal
+            total += (box-number + 1) * (slot + 1) * lens.focal
     total
 
 # Advent of Code 2023, day 15 — Lens Library.

@@ -128,8 +128,8 @@ word _marks(grid: List<String>) -> List<Int>
     var y = start.y
     var done = false
     while not done
-        x = x + _dx(direction)
-        y = y + _dy(direction)
+        x += _dx(direction)
+        y += _dy(direction)
         if x == start.x and y == start.y
             done = true
         else
@@ -141,7 +141,7 @@ word _marks(grid: List<String>) -> List<Int>
 word part-one(grid: List<String>) -> Int
     var loop-tiles = 0
     for mark in _marks(grid)
-        loop-tiles = loop-tiles + mark
+        loop-tiles += mark
     loop-tiles / 2
 
 # One row with S drawn as its true shape, for the ray cast.
@@ -165,9 +165,9 @@ word part-two(grid: List<String>) -> Int
                 var crossings = 0
                 for scan in range(0, x)
                     if marks[y * width + scan] == 1 and text.contains("|LJ", text.slice(row, scan, scan + 1))
-                        crossings = crossings + 1
+                        crossings += 1
                 if crossings % 2 == 1
-                    inside = inside + 1
+                    inside += 1
     inside
 
 # Advent of Code 2023, day 10 — Pipe Maze.

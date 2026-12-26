@@ -38,7 +38,7 @@ word _count(springs: String, groups: List<Int>) -> Int
             let ways = table[here + j]
             if ways > 0
                 if ch == "." or ch == "?"
-                    table[here + stride + j] = table[here + stride + j] + ways
+                    table[here + stride + j] += ways
                 if ch == "#" or ch == "?"
                     if j < g
                         let size = groups[j]
@@ -49,12 +49,12 @@ word _count(springs: String, groups: List<Int>) -> Int
                                     fits = false
                             if fits
                                 if i + size == n
-                                    table[cells - stride + j + 1] = table[cells - stride + j + 1] + ways
+                                    table[cells - stride + j + 1] += ways
                                 else
                                     let after = text.slice(springs, i + size, i + size + 1)
                                     if after == "." or after == "?"
                                         let next = (i + size + 1) * stride + j + 1
-                                        table[next] = table[next] + ways
+                                        table[next] += ways
     table[cells - 1]
 
 # The row unfolded fivefold, its groups repeated to match.
@@ -71,7 +71,7 @@ word _unfold(row: Row) -> Row
 word part-one(rows: List<Row>) -> Int
     var total = 0
     for row in rows
-        total = total + _count(row.springs, row.groups)
+        total += _count(row.springs, row.groups)
     total
 
 ## Sum the arrangement counts of every row unfolded fivefold.
@@ -79,7 +79,7 @@ word part-two(rows: List<Row>) -> Int
     var total = 0
     for row in rows
         let big = _unfold(row)
-        total = total + _count(big.springs, big.groups)
+        total += _count(big.springs, big.groups)
     total
 
 # Advent of Code 2023, day 12 — Hot Springs.

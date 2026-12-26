@@ -30,11 +30,11 @@ word _parse-row(row: String, row-index: Int) -> List<Part>
             var value = 0
             while last < text.length(row) and _digit(text.slice(row, last, last + 1)) >= 0
                 value = value * 10 + _digit(text.slice(row, last, last + 1))
-                last = last + 1
+                last += 1
             list.append(parts, Part(row-index, index, last - 1, value))
             index = last
         else
-            index = index + 1
+            index += 1
     parts
 
 ## Parse the schematic rows and collect every number in them.
@@ -72,7 +72,7 @@ word part-one(schematic: Schematic) -> Int
                 if _symbol-at(schematic.rows, row, column)
                     adjacent = true
         if adjacent
-            total = total + part.value
+            total += part.value
     total
 
 # Whether the part touches the cell: rows within one of it, columns
@@ -93,7 +93,7 @@ word part-two(schematic: Schematic) -> Int
                     if _touches(part, row-index, column)
                         list.append(neighbors, part.value)
                 if list.length(neighbors) == 2
-                    total = total + neighbors[0] * neighbors[1]
+                    total += neighbors[0] * neighbors[1]
     total
 
 # Advent of Code 2023, day 3 — Gear Ratios.

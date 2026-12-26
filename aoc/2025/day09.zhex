@@ -54,7 +54,7 @@ word _compressed(values: List<Int>, value: Int) -> Int
     while found < 0
         if values[index] == value
             found = index
-        index = index + 1
+        index += 1
     found
 
 # Draw the closed loop's border into the compressed grid (+1 margin).
@@ -100,7 +100,7 @@ word _flood-outside(cells: List<Int>, rows: Int, cols: Int)
     list.append(frontier, 0)
     while read < list.length(frontier)
         let at = frontier[read]
-        read = read + 1
+        read += 1
         let r = at / cols
         let c = at % cols
         if c + 1 < cols and cells[at + 1] == 0

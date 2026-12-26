@@ -60,7 +60,7 @@ word _routes(wiring: Wiring, start: String, skip-one: String, skip-two: String) 
     var head = 0
     while head < list.length(queue)
         let device = queue[head]
-        head = head + 1
+        head += 1
         for target in _targets-of(wiring, device)
             if target != skip-one and target != skip-two
                 map.put(ways, target, _count-of(ways, target) + _count-of(ways, device))

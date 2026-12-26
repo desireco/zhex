@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Language: `count += 1` and `count -= 1` (#544) — for a `var` and a place in a list or an array, `+=` also for texts, on every target; the right side is one value, and there is no `*=` or `++`.
 - Language: constructors are partials and values like words (#541) — `Point(_, 0)`, `list.map(xs, Shape.Square)`, `Option.Some` — on every target.
 - Language: a constant can hold a word (#542) — `const add-one = add(_, 1)`, `const f: (Int) -> Int = double`, also inside a constant record or choice, so a module can offer a set of words; the word's types have to be written.
 - Language: a word is called straight out of a list, a record or a call (#540) — `fs[0](2)`, `op.run(2)`, `pick()(2)`, also as a partial, a flow step or in `defer`, on every target.

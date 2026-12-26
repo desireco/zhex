@@ -34,7 +34,7 @@ word part-one(reports: List<List<Int>>) -> Int
     var safe-count = 0
     for report in reports
         if _safe(report)
-            safe-count = safe-count + 1
+            safe-count += 1
     safe-count
 
 word _without(levels: List<Int>, skip: Int) -> List<Int>
@@ -49,16 +49,16 @@ word part-two(reports: List<List<Int>>) -> Int
     var safe-count = 0
     for report in reports
         if _safe(report)
-            safe-count = safe-count + 1
+            safe-count += 1
         else
             var tolerated = false
             var skip = 0
             while not tolerated and skip < list.length(report)
                 if _safe(_without(report, skip))
                     tolerated = true
-                skip = skip + 1
+                skip += 1
             if tolerated
-                safe-count = safe-count + 1
+                safe-count += 1
     safe-count
 
 # Advent of Code 2024, day 2 — Red-Nosed Reports.

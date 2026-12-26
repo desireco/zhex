@@ -112,7 +112,7 @@ word _map-spans(spans: List<Span>, ranges: List<RangeMap>) -> List<Span>
                     handled = true
         if not handled
             list.append(mapped, span)
-        index = index + 1
+        index += 1
     mapped
 
 ## The lowest location any seed in the seed ranges reaches, spans carried
@@ -122,7 +122,7 @@ word part-two(almanac: Almanac) -> Int
     var index = 0
     while index + 1 < list.length(almanac.seeds)
         list.append(spans, Span(almanac.seeds[index], almanac.seeds[index] + almanac.seeds[index + 1] - 1))
-        index = index + 2
+        index += 2
     var current = spans
     for ranges in almanac.levels
         current = _map-spans(current, ranges)

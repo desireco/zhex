@@ -63,7 +63,7 @@ word _first-target(rules: List<Rule>, part: List<Int>) -> String
         if rule.op == 2 or (rule.op == 0 and part[rule.cat] < rule.val) or (rule.op == 1 and part[rule.cat] > rule.val)
             target = rule.target
             found = true
-        at = at + 1
+        at += 1
     target
 
 ## The sum of all four ratings over the accepted parts.
@@ -79,7 +79,7 @@ word part-one(sorter: Sorter) -> Int
                     current = "R"
         if current == "A"
             for rating in part
-                total = total + rating
+                total += rating
     total
 
 # A copy of the ranges with one slot replaced.

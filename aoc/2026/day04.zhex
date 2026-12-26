@@ -22,7 +22,7 @@ word _class-agrees(barcode: String, start: Int, period: Int) -> Bool
                 first = color
             elif first != color
                 return false
-        i = i + period
+        i += period
     true
 
 ## Report whether repeating instructions of the given length reproduces every
@@ -30,7 +30,7 @@ word _class-agrees(barcode: String, start: Int, period: Int) -> Bool
 word fits-period(barcode: String, period: Int) -> Bool
     var start = 0
     while start < period and _class-agrees(barcode, start, period)
-        start = start + 1
+        start += 1
     start >= period
 
 ## The fewest instructions that reprint the barcode: the shortest period whose
@@ -39,7 +39,7 @@ word fits-period(barcode: String, period: Int) -> Bool
 word fewest-instructions(barcode: String) -> Int
     var period = 1
     while not fits-period(barcode, period)
-        period = period + 1
+        period += 1
     period
 
 word add-barcode-cost(total: Int, barcode: String) -> Int

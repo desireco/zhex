@@ -38,9 +38,9 @@ word _ways(design: String, towels: List<String>) -> Int
         for towel in towels
             let end = i + text.length(towel)
             if end <= n and text.starts-with(text.slice(design, i), towel)
-                total = total + counts[end]
+                total += counts[end]
         counts[i] = total
-        i = i - 1
+        i -= 1
     counts[0]
 
 ## How many designs the available towels can spell.
@@ -48,14 +48,14 @@ word part-one(layout: Layout) -> Int
     var possible = 0
     for design in layout.designs
         if _ways(design, layout.towels) > 0
-            possible = possible + 1
+            possible += 1
     possible
 
 ## The total number of distinct towel arrangements over all designs.
 word part-two(layout: Layout) -> Int
     var total = 0
     for design in layout.designs
-        total = total + _ways(design, layout.towels)
+        total += _ways(design, layout.towels)
     total
 
 # Advent of Code 2024, day 19 — Linen Layout.

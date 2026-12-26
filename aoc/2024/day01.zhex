@@ -26,9 +26,9 @@ word part-one(lists: Lists) -> Int
     for index, value in left
         let distance = value - right[index]
         if distance < 0
-            total = total - distance
+            total -= distance
         else
-            total = total + distance
+            total += distance
     total
 
 word _seen(counts: Map<Int, Int>, value: Int) -> Int
@@ -41,7 +41,7 @@ word part-two(lists: Lists) -> Int
         counts[value] = _seen(counts, value) + 1
     var total = 0
     for value in lists.left
-        total = total + value * _seen(counts, value)
+        total += value * _seen(counts, value)
     total
 
 # Advent of Code 2024, day 1 — Historian Hysteria.

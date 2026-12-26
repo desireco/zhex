@@ -18,5 +18,5 @@ word main()
         let a = state % 999983 + 1
         state = state * 48271 % 2147483647
         let b = state % 999979 + 1
-        total = total + gcd(a, b)
+        total += gcd(a, b)
     print(total)

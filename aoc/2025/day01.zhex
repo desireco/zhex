@@ -29,7 +29,7 @@ word part-one(rotations: List<Int>) -> Int
     for rotation in rotations
         position = _floored-mod(position + rotation, 100)
         if position == 0
-            zeros = zeros + 1
+            zeros += 1
     zeros
 
 # Zeros passed within one rotation, derived from the unnormalized landing
@@ -41,7 +41,7 @@ word _zeros-in-rotation(landed: Int, rotation: Int) -> Int
     else
         var passed = (100 - landed) / 100
         if landed - rotation == 0
-            passed = passed - 1
+            passed -= 1
         passed
 
 ## Count every pass over 0, crossings inside one rotation included.
@@ -50,7 +50,7 @@ word part-two(rotations: List<Int>) -> Int
     var zeros = 0
     for rotation in rotations
         let landed = position + rotation
-        zeros = zeros + _zeros-in-rotation(landed, rotation)
+        zeros += _zeros-in-rotation(landed, rotation)
         position = _floored-mod(landed, 100)
     zeros
 

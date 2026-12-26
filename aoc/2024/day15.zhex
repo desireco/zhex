@@ -63,7 +63,7 @@ word _gps(grid: Array<String>, rows: Int, cols: Int, mark: String) -> Int
     for r in range(0, rows)
         for c in range(0, cols)
             if grid[r, c] == mark
-                total = total + (100 * r + c)
+                total += (100 * r + c)
     total
 
 # One part-one move: walk the box chain to its first gap, shift the run
@@ -81,8 +81,8 @@ word _step-one(grid: Array<String>, row: Int, column: Int, dr: Int, dc: Int) -> 
             var er = nr
             var ec = nc
             while grid[er, ec] == "O"
-                er = er + dr
-                ec = ec + dc
+                er += dr
+                ec += dc
             if grid[er, ec] == "#"
                 [row, column]
             else
@@ -90,8 +90,8 @@ word _step-one(grid: Array<String>, row: Int, column: Int, dr: Int, dc: Int) -> 
                 var ac = ec
                 while ar != nr or ac != nc
                     grid[ar, ac] = grid[ar - dr, ac - dc]
-                    ar = ar - dr
-                    ac = ac - dc
+                    ar -= dr
+                    ac -= dc
                 grid[nr, nc] = "."
                 [nr, nc]
 
@@ -146,7 +146,7 @@ word _lifted(grid: Array<String>, cols: Int, row: Int, column: Int, dr: Int) -> 
     var at = 0
     while at < list.length(cells) and not blocked
         let id = cells[at]
-        at = at + 1
+        at += 1
         let r = id / cols
         let c = id % cols
         let pc = _partner(grid, r, c)
@@ -177,7 +177,7 @@ word _shift(grid: Array<String>, cells: List<Int>, cols: Int, row: Int, dr: Int)
                 let c = id % cols
                 grid[r + dr, c] = grid[r, c]
                 grid[r, c] = "."
-        depth = depth - 1
+        depth -= 1
 
 # One part-two move: wide boxes push as pairs, vertically through the
 # collected halves, horizontally through the run of halves.
@@ -194,14 +194,14 @@ word _step-two(grid: Array<String>, cols: Int, row: Int, column: Int, dr: Int, d
             if dr == 0
                 var ec = nc
                 while grid[nr, ec] == "[" or grid[nr, ec] == "]"
-                    ec = ec + dc
+                    ec += dc
                 if grid[nr, ec] == "#"
                     [row, column]
                 else
                     var ac = ec
                     while ac != nc
                         grid[nr, ac] = grid[nr, ac - dc]
-                        ac = ac - dc
+                        ac -= dc
                     grid[nr, nc] = "."
                     [nr, nc]
             else

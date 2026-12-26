@@ -18,9 +18,9 @@ word parse(text: String) -> List<Int>
                 var count = 0
                 while count < size
                     if index % 2 == 0 then list.append(blocks, id) else list.append(blocks, -1)
-                    count = count + 1
+                    count += 1
                 if index % 2 == 0
-                    id = id + 1
+                    id += 1
     blocks
 
 # The sum of each file block's position times its file ID.
@@ -28,7 +28,7 @@ word _checksum(blocks: List<Int>) -> Int
     var total = 0
     for index in range(0, list.length(blocks))
         if blocks[index] >= 0
-            total = total + index * blocks[index]
+            total += index * blocks[index]
     total
 
 ## The checksum after block-by-block compaction: the last file block fills
@@ -44,9 +44,9 @@ word part-one(disk: List<Int>) -> Int
         if free >= tail
             settled = true
         elif blocks[free] >= 0
-            free = free + 1
+            free += 1
         elif blocks[tail] < 0
-            tail = tail - 1
+            tail -= 1
         else
             blocks[free] = blocks[tail]
             blocks[tail] = -1
@@ -64,10 +64,10 @@ word _file-span(blocks: List<Int>, id: Int) -> FileSpan
     while start < 0 and index < list.length(blocks)
         if blocks[index] == id
             start = index
-        index = index + 1
+        index += 1
     var size = 0
     while start + size < list.length(blocks) and blocks[start + size] == id
-        size = size + 1
+        size += 1
     FileSpan(start, size)
 
 # The start of the first run of free blocks at least size long and entirely
@@ -103,8 +103,8 @@ word part-two(disk: List<Int>) -> Int
             while moved < span.size
                 blocks[hole + moved] = id
                 blocks[span.start + moved] = -1
-                moved = moved + 1
-        id = id - 1
+                moved += 1
+        id -= 1
     _checksum(blocks)
 
 # Advent of Code 2024, day 9 — Disk Fragmenter.

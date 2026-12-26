@@ -16,7 +16,7 @@ word _count(cards: String, label: String) -> Int
     var count = 0
     for index in range(0, 5)
         if text.slice(cards, index, index + 1) == label
-            count = count + 1
+            count += 1
     count
 
 # The hand's type tier on the cards as dealt: six for five of a kind down
@@ -27,7 +27,7 @@ word _tier(cards: String) -> Int
     for index in range(0, 13)
         let label = text.slice("AKQJT98765432", index, index + 1)
         let count = _count(cards, label)
-        buckets[count] = buckets[count] + 1
+        buckets[count] += 1
     if buckets[5] == 1
         6
     elif buckets[4] == 1
@@ -88,7 +88,7 @@ word _part-two-key(hand: Hand) -> Int
 word _winnings(hands: List<Hand>) -> Int
     var total = 0
     for index, hand in hands
-        total = total + hand.bid * (index + 1)
+        total += hand.bid * (index + 1)
     total
 
 ## Sum every hand's bid times its rank, jacks in their usual place.

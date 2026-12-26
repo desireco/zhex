@@ -82,7 +82,7 @@ word _octal-digits(value: Int) -> Int
     var place = 1
     var rest = value
     while rest > 0
-        result = result + (rest % 8) * place
+        result += (rest % 8) * place
         rest = rest / 8
         place = place * 10
     result
@@ -132,7 +132,7 @@ word part-one(lines: List<String>) -> Int
     let buttons = parse-buttons(text.join(lines, " "))
     var total = 0
     for value in reachable(buttons, _presses)
-        total = total + value
+        total += value
     total
 
 ## Solve Part Two: the sum of every number reachable in any number of presses.
@@ -140,7 +140,7 @@ word part-two(lines: List<String>) -> Int
     let buttons = parse-buttons(text.join(lines, " "))
     var total = 0
     for value in reachable-forever(buttons)
-        total = total + value
+        total += value
     total
 
 word main()

@@ -43,14 +43,14 @@ word _score(grid: List<String>, start-r: Int, start-c: Int) -> Int
         if not map.contains(visited, key)
             map.put(visited, key, value: true)
             if _height(grid, r, c) == 9
-                nines = nines + 1
+                nines += 1
             else
                 let next = _height(grid, r, c) + 1
                 _climb(grid, queue, r - 1, c, next)
                 _climb(grid, queue, r + 1, c, next)
                 _climb(grid, queue, r, c - 1, next)
                 _climb(grid, queue, r, c + 1, next)
-        index = index + 1
+        index += 1
     nines
 
 ## Sum the trailhead scores: the distinct 9s each 0-height position reaches.
@@ -59,7 +59,7 @@ word part-one(grid: List<String>) -> Int
     for r in range(0, list.length(grid))
         for c in range(0, text.length(grid[0]))
             if _height(grid, r, c) == 0
-                total = total + _score(grid, r, c)
+                total += _score(grid, r, c)
     total
 
 # How many distinct trails climb from one position to any 9.
@@ -70,13 +70,13 @@ word _paths(grid: List<String>, r: Int, c: Int) -> Int
         let next = _height(grid, r, c) + 1
         var total = 0
         if r > 0 and _height(grid, r - 1, c) == next
-            total = total + _paths(grid, r - 1, c)
+            total += _paths(grid, r - 1, c)
         if r < list.length(grid) - 1 and _height(grid, r + 1, c) == next
-            total = total + _paths(grid, r + 1, c)
+            total += _paths(grid, r + 1, c)
         if c > 0 and _height(grid, r, c - 1) == next
-            total = total + _paths(grid, r, c - 1)
+            total += _paths(grid, r, c - 1)
         if c < text.length(grid[0]) - 1 and _height(grid, r, c + 1) == next
-            total = total + _paths(grid, r, c + 1)
+            total += _paths(grid, r, c + 1)
         total
 
 ## Sum the trailhead ratings: every distinct trail counts, even ones sharing
@@ -86,7 +86,7 @@ word part-two(grid: List<String>) -> Int
     for r in range(0, list.length(grid))
         for c in range(0, text.length(grid[0]))
             if _height(grid, r, c) == 0
-                total = total + _paths(grid, r, c)
+                total += _paths(grid, r, c)
     total
 
 # Advent of Code 2024, day 10 — Hoof It.

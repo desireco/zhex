@@ -30,7 +30,7 @@ word _transpose(rows: List<String>) -> List<String>
     for c in range(0, text.length(rows[0]))
         var column = ""
         for r in range(0, list.length(rows))
-            column = column + text.slice(rows[r], c, c + 1)
+            column += text.slice(rows[r], c, c + 1)
         list.append(turned, column)
     turned
 
@@ -47,9 +47,9 @@ word _mirror(rows: List<String>, want: Int) -> Int
             let bottom = rows[b]
             for c in range(0, text.length(top))
                 if text.slice(top, c, c + 1) != text.slice(bottom, c, c + 1)
-                    bad = bad + 1
-            a = a - 1
-            b = b + 1
+                    bad += 1
+            a -= 1
+            b += 1
         if bad == want and result == 0
             result = i
     result
@@ -59,7 +59,7 @@ word part-one(patterns: List<Pattern>) -> Int
     var total = 0
     for pattern in patterns
         let turned = _transpose(pattern.rows)
-        total = total + 100 * _mirror(pattern.rows, 0) + _mirror(turned, 0)
+        total += 100 * _mirror(pattern.rows, 0) + _mirror(turned, 0)
     total
 
 ## Sum the summaries of every pattern's one-smudge mirror.
@@ -67,7 +67,7 @@ word part-two(patterns: List<Pattern>) -> Int
     var total = 0
     for pattern in patterns
         let turned = _transpose(pattern.rows)
-        total = total + 100 * _mirror(pattern.rows, 1) + _mirror(turned, 1)
+        total += 100 * _mirror(pattern.rows, 1) + _mirror(turned, 1)
     total
 
 # Advent of Code 2023, day 13 — Point of Incidence.

@@ -92,14 +92,14 @@ word part-two(grid: List<String>) -> Int
                 var c = a.column
                 while _in-bounds(grid, r, c)
                     _mark(grid, nodes, r, c)
-                    r = r + step-r
-                    c = c + step-c
+                    r += step-r
+                    c += step-c
                 var back-r = a.row - step-r
                 var back-c = a.column - step-c
                 while _in-bounds(grid, back-r, back-c)
                     _mark(grid, nodes, back-r, back-c)
-                    back-r = back-r - step-r
-                    back-c = back-c - step-c
+                    back-r -= step-r
+                    back-c -= step-c
     map.length(nodes)
 
 # Advent of Code 2024, day 8 — Resonant Collinearity.

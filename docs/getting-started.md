@@ -228,7 +228,7 @@ A range includes its start and excludes its end. This program prints `10`:
 var total = 0
 
 for number in range(1, 5)
-    total = total + number
+    total += number
 
 print(total)
 ```

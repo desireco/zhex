@@ -40,7 +40,7 @@ word part-one(grid: List<String>) -> Int
             if _cell(grid, row, column) == "X"
                 for step in _offsets()
                     if _spells-mas(grid, row, column, step)
-                        count = count + 1
+                        count += 1
     count
 
 # Whether one diagonal pair holds M and S in either order.
@@ -55,7 +55,7 @@ word part-two(grid: List<String>) -> Int
         for column in range(1, text.length(grid[row]) - 1)
             if _cell(grid, row, column) == "A"
                 if _is-mas-pair(_cell(grid, row - 1, column - 1), _cell(grid, row + 1, column + 1)) and _is-mas-pair(_cell(grid, row - 1, column + 1), _cell(grid, row + 1, column - 1))
-                    count = count + 1
+                    count += 1
     count
 
 # Advent of Code 2024, day 4 — Ceres Search.

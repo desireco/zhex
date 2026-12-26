@@ -41,7 +41,7 @@ word part-one(database: Database) -> Int
     var fresh = 0
     for id in database.ids
         if list.any(database.ranges, _covers(_, id))
-            fresh = fresh + 1
+            fresh += 1
     fresh
 
 word _range-first(fresh-range: IdRange) -> Int
@@ -58,7 +58,7 @@ word part-two(database: Database) -> Int
     var high = opening.last
     for fresh-range in sorted
         if fresh-range.first > high
-            total = total + (high - low + 1)
+            total += (high - low + 1)
             low = fresh-range.first
             high = fresh-range.last
         elif fresh-range.last > high

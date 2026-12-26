@@ -36,7 +36,7 @@ word _start(grid: List<String>) -> Start
             found = true
             found-x = x
             found-y = y
-        y = y + 1
+        y += 1
     Start(found-x, found-y)
 
 word _dx(direction: Int) -> Int
@@ -97,10 +97,10 @@ word _count(grid: List<String>, steps: Int, wrap: Bool) -> Int
                         map.put(seen, nkey, value: true)
                         list.append(next, nkey)
                         if (distance + 1) % 2 == 0
-                            even = even + 1
+                            even += 1
                         else
-                            odd = odd + 1
-        distance = distance + 1
+                            odd += 1
+        distance += 1
         current = next
     if steps % 2 == 0 then even else odd
 

@@ -55,7 +55,7 @@ word _wins(time: Int, best: Int) -> Int
     var count = 0
     for hold in range(1, time)
         if hold * (time - hold) > best
-            count = count + 1
+            count += 1
     count
 
 ## The product over all races of their winning hold counts.

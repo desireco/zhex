@@ -93,7 +93,7 @@
 - No exceptions — failures are `Result` values handled with postfix `try` or `catch` at every caller.
 - A word's value is its final expression, and an `if`, `match`, `flow`, or `collect` block can supply it (a `collect` block or comprehension builds a fresh list), while `return` leaves a word early and `break`/`continue` control loops; chained branches use `elif`; no null — absence is `Option.None`.
 - No implicit conversions except the string-context Int for `+` and `print`.
-- No compound assignment — write `count = count + 1`.
+- `count += 1` and `count -= 1` update a `var` or a list or array place (`xs[i] += 1`); `+=` joins texts too. The right side is one value in the same line, never a block; a map place needs its fallback written out. No `*=`, `/=`, `++`, or `--`, and an update is never a value.
 - Conditions must be `Bool`, never numbers or strings.
 
 ## Return and pass

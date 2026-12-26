@@ -9,7 +9,7 @@ word next-cell(grid: Array<Int>, row: Int, column: Int) -> Int
         for c in range(column - 1, column + 2)
             if r >= 0 and r < 54 and c >= 0 and c < 54 and (r != row or c != column)
                 if grid[r, c] == 1
-                    around = around + 1
+                    around += 1
 
     if current == 1
         if around == 2 or around == 3 then 1 else 0
@@ -29,9 +29,9 @@ word show(grid: Array<Int>, generation: Int) -> Array<Int>
         var line = ""
         for column in range(0, 54)
             if grid[row, column] == 1
-                line = line + "#"
+                line += "#"
             else
-                line = line + "."
+                line += "."
         print line
     grid
 

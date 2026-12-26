@@ -120,12 +120,12 @@ word part-two(boxes: List<Box>) -> Int
     while circuits > 1 and index < list.length(pairs)
         let pair = pairs[index]
         if _connect(owner, members, pair.a, pair.b)
-            circuits = circuits - 1
+            circuits -= 1
             if circuits == 1
                 let first = boxes[pair.a]
                 let second = boxes[pair.b]
                 answer = first.x * second.x
-        index = index + 1
+        index += 1
     answer
 
 # Advent of Code 2025, day 8 — Playground.

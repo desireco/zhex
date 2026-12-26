@@ -55,14 +55,14 @@ word part-one(robots: List<Robot>) -> Int
         if x != width / 2 and y != height / 2
             if y < height / 2
                 if x < width / 2
-                    nw = nw + 1
+                    nw += 1
                 else
-                    ne = ne + 1
+                    ne += 1
             else
                 if x < width / 2
-                    sw = sw + 1
+                    sw += 1
                 else
-                    se = se + 1
+                    se += 1
     nw * ne * sw * se
 
 # Whether every robot sits on its own tile at the given second.
@@ -87,7 +87,7 @@ word part-two(robots: List<Robot>) -> Int
         if _distinct(robots, second, width, height)
             found = second
         else
-            second = second + 1
+            second += 1
     found
 
 # Advent of Code 2024, day 14 — Restroom Redoubt.

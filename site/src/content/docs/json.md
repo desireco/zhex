@@ -76,12 +76,12 @@ word count-nodes(doc: Json) -> Int
         case Json.List(values)
             var total = 1
             for v in values
-                total = total + count-nodes(v)
+                total += count-nodes(v)
             total
         case Json.Object(fields)
             var total = 1
             for key, value in fields
-                total = total + count-nodes(value)
+                total += count-nodes(value)
             total
         case _
             1

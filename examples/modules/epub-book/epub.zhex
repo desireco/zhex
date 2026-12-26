@@ -83,7 +83,7 @@ word content-opf(title: String, author: String, chapters: List<Chapter>) -> Stri
         let c = chapters[i]
         items = list.append(items, "<item id=\"chapter" + (i + 1) + "\" href=\"" + c.filename + "\" media-type=\"application/xhtml+xml\"/>")
         refs = list.append(refs, "<itemref idref=\"chapter" + (i + 1) + "\"/>")
-        i = i + 1
+        i += 1
     var lines: List<String> = list.new()
     lines = list.append(lines, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
     lines = list.append(lines, "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"pub-id\">")
@@ -112,7 +112,7 @@ word nav-xhtml(title: String, chapters: List<Chapter>) -> String
     while i < list.length(chapters)
         let c = chapters[i]
         entries = list.append(entries, "<li><a href=\"" + c.filename + "\">" + _xml-esc(c.title) + "</a></li>")
-        i = i + 1
+        i += 1
     var lines: List<String> = list.new()
     lines = list.append(lines, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
     lines = list.append(lines, "<!DOCTYPE html>")
@@ -176,5 +176,5 @@ word book(title: String, author: String, chapters: List<Chapter>) -> Bytes
     while i < list.length(chapters)
         let c = chapters[i]
         entries = list.append(entries, zip.Entry("OEBPS/" + c.filename, utf8(chapter-xhtml(c))))
-        i = i + 1
+        i += 1
     zip.archive(entries)

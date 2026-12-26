@@ -33,9 +33,9 @@ word part-one(histories: List<List<Int>>) -> Int
         var level = history
         var next = 0
         while list.any(level, _nonzero)
-            next = next + level[list.length(level) - 1]
+            next += level[list.length(level) - 1]
             level = _differences(level)
-        total = total + next
+        total += next
     total
 
 ## The sum over all histories of the previous value: each level's first
@@ -53,8 +53,8 @@ word part-two(histories: List<List<Int>>) -> Int
         var index = list.length(firsts) - 1
         while index >= 0
             previous = firsts[index] - previous
-            index = index - 1
-        total = total + previous
+            index -= 1
+        total += previous
     total
 
 # Advent of Code 2023, day 9 — Mirage Maintenance.

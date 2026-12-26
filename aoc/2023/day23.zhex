@@ -61,7 +61,7 @@ word _nodes(grid: List<String>) -> List<Int>
                 var open-neighbors = 0
                 for direction in range(0, 4)
                     if _open(grid, x + _dx(direction), y + _dy(direction))
-                        open-neighbors = open-neighbors + 1
+                        open-neighbors += 1
                 if y == 0 or y == list.length(grid) - 1 or open-neighbors >= 3
                     list.append(nodes, _key(x, y))
     nodes
@@ -118,9 +118,9 @@ word _walk(grid: List<String>, node-at: Map<Int, Bool>, x0: Int, y0: Int, direct
                     nd = _corridor-dir(grid, cx, cy, px, py)
                 px = cx
                 py = cy
-                cx = cx + _dx(nd)
-                cy = cy + _dy(nd)
-                steps = steps + 1
+                cx += _dx(nd)
+                cy += _dy(nd)
+                steps += 1
         Walk(_key(cx, cy), steps)
 
 ## The junction graph: nodes and, per node, the flat pairs of reachable
@@ -165,7 +165,7 @@ word _best(adj: List<List<Int>>, flags: List<Int>, node: Int, end: Int, dist: In
                 flags[to] = 0
                 if reached > best
                     best = reached
-            e = e + 2
+            e += 2
         best
 
 # The longest hike over the junction graph, endpoint to endpoint.

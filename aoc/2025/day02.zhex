@@ -10,7 +10,7 @@ word _repeats-block(digits: String, block-length: Int) -> Bool
     while index < text.length(digits)
         if text.slice(digits, index, index + block-length) != text.slice(digits, 0, block-length)
             return false
-        index = index + block-length
+        index += block-length
     true
 
 ## Parse the comma-separated ranges into every ID they expand to.
@@ -31,7 +31,7 @@ word part-one(ids: List<Int>) -> Int
     for id in ids
         let digits = int.to-string(id)
         if text.length(digits) % 2 == 0 and _repeats-block(digits, text.length(digits) / 2)
-            total = total + id
+            total += id
     total
 
 ## Sum the IDs whose digits are one block repeated any number of times.
@@ -44,9 +44,9 @@ word part-two(ids: List<Int>) -> Int
         while not invalid and block-length <= text.length(digits) / 2
             if text.length(digits) % block-length == 0
                 invalid = _repeats-block(digits, block-length)
-            block-length = block-length + 1
+            block-length += 1
         if invalid
-            total = total + id
+            total += id
     total
 
 # Advent of Code 2025, day 2 — Gift Shop.

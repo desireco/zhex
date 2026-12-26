@@ -25,7 +25,7 @@ word _neighbor-count(grid: List<String>, x: Int, y: Int) -> Int
         for dx in range(-1, 2)
             if not (dx == 0 and dy == 0)
                 if _occupied(grid, x + dx, y + dy)
-                    count = count + 1
+                    count += 1
     count
 
 ## Count the rolls with fewer than four occupied neighbors.
@@ -35,7 +35,7 @@ word part-one(grid: List<String>) -> Int
         let row = grid[y]
         for x in range(0, text.length(row))
             if text.slice(row, x, x + 1) == "@" and _neighbor-count(grid, x, y) < 4
-                accessible = accessible + 1
+                accessible += 1
     accessible
 
 # One simultaneous removal round: every accessible roll comes free at once,
@@ -47,9 +47,9 @@ word _remove-round(grid: List<String>) -> List<String>
         var rebuilt = ""
         for x in range(0, text.length(row))
             if text.slice(row, x, x + 1) == "@" and _neighbor-count(grid, x, y) < 4
-                rebuilt = rebuilt + "."
+                rebuilt += "."
             else
-                rebuilt = rebuilt + text.slice(row, x, x + 1)
+                rebuilt += text.slice(row, x, x + 1)
         list.append(next, rebuilt)
     next
 
@@ -62,7 +62,7 @@ word part-two(grid: List<String>) -> Int
     while round-removed > 0
         current = _remove-round(current)
         round-removed = part-one(current)
-        removed = removed + round-removed
+        removed += round-removed
     removed
 
 # Advent of Code 2025, day 4 — Printing Department.

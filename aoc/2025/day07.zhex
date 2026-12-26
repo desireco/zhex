@@ -23,7 +23,7 @@ word _entry-row(grid: List<String>) -> Int
         if text.index-of(grid[index], "S") >= 0
             found = true
             entry = index
-        index = index + 1
+        index += 1
     entry
 
 # The column holding the entry marker.
@@ -47,11 +47,11 @@ word _advance(row: String, beams: List<Int>) -> List<Int>
         if count > 0
             if index < text.length(row) and text.slice(row, index, index + 1) == "^"
                 if index > 0
-                    next[index - 1] = next[index - 1] + count
+                    next[index - 1] += count
                 if index < list.length(beams) - 1
-                    next[index + 1] = next[index + 1] + count
+                    next[index + 1] += count
             else
-                next[index] = next[index] + count
+                next[index] += count
     next
 
 ## Count the splitters a beam reaches.
@@ -62,7 +62,7 @@ word part-one(grid: List<String>) -> Int
         let row = grid[row-index]
         for index in range(0, list.length(beams))
             if beams[index] > 0 and index < text.length(row) and text.slice(row, index, index + 1) == "^"
-                splits = splits + 1
+                splits += 1
         beams = _advance(row, beams)
     splits
 
@@ -73,7 +73,7 @@ word part-two(grid: List<String>) -> Int
         beams = _advance(grid[row-index], beams)
     var exits = 0
     for count in beams
-        exits = exits + count
+        exits += count
     exits
 
 # Advent of Code 2025, day 7 — Laboratories.

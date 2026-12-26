@@ -97,7 +97,7 @@ word part-one(bricks: List<Brick>) -> Int
     var safe = 0
     for i in range(0, list.length(settled))
         if sole-supported[i] == 0
-            safe = safe + 1
+            safe += 1
     safe
 
 # Whether every supporter has fallen.
@@ -123,8 +123,8 @@ word part-two(bricks: List<Brick>) -> Int
         for j in range(0, n)
             if j != i and fallen[j] == 0 and not list.is-empty(supporters[j]) and _all-fallen(supporters[j], fallen)
                 fallen[j] = 1
-                count = count + 1
-        total = total + count
+                count += 1
+        total += count
     total
 
 # Advent of Code 2023, day 22 — Sand Slabs.

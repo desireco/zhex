@@ -100,7 +100,7 @@ A step that leads away from the end gives nothing — `range(0, 5, -1)`, `range(
 ```zhex
 var total = 0
 for n in range(1, 5)
-    total = total + n
+    total += n
 print(total)
 ```
 
@@ -137,7 +137,7 @@ Lists and arrays can also be traversed with `for value in collection`; the same 
 ```zhex
 var n = 0
 while true
-    n = n + 1
+    n += 1
     if n == 3
         break
 print(int.to-string(n)) # 3
@@ -233,7 +233,7 @@ See the [cleanup example](../examples/cleanup.html), which releases a lock and c
 var n = 1
 while n <= 4
     print(n)
-    n = n + 1
+    n += 1
 ```
 
 This prints `1` through `4`. The loop is a statement of type `Unit`; it cannot be the right-hand side of a binding or assignment. Use `break` to leave the loop early or `continue` to skip to the next pass. A `while true` loop with no `break` of its own never ends, and as a word's last line it counts like `return`, so nothing after it is needed. A `while` may run forever by design: there is no iteration limit, and the word-call depth limit does not apply to iterations. While a program runs under `zhex run` or the REPL, a first SIGINT or SIGTERM marks cooperative cancellation pending and a second signal while it is still pending force-exits with default signal behavior; a pure `while` loop never reaches a blocking host word, so it stops on the second signal, while an interruptible `read-line` raises the catchable `cancelled` error instead.

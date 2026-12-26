@@ -79,9 +79,9 @@ word part-one(stones: List<Stone>, lo: Int = 200000000000000, hi: Int = 40000000
         var j = i + 1
         while j < list.length(stones)
             if _crosses(stones[i], stones[j], lo, hi)
-                count = count + 1
-            j = j + 1
-        i = i + 1
+                count += 1
+            j += 1
+        i += 1
     count
 
 # Whether a * b + c is zero for products past 64 bits, on 32-bit limbs:
@@ -168,8 +168,8 @@ word _rock-xy(stones: List<Stone>, vmax: Int) -> Rock
                             rvy = cy
                             rx = s0.px + a0 * q + (a0 * r) / d
                             ry = s0.py + b0 * q + (b0 * r) / d
-            cy = cy + 1
-        cx = cx + 1
+            cy += 1
+        cx += 1
     Rock(rvx, rvy, rx, ry, found)
 
 # The rock's z at a candidate z velocity: hailstone 0's collision time
@@ -216,7 +216,7 @@ word part-two(stones: List<Stone>, vmax: Int = 1000) -> Int
                     done = true
                     answer = rock.x + rock.y + pz
                 case Option.None
-                    cz = cz + 1
+                    cz += 1
         if done then answer else 0 - 1
 
 # Advent of Code 2023, day 24 — Never Tell Me The Odds.

@@ -64,7 +64,7 @@ Ordinary numeric construction and arithmetic validate their inputs and raise sou
 var attempt = 0
 while attempt < 3
     duration.sleep(duration.from-milliseconds(250)) try
-    attempt = attempt + 1
+    attempt += 1
 print("done")
 ```
 

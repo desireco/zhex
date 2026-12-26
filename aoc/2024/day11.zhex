@@ -52,7 +52,7 @@ word _after(stones: List<Int>, blinks: Int) -> Int
         counts = _blink(counts)
     var total = 0
     for _stone, count in counts
-        total = total + count
+        total += count
     total
 
 ## Count the stones after 25 blinks.

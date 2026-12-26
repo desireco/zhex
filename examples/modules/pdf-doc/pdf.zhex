@@ -45,9 +45,9 @@ word text-block(size: Int, lead: Int, lines: List<String>) -> Result<String, Err
     var i = 0
     while i < list.length(lines)
         if i > 0
-            ops = ops + "0 -" + lead + " TD\n"
-        ops = ops + "(" + escape(lines[i]) try + ") Tj\n"
-        i = i + 1
+            ops += "0 -" + lead + " TD\n"
+        ops += "(" + escape(lines[i]) try + ") Tj\n"
+        i += 1
     ok(ops + "ET")
 
 ## A content stream object body carrying the drawing operators; /Length
@@ -64,7 +64,7 @@ word catalog-body() -> String
 word pages-body(kids: List<Int>) -> String
     var refs = ""
     for k in kids
-        refs = refs + k + " 0 R "
+        refs += k + " 0 R "
     "<< /Type /Pages /Kids [" + refs + "] /Count " + list.length(kids) + " >>"
 
 ## One letter-size page: parent tree node, a content stream, and /F1 as
@@ -98,11 +98,11 @@ word document(objects: List<String>) -> String
     var offsets: List<Int> = list.new()
     for body in objects
         offsets = list.append(offsets, text.length(out))
-        out = out + body
+        out += body
     let xref-at = text.length(out)
     var xref = "xref\n0 " + (list.length(objects) + 1) + "\n0000000000 65535 f \n"
     for off in offsets
-        xref = xref + _pad10(off) + " 00000 n \n"
+        xref += _pad10(off) + " 00000 n \n"
     out + xref + "trailer\n<< /Size " + (list.length(objects) + 1) + " /Root 1 0 R >>\nstartxref\n" + xref-at + "\n%%EOF\n"
 
 # The chapter layer over the emitter: a chapter is a title plus body
@@ -140,11 +140,11 @@ word _title-page(title: String, lines: List<String>) -> String
     var i = 0
     while i < list.length(lines)
         if i == 0
-            ops = ops + "/F1 12 Tf\n0 -26 TD\n"
+            ops += "/F1 12 Tf\n0 -26 TD\n"
         else
-            ops = ops + "0 -14 TD\n"
-        ops = ops + "(" + lines[i] + ") Tj\n"
-        i = i + 1
+            ops += "0 -14 TD\n"
+        ops += "(" + lines[i] + ") Tj\n"
+        i += 1
     ops + "ET"
 
 ## Chapters to pages: every chapter starts on a fresh page — its first
@@ -167,7 +167,7 @@ word book-pages(chapters: List<Chapter>, width: Int, body-lines: Int) -> Result<
             var i = 2
             while i < list.length(lines)
                 body = list.append(body, lines[i])
-                i = i + 1
+                i += 1
             var at = 0
             var title-page = true
             while title-page or at < list.length(body)
@@ -180,8 +180,8 @@ word book-pages(chapters: List<Chapter>, width: Int, body-lines: Int) -> Result<
                 var n = 0
                 while n < room and at < list.length(body)
                     page-lines = list.append(page-lines, body[at])
-                    at = at + 1
-                    n = n + 1
+                    at += 1
+                    n += 1
                 if title-page
                     pages = list.append(pages, _title-page(lines[0], page-lines))
                     title-page = false
@@ -199,7 +199,7 @@ word book(chapters: List<Chapter>, width: Int, body-lines: Int) -> Result<String
     var i = 0
     while i < list.length(pages)
         kids = list.append(kids, 4 + i * 2)
-        i = i + 1
+        i += 1
     objects = list.append(objects, obj(1, catalog-body()))
     objects = list.append(objects, obj(2, pages-body(kids)))
     objects = list.append(objects, obj(3, font-body()))
@@ -207,5 +207,5 @@ word book(chapters: List<Chapter>, width: Int, body-lines: Int) -> Result<String
     while i < list.length(pages)
         objects = list.append(objects, obj(4 + i * 2, page-body(2, 5 + i * 2)))
         objects = list.append(objects, obj(5 + i * 2, content-body(pages[i])))
-        i = i + 1
+        i += 1
     ok(document(objects))

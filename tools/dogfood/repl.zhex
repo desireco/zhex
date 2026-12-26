@@ -62,7 +62,7 @@ word repl-loop()
                 show-words()
                 submit = false
             elif line != "" or open-delimiter
-                buffer = buffer + line + "\n"
+                buffer += line + "\n"
                 open-delimiter = repl.open-delimiter(buffer)
                 if comment-only(buffer)
                     submit = false

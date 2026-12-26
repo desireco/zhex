@@ -39,9 +39,25 @@ The [JSON codec](json.html) supports typed records, lists, string-keyed maps, an
 ```zhex
 let greeting = "Hello"
 var count = 0
-count = count + 1
+count += 1
 print(greeting + " " + int.to-string(count))
 ```
+
+`count += 1` and `count -= 1` change what a name holds, without writing the name twice. `+=` also joins texts, and both work for a place in a list or an array:
+
+```zhex
+var total = 10
+total += 5
+total -= 3 - 1
+var line = "total"
+line += ": " + total
+let counts = [0, 0]
+counts[1] += 1
+print(line)
+print(counts[1])
+```
+
+This prints `total: 13` and `1`. The right side is one value: `total -= 3 - 1` takes away `2`. It may use `try`, a fallback after `catch`, `if ... then ... else ...` or a one-line flow; a value that needs a block gets a name first. The place is worked out once, so its brackets hold no call. A place in a map may have no value yet, so write the fallback: `ages[name] = (ages[name] catch 0) + 1`. There is no `*=` or `++`, and an update is a line of its own, never a value.
 
 Bindings live in lexical block scope. A nested block may shadow an outer name; two bindings with the same name in one scope are an error. Word parameters are immutable. `let` can also destructure an inline named record by field name: `let (cols, rows) = size` or with renames `let (cols: w, rows: h) = size`; every field must be named exactly once, the RHS evaluates once, and the bindings are immutable. Destructuring is `let`-only and flat — no partial patterns, `_`, nested patterns, annotations, or `var` patterns. A word does not capture top-level local bindings; pass values through parameters instead.
 

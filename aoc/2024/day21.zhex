@@ -77,7 +77,7 @@ word _typing-cost(s: String, table: Map<String, Int>) -> Int
         let ch = text.slice(s, index, index + 1)
         match table[prev + ch]
             case Option.Some(cost)
-                total = total + cost
+                total += cost
             case Option.None
                 total = total
         prev = ch
@@ -110,12 +110,12 @@ word _solve(codes: List<String>, robots: Int) -> Int
     var level = 2
     while level <= robots
         table = _best-table(pad, 0, buttons, table)
-        level = level + 1
+        level += 1
     let numeric: Map<String, Int> = _best-table(_num-pad(), 30, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A"], table)
     var total = 0
     for code in codes
         let value = text.to-int(text.slice(code, 0, text.length(code) - 1)) catch 0
-        total = total + value * _typing-cost(code, numeric)
+        total += value * _typing-cost(code, numeric)
     total
 
 ## Sum of complexities with two robots on directional keypads.

@@ -38,12 +38,12 @@ word parse(text: String) -> Wiring
             let parts = text.split(line, ": ")
             let from = _name(ids, parts[0], count)
             if from == count
-                count = count + 1
+                count += 1
                 list.append(adj, [])
             for name in text.split(text.trim(parts[1]), " ")
                 let to = _name(ids, name, count)
                 if to == count
-                    count = count + 1
+                    count += 1
                     list.append(adj, [])
                 list.append(adj[from], list.length(far))
                 list.append(far, to)
@@ -62,14 +62,14 @@ word _reaches(w: Wiring, caps: List<Int>, from: Int, to: Int, came: List<Int>) -
     var i = 0
     while i < w.count
         came[i] = 0 - 1
-        i = i + 1
+        i += 1
     came[from] = 0 - 2
     let queue: List<Int> = [from]
     var head = 0
     var found = from == to
     while not found and head < list.length(queue)
         let node = queue[head]
-        head = head + 1
+        head += 1
         let wires = w.adj[node]
         var wi = 0
         while not found and wi < list.length(wires)
@@ -81,7 +81,7 @@ word _reaches(w: Wiring, caps: List<Int>, from: Int, to: Int, came: List<Int>) -
                     found = true
                 else
                     list.append(queue, next)
-            wi = wi + 1
+            wi += 1
     found
 
 # How many wires (to a limit of four) carry `from` to `to` at once,
@@ -91,18 +91,18 @@ word _flow(w: Wiring, caps: List<Int>, from: Int, to: Int) -> Int
     var i = 0
     while i < w.count
         list.append(came, 0)
-        i = i + 1
+        i += 1
     var carried = 0
     var more = true
     while more and carried < 4
         if _reaches(w, caps, from, to, came)
-            carried = carried + 1
+            carried += 1
             var node = to
             while node != from
                 let wire = came[node]
-                caps[wire] = caps[wire] - 1
+                caps[wire] -= 1
                 let back = _pair(wire)
-                caps[back] = caps[back] + 1
+                caps[back] += 1
                 node = w.far[back]
         else
             more = false
@@ -119,13 +119,13 @@ word part-one(w: Wiring) -> Int
         var i = 0
         while i < list.length(w.far)
             list.append(caps, 1)
-            i = i + 1
+            i += 1
         if _flow(w, caps, 0, t) == 3
             let came: List<Int> = []
             var j = 0
             while j < w.count
                 list.append(came, 0)
-                j = j + 1
+                j += 1
             # to = count cannot be reached, so the search just marks the
             # dry side
             let _reached = _reaches(w, caps, 0, w.count, came)
@@ -133,10 +133,10 @@ word part-one(w: Wiring) -> Int
             var k = 1
             while k < w.count
                 if came[k] >= 0
-                    side = side + 1
-                k = k + 1
+                    side += 1
+                k += 1
             answer = side * (w.count - side)
-        t = t + 1
+        t += 1
     answer
 
 # Advent of Code 2023, day 25 — Snowverload.

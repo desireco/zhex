@@ -49,7 +49,7 @@ word part-one(manual: Manual) -> Int
     var total = 0
     for update in manual.updates
         if _valid(manual.rules, update)
-            total = total + update[list.length(update) / 2]
+            total += update[list.length(update) / 2]
     total
 
 # Whether a rule demands first print before second.
@@ -65,11 +65,11 @@ word _insert(values: List<Int>, at: Int, value: Int) -> List<Int>
     var index = 0
     while index < at
         list.append(grown, values[index])
-        index = index + 1
+        index += 1
     list.append(grown, value)
     while index < list.length(values)
         list.append(grown, values[index])
-        index = index + 1
+        index += 1
     grown
 
 # Insertion sort by the pairwise rules; unrelated pages keep their order,
@@ -81,7 +81,7 @@ word _fixed(rules: List<Rule>, update: List<Int>) -> List<Int>
         var scanning = true
         while scanning and at > 0
             if _prints-before(rules, page, sorted[at - 1])
-                at = at - 1
+                at -= 1
             else
                 scanning = false
         sorted = _insert(sorted, at, page)
@@ -93,7 +93,7 @@ word part-two(manual: Manual) -> Int
     for update in manual.updates
         if not _valid(manual.rules, update)
             let fixed = _fixed(manual.rules, update)
-            total = total + fixed[list.length(fixed) / 2]
+            total += fixed[list.length(fixed) / 2]
     total
 
 # Advent of Code 2024, day 5 — Print Queue.

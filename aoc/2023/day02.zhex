@@ -46,14 +46,14 @@ word part-one(games: List<Game>) -> Int
     var total = 0
     for game in games
         if game.red <= 12 and game.green <= 13 and game.blue <= 14
-            total = total + game.id
+            total += game.id
     total
 
 ## Sum the products of each game's fewest cubes per color.
 word part-two(games: List<Game>) -> Int
     var total = 0
     for game in games
-        total = total + game.red * game.green * game.blue
+        total += game.red * game.green * game.blue
     total
 
 # Advent of Code 2023, day 2 — Cube Conundrum.

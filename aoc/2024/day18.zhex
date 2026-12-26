@@ -68,7 +68,7 @@ word _bfs(space: Space, count: Int) -> Int
     var head = 0
     while head < list.length(queue)
         let pos = queue[head]
-        head = head + 1
+        head += 1
         let r = pos / space.size
         let c = pos % space.size
         let here = _get(dist, "" + r + ":" + c)

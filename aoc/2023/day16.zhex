@@ -72,7 +72,7 @@ word _energized(grid: List<String>, sx: Int, sy: Int, sd: Int) -> Int
         let x = work[head]
         let y = work[head + 1]
         let d = work[head + 2]
-        head = head + 3
+        head += 3
         let state = x + "," + y + "," + d
         if x >= 0 and y >= 0 and y < list.length(grid) and x < text.length(grid[y]) and not map.contains(seen, state)
             seen[state] = true

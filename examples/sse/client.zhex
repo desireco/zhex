@@ -15,7 +15,7 @@ word show-events(body: http.Body) -> Int
                 if event.data == "[DONE]"
                     break
                 print(event.data)
-                count = count + 1
+                count += 1
     count
 
 word main()

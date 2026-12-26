@@ -52,11 +52,11 @@ word parse(text: String) -> Worksheet
             if column < text.length(row)
                 let character = text.slice(row, column, column + 1)
                 if character != " "
-                    digits = digits + character
+                    digits += character
         if text.length(digits) > 0
             list.append(columnwise[problem], text.to-int(digits) try)
         else
-            problem = problem + 1
+            problem += 1
     Worksheet(operators, rowwise, columnwise)
 
 # Apply one problem's operator to its numbers.
@@ -68,14 +68,14 @@ word _apply(operator: String, numbers: List<Int>) -> Int
         if operator == "*"
             total = total * number
         else
-            total = total + number
+            total += number
     total
 
 # Total the worksheet under one reading of the numbers.
 word _total(operators: List<String>, numbers: List<List<Int>>) -> Int
     var total = 0
     for problem in range(0, list.length(operators))
-        total = total + _apply(operators[problem], numbers[problem])
+        total += _apply(operators[problem], numbers[problem])
     total
 
 ## Total the answers with the numbers read row-wise.

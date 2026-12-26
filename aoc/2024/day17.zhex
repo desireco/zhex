@@ -62,7 +62,7 @@ word _xor(left: Int, right: Int) -> Int
     while a > 0 or b > 0
         let bit = (a % 2 + b % 2) % 2
         if bit == 1
-            value = value + place
+            value += place
         a = a / 2
         b = b / 2
         place = place * 2
@@ -91,30 +91,30 @@ word _run(machine: Machine, a-start: Int) -> List<Int>
         let operand = machine.program[ip + 1]
         if opcode == 0
             a = a / _pow2(_combo(operand, a, b, c))
-            ip = ip + 2
+            ip += 2
         elif opcode == 1
             b = _xor(b, operand)
-            ip = ip + 2
+            ip += 2
         elif opcode == 2
             b = _combo(operand, a, b, c) % 8
-            ip = ip + 2
+            ip += 2
         elif opcode == 3
             if a != 0
                 ip = operand
             else
-                ip = ip + 2
+                ip += 2
         elif opcode == 4
             b = _xor(b, c)
-            ip = ip + 2
+            ip += 2
         elif opcode == 5
             list.append(out, _combo(operand, a, b, c) % 8)
-            ip = ip + 2
+            ip += 2
         elif opcode == 6
             b = a / _pow2(_combo(operand, a, b, c))
-            ip = ip + 2
+            ip += 2
         else
             c = a / _pow2(_combo(operand, a, b, c))
-            ip = ip + 2
+            ip += 2
     out
 
 ## Run the parsed registers and join the out values with commas.
@@ -123,8 +123,8 @@ word part-one(machine: Machine) -> String
     var joined = ""
     for index, value in out
         if index > 0
-            joined = joined + ","
-        joined = joined + value
+            joined += ","
+        joined += value
     joined
 
 ## The lowest positive A that makes the program output a copy of itself.
@@ -148,13 +148,13 @@ word part-two(machine: Machine) -> Int
                 while mismatch == -1 and index >= 0
                     if out[index] != machine.program[index]
                         mismatch = index
-                    index = index - 1
+                    index -= 1
                 if mismatch == -1 and list.length(out) == n
                     found = true
                 else
                     if mismatch == -1
                         mismatch = 0
-                    a = a + _pow8(mismatch)
+                    a += _pow8(mismatch)
         a
 
 # Advent of Code 2024, day 17 — Chronospatial Computer.

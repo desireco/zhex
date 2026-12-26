@@ -68,7 +68,7 @@ word _won-cost(machine: Machine, cap: Int) -> Int
 word part-one(machines: List<Machine>) -> Int
     var total = 0
     for machine in machines
-        total = total + _won-cost(machine, 100)
+        total += _won-cost(machine, 100)
     total
 
 ## Total tokens to win every prize once each sits 10000000000000 farther
@@ -77,7 +77,7 @@ word part-two(machines: List<Machine>) -> Int
     var total = 0
     for machine in machines
         let far = Machine(machine.ax, machine.ay, machine.bx, machine.by, machine.px + 10000000000000, machine.py + 10000000000000)
-        total = total + _won-cost(far, -1)
+        total += _won-cost(far, -1)
     total
 
 # Advent of Code 2024, day 13 — Claw Contraption.

@@ -30,7 +30,7 @@ word _digits(fragment: String) -> Bool
     while ok and index < text.length(fragment)
         if not text.contains("0123456789", text.slice(fragment, index, index + 1))
             ok = false
-        index = index + 1
+        index += 1
     ok
 
 # The product of a "digits,digits" fragment, or -1 when it is malformed.
@@ -76,7 +76,7 @@ word part-one(text: String) -> Int
             rest = ""
         else
             let step = _step-mul(text.slice(rest, at + 4), enabled: true)
-            total = total + step.gained
+            total += step.gained
             rest = step.rest
     total
 
@@ -101,7 +101,7 @@ word part-two(text: String) -> Int
                 rest = text.slice(rest, best.at + 7)
             else
                 let step = _step-mul(text.slice(rest, best.at + 4), enabled)
-                total = total + step.gained
+                total += step.gained
                 rest = step.rest
     total
 

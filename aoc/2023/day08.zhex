@@ -49,8 +49,8 @@ word part-one(network: Network) -> Int
     var turn = 0
     while current != "ZZZ"
         current = _neighbor(network.nodes, current, text.slice(network.directions, turn, turn + 1))
-        steps = steps + 1
-        turn = turn + 1
+        steps += 1
+        turn += 1
         if turn == text.length(network.directions)
             turn = 0
     steps
@@ -62,8 +62,8 @@ word _ghost-length(network: Network, start: String) -> Int
     var turn = 0
     while not text.ends-with(current, "Z")
         current = _neighbor(network.nodes, current, text.slice(network.directions, turn, turn + 1))
-        steps = steps + 1
-        turn = turn + 1
+        steps += 1
+        turn += 1
         if turn == text.length(network.directions)
             turn = 0
     steps
@@ -102,8 +102,8 @@ word _walk-finite(network: Network, start: String, any-z: Bool) -> Bool
     var reached = _at-goal(current, any-z)
     while not reached and steps < bound
         current = _neighbor(network.nodes, current, text.slice(network.directions, turn, turn + 1))
-        steps = steps + 1
-        turn = turn + 1
+        steps += 1
+        turn += 1
         if turn == text.length(network.directions)
             turn = 0
         reached = _at-goal(current, any-z)

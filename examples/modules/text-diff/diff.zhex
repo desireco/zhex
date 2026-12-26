@@ -73,14 +73,14 @@ word lines(a: String, b: String) -> List<Change>
             var y = x - k
             var cursor = x
             while cursor < n and y < m and as[cursor] == bs[y]
-                cursor = cursor + 1
-                y = y + 1
+                cursor += 1
+                y += 1
             v[k + offset] = cursor
             if cursor >= n and y >= m
                 found = true
                 depth = d
-            k = k + 2
-        d = d + 1
+            k += 2
+        d += 1
     _backtrack(as, bs, trace, offset, depth)
 
 ## Walks the trace backwards from (n, m), prepending each emitted change so
@@ -101,8 +101,8 @@ word _backtrack(as: List<String>, bs: List<String>, trace: List<List<Int>>, offs
         let prev-y = prev-x - prev-k
         while x > prev-x and y > prev-y
             out = list.insert(out, 0, Change.Keep(as[x - 1]))
-            x = x - 1
-            y = y - 1
+            x -= 1
+            y -= 1
         if d > 0
             if x == prev-x
                 out = list.insert(out, 0, Change.Insert(bs[prev-y]))
@@ -110,7 +110,7 @@ word _backtrack(as: List<String>, bs: List<String>, trace: List<List<Int>>, offs
                 out = list.insert(out, 0, Change.Delete(as[prev-x]))
         x = prev-x
         y = prev-y
-        d = d - 1
+        d -= 1
     out
 
 ## Applies changes to a text: Keep and Delete consume the next source line
@@ -137,17 +137,17 @@ word apply(text: String, changes: List<Change>) -> Result<String, Error>
                 case Change.Keep(line)
                     if i < list.length(src) and src[i] == line
                         out = list.append(out, line)
-                        i = i + 1
+                        i += 1
                     else
                         bad = "Keep at patch position " + int.to-string(pos) + " does not match the text"
                 case Change.Delete(line)
                     if i < list.length(src) and src[i] == line
-                        i = i + 1
+                        i += 1
                     else
                         bad = "Delete at patch position " + int.to-string(pos) + " does not match the text"
                 case Change.Insert(line)
                     out = list.append(out, line)
-        pos = pos + 1
+        pos += 1
     if bad != ""
         err(error.new("diff-apply", bad))
     else

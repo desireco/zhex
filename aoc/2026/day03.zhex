@@ -35,7 +35,7 @@ word count-from-row(grid: List<String>, y: Int) -> Int
         for j in range(i + 1, list.length(columns))
             let side = columns[j] - left
             if is-tree(grid, left, y + side) and is-tree(grid, columns[j], y + side)
-                total = total + 1
+                total += 1
     total
 
 ## Count every grid-aligned square with trees at all four corners.
@@ -43,7 +43,7 @@ word count-from-row(grid: List<String>, y: Int) -> Int
 word count-squares(grid: List<String>, progress: Bool = false) -> Int
     var total = 0
     for y in range(0, list.length(grid))
-        total = total + count-from-row(grid, y)
+        total += count-from-row(grid, y)
     _report-progress(list.length(grid), progress)
     total
 
@@ -101,7 +101,7 @@ word count-diagonals(a: Point, points: List<Point>, start: Int, keys: Set<Int>) 
         let u = ka + b.k
         let v = b.r - ra
         if set.contains(keys, (u + v) / 2) and set.contains(keys, (u - v) / 2)
-            total = total + 1
+            total += 1
     total
 
 ## Count over every pair within one parity list. Each square has two diagonals,
@@ -109,7 +109,7 @@ word count-diagonals(a: Point, points: List<Point>, start: Int, keys: Set<Int>) 
 word count-pairs(points: List<Point>, keys: Set<Int>) -> Int
     var total = 0
     for i in range(0, list.length(points))
-        total = total + count-diagonals(points[i], points, i + 1, keys)
+        total += count-diagonals(points[i], points, i + 1, keys)
     total
 
 ## Count every square with trees at all four corners, at any rotation.
@@ -120,7 +120,7 @@ word count-rotated(grid: List<String>, progress: Bool = false) -> Int
     let keys = tree-keys(points)
     var found = 0
     for parity in range(0, 2)
-        found = found + count-pairs(parity-list(points, parity), keys)
+        found += count-pairs(parity-list(points, parity), keys)
     _report-progress(list.length(points), progress)
     found / 2
 

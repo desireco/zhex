@@ -26,7 +26,7 @@ word _guard-row(grid: List<String>) -> Int
     while found == 0 and index < list.length(grid)
         if text.index-of(grid[index], "^") >= 0
             found = index + 1
-        index = index + 1
+        index += 1
     found - 1
 
 # The column holding the guard's start marker.
@@ -96,7 +96,7 @@ word part-two(grid: List<String>) -> Int
                 if not (r == _guard-row(grid) and c == _guard-column(grid))
                     let retry = _walk(grid, r, c)
                     if retry.looping
-                        placements = placements + 1
+                        placements += 1
     placements
 
 # Advent of Code 2024, day 6 — Guard Gallivant.

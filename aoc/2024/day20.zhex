@@ -89,7 +89,7 @@ word parse(text: String) -> Track
                     r = nr
                     c = nc
                     moved = true
-                d = d + 1
+                d += 1
     Track(path, index)
 
 ## Count the cheats that save at least threshold picoseconds while moving
@@ -104,17 +104,17 @@ word _cheats(track: Track, threshold: Int, cheat-length: Int) -> Int
             for dx in range(-cheat-length, cheat-length + 1)
                 var distance = 0
                 if dy < 0
-                    distance = distance - dy
+                    distance -= dy
                 else
-                    distance = distance + dy
+                    distance += dy
                 if dx < 0
-                    distance = distance - dx
+                    distance -= dx
                 else
-                    distance = distance + dx
+                    distance += dx
                 if distance > 0 and distance <= cheat-length
                     let j = _step(track.index, "" + (here.r + dy) + ":" + (here.c + dx))
                     if j > i and j - i - distance >= threshold
-                        total = total + 1
+                        total += 1
     total
 
 ## Count 2-step cheats saving at least threshold picoseconds.

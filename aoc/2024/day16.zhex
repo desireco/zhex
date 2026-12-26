@@ -69,7 +69,7 @@ word _forward(grid: List<String>) -> Map<String, Int>
     var head = 0
     while head < list.length(queue)
         let here = queue[head]
-        head = head + 1
+        head += 1
         let cost = _get(dist, _key(here))
         for nd in [(here.d + 1) % 4, (here.d + 3) % 4]
             let turn-key = _key(Pos(here.r, here.c, nd))
@@ -98,7 +98,7 @@ word _backward(grid: List<String>) -> Map<String, Int>
     var head = 0
     while head < list.length(queue)
         let here = queue[head]
-        head = head + 1
+        head += 1
         let cost = _get(dist, _key(here))
         for nd in [(here.d + 1) % 4, (here.d + 3) % 4]
             let turn-key = _key(Pos(here.r, here.c, nd))
@@ -140,7 +140,7 @@ word part-two(grid: List<String>) -> Int
                     if _get(forward, key) + _get(backward, key) == best
                         on-route = true
                 if on-route
-                    tiles = tiles + 1
+                    tiles += 1
     tiles
 
 # Advent of Code 2024, day 16 — Reindeer Maze.

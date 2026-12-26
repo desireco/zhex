@@ -167,7 +167,7 @@ word ordered-list(items: List<String>) -> String
     var lines: List<String> = list.new()
     var n = 0
     for item in items
-        n = n + 1
+        n += 1
         list.append(lines, int.to-string(n) + ". " + _esc(item))
     text.join(lines, "\n")
 
@@ -287,7 +287,7 @@ word parse(text: String) -> Doc
                     closed = true
                 else
                     list.append(body, lines[j])
-                j = j + 1
+                j += 1
             let info = text.trim(text.slice(line, text.length(fence)))
             list.append(blocks, Block.Code(fence, info, body))
             next = j
@@ -303,7 +303,7 @@ word parse(text: String) -> Doc
             var j = i + 2
             while j < list.length(lines) and text.starts-with(lines[j], "|")
                 list.append(rows, _fit-row(_table-cells(lines[j]), list.length(header)))
-                j = j + 1
+                j += 1
             list.append(blocks, Block.Table(header, rows))
             next = j
         else
@@ -346,12 +346,12 @@ word render(doc: Doc) -> String
         let kind = _run-kind(doc.blocks[i])
         if kind == "none"
             _render-plain(fragments, doc.blocks[i])
-            i = i + 1
+            i += 1
         else
             var lines: List<String> = list.new()
             while i < list.length(doc.blocks) and _run-kind(doc.blocks[i]) == kind
                 list.append(lines, _item-line(doc.blocks[i]))
-                i = i + 1
+                i += 1
             list.append(fragments, text.join(lines, "\n"))
     text.join(fragments, "\n\n")
 
@@ -368,7 +368,7 @@ word outline(doc: Doc) -> List<Section>
                 list.append(rows, Section(i, level, text))
             case _
                 pass
-        i = i + 1
+        i += 1
     rows
 
 ## Slices the section starting at the heading at block index: the slice
@@ -474,7 +474,7 @@ word replace-block(doc: Doc, at: Int, block: Block) -> Result<Doc, Error>
     var i = 0
     while i < list.length(doc.blocks)
         if i == at then list.append(blocks, block) else list.append(blocks, doc.blocks[i])
-        i = i + 1
+        i += 1
     ok(Doc(blocks))
 
 ## Drops the block at index `at`. The layering idiom: remove-section(doc,
@@ -511,22 +511,22 @@ word stats(doc: Doc) -> Stats
     for block in doc.blocks
         match block
             case Block.Heading(_level, _body)
-                headings = headings + 1
+                headings += 1
             case Block.Paragraph(_body)
-                paragraphs = paragraphs + 1
+                paragraphs += 1
             case Block.BulletItem(_marker, _body, _indent)
-                list-items = list-items + 1
+                list-items += 1
             case Block.OrderedItem(_marker, _body, _indent)
-                list-items = list-items + 1
+                list-items += 1
             case Block.Code(_fence, _info, _lines)
-                code-blocks = code-blocks + 1
+                code-blocks += 1
             case Block.Table(_header, _rows)
-                tables = tables + 1
+                tables += 1
             case _
                 pass
         let body = _block-text(block)
-        words = words + text.word-count(body)
-        characters = characters + text.length(body)
+        words += text.word-count(body)
+        characters += text.length(body)
     Stats(list.length(doc.blocks), headings, paragraphs, list-items, code-blocks, tables, words, characters)
 
 ## A section's stats: md.stats folded over md.section's slice — the
@@ -574,17 +574,17 @@ word to-html(doc: Doc) -> String
             var run: List<Block> = list.new()
             while i < list.length(doc.blocks) and _run-kind(doc.blocks[i]) == kind
                 list.append(run, doc.blocks[i])
-                i = i + 1
+                i += 1
             list.append(fragments, _list-at(run, _norm-indents(run), [0], _indent-of-block(run[0]), _list-tag(kind)))
         elif kind == "quote"
             var paras: List<String> = list.new()
             while i < list.length(doc.blocks) and _run-kind(doc.blocks[i]) == "quote"
                 list.append(paras, "<p>" + _html-esc(_quote-text(doc.blocks[i])) + "</p>")
-                i = i + 1
+                i += 1
             list.append(fragments, "<blockquote>\n" + text.join(paras, "\n") + "\n</blockquote>")
         else
             _html-plain(fragments, doc.blocks[i])
-            i = i + 1
+            i += 1
     text.join(fragments, "\n")
 
 ## Renders a Doc to a complete HTML document: md.to-html's fragment as
@@ -636,7 +636,7 @@ word _shift(doc: Doc, index: Int, delta: Int) -> Doc
             list.append(blocks, _shifted-heading(doc.blocks[i], delta))
         else
             list.append(blocks, doc.blocks[i])
-        i = i + 1
+        i += 1
     Doc(blocks)
 
 word _shifted-heading(block: Block, delta: Int) -> Block
@@ -679,7 +679,7 @@ word _section-end(doc: Doc, index: Int, level: Int) -> Int
             case _
                 pass
         if open
-            i = i + 1
+            i += 1
     i
 
 word _slice-blocks(doc: Doc, start: Int, end: Int) -> List<Block>
@@ -687,7 +687,7 @@ word _slice-blocks(doc: Doc, start: Int, end: Int) -> List<Block>
     var i = start
     while i < end
         list.append(out, doc.blocks[i])
-        i = i + 1
+        i += 1
     out
 
 word _blocks-without(doc: Doc, start: Int, end: Int) -> List<Block>
@@ -696,7 +696,7 @@ word _blocks-without(doc: Doc, start: Int, end: Int) -> List<Block>
     while i < list.length(doc.blocks)
         if i < start or i >= end
             list.append(out, doc.blocks[i])
-        i = i + 1
+        i += 1
     out
 
 # A fresh copy of base with addition spliced in before block index `at`;
@@ -706,12 +706,12 @@ word _splice(base: List<Block>, at: Int, addition: List<Block>) -> List<Block>
     var i = 0
     while i < at
         list.append(out, base[i])
-        i = i + 1
+        i += 1
     for block in addition
         list.append(out, block)
     while i < list.length(base)
         list.append(out, base[i])
-        i = i + 1
+        i += 1
     out
 
 # Checks an insertion point, 0..block count inclusive: a bad `at` errs
@@ -768,14 +768,14 @@ word _strip-indent(line: String) -> String
     var i = 0
     let chars = text.split(line, "")
     while i < list.length(chars) and chars[i] == " "
-        i = i + 1
+        i += 1
     text.slice(line, i)
 
 word _indent-of(line: String) -> Int
     var i = 0
     let chars = text.split(line, "")
     while i < list.length(chars) and chars[i] == " "
-        i = i + 1
+        i += 1
     i / 2
 
 word _item-text(rest: String, marker: String) -> String
@@ -796,7 +796,7 @@ word _ordered-marker(rest: String) -> String
     let chars = text.split(rest, "")
     var n = 0
     while n < list.length(chars) and _is-digit(chars[n])
-        n = n + 1
+        n += 1
     if n == 0 or n > 9
         ""
     elif n < list.length(chars) and (chars[n] == "." or chars[n] == ")") and (n + 1 == list.length(chars) or chars[n + 1] == " ")
@@ -830,7 +830,7 @@ word _heading-level(line: String) -> Int
     let chars = text.split(line, "")
     var n = 0
     while n < list.length(chars) and chars[n] == "#"
-        n = n + 1
+        n += 1
     if n < 1 or n > 6
         0
     elif n == list.length(chars) or chars[n] == " "
@@ -842,7 +842,7 @@ word _fence-open(line: String) -> String
     let chars = text.split(line, "")
     var n = 0
     while n < list.length(chars) and chars[n] == "`"
-        n = n + 1
+        n += 1
     if n >= 3 then text.slice(line, 0, n) else ""
 
 word _fence-close(line: String, fence: String) -> Bool
@@ -868,7 +868,7 @@ word _is-dash-cell(cell: String) -> Bool
     var dashes = 0
     for c in text.split(cell, "")
         if c == "-"
-            dashes = dashes + 1
+            dashes += 1
         elif c != ":"
             ok = false
     ok and dashes > 0
@@ -884,12 +884,12 @@ word _table-cells(line: String) -> List<String>
     var prev = ""
     for c in text.split(body, "")
         if c == "|" and prev == "\\"
-            cur = cur + c
+            cur += c
         elif c == "|"
             list.append(cells, text.trim(cur))
             cur = ""
         else
-            cur = cur + c
+            cur += c
         prev = c
     list.append(cells, text.trim(cur))
     cells
@@ -945,7 +945,7 @@ word _longest-run(line: String) -> Int
     var run = 0
     for c in text.split(line, "")
         if c == "`"
-            run = run + 1
+            run += 1
             if run > best
                 best = run
         else
@@ -955,13 +955,13 @@ word _longest-run(line: String) -> Int
 word _table-row(cells: List<String>, widths: List<Int>) -> String
     var out = "|"
     for j in range(0, list.length(cells))
-        out = out + " " + _padded(cells[j], widths[j]) + " |"
+        out += " " + _padded(cells[j], widths[j]) + " |"
     out
 
 word _padded(cell: String, width: Int) -> String
     var out = cell
     for _i in range(text.length(cell), width)
-        out = out + " "
+        out += " "
     out
 
 word _table-separator(widths: List<Int>) -> String
@@ -970,7 +970,7 @@ word _table-separator(widths: List<Int>) -> String
         var n = 3
         if widths[j] > 3
             n = widths[j]
-        out = out + " " + _repeat("-", n) + " |"
+        out += " " + _repeat("-", n) + " |"
     out
 
 # The HTML export helpers, all under md.to-html's doc law above.
@@ -1013,7 +1013,7 @@ word _code-class(info: String) -> String
 word _table-html(header: List<String>, rows: List<List<String>>) -> String
     var out = "<table>\n" + _table-row-html(header)
     for row in rows
-        out = out + "\n" + _table-row-html(row)
+        out += "\n" + _table-row-html(row)
     out + "\n</table>"
 
 # Plain td cells for header and data rows alike — alignment markers were
@@ -1021,7 +1021,7 @@ word _table-html(header: List<String>, rows: List<List<String>>) -> String
 word _table-row-html(cells: List<String>) -> String
     var out = "<tr>"
     for cell in cells
-        out = out + "<td>" + _html-esc(cell) + "</td>"
+        out += "<td>" + _html-esc(cell) + "</td>"
     out + "</tr>"
 
 word _list-tag(kind: String) -> String
@@ -1040,7 +1040,7 @@ word _norm-indents(run: List<Block>) -> List<Int>
             ind = prev + 1
         list.append(out, ind)
         prev = ind
-        i = i + 1
+        i += 1
     out
 
 # One list level: items at `base` are li's, a deeper follower nests
@@ -1054,11 +1054,11 @@ word _list-at(run: List<Block>, inds: List<Int>, pos: List<Int>, base: Int, tag:
         if ind < base
             open = false
         else
-            out = out + "<li>" + _html-esc(_item-text-of(run[pos[0]]))
-            pos[0] = pos[0] + 1
+            out += "<li>" + _html-esc(_item-text-of(run[pos[0]]))
+            pos[0] += 1
             if pos[0] < list.length(run) and inds[pos[0]] > base
-                out = out + "\n" + _list-at(run, inds, pos, inds[pos[0]], tag)
-            out = out + "</li>\n"
+                out += "\n" + _list-at(run, inds, pos, inds[pos[0]], tag)
+            out += "</li>\n"
     out + "</" + tag + ">"
 
 word _item-text-of(block: Block) -> String

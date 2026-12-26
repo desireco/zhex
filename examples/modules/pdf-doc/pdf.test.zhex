@@ -91,7 +91,7 @@ word test-book-pages-and-assembly()
     var title-pages = 0
     for p in pages
         if text.contains(p, "/F1 24 Tf")
-            title-pages = title-pages + 1
+            title-pages += 1
     check.equal(title-pages, 3, "one title page per chapter, three chapters")
 
     let no-lines = pdf.book-pages(chapters, 20, 0) catch ["failed"]

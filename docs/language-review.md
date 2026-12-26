@@ -49,7 +49,7 @@ Size: **S** is a word, a hint or one check; **M** touches grammar or checker and
 | 8 | `==` for choices and records | M | do |
 | 9 | A block that joins its lines | S | do |
 | 10 | `list.is-empty` and `text.lines` | S | do |
-| 11 | `count += 1` | M | talk first |
+| 11 | `count += 1` | M | done (#544) |
 | 12 | Long conditions over several lines | S | do |
 | 13 | Show any value | M | do |
 | 14 | More in a `case` | M | do |

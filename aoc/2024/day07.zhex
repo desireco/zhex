@@ -52,7 +52,7 @@ word part-one(equations: List<Equation>) -> Int
     var total = 0
     for equation in equations
         if _solvable(equation.test, equation.parts, 1, equation.parts[0], concat: false)
-            total = total + equation.test
+            total += equation.test
     total
 
 ## Sum the test values of the equations +, *, and || can make true.
@@ -60,7 +60,7 @@ word part-two(equations: List<Equation>) -> Int
     var total = 0
     for equation in equations
         if _solvable(equation.test, equation.parts, 1, equation.parts[0], concat: true)
-            total = total + equation.test
+            total += equation.test
     total
 
 # Advent of Code 2024, day 7 — Bridge Repair.

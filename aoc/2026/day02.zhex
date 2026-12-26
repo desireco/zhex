@@ -29,7 +29,7 @@ word part-one(program: String) -> Int
 
     for instruction in text.split(program, "")
         let target = waypoint-index(instruction)
-        distance = distance + forward-steps(current, target)
+        distance += forward-steps(current, target)
         current = target
 
     distance
@@ -39,7 +39,7 @@ word part-two(program: String) -> Int
     let counts = array.new([_cycle-length], 0)
     for instruction in text.split(program, "")
         let target = waypoint-index(instruction)
-        counts[target] = counts[target] + 1
+        counts[target] += 1
 
     var current = 0
     var distance = 0
@@ -50,7 +50,7 @@ word part-two(program: String) -> Int
         if visits > 0
             let first-jump = forward-steps(current, target)
             let repeat-distance = (visits - 1) * _cycle-length
-            distance = distance + first-jump + repeat-distance
+            distance += first-jump + repeat-distance
             current = target
 
     distance

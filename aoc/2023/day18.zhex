@@ -64,8 +64,8 @@ word _area(dirs: List<Int>, dists: List<Int>) -> Int
         let length = dists[at]
         let next-x = x + _step-x(dirs[at]) * length
         let next-y = y + _step-y(dirs[at]) * length
-        cross = cross + (x + next-x) * (y - next-y)
-        perimeter = perimeter + length
+        cross += (x + next-x) * (y - next-y)
+        perimeter += length
         x = next-x
         y = next-y
     (_abs(cross) + perimeter + 2) / 2
