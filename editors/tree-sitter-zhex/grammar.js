@@ -24,9 +24,13 @@ module.exports = grammar({
   // `_string_close` is a string's closing quote: it tells the scanner it is
   // inside a string, where a newline is never whitespace. `text_block` is a
   // whole """ block, from its opening marks through its closing line (#507).
+  // A $ text (#518) is read in pieces, as program stands in its values:
+  // `_value_open` is the { of a value, `_block_open` is $""" with the rest of
+  // its line, `_block_text` is text between values, and `_block_close` is the
+  // closing line.
   // `_error_sentinel` is used by no rule, so it is valid only during error
   // recovery.
-  externals: $ => [$._newline, $._line_break, '(', ')', '[', ']', '{', '}', $._string_close, $.text_block, $._error_sentinel],
+  externals: $ => [$._newline, $._line_break, '(', ')', '[', ']', '{', '}', $._string_close, $.text_block, $._value_open, $._block_open, $._block_text, $._block_close, $._error_sentinel],
   inline: $ => [$._field_name],
   word: $ => $.identifier,
   conflicts: $ => [[$.type, $._expression], [$.bare_call, $._expression], [$._arg_flow_step, $._expression], [$._arg_flow_step, $.bare_call], [$._arg_flow_step, $.bare_call, $._expression], [$._arg_flow_step, $._statement_value], [$.inline_flow], [$.inline_flow, $.expression_statement], [$.assignment, $.inline_flow], [$.binding, $.inline_flow], [$.source_file, $.inline_flow], [$.type, $.function_type], [$.inline_record_literal_field, $.named_argument]],
@@ -99,7 +103,7 @@ module.exports = grammar({
     expression_statement: $ => $._statement_value,
     _statement_value: $ => choice($._expression, $.bare_call),
     bare_call: $ => prec.dynamic(-1, seq(field('function', $.identifier), $._expression, repeat(seq(',', $._expression)))),
-    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
+    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.text_with_values, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
     collect_expression: _ => 'collect',
     splice_expression: $ => prec(10, seq('...', $._expression)),
     map_literal: $ => group('{', '}', seq($._expression, ':', $._expression)),
@@ -138,6 +142,11 @@ module.exports = grammar({
     // #346: base prefixes (0x/0o/0b) and _ digit separators; the
     // leading digit is required so _ident stays an identifier.
     boolean: _ => choice('true', 'false'),
+    text_with_values: $ => choice(
+      seq('$"', repeat(choice($.escape_sequence, alias(token.immediate(/\{\{|\}\}/), $.escape_sequence), token.immediate(prec(1, /[^"\\{}\n\r]+/)), $.text_value)), alias($._string_close, '"')),
+      seq($._block_open, repeat(choice($._block_text, $.text_value)), $._block_close),
+    ),
+    text_value: $ => seq(alias($._value_open, '{'), choice($._expression, alias($._expression_flow, $.inline_flow)), '}'),
     string: $ => seq('"', repeat(choice($.escape_sequence, token.immediate(prec(1, /[^"\\\n\r]+/)))), alias($._string_close, '"')),
     escape_sequence: _ => token.immediate(/\\([abfnrtv\\"]|[0-7]{3}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})/),
     comment: _ => /#[^\n]*/,

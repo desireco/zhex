@@ -8,4 +8,4 @@ if n < 1 or n > 12
     print "Enter a number from 1 to 12."
 else
     for i in range(1, 11)
-        print(int.to-string(n) + " x " + int.to-string(i) + " = " + int.to-string(n * i))
+        print($"{n} x {i} = {n * i}")

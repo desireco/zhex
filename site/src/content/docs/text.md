@@ -21,6 +21,17 @@ print(report)
 
 Nothing inside is escaped: `\n` is a backslash and an `n`, and `"` is a quote. A line of only spaces is an empty line, trailing spaces on other lines stay, `\r\n` becomes `\n`, and a tab inside the block is text. A line holding only spaces and `"""` cannot be in a block; join such a text with `+`. The value is an ordinary `String` — it works in a `const`, a default, an argument, a record field, a list, map, or comprehension — and `zhex fmt` leaves the block's lines unchanged. `"""abc"""` on one line is refused with a hint to write `"abc"`; an unclosed block is `unterminated-text-block`.
 
+## Texts with values
+
+`$"..."` and `$"""` blocks take values between braces: a `String` or an `Int`, from any expression.
+
+```zhex
+let count = 3
+print($"{count} of {count + 1} are {text.upper("done")}")
+```
+
+`{{` and `}}` are the braces themselves. The rules are on the [syntax page](syntax.html#texts-with-values).
+
 ## Formatting and parsing
 
 | Signature | Behavior |

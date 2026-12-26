@@ -41,7 +41,7 @@ for name in file.list(folder) try
             console.err(name + ": " + error.message(problem))
 ```
 
-A [text block](syntax.html) holds several lines as they are, and nothing in it is escaped.
+A [text block](syntax.html) holds several lines as they are, and nothing in it is escaped. With `$` before the marks, [values](syntax.html#texts-with-values) stand in it: `$"{name}: {size}"`.
 
 ## Count over JSON
 
@@ -57,7 +57,7 @@ let sizes: Map<String, Int> = {}
 for entry in entries
     map.put(sizes, entry.kind, map.get(sizes, entry.kind, 0) + entry.size)
 for kind, size in sizes
-    print(kind + ": " + size)
+    print($"{kind}: {size}")
 ```
 
 ```sh

@@ -16,7 +16,7 @@ CONTENTS						*zhex-contents*
 This plugin adds syntax highlighting, filetype detection, and buffer-local
 editing defaults for `.zhex` files in Vim and Neovim. It recognizes the
 current keywords, types, word definitions, calls, numbers, strings, text
-blocks, escapes, and comments.
+blocks, texts with values, escapes, and comments.
 
 The plugin is a local package. It has not been published to a Vim plugin
 registry. Clone https://github.com/desireco/zhex to obtain the source or

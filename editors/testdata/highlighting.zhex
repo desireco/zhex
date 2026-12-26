@@ -100,3 +100,9 @@ let block = """
 word not-a-keyword
 """
 print(block)
+
+let shown = $"Hello {next.phase}, {text.upper("a}")} {{braces}} to you"
+let framed = $"""
+    word is {1 + 2} here
+    """
+print(shown)

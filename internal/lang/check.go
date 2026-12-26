@@ -2383,6 +2383,9 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		// The string-context Int exception: "+" concatenates when exactly one
 		// operand is Int and the other is String; Int + Int stays numeric.
 		mixedConcat := x.text == "+" && left != right && (left == intType || left == stringType) && (right == intType || right == stringType)
+		if err := textValueError(x, left, right); err != nil {
+			return "", err
+		}
 		if left != right && !mixedConcat {
 			// Narrate the result-typed operand first: it is the surprising one.
 			nLeft, nRight := x.left, x.right

@@ -994,6 +994,14 @@ Fix: It accepts only digits, with an optional sign; surrounding whitespace is ig
 
 Learn: https://desireco.github.io/zhex/errors.html#text-to-int
 
+## text-value
+
+A text with values, `$"..."` or a `$"""` block, has a place the compiler cannot fill.
+
+Fix: A value between `{` and `}` is an expression of type `String` or `Int` that closes on its own line; a comment or a text block cannot stand in it, and a `case` cannot be such a text. Write `{{` and `}}` for the braces themselves, and make a `String` of any other type first: `$"ready: {if-ready(flag)}"` with a word that answers a `String`.
+
+Learn: https://desireco.github.io/zhex/errors.html#text-value
+
 ## time-parse
 
 A time string is invalid.

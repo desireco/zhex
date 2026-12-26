@@ -23,7 +23,7 @@ let scores = flow text.split(raw, ",")
     list.map(text.trim(_))
     list.map(score(_))
 let passing = list.filter(scores, above(20, _))
-print("passing: " + int.to-string(list.length(passing)) + " of " + int.to-string(list.length(scores)))
+print($"passing: {list.length(passing)} of {list.length(scores)}")
 print("total: " + int.to-string(list.fold(passing, 0, add(_, _))))
 
 match list.find(scores, above(40, _))

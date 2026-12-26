@@ -15,6 +15,7 @@
 (boolean) @boolean
 (string) @string
 (text_block) @string
+(text_with_values) @string
 (escape_sequence) @string.escape
 (comment) @comment
 
@@ -28,3 +29,4 @@
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 ["," ":"] @punctuation.delimiter
 "range" "file.stream" @function
+(text_value ["{" "}"] @punctuation.special)

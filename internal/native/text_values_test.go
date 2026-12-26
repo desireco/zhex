@@ -1,0 +1,16 @@
+package native
+
+import (
+	"os"
+	"testing"
+)
+
+// Texts with values (#518): the program that shows every case prints on the
+// native target what the interpreter prints.
+func TestNativeTextValues(t *testing.T) {
+	source, err := os.ReadFile("../wasm/testdata/text-values.zhex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	diffCase(t, "text-values", string(source), "")
+}

@@ -1,7 +1,8 @@
 // Decides what a line break is, as internal/lang/lexer.go does: with a (, [ or
 // { open it is whitespace; otherwise it is the token that ends a statement. The
 // brackets are scanned here so that the open ones can be counted. It also
-// reads a whole """ text block as one token (#507).
+// reads a whole """ text block as one token (#507), and a $""" block in pieces
+// around its values (#518).
 
 #include "tree_sitter/parser.h"
 
@@ -17,6 +18,10 @@ enum TokenType {
   CLOSE_BRACE,
   STRING_CLOSE,
   TEXT_BLOCK,
+  VALUE_OPEN,
+  BLOCK_OPEN,
+  BLOCK_TEXT,
+  BLOCK_CLOSE,
   ERROR_SENTINEL,
 };
 
@@ -80,6 +85,51 @@ static bool starts_statement(TSLexer *lexer) {
   return false;
 }
 
+// Advances over three quotes.
+static bool three_quotes(TSLexer *lexer) {
+  for (int i = 0; i < 3; i++) {
+    if (lexer->lookahead != '"') return false;
+    lexer->advance(lexer, false);
+  }
+  return true;
+}
+
+// Reads the next piece of a $""" block: the text up to a value or the closing
+// line, the { of a value, or the closing line with the line break before it.
+static bool scan_block_piece(Scanner *scanner, TSLexer *lexer) {
+  bool has_text = false;
+  lexer->result_symbol = BLOCK_TEXT;
+  for (;;) {
+    lexer->mark_end(lexer);
+    if (lexer->eof(lexer)) return has_text;
+    if (lexer->lookahead == '\n') {
+      lexer->advance(lexer, false);
+      while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
+      if (lexer->lookahead == '"' && three_quotes(lexer)) {
+        if (!has_text) {
+          lexer->mark_end(lexer);
+          lexer->result_symbol = BLOCK_CLOSE;
+        }
+        return true;
+      }
+    } else if (lexer->lookahead == '{') {
+      lexer->advance(lexer, false);
+      if (lexer->lookahead != '{') {
+        if (!has_text) {
+          lexer->mark_end(lexer);
+          lexer->result_symbol = VALUE_OPEN;
+          if (scanner->depth < UINT16_MAX) scanner->depth++;
+        }
+        return true;
+      }
+      lexer->advance(lexer, false);
+    } else {
+      lexer->advance(lexer, false);
+    }
+    has_text = true;
+  }
+}
+
 bool tree_sitter_zhex_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
   Scanner *scanner = payload;
   bool recovering = valid_symbols[ERROR_SENTINEL];
@@ -95,6 +145,12 @@ bool tree_sitter_zhex_external_scanner_scan(void *payload, TSLexer *lexer, const
     } else if (lexer->lookahead == '\n') {
       scanner->depth = 0;
       lexer->result_symbol = NEWLINE;
+    } else if (lexer->lookahead == '{' && valid_symbols[VALUE_OPEN]) {
+      lexer->advance(lexer, false);
+      if (lexer->lookahead == '{') return false;
+      if (scanner->depth < UINT16_MAX) scanner->depth++;
+      lexer->result_symbol = VALUE_OPEN;
+      return true;
     } else {
       return false;
     }
@@ -102,7 +158,24 @@ bool tree_sitter_zhex_external_scanner_scan(void *payload, TSLexer *lexer, const
     return true;
   }
 
+  if (valid_symbols[BLOCK_TEXT] && !recovering) return scan_block_piece(scanner, lexer);
+
   while (is_blank(lexer->lookahead)) lexer->advance(lexer, true);
+
+  // $""" alone at the end of its line; the token is the rest of the line. Any
+  // other $" is a one-line text, which the grammar reads itself.
+  if (valid_symbols[BLOCK_OPEN] && !recovering && lexer->lookahead == '$') {
+    lexer->advance(lexer, false);
+    if (!three_quotes(lexer)) return false;
+    while (is_blank(lexer->lookahead)) lexer->advance(lexer, false);
+    if (lexer->lookahead == '#') {
+      while (lexer->lookahead != '\n' && !lexer->eof(lexer)) lexer->advance(lexer, false);
+    }
+    if (lexer->lookahead != '\n' && !lexer->eof(lexer)) return false;
+    lexer->mark_end(lexer);
+    lexer->result_symbol = BLOCK_OPEN;
+    return true;
+  }
 
   // A text block: """ with nothing but spaces or a comment behind it on its
   // line opens one, and the token runs through the closing line — the first

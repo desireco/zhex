@@ -1,0 +1,106 @@
+==================
+A text with values takes any expression between its braces
+==================
+let a = $"Hello {name}, {{x}} \n {text.join(names, ", ")}"
+let b = $"{$"{n + 1}"}"
+let c = $""
+print($"{x |> text.trim}", 1)
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (text_with_values
+      (text_value
+        (identifier))
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (text_value
+        (call_expression
+          (identifier)
+          (identifier)
+          (string)))))
+  (binding
+    (identifier)
+    (text_with_values
+      (text_value
+        (text_with_values
+          (text_value
+            (binary_expression
+              (identifier)
+              (integer)))))))
+  (binding
+    (identifier)
+    (text_with_values))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (text_with_values
+        (text_value
+          (inline_flow
+            (identifier)
+            (identifier))))
+      (integer))))
+
+==================
+A text block with values
+==================
+let a = $""" # why
+    word "a" {{x}} # {name}
+      {m["}"]}{n}
+    """ + $"""
+    """
+print($"""
+{x}
+""", b)
+let after = 1
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (binary_expression
+      (text_with_values
+        (text_value
+          (identifier))
+        (text_value
+          (index_expression
+            (identifier)
+            (string)))
+        (text_value
+          (identifier)))
+      (text_with_values)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (text_with_values
+        (text_value
+          (identifier)))
+      (identifier)))
+  (binding
+    (identifier)
+    (integer)))
+
+==================
+Rejected: a value that is not closed
+:error
+==================
+let a = $"b {c"
+
+------------------
+
+
+
+==================
+Rejected: a text with values as a case
+:error
+==================
+match a
+    case $"b"
+
+------------------
+
+

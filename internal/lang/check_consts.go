@@ -268,6 +268,9 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			return value{}, "", err
 		}
 		mixedConcat := x.text == "+" && left != right && (left == intType || left == stringType) && (right == intType || right == stringType)
+		if err := textValueError(x, left, right); err != nil {
+			return value{}, "", err
+		}
 		if left != right && !mixedConcat {
 			return value{}, "", valueError(x.pos, x, CodeOperandTypes, fmt.Sprintf("operator %q has incompatible operand types %s and %s", x.text, left, right), operandHint(x.text, left, right), x.left, x.right)
 		}

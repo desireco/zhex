@@ -321,34 +321,37 @@ func highlight(source string) template.HTML {
 			}
 			writeToken("tok-comment", string(runes[i:j]))
 			i = j
-		case r == '"' && i+2 < len(runes) && runes[i+1] == '"' && runes[i+2] == '"' && textBlockOpenerAt(runes, i):
+		case r == '$' && i+1 < len(runes) && runes[i+1] == '"':
+			// A text with values (#518): strings, and between the braces
+			// of a value highlighted program.
+			end, text := textEnd(runes, i+1), i
+			for j := i + 2; j < end; j++ {
+				switch {
+				case runes[j] == '\\' && !threeQuotes(runes, i+1):
+					j++
+				case runes[j] == '{' && j+1 < end && runes[j+1] == '{':
+					j++
+				case runes[j] == '{':
+					close := min(valueEnd(runes, j), end)
+					writeToken("tok-string", string(runes[text:j]))
+					out.WriteString("{" + string(highlight(string(runes[j+1:close]))))
+					text = close
+					if close < end {
+						out.WriteString("}")
+						text++
+					}
+					j = close
+				}
+			}
+			if text < end {
+				writeToken("tok-string", string(runes[text:end]))
+			}
+			i = end
+		case threeQuotes(runes, i) && textBlockOpenerAt(runes, i):
 			// A text block is one string token: from the opening marks
 			// through the first line holding nothing but whitespace before
 			// """ (#507). Nothing inside is highlighted as program.
-			j := i + 3
-			for j < len(runes) && runes[j] != '\n' {
-				j++
-			}
-			if j < len(runes) {
-				j++
-			}
-			for j < len(runes) {
-				k := j
-				for k < len(runes) && (runes[k] == ' ' || runes[k] == '\t') {
-					k++
-				}
-				if k+2 < len(runes) && runes[k] == '"' && runes[k+1] == '"' && runes[k+2] == '"' {
-					j = k + 3
-					break
-				}
-				for j < len(runes) && runes[j] != '\n' {
-					j++
-				}
-				if j >= len(runes) {
-					break
-				}
-				j++
-			}
+			j := blockEnd(runes, i)
 			writeToken("tok-string", string(runes[i:j]))
 			i = j
 		case r == '"':

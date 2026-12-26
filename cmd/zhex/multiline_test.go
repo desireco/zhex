@@ -36,6 +36,14 @@ func TestReplTextBlockWaitsForItsEnd(t *testing.T) {
 	}
 }
 
+func TestReplTextWithValues(t *testing.T) {
+	script := "let n = 2\n$\"{n}{n + 1}\"\nlet text = $\"\"\"\nfirst {n}\n\n{{last}}\n\"\"\"\nprint(text)\n"
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"repl"}, strings.NewReader(script), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 || !strings.Contains(out.String(), "23") || !strings.Contains(out.String(), "first 2\n\n{last}\n") {
+		t.Fatalf("exit %d out %q stderr %q", code, out.String(), diagnostics.String())
+	}
+}
+
 func TestReplTextBlockAtPipedEOFDiagnoses(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	if code := run([]string{"repl"}, strings.NewReader("let text = \"\"\"\nfirst\n"), &out, &diagnostics); code != 0 || !strings.Contains(diagnostics.String(), "unterminated text block") {

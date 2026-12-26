@@ -887,6 +887,9 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) *typ
 		if x.text == "+" && leftOK && rightOK && leftType != rightType && (leftType == intType || leftType == stringType) && (rightType == intType || rightType == stringType) {
 			return namedType("String")
 		}
+		if leftOK && rightOK && s.err == nil {
+			s.err = textValueError(x, leftType, rightType)
+		}
 		if leftOK {
 			if rightOK && leftType != rightType && s.err == nil {
 				nLeft, nRight := x.left, x.right

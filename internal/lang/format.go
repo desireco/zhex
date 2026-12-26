@@ -54,9 +54,8 @@ func Format(file, source string) (string, error) {
 			inBlock = false
 			toks, comment := scanFormatLine(line[s+3:])
 			toks = append([]fmtToken{{kind: "string", text: `"""`}}, toks...)
-			if last := toks[len(toks)-1]; last.kind == "string" && last.text == `"""` {
-				inBlock = true // the closing marks also open the next block
-			}
+			// The closing marks may stand before the marks of the next block.
+			inBlock = opensBlockLine(toks[1:])
 			for _, tok := range toks {
 				switch tok.kind {
 				case "(", "[", "{":
@@ -95,9 +94,7 @@ func Format(file, source string) (string, error) {
 		}
 
 		toks, comment := scanFormatLine(rest)
-		if len(toks) > 0 && toks[len(toks)-1].kind == "string" && toks[len(toks)-1].text == `"""` {
-			inBlock = true // the block's body follows, verbatim
-		}
+		inBlock = opensBlockLine(toks) // the block's body follows, verbatim
 		for _, tok := range toks {
 			switch tok.kind {
 			case "(", "[", "{":
@@ -194,6 +191,15 @@ func Format(file, source string) (string, error) {
 // FormatSource formats Zhex source code using "<input>" as the file name.
 func FormatSource(source string) (string, error) {
 	return Format("<input>", source)
+}
+
+// opensBlockLine reports a line whose last token opens a text block.
+func opensBlockLine(toks []fmtToken) bool {
+	if len(toks) == 0 {
+		return false
+	}
+	last := toks[len(toks)-1].text
+	return last == `"""` || last == `$"""`
 }
 
 type fmtToken struct {
@@ -296,12 +302,14 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 			toks = append(toks, fmtToken{kind: "number", text: text})
 			continue
 		}
-		if c == '"' && i+2 < len(runes) && runes[i+1] == '"' && runes[i+2] == '"' {
+		if opensBlock(runes, i) || c == '$' && opensBlock(runes, i+1) {
 			// A text block's opening marks (parse has validated the source,
 			// so nothing but spaces or a comment may follow): the block's
 			// body is passed through verbatim, so the line ends here.
-			i += 3
-			toks = append(toks, fmtToken{kind: "string", text: `"""`})
+			if i += 3; c == '$' {
+				i++
+			}
+			toks = append(toks, fmtToken{kind: "string", text: string(runes[start:i])})
 			for i < len(runes) && runes[i] == ' ' {
 				i++
 			}
@@ -309,6 +317,14 @@ func scanFormatLine(line string) ([]fmtToken, string) {
 				comment = strings.TrimRight(string(runes[i:]), " \t")
 			}
 			return toks, comment
+		}
+		if c == '$' {
+			// A text with values keeps what stands in its values too. The
+			// source is valid, so it has an end.
+			end, _ := closeText("", 1, runes, i+1, 0)
+			i = end + 1
+			toks = append(toks, fmtToken{kind: "string", text: string(runes[start:i])})
+			continue
 		}
 		if c == '"' {
 			i++

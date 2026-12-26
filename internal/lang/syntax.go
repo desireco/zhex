@@ -463,6 +463,7 @@ type expression struct {
 	text              string
 	number            i128
 	depth             int
+	textValue         position // where a value inside a $ text begins; unset elsewhere
 	left, right       *expression
 	args              []*expression
 	argNames          []string

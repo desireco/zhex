@@ -61,6 +61,9 @@ A `"""` text block has no closing line — a line holding nothing but spaces bef
 ## text-block
 A `"""` text block must open alone at the end of its line — nothing but spaces or a comment may follow the opening marks — and every line of the block needs at least the indentation of the closing `"""`: a line with fewer spaces, and not empty, is refused at that line. Write `"abc"` for a one-line string, or indent the block's lines to the closing marks.
 
+## text-value
+A text with values, `$"..."` or a `$"""` block, has a place the compiler cannot fill. A value between `{` and `}` is an expression of type `String` or `Int` that closes on its own line; a comment or a text block cannot stand in it, and a `case` cannot be such a text. Write `{{` and `}}` for the braces themselves, and make a `String` of any other type first: `$"ready: {if-ready(flag)}"` with a word that answers a `String`.
+
 ## string-escape
 A string contains an escape Zhex does not support, or invalid UTF-8. Strings are double-quoted and use Go-style escapes like `\n` and `\"`.
 

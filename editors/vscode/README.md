@@ -9,7 +9,7 @@ This extension is not yet published to the Visual Studio Marketplace. The local 
 ## Features
 
 - Recognizes `.zhex` files as the **Zhex** language.
-- Highlights current keywords, types, word definitions, calls, numbers, strings, text blocks, escapes, and `#` comments.
+- Highlights current keywords, types, word definitions, calls, numbers, strings, text blocks, texts with values, escapes, and `#` comments.
 - Sets four-space indentation defaults for Zhex files.
 - Auto-closes `(`, `[`, `{`, and quote pairs outside strings and comments.
 - Indents block bodies after headers such as `word`, `type ... = record|choice`, `if`, `match`, `case`, `for`, `while`, `flow`, `with`, and postfix `catch`, dedents `else`/`elif`/`case` and closing lines, continues inside open `(`/`[`/`{` delimiters, and outdents Enter on a blank indented line.

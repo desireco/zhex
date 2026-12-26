@@ -1048,7 +1048,7 @@ func (p *parser) pipeFlow(x *expression) *statement {
 // expressions keep the existing precedence and nesting rules.
 func (p *parser) bareArgumentStart() bool {
 	t := p.current()
-	return t.kind == "number" || t.kind == "string" || t.kind == "name" && (!Reserved(t.text) || t.text == "true" || t.text == "false" || t.text == "not")
+	return t.kind == "number" || t.kind == "string" || t.kind == "$open" || t.kind == "name" && (!Reserved(t.text) || t.text == "true" || t.text == "false" || t.text == "not")
 }
 
 // oneLineCatch wraps x in a catch whose fallback is the rest of the enclosing
@@ -1418,6 +1418,9 @@ func (p *parser) parseMatch() *expression {
 	for !p.at("dedent") && !p.at("eof") {
 		c := p.require("case")
 		arm := matchArm{pos: c.pos}
+		if p.current().kind == "$open" {
+			panic(withHint(errorAt(p.current().pos, CodeTextValue, "a case cannot be a text with values"), "write the text without $, or compare with == in an if"))
+		}
 		if p.current().kind == "string" {
 			arm.literal = p.take().text
 			arm.isLiteral = true
@@ -1739,6 +1742,9 @@ func (p *parser) primary() *expression {
 	if t.kind == "number" {
 		p.take()
 		return p.number(t)
+	}
+	if t.kind == "$open" {
+		return p.textWithValues()
 	}
 	if t.kind == "string" {
 		p.take()

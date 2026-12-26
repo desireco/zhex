@@ -8,7 +8,7 @@
 - [Docs](https://desireco.github.io/zhex/docs/tldr.html): the TL;DR-first guide — Zhex in a minute, then topic pages for language concepts, the standard library, and tools. Every docs page is also served as raw markdown at `docs/<slug>.md`, and the generated index-only [llms-index.txt](https://desireco.github.io/zhex/llms-index.txt) lists every page's title, one-line description, and markdown link.
 - [Getting started](https://desireco.github.io/zhex/docs/getting-started.html): install and run a first program.
 - [Zhex in the shell](https://desireco.github.io/zhex/docs/shell.html): three small programs — change a text in files, count over JSON, and run a program and look at what it says — plus `zhex run -`.
-- [Language](https://desireco.github.io/zhex/docs/syntax.html): syntax, text blocks, values, words, flows, control flow, Results, and modules.
+- [Language](https://desireco.github.io/zhex/docs/syntax.html): syntax, text blocks, texts with values, values, words, flows, control flow, Results, and modules.
 - [Calls and defaults](https://desireco.github.io/zhex/docs/calls.html): simple comma-separated word-call syntax, zero-argument calls, flow arguments, and boundaries where parentheses remain necessary.
 - [Records and named types](https://desireco.github.io/zhex/docs/records.html): nominal record declarations, positional or named construction, field defaults, field updates with `.with(...)`, immutable fields, and explicit type annotations, plus structural inline named records with canonical field order, field reads, `let` destructuring, equality, and printing.
 - [Choices and matching](https://desireco.github.io/zhex/docs/choices.html): choice alternatives with payload binding and exhaustive matching, plus exact `String` literal matching with a required final `case _`.
@@ -48,6 +48,7 @@
 - A literal `while true` with no `break` of its own never ends, so as a last line it counts like `return`: a word (declared, or inferred from the `return`s inside the loop; when none gives a value the word is `Unit`), an `if`/`match` arm that gives a value, or a `catch` handler may end with it and need nothing after it. A `break` inside a nested loop belongs to that loop and does not count; a `break` of the loop's own lets it end, any other condition is unchanged, and a line after such a loop is checked as a line after `return`.
 - Multiline syntax: expressions may continue inside `()`, `[]`, and `{}`, including multiline comprehensions; blank and comment-only lines are allowed while a delimiter is open. A trailing comma is allowed before the closing delimiter of a comma-separated list, and `<...>` type arguments do not open a continuation.
 - Text blocks: `"""` opens a `String` of several lines when only spaces or a comment follow it on its line, and the block ends at the first line holding nothing but spaces before `"""`; those leading spaces are stripped from every line, nothing inside is escaped, and the line breaks after the opening and before the closing marks are not part of the text. The value is an ordinary `String`, `zhex fmt` leaves its lines unchanged, the REPL waits for its end, and a doctest line cannot begin one.
+- Texts with values: `$` directly before the marks puts values in, `$"Hello {name}, {count + 1} left"` and a `$"""` block alike. Any expression that gives a `String` or an `Int` stands between the braces, its own strings included (`$"{text.join(names, ", ")}"`), and closes on its line; anything else is `text-value`. `{{` and `}}` are the braces themselves, escapes stay as in the string without `$`, a text without `$` keeps its braces, and a `case` cannot be one.
 
 ## Agent workflow
 
@@ -83,7 +84,7 @@
 - No anonymous positional tuples or width subtyping — inline named records always name 2+ fields (structural, canonical lexicographic order, full-field `let` destructuring only).
 - No generic words or records — only choices and `Option<T>` take a type parameter.
 - No iterator or lazy-sequence values — iteration exists as `for ... in` loops (range, list, array, map, file.stream), `while`, and eager list-comprehension clauses, with no generator expressions or lazy comprehensions.
-- No string interpolation — concatenate with `+` (a String and an Int concatenate; two Ints add) and convert with `int.to-string`.
+- No formats in a text with values: `$"{n}"` takes a `String` or an `Int` as it is; pad with `text.pad-left`.
 - No exceptions — failures are `Result` values handled with postfix `try` or `catch` at every caller.
 - A word's value is its final expression, and an `if`, `match`, `flow`, or `collect` block can supply it (a `collect` block or comprehension builds a fresh list), while `return` leaves a word early and `break`/`continue` control loops; chained branches use `elif`; no null — absence is `Option.None`.
 - No implicit conversions except the string-context Int for `+` and `print`.
@@ -878,6 +879,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [text-range](https://desireco.github.io/zhex/errors.html#text-range): `text.insert` received an insert index outside `0 .. length`, counted in code points: the length appends, and negative indexes do not count from the end, as with `list.insert`.
 - [text-repeat-count](https://desireco.github.io/zhex/errors.html#text-repeat-count): `text.repeat` received a negative count.
 - [text-to-int](https://desireco.github.io/zhex/errors.html#text-to-int): The text given to `text.to-int` is not a signed 128-bit decimal integer.
+- [text-value](https://desireco.github.io/zhex/errors.html#text-value): A text with values, `$"..."` or a `$"""` block, has a place the compiler cannot fill.
 - [time-parse](https://desireco.github.io/zhex/errors.html#time-parse): A time string is invalid.
 - [timezone-load](https://desireco.github.io/zhex/errors.html#timezone-load): A named time zone is invalid or unavailable.
 - [try-input](https://desireco.github.io/zhex/errors.html#try-input): Postfix `try` and `catch` need a `Result` value to unwrap.

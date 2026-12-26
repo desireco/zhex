@@ -9,6 +9,12 @@
       "include": "#comments"
     },
     {
+      "include": "#value-text-blocks"
+    },
+    {
+      "include": "#value-texts"
+    },
+    {
       "include": "#text-blocks"
     },
     {
@@ -96,10 +102,84 @@
       "begin": "\"\"\"(?=\\s*(?:#.*)?$)",
       "end": "^\\s*\"\"\""
     },
+    "value-text-blocks": {
+      "name": "string.quoted.double.zhex",
+      "begin": "\\$\"\"\"(?=\\s*(?:#.*)?$)",
+      "end": "^\\s*\"\"\"",
+      "patterns": [
+        {
+          "include": "#text-values"
+        }
+      ]
+    },
+    "value-texts": {
+      "name": "string.quoted.double.zhex",
+      "begin": "\\$\"",
+      "end": "\"|(?=$)",
+      "patterns": [
+        {
+          "include": "#escapes"
+        },
+        {
+          "include": "#text-values"
+        }
+      ]
+    },
+    "text-values": {
+      "patterns": [
+        {
+          "match": "\\{\\{|\\}\\}",
+          "name": "constant.character.escape.zhex"
+        },
+        {
+          "name": "meta.embedded.line.zhex",
+          "contentName": "source.zhex",
+          "begin": "\\{",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.begin.zhex"
+            }
+          },
+          "end": "\\}|(?=$)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.end.zhex"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#value-braces"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    },
+    "value-braces": {
+      "begin": "\\{",
+      "end": "\\}|(?=$)",
+      "patterns": [
+        {
+          "include": "#value-braces"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
     "strings": {
       "name": "string.quoted.double.zhex",
       "begin": "\"",
       "end": "\"|(?=$)",
+      "patterns": [
+        {
+          "include": "#escapes"
+        }
+      ]
+    },
+    "escapes": {
       "patterns": [
         {
           "match": "\\\\(?:[abfnrtv\\\\\"]|[0-7]{3}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})",

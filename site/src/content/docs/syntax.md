@@ -88,6 +88,37 @@ two
 
 `"""abc"""` on one line is refused with a hint to write `"abc"`; an unclosed block is `unterminated-text-block`. In the REPL a block is entered until its closing line, a doctest line cannot begin one, and `zhex fmt` changes nothing inside a block.
 
+### Texts with values
+
+`$` directly before the marks puts values into a text. A value stands between `{` and `}`:
+
+```zhex
+let name = "Ada"
+let open = ["parser", "docs"]
+print($"Hello {name}, {list.length(open)} open: {text.join(open, ", ")}")
+let note = $"""
+    Dear {name},
+      "{open[0]}" is next, and {{this}} stays.
+    """
+print(note)
+```
+
+It prints:
+
+```text
+Hello Ada, 2 open: parser, docs
+Dear Ada,
+  "parser" is next, and {this} stays.
+```
+
+- Any expression that gives a `String` or an `Int` can be a value, a call with strings of its own too. It closes on the line where it opens. Any other type is refused at the value (`text-value`).
+- `{{` and `}}` are the braces themselves. An empty `{}`, a lone `}`, and a `{` without its `}` are refused.
+- Everything else is as without the `$`: `"..."` takes escapes, a `"""` block takes none and loses the spaces before its closing marks.
+- A value goes in as it is. A value of several lines is not indented to fit, and braces in it mean nothing.
+- The values are worked out from left to right. The result is a `String` like any other, but not a `case` pattern.
+
+In a text without `$`, braces are braces.
+
 Zhex does not join arbitrary adjacent source lines into one expression. Only an indented block or an open `()`, `[]`, or `{}` continues across lines; keep ordinary expressions on one line.
 
 ## Inline named record syntax

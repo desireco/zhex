@@ -46,6 +46,7 @@ const (
 	CodeUnterminatedString    Code = "unterminated-string"
 	CodeUnterminatedTextBlock Code = "unterminated-text-block"
 	CodeTextBlock             Code = "text-block"
+	CodeTextValue             Code = "text-value"
 	CodeUnclosedDelimiter     Code = "unclosed-delimiter"
 	CodeStringEscape          Code = "string-escape"
 	CodeUnexpectedCharacter   Code = "unexpected-character"
@@ -179,7 +180,7 @@ const (
 var diagnosticCodes = []Code{
 	CodeDateParse, CodeTimeParse, CodeDurationParse, CodeTemporalInvalid, CodeTemporalRange, CodeInstantParse, CodeTimezoneLoad,
 	CodeExitStatus, CodeJSONSyntax, CodeJSONType, CodeJSONField, CodeJSONRange, CodeJSONDepth, CodeXMLSyntax, CodeXMLType, CodeXMLField, CodeXMLRange, CodeXMLDepth, CodeArrayRange, CodeArrayRank, CodeArrayShape, CodeListRange, CodeTextRange, CodeCollectionLimit, CodeCollectionIterating,
-	CodeSourceUTF8, CodeTabCharacter, CodeIndentation, CodeUnterminatedString, CodeUnterminatedTextBlock, CodeTextBlock, CodeUnclosedDelimiter, CodeStringEscape, CodeUnexpectedCharacter,
+	CodeSourceUTF8, CodeTabCharacter, CodeIndentation, CodeUnterminatedString, CodeUnterminatedTextBlock, CodeTextBlock, CodeTextValue, CodeUnclosedDelimiter, CodeStringEscape, CodeUnexpectedCharacter,
 	CodeExpectedToken, CodeExpectedName, CodeUnknownType, CodeInlineRecordArity, CodeExpectedIndent, CodeEmptyBlock, CodeNestingLimit,
 	CodeLoopControl, CodeDeferLocation, CodeDeferResult, CodeIntegerLiteralRange, CodeIntegerLiteral, CodeExpectedExpression, CodeFlowStep, CodeFlowLocation,
 	CodeWithLocation, CodeWithSeed, CodeWithStep,

@@ -1,0 +1,6 @@
+let x = $"a {name} {{b}}"
+#       ^ string
+#           ^ punctuation.special
+#            ^ variable
+#                  ^ string.escape
+let y = 1

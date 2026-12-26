@@ -28,8 +28,18 @@ syntax region zhexString start=/"/ skip=/\\./ end=/"/ oneline contains=zhexEscap
 " """: nothing inside is escaped or highlighted. It is declared after the
 " string region, which starts at the same quote, so the block wins there.
 syntax region zhexTextBlock start=/"""\%(\s\|#.*\)*$/ end=/^\s*"""/
+" A text with values (#518): the braces of a value hold program, {{ and }} are
+" the braces themselves. The regions begin at the $, before the quote, so they
+" win over the two above. A value's region holds itself for a map's braces.
+syntax region zhexTextValue matchgroup=zhexEscape start=/{/ end=/}/ contained oneline contains=TOP,zhexComment
+syntax match zhexBraceEscape /{{\|}}/ contained
+syntax region zhexText start=/\$"/ skip=/\\./ end=/"/ oneline contains=zhexEscape,zhexTextValue,zhexBraceEscape
+syntax region zhexTextLines start=/\$"""\%(\s\|#.*\)*$/ end=/^\s*"""/ contains=zhexTextValue,zhexBraceEscape
 syntax match zhexEscape /\\\%([abfnrtv\\"]\|[0-7]\{3}\|x[0-9A-Fa-f]\{2}\|u[0-9A-Fa-f]\{4}\|U[0-9A-Fa-f]\{8}\)/ contained
 syntax match zhexComment /#.*/ contains=@Spell
+" A line in the middle of a text block shows only from its first line on that
+" it is text.
+syntax sync fromstart
 
 highlight default link zhexIdentifier Identifier
 highlight default link zhexFunction Function
@@ -45,6 +55,9 @@ highlight default link zhexOperator Operator
 highlight default link zhexDelimiter Delimiter
 highlight default link zhexString String
 highlight default link zhexTextBlock String
+highlight default link zhexText String
+highlight default link zhexTextLines String
+highlight default link zhexBraceEscape SpecialChar
 highlight default link zhexEscape SpecialChar
 highlight default link zhexComment Comment
 

@@ -88,6 +88,17 @@ test('Zhex TextMate scopes match real syntax', async () => {
   expectScope('# not a comment in a block', 2, 'string.quoted.double.zhex');
   expectScope('word not-a-keyword', 0, 'string.quoted.double.zhex');
   expectScope('print(block)', 0, 'support.function.builtin.zhex');
+  // A text with values (#518): program stands between the braces.
+  expectScope('$"Hello {next.phase', 2, 'string.quoted.double.zhex');
+  expectScope('$"Hello {next.phase', 9, 'variable.other.zhex');
+  expectScope('$"Hello {next.phase', 9, 'source.zhex');
+  expectScope('text.upper("a}"', 0, 'support.function.builtin.zhex');
+  expectScope('{{braces}}', 0, 'constant.character.escape.zhex');
+  expectScope(' to you"', 1, 'string.quoted.double.zhex');
+  expectScope('word is {1 + 2} here', 0, 'string.quoted.double.zhex');
+  expectScope('word is {1 + 2} here', 9, 'constant.numeric.integer.zhex');
+  expectScope('print(shown)', 0, 'support.function.builtin.zhex');
+  assert.ok(!tokenized[lines.indexOf('print(shown)')][0].scopes.includes('string.quoted.double.zhex'));
 });
 
 test('unterminated strings stop at the end of their line', async () => {

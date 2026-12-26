@@ -1,0 +1,74 @@
+# Texts with values (#518): $"..." and $""" on every target.
+type Ticket = record
+    title: String
+    number: Int
+
+const project = "zhex"
+const heading = $"[{project}]"
+
+word shout(raw: String) -> String
+    text.upper(raw) + "!"
+
+word greet(name: String, line: String) -> String
+    $"Hello {name}, {line}"
+
+word half(n: Int) -> Int
+    if n % 2 != 0
+        return err(error.new("odd", $"{n} is odd"))
+    n / 2
+
+word half-of(n: Int) -> String
+    $"half of {n} is {half(n) try}"
+
+let name = "Ada"
+let ticket = Ticket("Text values", 518)
+let names = ["a", "b"]
+
+print(heading)
+print(greet("Ada", $"from {project}"))
+print($"Hello {name}, you have {ticket.number + 1} tickets")
+print($"{name}")
+print($"{1}{2}")
+print($"{1}{2}{3}{4}{5}" + 6)
+print($"{ticket.title}{name}")
+print($"names: {text.join(names, ", ")}.")
+print($"{shout("a } in {a string}")}")
+print($"outer {$"inner {name}"} end")
+print($"{{{name}}} {{}} }}{{")
+print($"tab\there \"quoted\" \\ {name}\n")
+print($"{ name }|{names[-1]}|{-ticket.number}|{(1 + 2) * 3}")
+print($"{names |> text.join("-")}")
+print($"{text.to-int("x") catch 0} and {half(8) catch -1}")
+print($"{list.length([n for n in names if n == "a"])}")
+print($"héllo {"δ"} 卐")
+print("[" + $"" + "]")
+print("{name} stays, {{ too")
+let sly = "{name} \"{{\n"
+print($"<{sly}>")
+for n in [6, 7]
+    let told = half-of(n) catch problem
+        $"failed: {error.message(problem)}"
+    print(told)
+let block = $"""
+    # {ticket.title}
+    "{name}" \n {{json: {ticket.number}}}
+
+      deeper {shout($"x{1}")}
+    {names[0]}{names[1]}
+    """
+print(block)
+print(text.length($"""
+{""}
+"""))
+print($"""
+    one {name}
+    """ + "|" + $"""
+    two
+    """)
+print([$"{n}." for n in range-list(3)] |> text.join(" "))
+
+word range-list(count: Int) -> List<Int>
+    let found: List<Int> = []
+    for i in range(0, count)
+        list.append(found, i)
+    found
