@@ -10,7 +10,7 @@ syntax match zhexFunction /[A-Za-z_][A-Za-z0-9_]*\%([-\.][A-Za-z_][A-Za-z0-9_]*\
 syntax match zhexDefinition /[A-Za-z_][A-Za-z0-9_]*\%([-\.][A-Za-z_][A-Za-z0-9_]*\)*/ contained
 syntax match zhexParameter /[A-Za-z_][A-Za-z0-9_]*\%([-\.][A-Za-z_][A-Za-z0-9_]*\)*\ze\s*:/
 syntax keyword zhexKeyword word nextgroup=zhexDefinition skipwhite
-syntax keyword zhexKeyword type record choice collect match case use let var const if elif else for while in flow with try catch return break continue pass defer
+syntax keyword zhexKeyword type record choice collect match case use let var const if then elif else for while in flow with try catch return break continue pass defer
 syntax keyword zhexType Int Bool String Bytes Unit Buffer File Lock Proc NetListener NetRequest NetResponseWriter NetResponse NetStream Error Json Result List Array Map Set Option Date Time Duration Instant TimeZone ZonedDateTime InputError ParseError FileError BufferError
 syntax keyword zhexBoolean true false
 syntax keyword zhexOperator and or not
@@ -21,7 +21,7 @@ syntax match zhexOperator /\.\.\.\||>\|->\|==\|!=\|<=\|>=\|[-+*\/%<>=]/
 syntax match zhexDelimiter /[()\[\]{},:]/
 " A record field may be named by a keyword (#397). The match starts before the
 " name, so it wins over the keyword.
-syntax match zhexFieldName /\%(^\s*\|[(,]\s*\)\%(and\|break\|case\|catch\|choice\|collect\|const\|continue\|defer\|elif\|else\|false\|flow\|for\|if\|in\|let\|match\|not\|or\|pass\|record\|return\|true\|try\|type\|use\|var\|while\|with\|word\)\ze\s*:/ contains=zhexDelimiter
+syntax match zhexFieldName /\%(^\s*\|[(,]\s*\)\%(and\|break\|case\|catch\|choice\|collect\|const\|continue\|defer\|elif\|else\|false\|flow\|for\|if\|in\|let\|match\|not\|or\|pass\|record\|return\|then\|true\|try\|type\|use\|var\|while\|with\|word\)\ze\s*:/ contains=zhexDelimiter
 syntax region zhexString start=/"/ skip=/\\./ end=/"/ oneline contains=zhexEscape
 " A text block (#507) runs from """ alone at a line's end — a comment may
 " follow — through the first line holding nothing but whitespace before

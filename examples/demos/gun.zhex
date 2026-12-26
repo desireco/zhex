@@ -12,15 +12,9 @@ word next-cell(grid: Array<Int>, row: Int, column: Int) -> Int
                     around = around + 1
 
     if current == 1
-        if around == 2 or around == 3
-            1
-        else
-            0
+        if around == 2 or around == 3 then 1 else 0
     else
-        if around == 3
-            1
-        else
-            0
+        if around == 3 then 1 else 0
 
 word advance(grid: Array<Int>) -> Array<Int>
     let following: Array<Int> = array.new([54, 54], 0)

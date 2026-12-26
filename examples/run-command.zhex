@@ -10,10 +10,7 @@ word on-windows() -> Bool
 
 # A command that takes a few seconds. Windows has no sleep, so it pings itself.
 word slow-command() -> List<String>
-    if on-windows()
-        ["ping", "-n", "6", "127.0.0.1"]
-    else
-        ["sleep", "5"]
+    if on-windows() then ["ping", "-n", "6", "127.0.0.1"] else ["sleep", "5"]
 
 # Output split into lines, whether the system ends them with \n or \r\n.
 word lines(output: String) -> List<String>

@@ -1,0 +1,64 @@
+# One-line if values (#525): `if condition then value else value` stands
+# wherever an expression may, and only the chosen side is worked out.
+word loud(n: Int) -> Int
+    print(n)
+    n
+
+word pick(count: Int) -> String
+    if count == 1 then "ticket" else "tickets"
+
+# Defaults are type-checked here; the interpreter test calls them, as
+# WebAssembly builds refuse defaults for now.
+word emphasis(level: Int = if true then 1 else 0) -> Int
+    level
+
+type Mark = record
+    label: String
+    count: Int
+
+type Note = record
+    text: String = if true then "note" else "none"
+
+type Tag = record
+    then: String
+
+# A binding, a call argument, a list element, a record field, a parameter
+# default, a $ text, and a word's last line.
+let count = 2
+let mark = if count == 1 then "ticket" else "tickets"
+print(mark)
+print(pick(count))
+print($"{count} {if count == 1 then "ticket" else "tickets"}")
+let sizes = [if count == 1 then 1 else 2, 3]
+print(int.to-string(sizes[0] + sizes[1]))
+let made = Mark(label: if count == 1 then "one" else "many", count: count)
+print(made.label)
+let point = (cols: if count == 1 then 8 else 4, rows: 2)
+print(int.to-string(point.cols * point.rows))
+print(int.to-string(if count == 1 then 10 else 20))
+
+# Only the chosen side is worked out: loud(2) never prints.
+print(int.to-string(loud(1) + (if false then loud(2) else 0)))
+if count == 1 then print("one") else print("many")
+
+# Every value type: Int, String, Bool, a record, a list, and an Option.
+let as-int = if count == 1 then 1 else 0
+let as-text = if count == 1 then "one" else "many"
+let as-bool = if count == 1 then true else false
+let as-record = if count == 1 then Mark("one", 1) else Mark("many", count)
+let as-list = if count == 1 then [1] else [1, 2]
+let as-option: Option<Int> = if count == 1 then Option.None else Option.Some(count)
+print(int.to-string(as-int))
+print(as-text)
+print(as-bool)
+print(as-record.label)
+print(int.to-string(list.length(as-list)))
+print(int.to-string(as-option catch 0))
+let few: Option<Int> = if count == 1 then Option.Some(count) else Option.None
+print(int.to-string(few catch 0))
+
+# Nesting inside parentheses, and a record field named then.
+let deep = if count == 1 then (if false then 1 else 2) else 3
+print(int.to-string(deep))
+let tag = Tag(then: "now")
+print(tag.then)

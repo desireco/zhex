@@ -21,10 +21,7 @@ word parse(text: String) -> String
 
 word _earliest(rest: String, token: String, kind: String, best: Token) -> Token
     let at = text.index-of(rest, token)
-    if at >= 0 and (best.at < 0 or at < best.at)
-        Token(kind, at)
-    else
-        best
+    if at >= 0 and (best.at < 0 or at < best.at) then Token(kind, at) else best
 
 # Whether the fragment is one to three plain digits.
 word _digits(fragment: String) -> Bool

@@ -13,10 +13,7 @@ type Spot = record
     y: Int
 
 word _abs(value: Int) -> Int
-    if value < 0
-        0 - value
-    else
-        value
+    if value < 0 then 0 - value else value
 
 ## Parse newline-separated x,y pairs into the red tiles in input order.
 word parse(text: String) -> List<Spot>

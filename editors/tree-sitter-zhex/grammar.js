@@ -15,7 +15,7 @@ const strictGroup = (left, right, item) => delimited(left, right, separated(item
 const keywords = [
   'and', 'break', 'case', 'catch', 'choice', 'collect', 'const', 'continue', 'defer', 'elif', 'else', 'false',
   'flow', 'for', 'if', 'in', 'let', 'match', 'not', 'or', 'pass',
-  'record', 'return', 'true', 'try', 'type', 'use', 'var', 'while', 'with', 'word',
+  'record', 'return', 'then', 'true', 'try', 'type', 'use', 'var', 'while', 'with', 'word',
 ];
 module.exports = grammar({
   name: 'zhex',
@@ -78,6 +78,7 @@ module.exports = grammar({
     indexed_assignment: $ => seq($.index_expression, '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     assignment: $ => seq(field('name', $.identifier), '=', field('value', choice($._statement_value, $.if_header, $.flow_header, $.inline_flow))),
     if_header: $ => seq('if', $._expression),
+    if_expression: $ => prec.right(1, seq('if', $._expression, 'then', $._expression, 'else', $._expression)),
     elif_header: $ => seq('elif', $._expression),
     else_header: _ => 'else',
     for_header: $ => seq('for', field('name', $.identifier), optional(seq(',', field('value', $.identifier))), 'in', choice(
@@ -103,7 +104,7 @@ module.exports = grammar({
     expression_statement: $ => $._statement_value,
     _statement_value: $ => choice($._expression, $.bare_call),
     bare_call: $ => prec.dynamic(-1, seq(field('function', $.identifier), $._expression, repeat(seq(',', $._expression)))),
-    _expression: $ => choice($.match_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.text_with_values, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
+    _expression: $ => choice($.match_expression, $.if_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.text_with_values, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
     collect_expression: _ => 'collect',
     splice_expression: $ => prec(10, seq('...', $._expression)),
     map_literal: $ => group('{', '}', seq($._expression, ':', $._expression)),

@@ -558,6 +558,14 @@ Fix: Write one step per line — or several separated by `|>`; the first receive
 
 Learn: https://desireco.github.io/zhex/errors.html#flow-step
 
+## if-location
+
+A one-line `if` value appeared where it cannot stand unparenthesized: beside an operator, or nested inside another one.
+
+Fix: Parenthesize the if value, as in `1 + (if a then b else c)` or `if a then (if b then c else d) else e`, or write the block form. A one-line if value also cannot end in `try`, and `fail` cannot leave the word from one — the block form does both.
+
+Learn: https://desireco.github.io/zhex/errors.html#if-location
+
 ## immutable-name
 
 A name defined with `let` cannot be reassigned.

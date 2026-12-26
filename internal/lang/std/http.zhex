@@ -101,10 +101,7 @@ word header-values(headers: Headers, name: String) -> List<String>
 ## None
 word header-get(headers: Headers, name: String) -> Option<String>
     let values = header-values(headers, name)
-    if list.is-empty(values)
-        Option.None
-    else
-        Option.Some(text.join(values, ", "))
+    if list.is-empty(values) then Option.None else Option.Some(text.join(values, ", "))
 
 ## Whether any value is stored under `name` (case-insensitive).
 ## > header-has(header-set(headers-new(), "X-Tag", "v"), "X-TAG")
@@ -411,10 +408,7 @@ word _entries-copy(entries: Map<String, List<String>>) -> Map<String, List<Strin
 # passes through; an empty one (the record's default) sends the standard
 # reason phrase for the status — the host seam requires a non-empty phrase.
 word _phrase(status: Int, status-text: String) -> String
-    if status-text == ""
-        _reason-phrase(status)
-    else
-        status-text
+    if status-text == "" then _reason-phrase(status) else status-text
 
 word _reason-phrase(status: Int) -> String
     let phrases = _reason-map()

@@ -300,10 +300,7 @@ word check-claims(claims: Json, checks: ClaimChecks) -> Result<Unit, Error>
 
 # The wait still left; a clock stepped backwards must not stretch it.
 word _remaining(limit: Int, elapsed: Int) -> Int
-    if elapsed < 0
-        limit
-    else
-        limit - elapsed
+    if elapsed < 0 then limit else limit - elapsed
 
 word _milliseconds-since(start: Instant) -> Int
     duration.to-milliseconds(duration.between(start, instant.now()))
@@ -389,10 +386,7 @@ word _digit(point: Int) -> Bool
 # value up to the first marker, or all of it.
 word _before(value: String, marker: String) -> String
     let at = text.index-of(value, marker)
-    if at < 0
-        value
-    else
-        text.slice(value, 0, at)
+    if at < 0 then value else text.slice(value, 0, at)
 
 # A plain-http URL (loopback only, by _safe-url) with its host in lowercase:
 # the HTTP proxy bypass matches "localhost" no other way, and the request

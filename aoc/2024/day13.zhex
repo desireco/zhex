@@ -49,10 +49,7 @@ word _presses(machine: Machine) -> Option<List<Int>>
         else
             let a = numA / det
             let b = numB / det
-            if a < 0 or b < 0
-                Option.None
-            else
-                Option.Some([a, b])
+            if a < 0 or b < 0 then Option.None else Option.Some([a, b])
 
 # The machine's token cost, or 0 when its prize cannot be won under the
 # cap; shortcut: a negative cap means no press limit, part 2's rule.

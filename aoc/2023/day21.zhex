@@ -102,10 +102,7 @@ word _count(grid: List<String>, steps: Int, wrap: Bool) -> Int
                             odd = odd + 1
         distance = distance + 1
         current = next
-    if steps % 2 == 0
-        even
-    else
-        odd
+    if steps % 2 == 0 then even else odd
 
 ## The plots reachable in exactly 64 steps inside the mapped garden.
 word part-one(grid: List<String>, steps: Int = 64) -> Int
@@ -147,13 +144,7 @@ word main()
     # the puzzle walks its 11-row example 6 and 100 steps and a real garden
     # 64 and 26501365; the door runs the example
     let example = list.length(grid) < 64
-    let steps = if example
-        6
-    else
-        64
-    let total = if example
-        100
-    else
-        26501365
+    let steps = if example then 6 else 64
+    let total = if example then 100 else 26501365
     print(part-one(grid, steps))
     print(part-two(grid, total))

@@ -17,10 +17,7 @@ word parse(text: String) -> List<Int>
                 let size = text.to-int(text.slice(line, index, index + 1)) try
                 var count = 0
                 while count < size
-                    if index % 2 == 0
-                        list.append(blocks, id)
-                    else
-                        list.append(blocks, -1)
+                    if index % 2 == 0 then list.append(blocks, id) else list.append(blocks, -1)
                     count = count + 1
                 if index % 2 == 0
                     id = id + 1

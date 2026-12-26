@@ -113,3 +113,6 @@ const joined = """>
 const joined-values = $""">
     hello {next.phase}
     """
+let mark = if count == 1 then "ticket" else "tickets"
+let tag = (then: "now", label: "x")
+print($"{count} {if count == 1 then "ticket" else "tickets"}")

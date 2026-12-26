@@ -1,0 +1,93 @@
+==================
+One-line if in a binding and a text
+==================
+let mark = if count == 1 then "ticket" else "tickets"
+print($"{count} {if count == 1 then "ticket" else "tickets"}")
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (if_expression
+      (binary_expression
+        (identifier)
+        (integer))
+      (string)
+      (string)))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (text_with_values
+        (text_value
+          (identifier))
+        (text_value
+          (if_expression
+            (binary_expression
+              (identifier)
+              (integer))
+            (string)
+            (string)))))))
+
+==================
+One-line if nested in parentheses with then as a field
+==================
+let deep = if a then (if b then 1 else 2) else 3
+let tag = Tag(then: "now")
+print(tag.then)
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (if_expression
+      (identifier)
+      (parenthesized_expression
+        (if_expression
+          (identifier)
+          (integer)
+          (integer)))
+      (integer)))
+  (binding
+    (identifier)
+    (call_expression
+      (identifier)
+      (named_argument
+        (identifier)
+        (string))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (identifier))))
+
+==================
+One-line if without else is refused
+==================
+let x = if a then b
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (if_header
+      (identifier)))
+  (ERROR
+    (identifier)))
+
+==================
+One-line if without then value is refused
+==================
+let x = if a then else b
+
+------------------
+
+(source_file
+  (binding
+    (identifier)
+    (if_header
+      (identifier)))
+  (ERROR
+    (identifier)
+    (identifier)))

@@ -112,10 +112,7 @@ word _bits(circuit: Circuit) -> Int
 
 ## The two-digit wire name of a prefix and a bit.
 word _wire-name(prefix: String, bit: Int) -> String
-    if bit < 10
-        prefix + "0" + int.to-string(bit)
-    else
-        prefix + int.to-string(bit)
+    if bit < 10 then prefix + "0" + int.to-string(bit) else prefix + int.to-string(bit)
 
 ## The value a map holds for a key; -1 when it holds none.
 word _at(table: Map<String, Int>, key: String) -> Int
@@ -195,10 +192,7 @@ word _swap(walk: Walk, g: Int, h: Int) -> Walk
 
 ## The other input of a gate.
 word _other(circuit: Circuit, g: Int, label: String) -> String
-    if circuit.lefts[g] == label
-        circuit.rights[g]
-    else
-        circuit.lefts[g]
+    if circuit.lefts[g] == label then circuit.rights[g] else circuit.lefts[g]
 
 ## Two gates reading the same two wires.
 word _same-inputs(circuit: Circuit, g: Int, h: Int) -> Bool
@@ -206,10 +200,7 @@ word _same-inputs(circuit: Circuit, g: Int, h: Int) -> Bool
 
 ## The XOR gate of the sum pair reading a wire; -1 when the wire is an input or no XOR gate reads it.
 word _pair-at(index: Index, label: String) -> Int
-    if map.contains(index.outputs, label)
-        _at(index.xor-reader, label)
-    else
-        -1
+    if map.contains(index.outputs, label) then _at(index.xor-reader, label) else -1
 
 ## The AND gate reading the same two wires as a gate; -1 when there is none.
 word _twin(index: Index, g: Int) -> Int
@@ -249,10 +240,7 @@ word _agree(first: Int, second: Int, third: Int) -> Int
 word _or-of(walk: Walk, index: Index, g: Int, h: Int) -> Int
     let first = _at(index.or-reader, walk.outs[g])
     let second = _at(index.or-reader, walk.outs[h])
-    if first >= 0 and first == second
-        first
-    else
-        -1
+    if first >= 0 and first == second then first else -1
 
 ## Find a stage's carry-out OR gate. When it is missing, the generate AND or the carry AND is displaced: the OR gate still reads the other one, so its second input names the displaced wire.
 word _carry-out(walk: Walk, index: Index, stage: Int, carry-and: Int) -> Walk
@@ -382,10 +370,7 @@ word _template(walk: Walk, index: Index) -> List<Int>
             ok = gate >= 0
             if gate >= 0
                 carry = gate
-    if ok and walk.outs[carry] == _wire-name("z", index.bits)
-        order
-    else
-        []
+    if ok and walk.outs[carry] == _wire-name("z", index.bits) then order else []
 
 ## One x and y pair through the repaired wiring, gate by gate in stage order.
 word _sums(walk: Walk, index: Index, order: List<Int>, x: Int, y: Int) -> Bool

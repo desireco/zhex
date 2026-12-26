@@ -94,6 +94,7 @@ See [results](site/src/content/docs/results.md).
 
 Conditions must be `Bool`. A value-producing `if` or `match` needs arms of one type; `match` covers every alternative or ends with `case _`; on a `String` its cases are string literals and `case _` is required.
 Write another `if` branch as `elif`. When `and` or `or` continues a condition on the next line, put the whole condition in parentheses.
+`if condition then value else value` is an expression and stands wherever one may: an argument, an element, a field, a default, a `$` text, a binding, a last line. `else` is required, both values have one type, and only the chosen one is worked out. Beside an operator or inside another one it needs parentheses: `1 + (if a then b else c)`. Only the block form ends a value in `try` or leaves the word (`return`, `fail`); `then` is a keyword that may still name a record field.
 `for line in console.lines()` reads all input; `read-line(prompt)` asks for one value and fails at end of input. `range(start, end, step)` (the step optional, the end exclusive) stands in loop headers and in `collect`/comprehension clauses; `file.stream` exists only in loop headers. A zero step fails `range-step`.
 `flow` and `|>` pass the value as the first argument. `with` gives every step the same seed. There is no currying; `_` makes a partial.
 Writing a list by index while a loop is reading it is an error.

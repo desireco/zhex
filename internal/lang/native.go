@@ -2170,6 +2170,26 @@ func (e *nativeEmitter) flowExpr(x *expression) string {
 	return out
 }
 
+// ifExpr emits a one-line if into the enclosing preamble and returns the
+// temporary holding the chosen value; the unchosen arm emits no code.
+func (e *nativeEmitter) ifExpr(x *expression) string {
+	out := ""
+	if x.typ != unitType {
+		out = e.temp()
+		e.pre("var %s %s", out, e.goType(x.pos, x.typ))
+	}
+	savedB, savedPre := e.b, e.fn.pre
+	e.b, e.fn.pre = strings.Builder{}, &strings.Builder{}
+	e.emitIf(x.statement, out)
+	body := e.b.String() + e.fn.pre.String()
+	e.b, e.fn.pre = savedB, savedPre
+	e.fn.pre.WriteString(body)
+	if out == "" {
+		return "zhexrt.Unit{}"
+	}
+	return out
+}
+
 // collectExpr emits a collect block into the enclosing preamble and returns
 // the temporary holding the fresh list.
 func (e *nativeEmitter) collectExpr(x *expression) string {
@@ -2327,6 +2347,9 @@ func (e *nativeEmitter) expr(x *expression) string {
 	case "statement-value":
 		if x.statement.kind == "flow" {
 			return e.flowExpr(x)
+		}
+		if x.statement.kind == "if" {
+			return e.ifExpr(x)
 		}
 		nativeFence(x.pos, "block values in expression position")
 	}

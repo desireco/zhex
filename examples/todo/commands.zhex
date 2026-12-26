@@ -94,14 +94,8 @@ word _open(path: String, today: String) -> List<_Shown>
 # By due day, then by priority; a task without one comes last. The sort keeps
 # equal tasks in the order of the file.
 word _order(shown: _Shown) -> Int
-    let day = if shown.task.due == ""
-        99_999_999
-    else
-        days.number(shown.task.due)
-    let priority = if shown.task.priority == ""
-        99
-    else
-        text.code-at(shown.task.priority, 0)
+    let day = if shown.task.due == "" then 99_999_999 else days.number(shown.task.due)
+    let priority = if shown.task.priority == "" then 99 else text.code-at(shown.task.priority, 0)
     day * 100 + priority
 
 word _with(found: List<_Shown>, wanted: List<String>) -> List<_Shown>
@@ -192,10 +186,7 @@ word _week(path: String, today: String) -> String
     _group(lines, "late", [shown for shown in found if shown.task.due != "" and days.number(shown.task.due) < now])
     for ahead in range(0, 7)
         let day = days.plus(today, ahead) try
-        let name = if ahead == 0
-            "today " + day
-        else
-            days.weekday(day) + " " + day
+        let name = if ahead == 0 then "today " + day else days.weekday(day) + " " + day
         _group(lines, name, [shown for shown in found if shown.task.due == day])
     if list.is-empty(lines)
         return "Nothing is late, and nothing is due in the coming seven days."
@@ -219,10 +210,7 @@ word _marks(mark: String, path: String, today: String) -> String
     let lines: List<String> = []
     for name in list.sort(map.keys(count))
         let first = map.get(due, name, "")
-        let when = if first == ""
-            ""
-        else
-            ", next due " + first
+        let when = if first == "" then "" else ", next due " + first
         list.append(lines, name + "  " + map.get(count, name, 0) + " open" + when)
     if list.is-empty(lines)
         return "No open task has a word that begins with " + mark
@@ -255,10 +243,7 @@ word _add(raw: String, path: String, today: String) -> String
     if task.text == "" or words == "" or (text.length(words) == 3 and tasks.parse(words + " .").priority != "")
         return err(_wrong("say what: todo add <text>"))
     let before = _read(path) try
-    let start = if before == "" or text.ends-with(before, "\n")
-        ""
-    else
-        "\n"
+    let start = if before == "" or text.ends-with(before, "\n") then "" else "\n"
     file.write(start + line + "\n", path, true) try
     _show(_Shown(list.length(text.split(before + start, "\n")), task), today)
 
@@ -296,10 +281,7 @@ word _append(lines: List<String>, new: List<String>) -> Unit
 
 word _change(command: String, rest: List<String>, path: String, today: String) -> String
     let usage = {"undo": "undo <number>", "pri": "pri <number> <A-Z or ->", "due": "due <number> <day or ->", "start": "start <number> <day or ->", "edit": "edit <number> <text>"}
-    let wanted = if command == "undo"
-        1
-    else
-        2
+    let wanted = if command == "undo" then 1 else 2
     if list.length(rest) < wanted or (command != "edit" and list.length(rest) > wanted)
         return err(_wrong("say: todo " + _or-text(usage[command], command)))
     let before = _read(path) try
@@ -310,10 +292,7 @@ word _change(command: String, rest: List<String>, path: String, today: String) -
     _put(lines, number, changed)
     _replace(path, before, text.join(lines, "\n")) try
     let shown = _show(_Shown(number, tasks.parse(changed)), today)
-    if command == "undo"
-        shown + _also(lines, number)
-    else
-        shown
+    if command == "undo" then shown + _also(lines, number) else shown
 
 # Finishing a task that repeats put its next one on the list, and undo leaves
 # that one there, so say where it is.
@@ -336,10 +315,7 @@ word _changed(command: String, line: String, rest: List<String>, today: String) 
         return tasks.reopen(line)
     if command == "edit"
         return _edited(line, _words(text.join(rest, " "), today) try) try
-    let value = if rest[0] == "-"
-        ""
-    else
-        rest[0]
+    let value = if rest[0] == "-" then "" else rest[0]
     if command == "pri"
         let priority = text.upper(value)
         if priority != "" and not tasks.is-priority(priority)
@@ -349,10 +325,7 @@ word _changed(command: String, line: String, rest: List<String>, today: String) 
         ""
     else
         days.resolve(value, today) try
-    if command == "due"
-        tasks.with-tag(line, "due", day)
-    else
-        tasks.with-tag(line, "t", day)
+    if command == "due" then tasks.with-tag(line, "due", day) else tasks.with-tag(line, "t", day)
 
 # Other words, with the priority and the day it was made kept unless new ones
 # are given.
@@ -370,10 +343,7 @@ word _bare(raw: String) -> String
 
 # Put line in the place of a task, and keep the way its line ended.
 word _put(lines: List<String>, number: Int, line: String) -> Unit
-    let end = if text.ends-with(lines[number - 1], "\r")
-        "\r"
-    else
-        ""
+    let end = if text.ends-with(lines[number - 1], "\r") then "\r" else ""
     lines[number - 1] = line + end
 
 word _pick(shown: String, lines: List<String>, done: Bool) -> Int
@@ -406,7 +376,4 @@ word _tool(argv: List<String>) -> String
     if ran.exit-code != 0
         return err(_wrong(argv[0] + ": " + text.trim(ran.stderr)))
     let shown = ran.stdout
-    if text.ends-with(shown, "\n")
-        text.slice(shown, 0, text.length(shown) - 1)
-    else
-        shown
+    if text.ends-with(shown, "\n") then text.slice(shown, 0, text.length(shown) - 1) else shown

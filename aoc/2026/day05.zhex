@@ -58,10 +58,7 @@ word _to-int(digits: String, fallback: Int) -> Int
 word press(button: Button, value: Int) -> Int
     match button
         case Button.Digit(a)
-            if value == 0
-                a
-            else
-                _to-int(int.to-string(value) + int.to-string(a), value)
+            if value == 0 then a else _to-int(int.to-string(value) + int.to-string(a), value)
         case Button.Mul(a)
             value * a
         case Button.Div(a)
@@ -77,10 +74,7 @@ word press(button: Button, value: Int) -> Int
 ## exceed the display does nothing.
 word press-capped(button: Button, value: Int) -> Int
     let shown = press(button, value)
-    if shown > _display-max
-        value
-    else
-        shown
+    if shown > _display-max then value else shown
 
 ## The octal representation of the value, read as decimal digits: 123 becomes 173.
 word _octal-digits(value: Int) -> Int

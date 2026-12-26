@@ -522,4 +522,5 @@ type statement struct {
 	binding         *binding
 	pattern         []patternField // let-pattern destructuring fields
 	deferCaptures   []*binding     // enclosing bindings a defer's catch handler reads (#348)
+	oneLine         bool           // an if value written `if c then a else b` (#525)
 }

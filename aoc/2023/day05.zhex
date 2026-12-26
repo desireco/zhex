@@ -79,16 +79,10 @@ type Span = record
     last: Int
 
 word _max(a: Int, b: Int) -> Int
-    if a > b
-        a
-    else
-        b
+    if a > b then a else b
 
 word _min(a: Int, b: Int) -> Int
-    if a < b
-        a
-    else
-        b
+    if a < b then a else b
 
 # Carry whole spans through one map level. Each span is cut against the
 # first range it meets: the outside pieces go back on the pending list for

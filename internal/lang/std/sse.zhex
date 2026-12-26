@@ -258,10 +258,7 @@ word _started(pending: _Pending) -> Bool
 
 # Drop the byte order mark a stream may open with.
 word _without-bom(line: String) -> String
-    if text.starts-with(line, _char([239, 187, 191]))
-        text.slice(line, 1)
-    else
-        line
+    if text.starts-with(line, _char([239, 187, 191])) then text.slice(line, 1) else line
 
 # The one-character string with these UTF-8 bytes: the source has no escape
 # for NUL, and the byte order mark would be invisible in it.
@@ -271,10 +268,7 @@ word _char(utf8: List<Int>) -> String
 
 # One trailing carriage return, as net.read-line strips it.
 word _chomp(line: String) -> String
-    if text.ends-with(line, "\r")
-        text.slice(line, 0, text.length(line) - 1)
-    else
-        line
+    if text.ends-with(line, "\r") then text.slice(line, 0, text.length(line) - 1) else line
 
 word _unix-lines(value: String) -> String
     text.replace(text.replace(value, "\r\n", "\n"), "\r", "\n")

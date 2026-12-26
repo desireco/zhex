@@ -64,6 +64,20 @@ This prints `1`. Without `-> Unit` the checker rejects `seed`: the word would ha
 
 An `if` whose branches return different types fails with `branch result types must match` wherever its value is used, including an `if` typed at the REPL prompt: the prompt echoes its value. A branch cannot end in a bare `Result` on any line; handle it with `try` or `catch`. Each branch has its own scope.
 
+### One-line `if` values
+
+`if condition then value else value` is an expression, so it may stand wherever an expression may: an argument, a list element, a record field, a parameter or record default, a `$` text, a binding, or a word's last line:
+
+```zhex
+let count = 2
+let mark = if count == 1 then "ticket" else "tickets"
+print($"{count} {if count == 1 then "ticket" else "tickets"}")
+```
+
+`else` is required, both values must have one type, and only the chosen one is worked out. It stands on one line, or goes on inside open brackets as every expression does. Beside an operator, or inside another one, it needs parentheses: `1 + (if a then b else c)`. `elif` does not belong to it; the block form has that.
+
+Only the block form ends a value in `try`, or leaves the word with `return` or `fail`. `then` is a keyword; a record field may still have the name, as for other keywords. The block form does not change, and `zhex fmt` turns neither form into the other.
+
 Inside a `collect` block, an `if`/`elif`/`else` entry conditionally appends entries to the fresh list instead of producing a value: conditions must be `Bool`, and an `if` without `else` contributes nothing when false. A list comprehension uses `if` as a filter clause instead — `[x for x in xs if x > 0]` keeps only combinations whose `Bool` filter holds, and multiple filters evaluate in source order. See [lists and arrays](collections.html#construct-with-collect) and [comprehensions](collections.html#comprehensions).
 
 ## Repeat a range

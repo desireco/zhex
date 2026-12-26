@@ -16,10 +16,7 @@ word parse(text: String) -> List<String>
     codes
 
 word _abs(n: Int) -> Int
-    if n < 0
-        -n
-    else
-        n
+    if n < 0 then -n else n
 
 # Directional keypad buttons:  ^ A / < v >  with the gap at 0,0.
 word _dir-pad() -> Map<String, Int>

@@ -240,10 +240,7 @@ word _response-matches(resp: jsonrpc.Response, expected: Int) -> Bool
             false
 
 word _handshake-timeout(client: Client) -> Int
-    if client.timeout-ms > 0
-        client.timeout-ms
-    else
-        _handshake-ms
+    if client.timeout-ms > 0 then client.timeout-ms else _handshake-ms
 
 # Read child lines until the response with the expected id arrives; stray
 # requests are answered -32601 and notifications are ignored, so a

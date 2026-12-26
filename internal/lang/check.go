@@ -61,6 +61,7 @@ type checker struct {
 	loopDepth      int // enclosing while/for count; break and continue need one
 	inDefer        int // enclosing defer count; return/break/continue/try cannot escape one
 	inCollect      int // enclosing collect count; return cannot leave a word from inside one
+	inOneLineIf    int // enclosing one-line if value count; fail cannot leave a word from one
 	expected       valueType
 	blockExpected  valueType
 	flowExpected   valueType
@@ -1432,11 +1433,20 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return "", withSpan(err, s.expr)
 		}
 		reads := c.valueReads
+		if s.oneLine {
+			c.inOneLineIf++
+		}
 		left, err := c.block(s.body, newScope(env), reads)
 		if err != nil {
+			if s.oneLine {
+				c.inOneLineIf--
+			}
 			return "", err
 		}
 		right, err := c.block(s.otherwise, newScope(env), reads)
+		if s.oneLine {
+			c.inOneLineIf--
+		}
 		if err != nil {
 			return "", err
 		}
@@ -3246,6 +3256,10 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			if c.inCollect > 0 {
 				return "", withHint(errorAt(x.pos, CodeExpectedExpression, "fail cannot leave a word from inside collect"),
 					"handle the failure with a value here, or move the fail out of the collect block")
+			}
+			if c.inOneLineIf > 0 {
+				return "", withHint(errorAt(x.pos, CodeIfLocation, "fail cannot leave a word from a one-line if value"),
+					"write the block form to leave the word, or handle the failure with a value here")
 			}
 			params = []valueType{stringType, stringType}
 			result = neverType

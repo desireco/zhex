@@ -135,10 +135,7 @@ word _has(cells: List<Int>, id: Int) -> Bool
 
 # The column of the other half of the box half at this position.
 word _partner(grid: Array<String>, row: Int, column: Int) -> Int
-    if grid[row, column] == "["
-        column + 1
-    else
-        column - 1
+    if grid[row, column] == "[" then column + 1 else column - 1
 
 # Every box half a vertical push must shift, worklist style with a
 # cursor, or Option.None when a wall stands ahead of any of them.
@@ -164,10 +161,7 @@ word _lifted(grid: Array<String>, cols: Int, row: Int, column: Int, dr: Int) -> 
                 let bp = _partner(grid, r + dr, c)
                 if not _has(cells, (r + dr) * cols + bp)
                     list.append(cells, (r + dr) * cols + bp)
-    if blocked
-        Option.None
-    else
-        Option.Some(cells)
+    if blocked then Option.None else Option.Some(cells)
 
 # Shift the collected box halves one tile along dr, farthest row first.
 word _shift(grid: Array<String>, cells: List<Int>, cols: Int, row: Int, dr: Int)

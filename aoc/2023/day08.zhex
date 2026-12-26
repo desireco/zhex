@@ -110,10 +110,7 @@ word _walk-finite(network: Network, start: String, any-z: Bool) -> Bool
     reached
 
 word _at-goal(name: String, any-z: Bool) -> Bool
-    if any-z
-        text.ends-with(name, "Z")
-    else
-        name == "ZZZ"
+    if any-z then text.ends-with(name, "Z") else name == "ZZZ"
 
 # The reason the input cannot be walked, or "" when it can. Guards against
 # empty or truncated input, and against networks whose walk from AAA (or

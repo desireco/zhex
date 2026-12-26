@@ -473,10 +473,7 @@ word replace-block(doc: Doc, at: Int, block: Block) -> Result<Doc, Error>
     var blocks: List<Block> = list.new()
     var i = 0
     while i < list.length(doc.blocks)
-        if i == at
-            list.append(blocks, block)
-        else
-            list.append(blocks, doc.blocks[i])
+        if i == at then list.append(blocks, block) else list.append(blocks, doc.blocks[i])
         i = i + 1
     ok(Doc(blocks))
 
@@ -765,10 +762,7 @@ word _item-line(block: Block) -> String
             ""
 
 word _marked(marker: String, text: String) -> String
-    if text == ""
-        marker
-    else
-        marker + " " + text
+    if text == "" then marker else marker + " " + text
 
 word _strip-indent(line: String) -> String
     var i = 0
@@ -849,10 +843,7 @@ word _fence-open(line: String) -> String
     var n = 0
     while n < list.length(chars) and chars[n] == "`"
         n = n + 1
-    if n >= 3
-        text.slice(line, 0, n)
-    else
-        ""
+    if n >= 3 then text.slice(line, 0, n) else ""
 
 word _fence-close(line: String, fence: String) -> Bool
     let t = text.trim(line)
@@ -906,10 +897,7 @@ word _table-cells(line: String) -> List<String>
 word _fit-row(cells: List<String>, width: Int) -> List<String>
     var out: List<String> = list.new()
     for j in range(0, width)
-        if j < list.length(cells)
-            list.append(out, cells[j])
-        else
-            list.append(out, "")
+        if j < list.length(cells) then list.append(out, cells[j]) else list.append(out, "")
     out
 
 word _esc(text: String) -> String
@@ -950,10 +938,7 @@ word _fence-length(lines: List<String>) -> Int
         let run = _longest-run(line)
         if run > longest
             longest = run
-    if longest >= 3
-        longest + 1
-    else
-        3
+    if longest >= 3 then longest + 1 else 3
 
 word _longest-run(line: String) -> Int
     var best = 0
@@ -1040,10 +1025,7 @@ word _table-row-html(cells: List<String>) -> String
     out + "</tr>"
 
 word _list-tag(kind: String) -> String
-    if kind == "bullet"
-        "ul"
-    else
-        "ol"
+    if kind == "bullet" then "ul" else "ol"
 
 # Indents normalized so each step deepens by at most one level: a jump
 # from 0 to 2 nests once, matching how the parser floors odd counts.

@@ -34,10 +34,7 @@ word _entry-column(grid: List<String>) -> Int
 word _starting-beams(grid: List<String>) -> List<Int>
     let beams: List<Int> = []
     for index in range(0, text.length(grid[0]))
-        if index == _entry-column(grid)
-            list.append(beams, 1)
-        else
-            list.append(beams, 0)
+        if index == _entry-column(grid) then list.append(beams, 1) else list.append(beams, 0)
     beams
 
 # Beams entering one row leave it as the beams entering the next: on open

@@ -45,10 +45,7 @@ word _axis-in(p: Int, v: Int, tn: Int, td: Int, lo: Int, hi: Int) -> Bool
         else
             let base = p + v * q
             let f = v * (tn % td)
-            let av = if v < 0
-                -v
-            else
-                v
+            let av = if v < 0 then -v else v
             let below = base - lo <= -av or (base - lo < av and (base - lo) * td + f < 0)
             let above = base - hi >= av or (base - hi > -av and (base - hi) * td + f > 0)
             not below and not above
@@ -94,10 +91,7 @@ word _big-zero(a: Int, b: Int, c: Int) -> Bool
         c == 0
     else
         let neg = a < 0
-        var mag = if neg
-            -a
-        else
-            a
+        var mag = if neg then -a else a
         let lo = mag % 4294967296
         let hi = mag / 4294967296
         let p-lo = lo * b
@@ -106,10 +100,7 @@ word _big-zero(a: Int, b: Int, c: Int) -> Bool
             false
         else
             let m = p-hi * 4294967296 + p-lo
-            if neg
-                c == m
-            else
-                c == -m
+            if neg then c == m else c == -m
 
 # Whether every hailstone from the third on crosses the xy point the
 # first two pin with this velocity: (X - Pi) x di = 0, the long product
@@ -206,10 +197,7 @@ word _rock-z-at(stones: List<Stone>, rock: Rock, cz: Int) -> Option<Int>
             Option.None
         else
             let pz = s0.pz + num / d0
-            if s1.pz + num1 / d1 == pz
-                Option.Some(pz)
-            else
-                Option.None
+            if s1.pz + num1 / d1 == pz then Option.Some(pz) else Option.None
 
 ## The sum of the rock's starting coordinates. The marker 0 - 1 answers
 ## an input no search bound held; every real puzzle input finds its rock.
@@ -229,10 +217,7 @@ word part-two(stones: List<Stone>, vmax: Int = 1000) -> Int
                     answer = rock.x + rock.y + pz
                 case Option.None
                     cz = cz + 1
-        if done
-            answer
-        else
-            0 - 1
+        if done then answer else 0 - 1
 
 # Advent of Code 2023, day 24 — Never Tell Me The Odds.
 # Reads hailstones from stdin until end of input, prints both answers.
@@ -245,17 +230,8 @@ word main()
     # the puzzle checks its five-stone example inside 7..27 with a slow rock
     # and the real list inside 2e14..4e14; the door runs the example
     let example = list.length(stones) < 10
-    let lo = if example
-        7
-    else
-        200000000000000
-    let hi = if example
-        27
-    else
-        400000000000000
-    let vmax = if example
-        10
-    else
-        1000
+    let lo = if example then 7 else 200000000000000
+    let hi = if example then 27 else 400000000000000
+    let vmax = if example then 10 else 1000
     print(part-one(stones, lo, hi))
     print(part-two(stones, vmax))

@@ -17,17 +17,11 @@ type Brick = record
 
 # The smaller of two numbers.
 word _min(a: Int, b: Int) -> Int
-    if a < b
-        a
-    else
-        b
+    if a < b then a else b
 
 # The larger of two numbers.
 word _max(a: Int, b: Int) -> Int
-    if a > b
-        a
-    else
-        b
+    if a > b then a else b
 
 # One corner's three coordinates.
 word _coords(text: String) -> List<Int>

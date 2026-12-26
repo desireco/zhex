@@ -34,6 +34,26 @@ func TestHighlightMarksUpZhexSourceWithTokenClasses(t *testing.T) {
 	}
 }
 
+// then and else of a one-line if value (#525) are keywords, in program and
+// inside a $ text.
+func TestHighlightOneLineIfKeywords(t *testing.T) {
+	for _, source := range []string{
+		`let mark = if count == 1 then "ticket" else "tickets"`,
+		`print($"a {if count == 1 then "ticket" else "tickets"}")`,
+	} {
+		got := string(highlight(source))
+		for _, want := range []string{
+			`<span class="tok-keyword">if</span>`,
+			`<span class="tok-keyword">then</span>`,
+			`<span class="tok-keyword">else</span>`,
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("highlight %s misses %s; got %s", source, want, got)
+			}
+		}
+	}
+}
+
 // A text with values (#518) is string around its values, and program in them.
 func TestHighlightTextWithValues(t *testing.T) {
 	str := func(s string) string { return `<span class="tok-string">` + html.EscapeString(s) + `</span>` }

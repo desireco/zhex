@@ -1,9 +1,6 @@
 # Levenshtein distance counts insertions, deletions, and substitutions.
 word min(left: Int, right: Int) -> Int
-    if left < right
-        left
-    else
-        right
+    if left < right then left else right
 
 word distance(left: String, right: String) -> Int
     let rows = text.length left

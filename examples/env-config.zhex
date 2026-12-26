@@ -21,10 +21,7 @@ match env.get("ZHEX_REPORT_TITLE")
 
 match env.get("ZHEX_REPORT_MODE")
     case Option.Some(mode)
-        if mode == ""
-            print("mode: set but empty")
-        else
-            print("mode: " + mode)
+        if mode == "" then print("mode: set but empty") else print("mode: " + mode)
     case Option.None
         print("mode: unset")
 

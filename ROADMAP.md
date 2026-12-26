@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Language: `if condition then value else value` is an expression on one line (#525) — it stands wherever an expression may (an argument, an element, a field, a parameter or record default, a `$` text, a binding, a last line), `else` is required, both values share one type, and only the chosen one is worked out; beside an operator or inside another one it needs parentheses (`1 + (if a then b else c)`), only the block form ends a value in `try` or leaves the word with `return` or `fail`, `then` is a reserved keyword that may still name a record field, the block form is unchanged, and `zhex fmt` turns neither into the other. On every target (defaults still fenced in WebAssembly), in the REPL, hover, Laws, the editors and the website.
 - Language: `""">` is a text block that joins the lines of a paragraph with a space (#527); an empty line stays and ends the paragraph, and `$""">` takes values too. On every target, in the formatter, the editors and the website.
 
 - WebAssembly: `list.contains(values, item)` compiles for `List<Int>` and `List<String>` on WASI and in the browser, scanning from the front and supporting partials (#534).

@@ -23,10 +23,7 @@ word _row(grid: List<String>, marker: String) -> Int
 ## The column holding a marker on its row, or -1 when absent.
 word _column(grid: List<String>, marker: String) -> Int
     let row = _row(grid, marker)
-    if row == -1
-        -1
-    else
-        text.index-of(grid[row], marker)
+    if row == -1 then -1 else text.index-of(grid[row], marker)
 
 ## The row delta of a direction index: 0 up, 1 east, 2 down, 3 west.
 word _dr(direction: Int) -> Int

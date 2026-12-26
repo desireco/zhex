@@ -1,0 +1,8 @@
+let mark = if count == 1 then "ticket" else "tickets"
+#          ^^ keyword
+#                       ^^^^ keyword
+#                                    ^^^^ keyword
+let tag = Tag(then: "now")
+#             ^^^^ property
+print(tag.then)
+#          ^^^^ variable

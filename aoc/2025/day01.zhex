@@ -7,10 +7,7 @@
 # / truncates toward zero, and % inherits that, so negative wraps fix up here.
 word _floored-mod(value: Int, modulus: Int) -> Int
     let wrapped = value % modulus
-    if wrapped < 0
-        wrapped + modulus
-    else
-        wrapped
+    if wrapped < 0 then wrapped + modulus else wrapped
 
 ## Parse newline-separated rotations into signed click counts,
 ## negative for left turns.

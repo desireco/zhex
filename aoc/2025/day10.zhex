@@ -48,10 +48,7 @@ word parse(text: String) -> List<Machine>
 # so the digit comes off with / and % and the place is added or removed.
 word _toggle(state: Int, light: Int) -> Int
     let place = _pow2(light)
-    if (state / place) % 2 == 0
-        state + place
-    else
-        state - place
+    if (state / place) % 2 == 0 then state + place else state - place
 
 # Fewest presses from all-off to the target: breadth-first over encoded
 # states, each button pressed at most once (a second press reverts it).
@@ -115,10 +112,7 @@ word _search(buttons: List<List<Int>>, joltage: List<Int>, index: Int, running: 
             for value in joltage
                 if value != 0
                     zero = false
-            if zero
-                running
-            else
-                best
+            if zero then running else best
         else
             let button = buttons[index]
             var result = best
@@ -138,10 +132,7 @@ word _search(buttons: List<List<Int>>, joltage: List<Int>, index: Int, running: 
 # -1 would surface loudly rather than fake a total.
 word _fewest-joltage-presses(machine: Machine) -> Int
     let found = _search(machine.buttons, machine.joltage, 0, 0, 1000000000)
-    if found == 1000000000
-        -1
-    else
-        found
+    if found == 1000000000 then -1 else found
 
 ## Sum over machines of the fewest presses toggling each light exactly
 ## its joltage number of times.

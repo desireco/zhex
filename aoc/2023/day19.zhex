@@ -51,10 +51,7 @@ word parse(text: String) -> Sorter
 
 # A condition's operation: 0 for <, 1 for >.
 word _op-of(cond: String) -> Int
-    if text.contains(cond, "<")
-        0
-    else
-        1
+    if text.contains(cond, "<") then 0 else 1
 
 # Where one part goes next: the first matching rule's target.
 word _first-target(rules: List<Rule>, part: List<Int>) -> String
@@ -89,10 +86,7 @@ word part-one(sorter: Sorter) -> Int
 word _with(ranges: List<Int>, at: Int, value: Int) -> List<Int>
     let copy: List<Int> = []
     for index in range(0, list.length(ranges))
-        if index == at
-            list.append(copy, value)
-        else
-            list.append(copy, ranges[index])
+        if index == at then list.append(copy, value) else list.append(copy, ranges[index])
     copy
 
 # An accepted fragment's volume: the product of its four span sizes.

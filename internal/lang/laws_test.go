@@ -50,7 +50,7 @@ word expects(n: Int, result: Int) -> Bool
 			t.Errorf("missing %q in export:\n%s", part, first)
 		}
 	}
-	changed := export(strings.Replace(string(math), "else\n        n", "else\n        0", 1))
+	changed := export(strings.Replace(string(math), "if n < 0 then 0 - n else n", "if n < 0 then 0 - n else 0", 1))
 	if changed == first {
 		t.Fatal("change to imported implementation did not change the export")
 	}
@@ -828,6 +828,32 @@ func TestExportLeanLawOptionEquality(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, part := range []string{"decide (v", "(Option.none : (Option Int))", "Option.some"} {
+		if !strings.Contains(out, part) {
+			t.Errorf("missing %q in export:\n%s", part, out)
+		}
+	}
+}
+
+// A one-line if value exports through its if statement like the block form.
+func TestExportLeanLawOneLineIf(t *testing.T) {
+	const source = `word target(n: Int) -> Int
+    if n >= 0 then n else 0 - n
+
+word requires(n: Int) -> Bool
+    true
+
+word expects(n: Int, result: Int) -> Bool
+    n == result
+`
+	p, err := Compile("law.zhex", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := p.ExportLeanLaw(Law{Word: "target", Requires: "requires", Expects: "expects"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"if ", " then ", " else ", "Laws.sub"} {
 		if !strings.Contains(out, part) {
 			t.Errorf("missing %q in export:\n%s", part, out)
 		}

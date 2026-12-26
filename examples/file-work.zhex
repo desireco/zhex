@@ -27,7 +27,4 @@ if file.free-space(work) try > 0
 file.delete(work + "/invoices.txt") try
 file.delete-tree(work) try
 
-if file.exists(work)
-    print("work folder is still there")
-else
-    print("work folder removed")
+if file.exists(work) then print("work folder is still there") else print("work folder removed")

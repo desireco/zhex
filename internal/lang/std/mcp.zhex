@@ -757,10 +757,7 @@ word _declares-tasks(client-capabilities: Json) -> Bool
 
 word _result-kind(result: Json) -> String
     let kind = _string(_members(result), "resultType")
-    if kind == ""
-        "complete"
-    else
-        kind
+    if kind == "" then "complete" else kind
 
 word _put-retry(params: Map<String, Json>, retry: Option<Retry>) -> Map<String, Json>
     match retry
@@ -1121,17 +1118,11 @@ word _request-headers(client: Client, method: String, params: Map<String, Json>)
     headers
 
 word _wait-ms(timeout-ms: Int) -> Int
-    if timeout-ms > 0
-        timeout-ms
-    else
-        _forever-ms
+    if timeout-ms > 0 then timeout-ms else _forever-ms
 
 # Milliseconds a read may still take, -1 once the deadline passed.
 word _read-ms(started: Instant, timeout-ms: Int) -> Int
-    if timeout-ms <= 0
-        _forever-ms
-    else
-        _left(started, timeout-ms)
+    if timeout-ms <= 0 then _forever-ms else _left(started, timeout-ms)
 
 word _content-type(response: http.Response) -> String
     match http.header-get(response.headers, "content-type")
@@ -1298,10 +1289,7 @@ word _redact(response: jsonrpc.Response, token: String) -> jsonrpc.Response
             response
 
 word _hidden(value: String, token: String) -> String
-    if token == ""
-        value
-    else
-        text.replace(value, token, "[redacted]")
+    if token == "" then value else text.replace(value, token, "[redacted]")
 
 # Data nested deeper than 16 is dropped.
 word _redact-json(value: Json, token: String, depth: Int) -> Json
@@ -1309,10 +1297,7 @@ word _redact-json(value: Json, token: String, depth: Int) -> Json
         case Json.Text(body)
             Json.Text(_hidden(body, token))
         case Json.Number(literal)
-            if text.contains(literal, token)
-                Json.Null
-            else
-                value
+            if text.contains(literal, token) then Json.Null else value
         case Json.List(items)
             var clean: List<Json> = []
             if depth < 16
@@ -2395,10 +2380,7 @@ word _task-answer(server: Server, context: Context, hooks: TaskHooks, method: St
                 _invalid("tasks/update needs inputResponses")
     else
         let cancel = hooks.cancel
-        if cancel(context, id)
-            _complete(server, fields)
-        else
-            _invalid("Task not found")
+        if cancel(context, id) then _complete(server, fields) else _invalid("Task not found")
 
 # ------------------------------------------------------------- subscriptions ---
 
@@ -3222,10 +3204,7 @@ word _decode-header(value: String) -> Option<String>
     if text.length(value) > _max-header
         Option.None
     elif not _sentinel(value)
-        if _plain(value)
-            Option.Some(value)
-        else
-            Option.None
+        if _plain(value) then Option.Some(value) else Option.None
     else
         var good = true
         let data = encoding.base64-decode(text.slice(value, 9, text.length(value) - 2)) catch problem
@@ -3234,10 +3213,7 @@ word _decode-header(value: String) -> Option<String>
         let decoded = bytes.to-utf8(data) catch problem
             good = false
             ""
-        if good
-            Option.Some(decoded)
-        else
-            Option.None
+        if good then Option.Some(decoded) else Option.None
 
 word _token(value: String) -> Bool
     let data = bytes.from-utf8(text.slice(value, 0, 129))
@@ -3295,10 +3271,7 @@ word _params-of(schema: Json) -> Option<List<_Param>>
                         list.append(pending, _Node(item, node.path, false))
             case _
                 pass
-    if valid
-        Option.Some(found)
-    else
-        Option.None
+    if valid then Option.Some(found) else Option.None
 
 # The header form of the argument at a path, Option.None when it is absent,
 # null, or not a primitive.
@@ -3312,10 +3285,7 @@ word _argument(arguments: Json, path: List<String>) -> Option<String>
         case Json.Number(literal)
             Option.Some(literal)
         case Json.Bool(flag)
-            if flag
-                Option.Some("true")
-            else
-                Option.Some("false")
+            if flag then Option.Some("true") else Option.Some("false")
         case _
             Option.None
 
@@ -3606,10 +3576,7 @@ word _is(found: Option<Int>, id: Int) -> Bool
 
 word _int-literal(literal: String) -> Option<Int>
     let n = text.to-int(literal) catch 0
-    if int.to-string(n) == literal or literal == "0"
-        Option.Some(n)
-    else
-        Option.None
+    if int.to-string(n) == literal or literal == "0" then Option.Some(n) else Option.None
 
 word _number-or-null(value: Option<Int>) -> Json
     match value

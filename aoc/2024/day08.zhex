@@ -56,10 +56,7 @@ word _gcd(a: Int, b: Int) -> Int
 
 # The absolute value.
 word _abs(value: Int) -> Int
-    if value < 0
-        -value
-    else
-        value
+    if value < 0 then -value else value
 
 ## Count the unique antinode locations: each same-frequency pair places two,
 ## one antenna mirrored past the other.

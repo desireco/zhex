@@ -36,7 +36,7 @@
       "name": "support.function.builtin.zhex"
     },
     {
-      "match": "(?:^\\s*|([(,])\\s*)(and|break|case|catch|choice|collect|const|continue|defer|elif|else|false|flow|for|if|in|let|match|not|or|pass|record|return|true|try|type|use|var|while|with|word)(?=\\s*:)",
+      "match": "(?:^\\s*|([(,])\\s*)(and|break|case|catch|choice|collect|const|continue|defer|elif|else|false|flow|for|if|in|let|match|not|or|pass|record|return|then|true|try|type|use|var|while|with|word)(?=\\s*:)",
       "captures": {
         "1": {
           "name": "punctuation.separator.zhex"
@@ -47,7 +47,7 @@
       }
     },
     {
-      "match": "(?<![A-Za-z0-9_.-])(?:type|record|choice|collect|match|case|use|let|var|const|if|elif|else|for|while|in|flow|with|try|catch|return|break|continue|pass|defer)(?![A-Za-z0-9_.-])",
+      "match": "(?<![A-Za-z0-9_.-])(?:type|record|choice|collect|match|case|use|let|var|const|if|then|elif|else|for|while|in|flow|with|try|catch|return|break|continue|pass|defer)(?![A-Za-z0-9_.-])",
       "name": "keyword.control.zhex"
     },
     {

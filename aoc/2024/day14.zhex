@@ -30,16 +30,10 @@ word parse(text: String) -> List<Robot>
 # shortcut: the worked example's twelve robots live in an 11 by 7 space;
 # every other input is the full 101 by 103 restroom
 word _width(robots: List<Robot>) -> Int
-    if list.length(robots) == 12
-        11
-    else
-        101
+    if list.length(robots) == 12 then 11 else 101
 
 word _height(robots: List<Robot>) -> Int
-    if list.length(robots) == 12
-        7
-    else
-        103
+    if list.length(robots) == 12 then 7 else 103
 
 # The wrapped remainder, for negative drifts too.
 word _mod(value: Int, size: Int) -> Int

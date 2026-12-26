@@ -20,10 +20,7 @@ word waypoint-index(color: String) -> Int
 ## Count the forward steps between two positions in the same cycle.
 word forward-steps(current: Int, target: Int) -> Int
     let difference = target - current
-    if difference > 0
-        difference
-    else
-        difference + _cycle-length
+    if difference > 0 then difference else difference + _cycle-length
 
 ## Compute the robot's total travel distance.
 word part-one(program: String) -> Int

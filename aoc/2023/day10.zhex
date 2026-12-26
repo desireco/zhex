@@ -69,35 +69,17 @@ word _connects-back(tile: String, direction: Int) -> Bool
 word _step-dir(tile: String, moving: Int) -> Int
     let entered = (moving + 2) % 4
     if tile == "|"
-        if entered == 0
-            2
-        else
-            0
+        if entered == 0 then 2 else 0
     elif tile == "-"
-        if entered == 1
-            3
-        else
-            1
+        if entered == 1 then 3 else 1
     elif tile == "L"
-        if entered == 0
-            1
-        else
-            0
+        if entered == 0 then 1 else 0
     elif tile == "J"
-        if entered == 0
-            3
-        else
-            0
+        if entered == 0 then 3 else 0
     elif tile == "7"
-        if entered == 2
-            3
-        else
-            2
+        if entered == 2 then 3 else 2
     else
-        if entered == 1
-            2
-        else
-            1
+        if entered == 1 then 2 else 1
 
 # The start tile's position.
 word _start(grid: List<String>) -> Start
@@ -129,10 +111,7 @@ word _s-shape(grid: List<String>) -> String
         else
             "J"
     elif a == 1
-        if b == 2
-            "F"
-        else
-            "-"
+        if b == 2 then "F" else "-"
     else
         "7"
 

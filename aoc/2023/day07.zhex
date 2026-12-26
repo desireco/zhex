@@ -61,14 +61,8 @@ word _card-value(card: String, order: String) -> Int
 # The hand's whole ordering as one Int: tier first, then five base-14
 # card digits.
 word _score(cards: String, jokers: Bool) -> Int
-    let order = if jokers
-        "AKQT98765432J"
-    else
-        "AKQJT98765432"
-    let tier = if jokers
-        _joker-tier(cards)
-    else
-        _tier(cards)
+    let order = if jokers then "AKQT98765432J" else "AKQJT98765432"
+    let tier = if jokers then _joker-tier(cards) else _tier(cards)
     var score = tier
     for index in range(0, 5)
         score = score * 14 + _card-value(text.slice(cards, index, index + 1), order)

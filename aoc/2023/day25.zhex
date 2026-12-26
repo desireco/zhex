@@ -53,10 +53,7 @@ word parse(text: String) -> Wiring
 
 # A wire's residual partner.
 word _pair(wire: Int) -> Int
-    if wire % 2 == 0
-        wire + 1
-    else
-        wire - 1
+    if wire % 2 == 0 then wire + 1 else wire - 1
 
 # Whether a breadth-first search over wires with capacity left reaches
 # `to` from `from`, recording each component's arriving wire in `came`

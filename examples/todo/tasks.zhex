@@ -39,10 +39,7 @@ word parse(line: String) -> Task
 word _priority(line: String) -> String
     if text.length(line) < 4 or text.slice(line, 0, 1) != "(" or text.slice(line, 2, 4) != ") "
         return ""
-    if is-priority(text.slice(line, 1, 2))
-        text.slice(line, 1, 2)
-    else
-        ""
+    if is-priority(text.slice(line, 1, 2)) then text.slice(line, 1, 2) else ""
 
 ## Whether shown is one letter from A to Z.
 word is-priority(shown: String) -> Bool
@@ -67,10 +64,7 @@ word tag(line: String, name: String) -> String
 
 word _day-tag(line: String, name: String) -> String
     let value = tag(line, name)
-    if days.valid(value)
-        value
-    else
-        ""
+    if days.valid(value) then value else ""
 
 ## The line with a tag set, in its place or at the end. "" takes the tag out.
 ## > with-tag("Pay due:2026-12-24 @home", "due", "2027-01-01")
@@ -125,10 +119,7 @@ word finish(line: String, today: String) -> String
 word reopen(line: String) -> String
     let rest = _after-date(text.slice(line, 2))
     let priority = tag(rest, "pri")
-    if is-priority(priority)
-        "(" + priority + ") " + with-tag(rest, "pri", "")
-    else
-        rest
+    if is-priority(priority) then "(" + priority + ") " + with-tag(rest, "pri", "") else rest
 
 ## The line with another priority, or with none for "".
 ## > prioritize("(A) Call Ann", "C")
@@ -136,14 +127,8 @@ word reopen(line: String) -> String
 ## > prioritize("(A) Call Ann", "")
 ## Call Ann
 word prioritize(line: String, priority: String) -> String
-    let rest = if _priority(line) == ""
-        line
-    else
-        text.slice(line, 4)
-    if priority == ""
-        rest
-    else
-        "(" + priority + ") " + rest
+    let rest = if _priority(line) == "" then line else text.slice(line, 4)
+    if priority == "" then rest else "(" + priority + ") " + rest
 
 ## The next line of a task that repeats, made on the day it was finished.
 ## rec:1w counts from that day, and rec:+1w from the day it was due. A start day

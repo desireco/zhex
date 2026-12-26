@@ -115,6 +115,9 @@ A `flow` block needs at least one step word. Write one step per line — or seve
 ## flow-location
 A `|>` one-line flow appeared unparenthesized where a separator cannot stand — inside an operator expression, a list or map literal, an index, a condition, or a loop or `flow` header. Parenthesize the flow like `(x |> step)`, or move it to its own line, a binding or assignment right-hand side, after `return`, or a parenthesized call argument; inside a `flow` or `with` block, `|>` separates a step line's steps.
 
+## if-location
+A one-line `if` value appeared where it cannot stand unparenthesized: beside an operator, or nested inside another one. Parenthesize the if value, as in `1 + (if a then b else c)` or `if a then (if b then c else d) else e`, or write the block form. A one-line if value also cannot end in `try`, and `fail` cannot leave the word from one — the block form does both.
+
 ## with-location
 A `with` line did not directly follow the expression line it continues. Put `with` on the next line below the seed expression, at the same indentation, with no blank line between. In the REPL, write the explicit `flow` form — `flow` on the seed line with `with` directly below it — because the REPL submits a bare seed line as its own entry.
 

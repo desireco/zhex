@@ -10,10 +10,7 @@ const min-input = 1
 ## > abs(7)
 ## 7
 word abs(n: Int) -> Int
-    if n < 0
-        0 - n
-    else
-        n
+    if n < 0 then 0 - n else n
 
 ## Greatest common divisor of a and b.
 ## > gcd(12, 18)
@@ -21,10 +18,7 @@ word abs(n: Int) -> Int
 ## > gcd(7, 13)
 ## 1
 word gcd(a: Int, b: Int) -> Int
-    if b == 0
-        a
-    else
-        gcd(b, a % b)
+    if b == 0 then a else gcd(b, a % b)
 
 ## Least common multiple of a and b.
 ## > lcm(4, 6)

@@ -1237,6 +1237,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "lines"},
 		{name: "range-step"},
 		{name: "list-contains"},
+		{name: "one-line-if"},
 	}
 }
 

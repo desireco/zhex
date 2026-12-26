@@ -23,10 +23,7 @@ word label(doc: Json) -> String
         case Json.Null
             "null"
         case Json.Bool(value)
-            if value
-                "true"
-            else
-                "false"
+            if value then "true" else "false"
         case Json.Text(value)
             value
         case Json.Number(literal)

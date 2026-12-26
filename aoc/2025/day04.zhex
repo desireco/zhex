@@ -17,10 +17,7 @@ word _occupied(grid: List<String>, x: Int, y: Int) -> Bool
         false
     else
         let row = grid[y]
-        if x < 0 or x >= text.length(row)
-            false
-        else
-            text.slice(row, x, x + 1) == "@"
+        if x < 0 or x >= text.length(row) then false else text.slice(row, x, x + 1) == "@"
 
 word _neighbor-count(grid: List<String>, x: Int, y: Int) -> Int
     var count = 0

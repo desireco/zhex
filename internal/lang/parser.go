@@ -211,7 +211,7 @@ func (p *parser) startsLine(i int) bool {
 // Reserved reports whether name is a Zhex keyword.
 func Reserved(name string) bool {
 	switch name {
-	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "defer", "pass", "and", "or", "not", "true", "false", "collect":
+	case "word", "type", "record", "choice", "match", "case", "use", "const", "let", "var", "if", "then", "elif", "else", "for", "while", "in", "flow", "with", "try", "catch", "return", "break", "continue", "defer", "pass", "and", "or", "not", "true", "false", "collect":
 		return true
 	}
 	return false
@@ -781,7 +781,20 @@ func (p *parser) parseStatement() *statement {
 		}
 		s.expr = p.statementExpression(false)
 	case p.at("if"):
-		return p.parseIf()
+		s := p.parseIf()
+		if s.oneLine {
+			// A one-line if is an expression: it consumes its own
+			// trailing newline where the block form's blocks would, and
+			// it can seed a one-line flow like any expression.
+			if p.at("|>") {
+				seed := &expression{kind: "statement-value", pos: s.pos, end: inlineIfEnd(s), statement: s}
+				flow := &statement{kind: "flow", pos: s.pos, expr: seed}
+				flow.steps = p.pipeSteps()
+				return flow
+			}
+			p.require("newline")
+		}
+		return s
 	case p.accept("for"):
 		s.kind = "for"
 		s.name = p.name().text
@@ -1133,7 +1146,15 @@ func (p *parser) statementExpression(allowAssignment bool) *expression {
 	}
 	if !allowAssignment && (p.at("if") || p.at("flow")) {
 		t := p.current()
-		return &expression{kind: "statement-value", pos: t.pos, end: t.end, statement: p.parseStatement()}
+		st := p.parseStatement()
+		x := &expression{kind: "statement-value", pos: t.pos, end: t.end, statement: st}
+		if st.kind == "if" && st.oneLine {
+			// parseStatement consumed the one-line if's trailing newline.
+			x.end = inlineIfEnd(st)
+		} else if st.kind == "flow" && len(st.steps) > 0 {
+			x.end = st.steps[len(st.steps)-1].end
+		}
+		return x
 	}
 	x := p.wholeExpression()
 	if s := p.pipeFlow(x); s != nil {
@@ -1479,6 +1500,10 @@ func (p *parser) parseIf() *statement {
 	}
 	t := p.take()
 	s := &statement{kind: "if", pos: t.pos, expr: p.expression(0)}
+	if p.at("then") {
+		p.parseIfValues(s)
+		return s
+	}
 	s.body = p.block()
 	if p.at("elif") {
 		s.otherwise = []*statement{p.parseIf()}
@@ -1489,6 +1514,71 @@ func (p *parser) parseIf() *statement {
 		s.otherwise = p.block()
 	}
 	return s
+}
+
+// parseIfValues reads the `then value else value` of a one-line if (#525)
+// into the two one-statement arms the block form already has.
+func (p *parser) parseIfValues(s *statement) {
+	p.require("then")
+	thenVal := p.expression(0)
+	refuseInlineTry(thenVal)
+	if !p.at("else") {
+		panic(withHint(errorAt(p.current().pos, CodeExpectedToken, "expected else, found %q", foundText(p.current())),
+			"write both values: if condition then value else value"))
+	}
+	p.take()
+	elseVal := p.expression(0)
+	refuseInlineTry(elseVal)
+	s.oneLine = true
+	s.body = []*statement{{kind: "expression", pos: thenVal.pos, expr: thenVal}}
+	s.otherwise = []*statement{{kind: "expression", pos: elseVal.pos, expr: elseVal}}
+}
+
+// refuseInlineTry refuses a one-line if value that ends in try: only the
+// block form ends a value in try (#525).
+func refuseInlineTry(x *expression) {
+	if x.kind == "try" && !x.grouped {
+		panic(withHint(errorAt(x.pos, CodeIfLocation, "a one-line if value cannot end in try"),
+			"write the block form to end a value in try"))
+	}
+}
+
+// inlineIfEnd is where a one-line if ends: the last rune of its else value.
+func inlineIfEnd(s *statement) position {
+	if n := len(s.otherwise); n > 0 && s.otherwise[n-1].expr != nil {
+		return s.otherwise[n-1].expr.end
+	}
+	return s.pos
+}
+
+// inlineIfValue parses a one-line if where an expression may stand (#525).
+// Beside an operator or inside another one it needs parentheses.
+func (p *parser) inlineIfValue() *expression {
+	t := p.current()
+	if p.index > 0 {
+		prev := p.tokens[p.index-1]
+		if prev.text == "then" || prev.text == "else" || prev.text == "if" {
+			panic(withHint(errorAt(t.pos, CodeIfLocation, "an if value cannot nest without parentheses"),
+				"parenthesize the inner if value, as in if a then (if b then c else d) else e"))
+		}
+		if precedence(prev.text) >= 0 || prev.text == "not" {
+			panic(withHint(errorAt(t.pos, CodeIfLocation, "an if value cannot stand beside an operator without parentheses"),
+				"parenthesize the if value, as in 1 + (if a then b else c)"))
+		}
+	}
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > 256 {
+		panic(errorAt(t.pos, CodeNestingLimit, "syntax nesting limit exceeded"))
+	}
+	p.take()
+	s := &statement{kind: "if", pos: t.pos, expr: p.expression(0)}
+	if !p.at("then") {
+		panic(withHint(errorAt(p.current().pos, CodeExpectedToken, "expected then, found %q", foundText(p.current())),
+			"write a one-line if value: if condition then value else value"))
+	}
+	p.parseIfValues(s)
+	return &expression{kind: "statement-value", pos: t.pos, end: inlineIfEnd(s), statement: s}
 }
 
 func precedence(op string) int {
@@ -1780,6 +1870,9 @@ func (p *parser) primary() *expression {
 		p.take()
 		return &expression{kind: "bool", text: t.text, pos: t.pos, end: t.end}
 	}
+	if t.kind == "name" && t.text == "if" {
+		return p.inlineIfValue()
+	}
 	if t.kind == "name" && t.text == "collect" {
 		if p.collectDepth > 0 {
 			panic(errorAt(t.pos, CodeArgumentType, "collect cannot be nested inside collect"))
@@ -1818,6 +1911,8 @@ func (p *parser) primary() *expression {
 		err = withHint(err, "`pass` is a statement and gives no value; write a value here")
 	case t.kind == "name" && t.text == "return":
 		err = withHint(err, "`return` is a statement; write it on its own line")
+	case t.kind == "name" && (t.text == "then" || t.text == "else"):
+		err = withHint(err, "write a value between then and else, as in if a then b else c")
 	case p.goesOnInNextLine():
 		err = withHint(err, "an expression goes on in the next line only inside parentheses, as in (ready and checked)")
 	}
