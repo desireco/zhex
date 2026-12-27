@@ -64,6 +64,7 @@ type nativeFunc struct {
 	hasDefer  bool // emits __zhexCleanups / __zhexDefers top-level drain
 	locals    map[string]string
 	localUsed map[string]bool
+	asked     map[string]int // how often a name was asked for (#550)
 	pre       *strings.Builder
 	refs      map[*binding]bool // bindings the body reads or assigns
 	reads     map[*binding]bool // bindings the body reads
@@ -242,6 +243,10 @@ func (e *nativeEmitter) packageName(key, name string) string {
 // function, deduplicated against other locals, the package-level names,
 // and the emitter's reserved words.
 func (e *nativeEmitter) localName(name string) string {
+	if e.fn.asked == nil {
+		e.fn.asked = map[string]int{}
+	}
+	e.fn.asked[name]++
 	if got, ok := e.fn.locals[name]; ok {
 		return got
 	}
@@ -1342,21 +1347,13 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 		return
 	}
 	if s.expr != nil && s.expr.kind == "statement-value" {
-		if s.kind != "assign" {
-			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
-			markUnread()
-		}
-		e.statement(s.expr.statement, name)
+		e.emitBlockValue(s, name, markUnread, func(target string) { e.statement(s.expr.statement, target) })
 		return
 	}
 	// the parser hands a let-bound match straight to the expression
 	// grammar, unwrapped (statementExpression)
 	if s.expr != nil && s.expr.kind == "match" {
-		if s.kind != "assign" {
-			e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
-			markUnread()
-		}
-		e.emitMatch(s.expr, name)
+		e.emitBlockValue(s, name, markUnread, func(target string) { e.emitMatch(s.expr, target) })
 		return
 	}
 	e.fn.pre = &strings.Builder{}
@@ -1368,6 +1365,38 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 		e.linef("%s := %s", name, v)
 		markUnread()
 	}
+}
+
+// emitBlockValue writes a binding whose value a block makes. A name the
+// block binds itself, as the pattern in `let n = match o` / `case
+// Option.Some(n)`, hides the Go variable of the same name, so the value
+// then goes through a temporary (#550).
+func (e *nativeEmitter) emitBlockValue(s *statement, name string, markUnread func(), block func(target string)) {
+	const hole = "\x00target\x00"
+	asked := e.fn.asked[s.name]
+	saved := e.b
+	e.b = strings.Builder{}
+	block(hole)
+	body := e.b.String()
+	e.b = saved
+	typ := e.goType(s.pos, s.expr.typ)
+	if e.fn.asked[s.name] > asked {
+		temp := e.temp()
+		e.linef("var %s %s", temp, typ)
+		e.b.WriteString(strings.ReplaceAll(body, hole, temp))
+		if s.kind == "assign" {
+			e.linef("%s = %s", name, temp)
+			return
+		}
+		e.linef("%s := %s", name, temp)
+		markUnread()
+		return
+	}
+	if s.kind != "assign" {
+		e.linef("var %s %s", name, e.goType(s.pos, s.binding.typ))
+		markUnread()
+	}
+	e.b.WriteString(strings.ReplaceAll(body, hole, name))
 }
 
 // emitLetPattern evaluates a destructuring RHS once, then extracts each

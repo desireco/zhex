@@ -1202,6 +1202,7 @@ func m3DifferentialCases() []m3Case {
 		{name: "const-words"},
 		{name: "const-collections"},
 		{name: "is-pattern"},
+		{name: "own-name"},
 		{name: "constructor-words"},
 		{name: "called-values"},
 		{name: "named-args"},

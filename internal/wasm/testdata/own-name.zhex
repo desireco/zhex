@@ -1,0 +1,97 @@
+# A value whose making uses the very name it gets (#550).
+type Shape = choice
+    Square(side: Int)
+    Pair(side: Int, other: Int)
+    Empty
+
+# The same type inside and outside: the outer one has to get the value.
+word side(shape: Shape) -> Int
+    let side = match shape
+        case Shape.Square(side)
+            side + 1
+        case Shape.Pair(side, other)
+            side * other
+        case Shape.Empty
+            0
+    side
+
+word positive(n: Int) -> Int
+    if n < 0
+        fail("negative", "below zero")
+    n
+
+word nested(found: Option<Int>) -> String
+    let inner = match found
+        case Option.Some(inner)
+            let deep = match Option.Some("d" + inner)
+                case Option.Some(deep)
+                    deep + "!"
+                case Option.None
+                    "none"
+            deep + inner
+        case Option.None
+            ""
+    inner
+
+word main()
+    let found = Option.Some(3)
+    let other: List<Int> = match found
+        case Option.Some(other)
+            [other]
+        case Option.None
+            []
+    print(list.length(other) + other[0])
+    print($"{side(Shape.Square(4))} {side(Shape.Pair(4, 5))} {side(Shape.Empty)}")
+    print(nested(found) + nested(Option.None))
+    var same = match found
+        case Option.Some(same)
+            same * 2
+        case Option.None
+            0
+    same += 1
+    same = match found
+        case Option.Some(same)
+            same + 4
+        case Option.None
+            same
+    print(same)
+    let block = if same > 1
+        let block = same + 5
+        block * 2
+    else
+        0
+    print(block)
+    let near = if found is Option.Some(near) and near > 2
+        near + 10
+    else
+        0
+    let short = if found is Option.Some(short) then short * 3 else 0
+    print($"{near} {short}")
+    let code = positive(-1) catch code
+        text.length(error.code(code))
+    print(code)
+    let total = if same > 1
+        var total = 0
+        for n in [1, 2, 3]
+            let step = match Option.Some(n)
+                case Option.Some(step)
+                    step * 10
+                case Option.None
+                    0
+            total += step
+        total
+    else
+        0
+    print(total)
+    let rows = collect
+        for rows in [1, 2]
+            rows + 1
+    let one = [one * 2 for one in rows]
+    print($"{rows[1]} {one[1]}")
+    let again = positive(-2) catch again
+        match Option.Some(error.message(again))
+            case Option.Some(again)
+                text.length(again)
+            case Option.None
+                0
+    print(again)
