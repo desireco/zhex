@@ -1081,7 +1081,7 @@ func readsValue(body []*statement, i int, blockReads bool) bool {
 // result is Unit drops every line including its last (#226); every other
 // word — declared, or still to infer — returns a value its caller reads.
 func wordBodyReads(w *word) bool {
-	return w.result != unitType
+	return !wordReturnsUnit(w)
 }
 
 func (c *checker) block(body []*statement, env *scope, reads bool) (valueType, error) {
