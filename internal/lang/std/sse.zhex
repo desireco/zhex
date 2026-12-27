@@ -119,19 +119,13 @@ word parse(lines: List<String>) -> List<Event>
             line = _without-bom(line)
             first = false
         if line == ""
-            match _dispatch(pending)
-                case Option.Some(event)
-                    list.append(out, event)
-                case Option.None
-                    pass
+            if _dispatch(pending) is Option.Some(event)
+                list.append(out, event)
             pending = _fresh()
         else
             pending = _apply(pending, _split(line))
-    match _dispatch(pending)
-        case Option.Some(event)
-            list.append(out, event)
-        case Option.None
-            pass
+    if _dispatch(pending) is Option.Some(event)
+        list.append(out, event)
     out
 
 ## The wire frame of one event, ending in the blank line that dispatches it:

@@ -51,6 +51,7 @@ type checker struct {
 	words          map[string]*word
 	consts         map[string]*constDecl
 	made           []*word       // words made of constructors, not yet checked (#541)
+	names          *scope        // where the names of `is` in a condition go (#547)
 	constWords     []constWord   // words held by the constant that is being worked out (#542)
 	keepMade       func([]*word) // adds them to the file they belong to
 	types          namedTypeRegistry
@@ -1396,7 +1397,13 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 	if s.kind == "for-console" {
 		return c.checkLineLoop(s, env)
 	}
-	typ, err := c.expressionExpected(s.expr, env, expected)
+	holds := env
+	if s.kind == "if" || s.kind == "while" {
+		holds = newScope(env)
+		c.names = holds
+	}
+	typ, err := c.expressionExpected(s.expr, holds, expected)
+	c.names = nil
 	if err != nil {
 		return "", err
 	}
@@ -1470,7 +1477,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if s.oneLine {
 			c.inOneLineIf++
 		}
-		left, err := c.block(s.body, newScope(env), reads)
+		left, err := c.block(s.body, newScope(holds), reads)
 		if err != nil {
 			if s.oneLine {
 				c.inOneLineIf--
@@ -1593,7 +1600,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			return "", withSpan(err, s.expr)
 		}
 		c.loopDepth++
-		bodyType, err := c.block(s.body, newScope(env), false)
+		bodyType, err := c.block(s.body, newScope(holds), false)
 		c.loopDepth--
 		if err == nil && isResult(bodyType) {
 			return "", errorAt(s.pos, CodeUnhandledResult, "loop body cannot discard a Result")
@@ -1718,6 +1725,22 @@ func (c *checker) expressionExpected(x *expression, env *scope, expected valueTy
 }
 
 func (c *checker) expression(x *expression, env *scope) (valueType, error) {
+	names := c.names
+	defer func() { c.names = names }()
+	switch {
+	case x.kind == "is":
+		c.names = nil
+		typ, err := c.checkIs(x, env, names)
+		x.typ = typ
+		return typ, err
+	case x.kind == "binary" && x.text == "and":
+		if names == nil {
+			env = newScope(env)
+			c.names = env
+		}
+	default:
+		c.names = nil
+	}
 	typ, err := c.expressionKind(x, env)
 	if err == nil && x.kind == "call" {
 		if err := constantCall(x); err != nil {
@@ -2626,7 +2649,10 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 				return errorAt(e.expr.pos, CodeArgumentType, "collect splice has element type %s; expected %s", inner, *element)
 			}
 		case "if":
-			cond, err := c.expressionExpected(e.expr, env, "")
+			holds := newScope(env)
+			c.names = holds
+			cond, err := c.expressionExpected(e.expr, holds, "")
+			c.names = nil
 			if err != nil {
 				return err
 			}
@@ -2634,7 +2660,7 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 				err := withHint(errorAt(e.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", cond), narrate(e.expr))), tryHint(cond))
 				return withSpan(err, e.expr)
 			}
-			if err := c.checkCollectEntries(e.body, newScope(env), element); err != nil {
+			if err := c.checkCollectEntries(e.body, newScope(holds), element); err != nil {
 				return err
 			}
 			if len(e.otherwise) > 0 {

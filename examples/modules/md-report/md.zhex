@@ -363,11 +363,8 @@ word outline(doc: Doc) -> List<Section>
     var rows: List<Section> = list.new()
     var i = 0
     while i < list.length(doc.blocks)
-        match doc.blocks[i]
-            case Block.Heading(level, text)
-                list.append(rows, Section(i, level, text))
-            case _
-                pass
+        if doc.blocks[i] is Block.Heading(level, text)
+            list.append(rows, Section(i, level, text))
         i += 1
     rows
 
@@ -672,12 +669,8 @@ word _section-end(doc: Doc, index: Int, level: Int) -> Int
     var i = index
     var open = true
     while i < list.length(doc.blocks) and open
-        match doc.blocks[i]
-            case Block.Heading(next, _t)
-                if i != index and next <= level
-                    open = false
-            case _
-                pass
+        if doc.blocks[i] is Block.Heading(next, _t) and i != index and next <= level
+            open = false
         if open
             i += 1
     i

@@ -1,0 +1,106 @@
+# A pattern in a condition: value is pattern (#547).
+type Shape = choice
+    Square(side: Int)
+    Box(width: Int, height: Int)
+    Empty
+
+type Tree = choice
+    Leaf(value: Int)
+    Pair(left: Shape, right: Option<Int>)
+
+type Saved = record
+    name: String
+    next: Option<Int>
+
+word half(n: Int) -> Option<Int>
+    if n % 2 == 0
+        return Option.Some(n / 2)
+    Option.None
+
+word area(shape: Shape) -> Int
+    if shape is Shape.Square(side)
+        side * side
+    elif shape is Shape.Box(width, height) and width > 0
+        width * height
+    else
+        0
+
+word seen(n: Int) -> Option<Int>
+    print("seen " + n)
+    half(n)
+
+word deep(tree: Tree) -> String
+    if tree is Tree.Pair(Shape.Square(3), Option.Some(n))
+        return "three " + n
+    if tree is Tree.Pair(Shape.Box(w, _), _) and (w == 1 or w == 2)
+        return "narrow " + w
+    if not (tree is Tree.Leaf(_))
+        return "pair"
+    "leaf"
+
+word shrink(start: Int) -> Int
+    var n = start
+    while half(n) is Option.Some(less) and less > 0
+        n = less
+        if n == 7
+            continue
+    n
+
+word halves(numbers: List<Int>) -> List<Int>
+    let out = collect
+        for n in numbers
+            if half(n) is Option.Some(h)
+                h
+            else
+                0
+    out
+
+word later(found: Option<String>)
+    if found is Option.Some(text)
+        defer print("later " + text)
+        print("now " + text)
+
+print(area(Shape.Square(3)) + " " + area(Shape.Box(2, 5)) + " " + area(Shape.Box(0, 5)) + " " + area(Shape.Empty))
+
+let v = Option.Some(4)
+if v is Option.Some(v) and half(v) is Option.Some(w)
+    print(v + " " + w)
+if v is Option.Some(v)
+    print(v + 1)
+if v is Option.None
+    print("none")
+
+if seen(3) is Option.Some(n) and seen(n) is Option.Some(_)
+    print("both")
+else
+    print("not both")
+
+print(deep(Tree.Pair(Shape.Square(3), Option.Some(8))))
+print(deep(Tree.Pair(Shape.Box(2, 9), Option.None)))
+print(deep(Tree.Pair(Shape.Empty, Option.None)))
+print(deep(Tree.Leaf(1)))
+print(shrink(56))
+print(value.show(halves([2, 3, 8])))
+print(value.show([h for n in [2, 3, 8] if half(n) is Option.Some(h)]))
+later(Option.Some("a"))
+later(Option.None)
+
+let even = half(6) is Option.Some(_)
+print(even)
+let big = half(6) is Option.Some(n) and n > 5
+print(big)
+print(3 is 3 and "a" is "a" and -2 is -2 and (even is true))
+print((v is Option.Some(x) and x > 3) or v is Option.None)
+let size = if half(10) is Option.Some(five) then five else 0
+print(size)
+let saved = Saved("x", Option.Some(1))
+if saved.next is Option.Some(next) and saved.name is "x"
+    print(next)
+let ages = {"Ada": 36}
+if ages["Ada"] is Option.Some(age)
+    print(age)
+var is = 5
+is += 1
+print(is)
+if v is Option.Some(is)
+    print(is)

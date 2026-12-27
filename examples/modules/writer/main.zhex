@@ -21,11 +21,7 @@ word show-outline(doc: md.Doc, label: String)
 # A paragraph is the only block a sentence pass reads; everything else
 # passes through as no text at all.
 word is-paragraph(block: md.Block) -> Bool
-    match block
-        case md.Block.Paragraph(_)
-            true
-        case _
-            false
+    block is md.Block.Paragraph(_)
 
 word block-text(block: md.Block) -> String
     match block

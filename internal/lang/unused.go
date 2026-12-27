@@ -20,7 +20,7 @@ func unusedExpressionShape(x *expression) bool {
 		return x.partial || x.record != nil
 	case "collect":
 		return x.comprehension
-	case "int", "bool", "string", "name", "field", "index", "slice", "unary", "binary", "inline-record", "record-with", "list", "map":
+	case "int", "bool", "string", "name", "field", "index", "slice", "unary", "binary", "is", "inline-record", "record-with", "list", "map":
 		return true
 	}
 	return false
@@ -33,7 +33,7 @@ func unusedExpressionStart(x *expression) position {
 		return position{}
 	}
 	switch x.kind {
-	case "binary", "field", "index", "slice", "try", "catch":
+	case "binary", "is", "field", "index", "slice", "try", "catch":
 		if x.left != nil {
 			return unusedExpressionStart(x.left)
 		}

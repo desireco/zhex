@@ -72,6 +72,8 @@ type nativeFunc struct {
 
 // nativeEmitter walks a checked Program and writes Go.
 type nativeEmitter struct {
+	isNames      map[*binding]string   // Go names of the names `is` gives (#547)
+	isFound      []*binding            // those the walk of the present function met
 	sharedConsts map[*constDecl]string // constants kept once, for the uses that only read (#545)
 	sharedDecls  []string
 
@@ -635,6 +637,9 @@ func (e *nativeEmitter) walkExpression(x *expression) {
 		e.walkStatement(x.statement)
 	}
 	for _, arm := range x.arms {
+		if x.kind == "is" {
+			e.isFound = append(e.isFound, arm.bindings...)
+		}
 		e.walkStatements(arm.body)
 	}
 	e.walkCollectEntries(x.entries)
@@ -661,6 +666,7 @@ func (e *nativeEmitter) walkCollectEntries(entries []*collectEntry) {
 func (e *nativeEmitter) collectRefs(body []*statement) (map[*binding]bool, map[*binding]bool) {
 	e.bindingRefs = map[*binding]bool{}
 	e.bindingReads = map[*binding]bool{}
+	e.isFound = nil
 	e.walkStatements(body)
 	refs, reads := e.bindingRefs, e.bindingReads
 	e.bindingRefs = nil
@@ -897,6 +903,7 @@ func (e *nativeEmitter) emitWord(w *word) {
 	e.line("defer zhexrt.LeaveWord()")
 	e.emitDeferFrame()
 	e.linef("var __result %s", resultType)
+	e.declareIsNames(e.isFound)
 	if wordReturnsUnit(w) {
 		// A Unit word reads nothing: every line of its body is an
 		// ordinary line (#226), so the tail assigns nothing. An inferred
@@ -1137,6 +1144,7 @@ func (e *nativeEmitter) emitEntry() {
 	e.line("func zhexMain() *zhexrt.Error {")
 	e.depth++
 	e.emitDeferFrame()
+	e.declareIsNames(e.isFound)
 	if len(e.p.body) == 0 {
 		if main := entryMainWord(e.p); main != nil {
 			name := e.packageName(wordKey(main), wordGoName(main))
@@ -1503,25 +1511,30 @@ func (e *nativeEmitter) patternCond(t valueType, p *matchPattern, read string) s
 
 // bindPattern assigns the names a matched pattern binds.
 func (e *nativeEmitter) bindPattern(t valueType, p *matchPattern, read string) {
+	e.patternNames(t, p, read, func(b *binding, read string) { e.linef("%s := %s", e.localName(b.name), read) })
+}
+
+// patternNames gives each name a pattern binds, and that is used, to bind.
+func (e *nativeEmitter) patternNames(t valueType, p *matchPattern, read string, bind func(*binding, string)) {
 	switch p.kind {
 	case "bind":
 		if p.binding == nil || !e.fn.refs[p.binding] {
 			return
 		}
-		e.linef("%s := %s", e.localName(p.binding.name), read)
+		bind(p.binding, read)
 	case "variant":
 		if !patternBinds(p) {
 			return
 		}
 		if inner := e.optionInner(t); inner != "" {
 			if p.variant != 0 {
-				e.bindPattern(inner, &p.fields[0], read+".Value")
+				e.patternNames(inner, &p.fields[0], read+".Value", bind)
 			}
 			return
 		}
 		if t == jsonType {
 			for j := range p.fields {
-				e.bindPattern(p.types[j], &p.fields[j], read+"."+jsonPayloadField(p.variant))
+				e.patternNames(p.types[j], &p.fields[j], read+"."+jsonPayloadField(p.variant), bind)
 			}
 			return
 		}
@@ -1532,7 +1545,7 @@ func (e *nativeEmitter) bindPattern(t valueType, p *matchPattern, read string) {
 		names := e.recordFieldNames(record)
 		base := e.variantFieldBase(record, p.variant)
 		for j := range p.fields {
-			e.bindPattern(p.types[j], &p.fields[j], read+"."+names[base+j])
+			e.patternNames(p.types[j], &p.fields[j], read+"."+names[base+j], bind)
 		}
 	}
 }
@@ -2019,7 +2032,7 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 		captures := make(map[*binding]string, len(s.deferCaptures))
 		for _, b := range s.deferCaptures {
 			temp := e.temp()
-			e.pre("%s := %s", temp, e.localName(b.name))
+			e.pre("%s := %s", temp, e.bindingName(b))
 			e.pre("_ = %s", temp)
 			captures[b] = temp
 		}
@@ -2050,7 +2063,7 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 	}
 	if call.binding != nil && call.left == nil {
 		calleeTemp = e.temp()
-		e.pre("%s := %s", calleeTemp, e.localName(call.binding.name))
+		e.pre("%s := %s", calleeTemp, e.bindingName(call.binding))
 	}
 	e.flushPre()
 	body := e.deferClosureBody(call, catch, argTemps, calleeTemp)
@@ -2392,6 +2405,8 @@ func (e *nativeEmitter) expr(x *expression) string {
 			return "!(" + v + ")"
 		}
 		return fmt.Sprintf("zhexrt.Neg(%s, %s)", e.posVar(x.pos), v)
+	case "is":
+		return e.isExpr(x)
 	case "binary":
 		return e.binary(x)
 	case "call":
@@ -2453,7 +2468,7 @@ func (e *nativeEmitter) bindingRef(b *binding) string {
 		// reads its defer-time snapshot temp, not the live variable (#348).
 		return override
 	}
-	return e.localName(b.name)
+	return e.bindingName(b)
 }
 
 // nameExpr reads a binding (with optional field path) or a bare choice

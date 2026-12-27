@@ -56,7 +56,7 @@ Size: **S** is a word, a hint or one check; **M** touches grammar or checker and
 | 15 | Fewer ways to call | M | decided: the short calls stay; a name alone is the word itself (#546) |
 | 16 | Say what is not used | S | do |
 | 17 | Lists in constants | M | done, lists and maps (#545) |
-| 18 | Take a value out of an `Option` in an `if` | M | talk first |
+| 18 | Take a value out of an `Option` in an `if` | M | done as `if x is Option.Some(v)` (#547) |
 | 19 | `range` with a step, and in comprehensions | S | do |
 | 20 | Short functions: `_ + 1`, `_.name` | L | talk first |
 | 21 | WebAssembly: defaults of words and records | L | do, in steps |

@@ -136,7 +136,12 @@ func (c *checker) passStatement(s *statement, env passedScope, tail wanted, resu
 			return err
 		}
 	}
-	if err := c.passExpr(s.expr, env, at, result); err != nil {
+	inner := env.copy()
+	if s.kind == "if" || s.kind == "while" {
+		if err := c.passCondition(s.expr, inner, result); err != nil {
+			return err
+		}
+	} else if err := c.passExpr(s.expr, env, at, result); err != nil {
 		return err
 	}
 	for _, step := range s.steps {
@@ -155,7 +160,6 @@ func (c *checker) passStatement(s *statement, env passedScope, tail wanted, resu
 			env[entry.name] = ""
 		}
 	}
-	inner := env.copy()
 	switch s.kind {
 	case "for", "for-lines", "for-collection", "for-console":
 		inner[s.name] = ""
@@ -217,6 +221,12 @@ func (c *checker) passExpr(x *expression, env passedScope, at wanted, result val
 			}
 		}
 		return nil
+	case "is":
+		return c.passCondition(x, env.copy(), result)
+	case "binary":
+		if x.text == "and" {
+			return c.passCondition(x, env.copy(), result)
+		}
 	case "statement-value":
 		return c.passStatement(x.statement, env.copy(), at, result)
 	case "match":
@@ -259,11 +269,16 @@ func (c *checker) passExpr(x *expression, env passedScope, at wanted, result val
 
 func (c *checker) passEntries(entries []*collectEntry, env passedScope, at wanted, result valueType) error {
 	for _, e := range entries {
+		inner := env.copy()
 		place := wantsNothing
 		if e.kind == "expression" {
 			place = at
 		}
-		if err := c.passExpr(e.expr, env, place, result); err != nil {
+		if e.kind == "if" {
+			if err := c.passCondition(e.expr, inner, result); err != nil {
+				return err
+			}
+		} else if err := c.passExpr(e.expr, env, place, result); err != nil {
 			return err
 		}
 		for _, x := range []*expression{e.rangeEnd, e.rangeStep} {
@@ -271,7 +286,6 @@ func (c *checker) passEntries(entries []*collectEntry, env passedScope, at wante
 				return err
 			}
 		}
-		inner := env.copy()
 		if e.kind == "for" {
 			inner[e.name] = ""
 			if e.secondName != "" {

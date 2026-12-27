@@ -564,12 +564,9 @@ word _token-request(provider: Provider, params: Map<String, String>, timeout-ms:
         Json.Null
     var fields: Map<String, Json> = {}
     var detail = "the response is not a JSON object"
-    match document
-        case Json.Object(found)
-            fields = found
-            detail = "no access token in the response"
-        case _
-            pass
+    if document is Json.Object(found)
+        fields = found
+        detail = "no access token in the response"
     if not http.is-ok(response)
         detail = "the request was refused"
     let access = _field-text(fields, "access_token")
@@ -617,15 +614,9 @@ word _field-text(fields: Map<String, Json>, name: String) -> String
 # rotated refresh token must not be lost over it.
 word _lifetime(fields: Map<String, Json>) -> Int
     var digits = _field-text(fields, "expires_in")
-    match fields["expires_in"]
-        case Option.Some(value)
-            match value
-                case Json.Number(literal)
-                    digits = literal
-                case _
-                    pass
-        case Option.None
-            pass
+    if fields["expires_in"] is Option.Some(value)
+        if value is Json.Number(literal)
+            digits = literal
     if _digits(digits, 12)
         text.to-int(digits) catch 0
     else
@@ -642,16 +633,9 @@ word _object(claims: Json, name: String) -> Result<Map<String, Json>, Error>
             err(_claim-failed(name))
 
 word _expiry(fields: Map<String, Json>) -> Result<Int, Error>
-    match fields["exp"]
-        case Option.Some(value)
-            match value
-                case Json.Number(literal)
-                    if _digits(literal, 12)
-                        return ok(text.to-int(literal) try)
-                case _
-                    pass
-        case Option.None
-            pass
+    if fields["exp"] is Option.Some(value)
+        if value is Json.Number(literal) and _digits(literal, 12)
+            return ok(text.to-int(literal) try)
     err(_claim-failed("exp"))
 
 word _equal-claim(fields: Map<String, Json>, name: String, expected: String) -> Result<Unit, Error>
@@ -662,27 +646,24 @@ word _equal-claim(fields: Map<String, Json>, name: String, expected: String) -> 
     ok()
 
 word _audience(fields: Map<String, Json>, expected: String) -> Result<Unit, Error>
-    match fields["aud"]
-        case Option.Some(value)
-            match value
-                case Json.Text(actual)
-                    if actual == expected
-                        return ok()
-                case Json.List(items)
-                    var found = false
-                    for item in items
-                        match item
-                            case Json.Text(actual)
-                                if actual == expected
-                                    found = true
-                            case _
-                                return err(_claim-failed("aud"))
-                    if found
-                        return ok()
-                case _
-                    pass
-        case Option.None
-            pass
+    if fields["aud"] is Option.Some(value)
+        match value
+            case Json.Text(actual)
+                if actual == expected
+                    return ok()
+            case Json.List(items)
+                var found = false
+                for item in items
+                    match item
+                        case Json.Text(actual)
+                            if actual == expected
+                                found = true
+                        case _
+                            return err(_claim-failed("aud"))
+                if found
+                    return ok()
+            case _
+                pass
     err(_claim-failed("aud"))
 
 # OpenID Connect's azp: it must be the expected audience when present, and be

@@ -189,9 +189,36 @@ print(describe(""))
 
 This prints `found`, `bob`, and `other`. Cases are string literals only; spaces and Unicode are preserved, and escapes are decoded before exact comparison. `case ""` matches empty text. Text cases bind no payload, and repeated literals are errors. `case _` may be the only arm and must be last. Used matches follow the same arm result rules as choice matches; a match on its own line follows the ordinary statement-arm rules.
 
+## Ask for one form with is
+
+`value is pattern` is `true` when the pattern fits. In the condition of an `if`, `elif` or `while`, the names in the pattern can be used after `and` and in the body:
+
+```zhex
+type Saved = record
+    name: String
+    folder: String
+
+word load(name: String) -> Option<Saved>
+    if name == "ada"
+        return Option.Some(Saved(name, "/home/ada"))
+    Option.None
+
+if load("ada") is Option.Some(saved) and saved.folder != ""
+    print(saved.folder)
+if load("bob") is Option.None
+    print("no bob")
+
+let known = load("ada") is Option.Some(_)
+print(known)
+```
+
+This prints `/home/ada`, `no bob`, and `true`. The pattern is one that can stand after `case`, so it works for every choice, for texts, numbers and truth values. The names do not exist in `else`, after `or`, or under `not`; write `_` there. A filter gives its names too: `[found.name for name in names if load(name) is Option.Some(found)]`.
+
+`match` tells you when a form is missing, and `is` does not. Use `match` to handle every form, and `is` when only one matters. To leave a word when an `Option` is empty, use `catch` with a `return` in its block. `is` is no reserved word, so a value or a field can still have that name.
+
 ## Comparing options
 
-`==` and `!=` work on `Option<T>` when they work on `T`: `Option.None` equals `Option.None` and differs from every `Option.Some`, and two `Option.Some`s compare their values. Options inside inline records, records inside options, and nested options compare the same way. Use it when the only question is whether an option holds a known value; keep `match` when you need the payload.
+`==` and `!=` work on `Option<T>` when they work on `T`: `Option.None` equals `Option.None` and differs from every `Option.Some`, and two `Option.Some`s compare their values. Options inside inline records, records inside options, and nested options compare the same way. Use it when the only question is whether an option holds a known value; use `is` or `match` when you need the payload.
 
 ```zhex
 let ages = {"Ada": 36}

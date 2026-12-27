@@ -231,11 +231,8 @@ word body-read-chunk(body: Body, timeout-ms: Int = 300_000, max-bytes: Int = 65_
 ## `defer http.body-close(response.body)` after a fetch whose body the
 ## program never reads. In-memory bodies close as a no-op.
 word body-close(body: Body) -> Unit
-    match body
-        case Body.Stream(stream)
-            net.close(stream)
-        case _
-            pass
+    if body is Body.Stream(stream)
+        net.close(stream)
 
 # `ok` is the built-in Result constructor and a host word, so the 2xx
 # predicate cannot be `http.ok`; `is-ok` keeps the settled semantics.

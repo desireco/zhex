@@ -51,7 +51,7 @@
       "name": "keyword.control.zhex"
     },
     {
-      "match": "(?<![A-Za-z0-9_.-])(?:and|or|not)(?![A-Za-z0-9_.-])",
+      "match": "(?<![A-Za-z0-9_.-])(?:and|or|not|is)(?![A-Za-z0-9_.-])",
       "name": "keyword.operator.logical.zhex"
     },
     {

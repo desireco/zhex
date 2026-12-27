@@ -107,7 +107,7 @@ module.exports = grammar({
     expression_statement: $ => $._statement_value,
     _statement_value: $ => choice($._expression, $.bare_call),
     bare_call: $ => prec.dynamic(-1, seq(field('function', $.identifier), $._expression, repeat(seq(',', $._expression)))),
-    _expression: $ => choice($.match_expression, $.if_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.text_with_values, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.try_expression, $.catch_expression, $.with_expression),
+    _expression: $ => choice($.match_expression, $.if_expression, $.collect_expression, $.splice_expression, $.identifier, $.map_literal, $.list_literal, $.index_expression, $.slice_expression, $.field_expression, $.index_assignment, $.integer, $.boolean, $.string, $.text_block, $.text_with_values, $.inline_record_literal, $.parenthesized_expression, $.call_expression, $.binary_expression, $.unary_expression, $.is_expression, $.try_expression, $.catch_expression, $.with_expression),
     collect_expression: _ => 'collect',
     splice_expression: $ => prec(10, seq('...', $._expression)),
     map_literal: $ => group('{', '}', seq($._expression, ':', $._expression)),
@@ -146,6 +146,8 @@ module.exports = grammar({
       [1, ['or']], [2, ['and']], [3, ['==', '!=']], [4, ['<', '<=', '>', '>=']],
       [5, ['+', '-']], [6, ['*', '/', '%']],
     ].map(([precedence, operators]) => prec.left(precedence, seq($._expression, field('operator', operators.length === 1 ? operators[0] : choice(...operators)), $._expression)))),
+    // `value is pattern` (#547); `is` is no reserved word.
+    is_expression: $ => prec.left(3, seq(field('value', $._expression), 'is', field('pattern', $._case_item))),
     identifier: _ => /[A-Za-z_][A-Za-z0-9_]*([-\.][A-Za-z_][A-Za-z0-9_]*)*/,
     integer: _ => /0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[oO][0-7](?:_?[0-7])*|0[bB][01](?:_?[01])*|[0-9](?:_?[0-9])*/,
     // #346: base prefixes (0x/0o/0b) and _ digit separators; the

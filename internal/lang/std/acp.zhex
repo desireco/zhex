@@ -399,36 +399,21 @@ word _store-config-options-from-result(client: Client, session-id: String, resul
     pass
 
 word _append-config-value(item: Json, values: List<ConfigValue>) -> Unit
-    match item
-        case Json.Object(fields)
-            match _string-field(fields, "value")
-                case Option.Some(value)
-                    match _string-field(fields, "name")
-                        case Option.Some(name)
-                            list.append(values, ConfigValue(value, name))
-                        case Option.None
-                            pass
-                case Option.None
-                    pass
-        case _
-            pass
+    if item is Json.Object(fields)
+        if _string-field(fields, "value") is Option.Some(value)
+            if _string-field(fields, "name") is Option.Some(name)
+                list.append(values, ConfigValue(value, name))
     pass
 
 word _append-config-item(item: Json, values: List<ConfigValue>) -> Unit
-    match item
-        case Json.Object(fields)
-            match _string-field(fields, "value")
-                case Option.Some(_)
-                    _append-config-value(item, values)
-                case Option.None
-                    match _list-field(fields, "options")
-                        case Option.Some(nested)
-                            for child in nested
-                                _append-config-value(child, values)
-                        case Option.None
-                            pass
-        case _
-            pass
+    if item is Json.Object(fields)
+        match _string-field(fields, "value")
+            case Option.Some(_)
+                _append-config-value(item, values)
+            case Option.None
+                if _list-field(fields, "options") is Option.Some(nested)
+                    for child in nested
+                        _append-config-value(child, values)
     pass
 
 word _decode-config-values(items: List<Json>) -> List<ConfigValue>
@@ -478,11 +463,8 @@ word _decode-config-option(item: Json) -> Option<ConfigOption>
 word _decode-config-options(raw: List<Json>) -> List<ConfigOption>
     let options: List<ConfigOption> = []
     for item in raw
-        match _decode-config-option(item)
-            case Option.Some(option)
-                list.append(options, option)
-            case Option.None
-                pass
+        if _decode-config-option(item) is Option.Some(option)
+            list.append(options, option)
     options
 
 ## The session configuration options the agent last offered for session-id,
@@ -603,11 +585,8 @@ word _checked-request(client: Client, method: String, params: Json) -> Result<Js
         fail("acp-uninitialized", "call acp.initialize before acp.request")
     if _state-bool(client.state, "turn")
         fail("acp-invalid-state", "a turn is in flight; call acp.request between turns")
-    match _owned-method(method)
-        case Option.Some(owner)
-            fail("acp-invalid-state", "use " + owner + " for " + method + "; a raw request would miss the state the client keeps")
-        case Option.None
-            pass
+    if _owned-method(method) is Option.Some(owner)
+        fail("acp-invalid-state", "use " + owner + " for " + method + "; a raw request would miss the state the client keeps")
     let id = _next-id(client.ids)
     _send-request(client, id, method, params) try
     let response = _await-response(client, id) try
@@ -779,26 +758,17 @@ word _response-value(resp: jsonrpc.Response, what: String) -> Result<Json, Error
 # `config_option_update` also replaces the session's kept config options.
 word _deliver-update(client: Client, note: jsonrpc.Notification, on-update: (SessionUpdate) -> Unit) -> Unit
     if note.method == "session/update"
-        match note.params
-            case Option.Some(params)
-                let update = _parse-update(params) try
-                _remember-config-update(client, update)
-                let deliver = on-update
-                deliver(update)
-            case Option.None
-                pass
+        if note.params is Option.Some(params)
+            let update = _parse-update(params) try
+            _remember-config-update(client, update)
+            let deliver = on-update
+            deliver(update)
 
 word _remember-config-update(client: Client, update: SessionUpdate) -> Unit
     if update-kind(update) == "config_option_update"
-        match update.update
-            case Json.Object(fields)
-                match _list-field(fields, "configOptions")
-                    case Option.Some(items)
-                        _store-config-options(client, update.session-id, items)
-                    case Option.None
-                        pass
-            case _
-                pass
+        if update.update is Json.Object(fields)
+            if _list-field(fields, "configOptions") is Option.Some(items)
+                _store-config-options(client, update.session-id, items)
     pass
 
 # The error a cancelled turn gives up with: the signal's own when one
@@ -1434,16 +1404,10 @@ word _advertised(conn: Conn, key: String) -> Bool
 
 word _read-file-request(turn: Turn, path: String, line: Option<Int>, limit: Option<Int>) -> Result<String, Error>
     var params: Map<String, Json> = {"sessionId": Json.Text(turn.session-id), "path": Json.Text(path)}
-    match _number-json(line)
-        case Option.Some(value)
-            params = map.put(params, "line", value)
-        case Option.None
-            pass
-    match _number-json(limit)
-        case Option.Some(value)
-            params = map.put(params, "limit", value)
-        case Option.None
-            pass
+    if _number-json(line) is Option.Some(value)
+        params = map.put(params, "line", value)
+    if _number-json(limit) is Option.Some(value)
+        params = map.put(params, "limit", value)
     let id = _next-id(turn.conn.ids)
     _reverse-request(turn, id, "fs/read_text_file", Json.Object(params))
     let result = _await-result(turn, id) try
@@ -1602,11 +1566,8 @@ word new-session-result-with-options(session-id: String, options: List<Json>) ->
 word prompt-result(stop-reason: String, usage: Option<Json> = Option.None) -> Json
     var fields: Map<String, Json> = {}
     fields = map.put(fields, "stopReason", Json.Text(stop-reason))
-    match usage
-        case Option.Some(value)
-            fields = map.put(fields, "usage", value)
-        case Option.None
-            pass
+    if usage is Option.Some(value)
+        fields = map.put(fields, "usage", value)
     Json.Object(fields)
 
 ## One ACP permission option object for `request-permission`.

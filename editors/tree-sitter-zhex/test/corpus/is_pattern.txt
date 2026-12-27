@@ -1,0 +1,47 @@
+==================
+A pattern in a condition
+==================
+if load(path) is Option.Some(saved) and saved.name == name
+let none = found is Option.None
+while n is -1 or n is 3
+print(is + 1)
+let is = 3
+
+---
+
+(source_file
+  (if_header
+    (binary_expression
+      (is_expression
+        (call_expression
+          (identifier)
+          (identifier))
+        (call_expression
+          (identifier)
+          (identifier)))
+      (binary_expression
+        (identifier)
+        (identifier))))
+  (binding
+    (identifier)
+    (is_expression
+      (identifier)
+      (identifier)))
+  (while_header
+    (binary_expression
+      (is_expression
+        (identifier)
+        (unary_expression
+          (integer)))
+      (is_expression
+        (identifier)
+        (integer))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (integer))))
+  (binding
+    (identifier)
+    (integer)))

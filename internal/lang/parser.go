@@ -1699,6 +1699,16 @@ func (p *parser) expression(minimum int) *expression {
 		panic(fieldWordEnds(left))
 	}
 	for {
+		if minimum <= 3 && p.startsPattern() {
+			if left.fieldWord {
+				panic(fieldWordEnds(left))
+			}
+			if left.kind == "unary" && left.text == "not" && !left.grouped {
+				panic(withHint(errorAt(left.pos, CodeArgumentType, "not stands with the value alone here, and not with the test"), "put the test in parentheses, as in not (x is Option.Some(_))"))
+			}
+			left = p.isPattern(left)
+			continue
+		}
 		t := p.current()
 		level := precedence(t.text)
 		if left.fieldWord && level >= 0 && t.kind != "string" && t.kind != "field" {

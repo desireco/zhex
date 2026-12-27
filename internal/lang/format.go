@@ -159,7 +159,7 @@ func Format(file, source string) (string, error) {
 					if !startInDelim || !prevExprEnd {
 						t.kind = "unary-"
 					}
-				} else if !endsExpression(toks[idx-1]) {
+				} else if !endsExpression(toks[idx-1]) || toks[idx-1].text == "is" && idx > 1 && endsExpression(toks[idx-2]) {
 					t.kind = "unary-"
 				}
 			}

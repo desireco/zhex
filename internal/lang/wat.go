@@ -2587,6 +2587,8 @@ func (e *watEmitter) expr(x *expression) {
 		e.nameExpr(x)
 	case "list":
 		e.listLiteral(x)
+	case "is":
+		e.isExpr(x)
 	case "binary":
 		e.binaryExpr(x)
 	case "unary":

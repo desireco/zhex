@@ -558,11 +558,8 @@ word discover(client: Client) -> Result<ServerInfo, Error>
 word list-tools(client: Client) -> Result<List<Tool>, Error>
     var tools: List<Tool> = []
     var mirrored = false
-    match client.transport
-        case Transport.Http(_)
-            mirrored = true
-        case Transport.Stdio(_)
-            pass
+    if client.transport is Transport.Http(_)
+        mirrored = true
     for item in _pages(client, "tools/list", "tools") try
         let tool = _decode-tool(item) try
         if not mirrored
@@ -728,11 +725,8 @@ word close(client: Client, timeout-ms: Int = 5000) -> Unit
     map.put(client.state, "closed", Json.Bool(true))
     for id in map.keys(client.streams)
         _forget(client, id)
-    match client.transport
-        case Transport.Stdio(child)
-            _stop(child, timeout-ms)
-        case Transport.Http(_url)
-            pass
+    if client.transport is Transport.Stdio(child)
+        _stop(child, timeout-ms)
 
 word _stop(child: Proc, timeout-ms: Int) -> Unit
     proc.close-stdin(child)
@@ -749,28 +743,18 @@ word _next-id(ids: List<Int>) -> Int
     ids[0]
 
 word _declares-tasks(client-capabilities: Json) -> Bool
-    match _member(_member(client-capabilities, "extensions"), _tasks-extension)
-        case Json.Object(_)
-            true
-        case _
-            false
+    _member(_member(client-capabilities, "extensions"), _tasks-extension) is Json.Object(_)
 
 word _result-kind(result: Json) -> String
     let kind = _string(_members(result), "resultType")
     if kind == "" then "complete" else kind
 
 word _put-retry(params: Map<String, Json>, retry: Option<Retry>) -> Map<String, Json>
-    match retry
-        case Option.Some(value)
-            if not list.is-empty(map.keys(value.input-responses))
-                map.put(params, "inputResponses", Json.Object(_copy(value.input-responses)))
-            match value.request-state
-                case Option.Some(state)
-                    map.put(params, "requestState", Json.Text(state))
-                case Option.None
-                    pass
-        case Option.None
-            pass
+    if retry is Option.Some(value)
+        if not list.is-empty(map.keys(value.input-responses))
+            map.put(params, "inputResponses", Json.Object(_copy(value.input-responses)))
+        if value.request-state is Option.Some(state)
+            map.put(params, "requestState", Json.Text(state))
     params
 
 word _filter-json(filter: Filter) -> Json
@@ -808,11 +792,8 @@ word _call(client: Client, method: String, params: Map<String, Json>, accepted: 
         return err(_protocol("the client is closed"))
     let id = _next-id(client.ids)
     var progress = false
-    match on-progress
-        case Option.Some(_)
-            progress = true
-        case Option.None
-            pass
+    if on-progress is Option.Some(_)
+        progress = true
     let line = _request-line(client, id, method, params, progress) try
     match client.transport
         case Transport.Stdio(child)
@@ -831,11 +812,8 @@ word _pages(client: Client, method: String, key: String) -> Result<List<Json>, E
     let started = instant.now()
     while pages < _max-pages
         var params: Map<String, Json> = {}
-        match cursor
-            case Option.Some(value)
-                params = map.put(params, "cursor", Json.Text(value))
-            case Option.None
-                pass
+        if cursor is Option.Some(value)
+            params = map.put(params, "cursor", Json.Text(value))
         let left = _left(started, client.config.timeout-ms)
         if left < 0
             return err(_protocol-timeout(method + " timed out"))
@@ -946,13 +924,10 @@ word _abandoned(problem: Error) -> Bool
     error.code(problem) == "cancelled" or error.detail(problem, "reason") == "timeout"
 
 word _progress-note(note: jsonrpc.Notification, id: Int, on-progress: Option<(Json) -> Unit>) -> Unit
-    match on-progress
-        case Option.Some(hook)
-            let params = _params(note.params)
-            if _is(_int(_members(params), "progressToken"), id)
-                hook(params)
-        case Option.None
-            pass
+    if on-progress is Option.Some(hook)
+        let params = _params(note.params)
+        if _is(_int(_members(params), "progressToken"), id)
+            hook(params)
 
 word _params(params: Option<Json>) -> Json
     params catch _empty()
@@ -960,15 +935,9 @@ word _params(params: Option<Json>) -> Json
 # A response nobody is waiting for: a subscription the server ended, or a
 # request this client abandoned.
 word _note-response(client: Client, response: jsonrpc.Response) -> Unit
-    match response.id
-        case Option.Some(found)
-            match found
-                case jsonrpc.Id.Int(value)
-                    _forget(client, value)
-                case jsonrpc.Id.Text(_)
-                    pass
-        case Option.None
-            pass
+    if response.id is Option.Some(found)
+        if found is jsonrpc.Id.Int(value)
+            _forget(client, value)
 
 # Only subscriptions this client opened are remembered, and only until they
 # end.
@@ -977,12 +946,9 @@ word _opened(client: Client, id: Int) -> Unit
 
 word _forget(client: Client, id: Int) -> Unit
     map.remove(client.state, "sub:" + int.to-string(id))
-    match client.streams[id]
-        case Option.Some(body)
-            http.body-close(body)
-            map.remove(client.streams, id)
-        case Option.None
-            pass
+    if client.streams[id] is Option.Some(body)
+        http.body-close(body)
+        map.remove(client.streams, id)
 
 word _ended(client: Client, id: Int) -> Bool
     not map.contains(client.state, "sub:" + int.to-string(id))
@@ -996,22 +962,16 @@ word _subscription-of(params: Json) -> Option<Int>
 word _queue(client: Client, note: jsonrpc.Notification) -> Unit
     let params = _params(note.params)
     if note.method == "notifications/cancelled"
-        match _int(_members(params), "requestId")
-            case Option.Some(id)
-                _forget(client, id)
-            case Option.None
-                pass
+        if _int(_members(params), "requestId") is Option.Some(id)
+            _forget(client, id)
     else
-        match _subscription-of(params)
-            case Option.Some(id)
-                if not _ended(client, id) and list.length(map.keys(_members(params))) < _max-nodes
-                    if list.length(client.inbox) >= _max-inbox
-                        list.remove-at(client.inbox, 0)
-                    let entry = _copy(_members(params))
-                    map.put(entry, "#method", Json.Text(note.method))
-                    list.append(client.inbox, Json.Object(entry))
-            case Option.None
-                pass
+        if _subscription-of(params) is Option.Some(id)
+            if not _ended(client, id) and list.length(map.keys(_members(params))) < _max-nodes
+                if list.length(client.inbox) >= _max-inbox
+                    list.remove-at(client.inbox, 0)
+                let entry = _copy(_members(params))
+                map.put(entry, "#method", Json.Text(note.method))
+                list.append(client.inbox, Json.Object(entry))
 
 # Take the oldest queued notification of a subscription.
 word _dequeue(client: Client, id: Int) -> Option<Event>
@@ -1056,11 +1016,8 @@ word _stdio-listen(client: Client, child: Proc, id: Int, line: String) -> Result
 word _stdio-next(client: Client, child: Proc, id: Int, timeout-ms: Int) -> Result<Option<Event>, Error>
     let started = instant.now()
     while true
-        match _dequeue(client, id)
-            case Option.Some(event)
-                return ok(Option.Some(event))
-            case Option.None
-                pass
+        if _dequeue(client, id) is Option.Some(event)
+            return ok(Option.Some(event))
         if _ended(client, id)
             return ok(Option.None)
         let message = _stdio-read(client, child, started, timeout-ms, "next-event") try
@@ -1099,20 +1056,11 @@ word _request-headers(client: Client, method: String, params: Map<String, Json>)
     if key != ""
         headers = http.header-set(headers, "Mcp-Name", _header-value(_string(params, key)))
     if method == "tools/call"
-        match client.state["tool:" + _string(params, "name")]
-            case Option.Some(schema)
-                match _params-of(schema)
-                    case Option.Some(mirrored)
-                        for param in mirrored
-                            match _argument(_json(params, "arguments"), param.path)
-                                case Option.Some(value)
-                                    headers = http.header-set(headers, "Mcp-Param-" + param.header, _header-value(value))
-                                case Option.None
-                                    pass
-                    case Option.None
-                        pass
-            case Option.None
-                pass
+        if client.state["tool:" + _string(params, "name")] is Option.Some(schema)
+            if _params-of(schema) is Option.Some(mirrored)
+                for param in mirrored
+                    if _argument(_json(params, "arguments"), param.path) is Option.Some(value)
+                        headers = http.header-set(headers, "Mcp-Param-" + param.header, _header-value(value))
     if client.config.bearer-token != ""
         headers = http.header-set(headers, "Authorization", "Bearer " + client.config.bearer-token)
     headers
@@ -1279,11 +1227,8 @@ word _redact(response: jsonrpc.Response, token: String) -> jsonrpc.Response
                 response
             else
                 var data: Option<Json> = Option.None
-                match problem.data
-                    case Option.Some(value)
-                        data = Option.Some(_redact-json(value, token, 0))
-                    case Option.None
-                        pass
+                if problem.data is Option.Some(value)
+                    data = Option.Some(_redact-json(value, token, 0))
                 jsonrpc.Response(response.id, Option.None, Option.Some(jsonrpc.RpcError(problem.code, _hidden(problem.message, token), data)))
         case Option.None
             response
@@ -1350,20 +1295,13 @@ word _http-answer(client: Client, response: http.Response, id: Int, started: Ins
     if text.starts-with(_content-type(response), "application/json")
         let data = _read-body(response.body, started, client.config.timeout-ms, client.config.max-bytes) try
         let message = _wire-message(bytes.to-utf8-lossy(data)) try
-        match message
-            case jsonrpc.Message.Response(answer)
-                if _answers(answer, id)
-                    found = Option.Some(answer)
-            case _
-                pass
+        if message is jsonrpc.Message.Response(answer) and _answers(answer, id)
+            found = Option.Some(answer)
     match found
         case Option.Some(answer)
             var failed = false
-            match answer.error
-                case Option.Some(_)
-                    failed = true
-                case Option.None
-                    pass
+            if answer.error is Option.Some(_)
+                failed = true
             if failed or status == 200
                 ok(_redact(answer, client.config.bearer-token))
             else
@@ -1390,22 +1328,19 @@ word _http-listen(client: Client, url: String, id: Int, params: Map<String, Json
     let got = _sse-message(_reader-of(subscription), started, client.config.timeout-ms, client.config.max-bytes, "subscriptions/listen") catch problem
         http.body-close(response.body)
         return err(problem)
-    match got
-        case Option.Some(message)
-            match message
-                case jsonrpc.Message.Notification(note)
-                    let ack = _params(note.params)
-                    if note.method == "notifications/subscriptions/acknowledged" and _is(_subscription-of(ack), id)
-                        _opened(client, id)
-                        map.put(client.streams, id, response.body)
-                        return ok(Subscription(id, _member(ack, "notifications"), subscription.streams, subscription.pending, subscription.ready, subscription.cursor, subscription.partial, subscription.tail))
-                case jsonrpc.Message.Response(answer)
-                    http.body-close(response.body)
-                    let _result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
-                case jsonrpc.Message.Request(_)
-                    pass
-        case Option.None
-            pass
+    if got is Option.Some(message)
+        match message
+            case jsonrpc.Message.Notification(note)
+                let ack = _params(note.params)
+                if note.method == "notifications/subscriptions/acknowledged" and _is(_subscription-of(ack), id)
+                    _opened(client, id)
+                    map.put(client.streams, id, response.body)
+                    return ok(Subscription(id, _member(ack, "notifications"), subscription.streams, subscription.pending, subscription.ready, subscription.cursor, subscription.partial, subscription.tail))
+            case jsonrpc.Message.Response(answer)
+                http.body-close(response.body)
+                let _result = _result(_redact(answer, client.config.bearer-token), ["complete"]) try
+            case jsonrpc.Message.Request(_)
+                pass
     http.body-close(response.body)
     err(_protocol("the subscription was not acknowledged"))
 
@@ -1504,14 +1439,11 @@ word _scan-challenge(data: Bytes, params: Map<String, String>) -> Unit
 ## https://a.example/.well-known/oauth-protected-resource/team/mcp https://a.example/.well-known/oauth-protected-resource
 word _resource-metadata-urls(server-url: String) -> List<String>
     var urls: List<String> = []
-    match _url(server-url)
-        case Option.Some(parts)
-            list.append(urls, _origin(parts) + _metadata-path(server-url))
-            let root = _origin(parts) + "/.well-known/oauth-protected-resource"
-            if urls[0] != root
-                list.append(urls, root)
-        case Option.None
-            pass
+    if _url(server-url) is Option.Some(parts)
+        list.append(urls, _origin(parts) + _metadata-path(server-url))
+        let root = _origin(parts) + "/.well-known/oauth-protected-resource"
+        if urls[0] != root
+            list.append(urls, root)
     urls
 
 ## Where an authorization server's metadata may be, in the order the
@@ -1520,18 +1452,15 @@ word _resource-metadata-urls(server-url: String) -> List<String>
 ## 2
 word _authorization-metadata-urls(issuer: String) -> List<String>
     var urls: List<String> = []
-    match _url(issuer)
-        case Option.Some(parts)
-            let origin = _origin(parts)
-            var path = parts.path
-            if text.ends-with(path, "/")
-                path = text.slice(path, 0, text.length(path) - 1)
-            list.append(urls, origin + "/.well-known/oauth-authorization-server" + path)
-            list.append(urls, origin + "/.well-known/openid-configuration" + path)
-            if path != ""
-                list.append(urls, origin + path + "/.well-known/openid-configuration")
-        case Option.None
-            pass
+    if _url(issuer) is Option.Some(parts)
+        let origin = _origin(parts)
+        var path = parts.path
+        if text.ends-with(path, "/")
+            path = text.slice(path, 0, text.length(path) - 1)
+        list.append(urls, origin + "/.well-known/oauth-authorization-server" + path)
+        list.append(urls, origin + "/.well-known/openid-configuration" + path)
+        if path != ""
+            list.append(urls, origin + path + "/.well-known/openid-configuration")
     urls
 
 # A URL in the form two names of one resource share.
@@ -1762,11 +1691,8 @@ word _origin-of(url: String) -> String
 word _strings(fields: Map<String, Json>, key: String) -> List<String>
     var values: List<String> = []
     for item in _items(fields, key)
-        match item
-            case Json.Text(value)
-                list.append(values, value)
-            case _
-                pass
+        if item is Json.Text(value)
+            list.append(values, value)
     values
 
 ## Check an RFC 9728 document: its `resource` must be one of `resources`, and
@@ -1853,11 +1779,8 @@ word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int 
         for value in http.header-values(probe.headers, "www-authenticate")
             let found = _parse-challenge(value)
             for key in map.keys(found)
-                match found[key]
-                    case Option.Some(param)
-                        map.put(challenge, key, param)
-                    case Option.None
-                        pass
+                if found[key] is Option.Some(param)
+                    map.put(challenge, key, param)
     ok(_discover-from(server-url, challenge, started, timeout-ms, max-bytes) try)
 
 # The resource metadata, from the URL the server named or the well-known
@@ -1865,45 +1788,33 @@ word discover-auth(server-url: String, timeout-ms: Int = 30_000, max-bytes: Int 
 word _discover-from(server-url: String, challenge: Map<String, String>, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<AuthInfo, Error>
     var urls = _resource-metadata-urls(server-url)
     let origin = _origin-of(server-url)
-    match challenge["resource_metadata"]
-        case Option.Some(named)
-            if _origin-of(named) != origin
-                return err(_auth("the resource metadata URL is on another origin"))
-            urls = [named]
-        case Option.None
-            pass
+    if challenge["resource_metadata"] is Option.Some(named)
+        if _origin-of(named) != origin
+            return err(_auth("the resource metadata URL is on another origin"))
+        urls = [named]
     for url in urls
         let got = _fetch-document(url, started, timeout-ms, max-bytes) try
-        match got
-            case Option.Some(document)
-                var resources = [server-url]
-                # The root document may describe the whole origin.
-                if url == origin + "/.well-known/oauth-protected-resource"
-                    list.append(resources, origin)
-                let issuer = _decode-resource-metadata(document, resources) try
-                return ok(_discover-issuer(server-url, issuer, document, challenge, started, timeout-ms, max-bytes) try)
-            case Option.None
-                pass
+        if got is Option.Some(document)
+            var resources = [server-url]
+            # The root document may describe the whole origin.
+            if url == origin + "/.well-known/oauth-protected-resource"
+                list.append(resources, origin)
+            let issuer = _decode-resource-metadata(document, resources) try
+            return ok(_discover-issuer(server-url, issuer, document, challenge, started, timeout-ms, max-bytes) try)
     err(_auth("the server publishes no protected resource metadata"))
 
 word _discover-issuer(server-url: String, issuer: String, resource-metadata: Json, challenge: Map<String, String>, started: Instant, timeout-ms: Int, max-bytes: Int) -> Result<AuthInfo, Error>
     for url in _authorization-metadata-urls(issuer)
         let got = _fetch-document(url, started, timeout-ms, max-bytes) try
-        match got
-            case Option.Some(document)
-                let info = _decode-server-metadata(document, issuer, server-url) try
-                var scopes = _strings(_members(resource-metadata), "scopes_supported")
-                match challenge["scope"]
-                    case Option.Some(asked)
-                        scopes = []
-                        for scope in text.split(asked, " ")
-                            if scope != ""
-                                list.append(scopes, scope)
-                    case Option.None
-                        pass
-                return ok(AuthInfo(info.resource, info.issuer, info.authorization-endpoint, info.token-endpoint, info.registration-endpoint, scopes, info.client-id-metadata, info.iss-parameter, resource-metadata, info.server-metadata))
-            case Option.None
-                pass
+        if got is Option.Some(document)
+            let info = _decode-server-metadata(document, issuer, server-url) try
+            var scopes = _strings(_members(resource-metadata), "scopes_supported")
+            if challenge["scope"] is Option.Some(asked)
+                scopes = []
+                for scope in text.split(asked, " ")
+                    if scope != ""
+                        list.append(scopes, scope)
+            return ok(AuthInfo(info.resource, info.issuer, info.authorization-endpoint, info.token-endpoint, info.registration-endpoint, scopes, info.client-id-metadata, info.iss-parameter, resource-metadata, info.server-metadata))
     err(_auth("the authorization server publishes no metadata"))
 
 ## The `std/oauth` provider for what `discover-auth` found, for a client id
@@ -2079,13 +1990,10 @@ word _server-capabilities(server: Server) -> Json
         if server.notifications
             prompts = map.put(prompts, "listChanged", Json.Bool(true))
         caps = map.put(caps, "prompts", Json.Object(prompts))
-    match server.task-hooks
-        case Option.Some(_)
-            var extensions: Map<String, Json> = {}
-            extensions = map.put(extensions, _tasks-extension, _empty())
-            caps = map.put(caps, "extensions", Json.Object(extensions))
-        case Option.None
-            pass
+    if server.task-hooks is Option.Some(_)
+        var extensions: Map<String, Json> = {}
+        extensions = map.put(extensions, _tasks-extension, _empty())
+        caps = map.put(caps, "extensions", Json.Object(extensions))
     Json.Object(caps)
 
 word _discover-answer(server: Server) -> _Answer
@@ -2237,11 +2145,8 @@ word _needed(client-capabilities: Json, request: Json) -> Option<Json>
 
 word _present(fields: Map<String, Json>, key: String) -> List<Json>
     var found: List<Json> = []
-    match fields[key]
-        case Option.Some(value)
-            list.append(found, value)
-        case Option.None
-            pass
+    if fields[key] is Option.Some(value)
+        list.append(found, value)
     found
 
 word _input-answer(server: Server, context: Context, input: InputRequired) -> _Answer
@@ -2254,11 +2159,8 @@ word _input-answer(server: Server, context: Context, input: InputRequired) -> _A
         if not list.contains(["elicitation/create", "sampling/createMessage", "roots/list"], _string(_members(request), "method"))
             rejected = Option.Some(_problem(jsonrpc.internal-error, "Internal error"))
         else
-            match _needed(context.capabilities, request)
-                case Option.Some(required)
-                    rejected = Option.Some(_missing(required))
-                case Option.None
-                    pass
+            if _needed(context.capabilities, request) is Option.Some(required)
+                rejected = Option.Some(_missing(required))
     if not empty
         fields = map.put(fields, "inputRequests", Json.Object(_copy(input.requests)))
     match input.request-state
@@ -2387,23 +2289,20 @@ word _subscribe(server: Server, context: Context, params: Map<String, Json>) -> 
 
 # The lists of a filter are short lists of short strings.
 word _bounded-list(asked: Map<String, Json>, key: String) -> Bool
-    match asked[key]
-        case Option.Some(value)
-            match value
-                case Json.List(items)
-                    if list.length(items) > _max-filter
-                        return false
-                    for item in items
-                        match item
-                            case Json.Text(body)
-                                if text.length(body) > _max-uri
-                                    return false
-                            case _
-                                return false
-                case _
+    if asked[key] is Option.Some(value)
+        match value
+            case Json.List(items)
+                if list.length(items) > _max-filter
                     return false
-        case Option.None
-            pass
+                for item in items
+                    match item
+                        case Json.Text(body)
+                            if text.length(body) > _max-uri
+                                return false
+                        case _
+                            return false
+            case _
+                return false
     true
 
 word _register(server: Server, context: Context, asked: Map<String, Json>) -> _Answer
@@ -2437,12 +2336,8 @@ word _honored(server: Server, asked: Map<String, Json>) -> Json
             fields = map.put(fields, "resourcesListChanged", Json.Bool(true))
         if not list.is-empty(server.resources) and not list.is-empty(_items(asked, "resourceSubscriptions"))
             fields = map.put(fields, "resourceSubscriptions", Json.List(list.slice(_items(asked, "resourceSubscriptions"), 0)))
-        match server.task-hooks
-            case Option.Some(_)
-                if not list.is-empty(_items(asked, "taskIds"))
-                    fields = map.put(fields, "taskIds", Json.List(list.slice(_items(asked, "taskIds"), 0)))
-            case Option.None
-                pass
+        if server.task-hooks is Option.Some(_) and not list.is-empty(_items(asked, "taskIds"))
+            fields = map.put(fields, "taskIds", Json.List(list.slice(_items(asked, "taskIds"), 0)))
     Json.Object(fields)
 
 word _find-listener(hub: Hub, id: jsonrpc.Id) -> Int
@@ -2553,12 +2448,8 @@ word _broadcast(hub: Hub, method: String, params: Map<String, Json>, key: String
         var wanted = _flag(filter, key)
         if value != ""
             for item in _items(filter, key)
-                match item
-                    case Json.Text(body)
-                        if body == value
-                            wanted = true
-                    case _
-                        pass
+                if item is Json.Text(body) and body == value
+                    wanted = true
         if wanted
             # A stream whose client left is pruned at the next subscription.
             let _sent = _deliver(hub, listener, _tagged(listener, method, params))
@@ -2592,21 +2483,15 @@ word notify-task(context: Context, task: Task) -> Unit
 ## The value must rise with each call.
 word progress(context: Context, value: Int, total: Option<Int> = Option.None, message: String = "") -> Unit
     let meta = _members(context.meta)
-    match meta["progressToken"]
-        case Option.Some(token)
-            var params: Map<String, Json> = {}
-            params = map.put(params, "progressToken", token)
-            params = map.put(params, "progress", Json.Number(int.to-string(value)))
-            match total
-                case Option.Some(n)
-                    params = map.put(params, "total", Json.Number(int.to-string(n)))
-                case Option.None
-                    pass
-            if message != ""
-                params = map.put(params, "message", Json.Text(message))
-            _emit(context, _notification-line("notifications/progress", Json.Object(params)))
-        case Option.None
-            pass
+    if meta["progressToken"] is Option.Some(token)
+        var params: Map<String, Json> = {}
+        params = map.put(params, "progressToken", token)
+        params = map.put(params, "progress", Json.Number(int.to-string(value)))
+        if total is Option.Some(n)
+            params = map.put(params, "total", Json.Number(int.to-string(n)))
+        if message != ""
+            params = map.put(params, "message", Json.Text(message))
+        _emit(context, _notification-line("notifications/progress", Json.Object(params)))
 
 word _emit(context: Context, line: String) -> Unit
     if line != ""
@@ -2728,11 +2613,8 @@ word _cancelled(hub: Hub, params: Map<String, Json>) -> Unit
     if _has-string(params, "requestId")
         _remove-listener(hub, jsonrpc.Id.Text(_string(params, "requestId")))
     else
-        match _int(params, "requestId")
-            case Option.Some(value)
-                _remove-listener(hub, jsonrpc.Id.Int(value))
-            case Option.None
-                pass
+        if _int(params, "requestId") is Option.Some(value)
+            _remove-listener(hub, jsonrpc.Id.Int(value))
 
 word _serve-request(server: Server, hub: Hub, request: jsonrpc.Request) -> Unit
     let params = _members(_params(request.params))
@@ -2765,12 +2647,8 @@ word listen-http(port: Int = 0, host: String = "127.0.0.1") -> Result<NetListene
 ## stays open while other requests are served; its notifications are sent only
 ## from handlers.
 word serve-http(server: Server, listener: NetListener, options: HttpOptions = HttpOptions()) -> Result<Unit, Error>
-    match options.authorize
-        case Option.Some(_)
-            if list.is-empty(options.authorization-servers)
-                return err(_auth("authorize needs authorization-servers"))
-        case Option.None
-            pass
+    if options.authorize is Option.Some(_) and list.is-empty(options.authorization-servers)
+        return err(_auth("authorize needs authorization-servers"))
     let hub = Hub([])
     var stop = false
     while not stop
@@ -2785,11 +2663,8 @@ word serve-http(server: Server, listener: NetListener, options: HttpOptions = Ht
             accepted = false
             Option.None
         if accepted
-            match picked
-                case Option.Some(exchange)
-                    stop = _serve-exchange(server, hub, options, exchange) or _flag(hub.state, "stop")
-                case Option.None
-                    pass
+            if picked is Option.Some(exchange)
+                stop = _serve-exchange(server, hub, options, exchange) or _flag(hub.state, "stop")
     _close-listeners(server, hub)
     ok()
 
@@ -2895,11 +2770,8 @@ word _resource-url(options: HttpOptions, exchange: http.ServerExchange) -> Strin
 word _route(server: Server, hub: Hub, options: HttpOptions, exchange: http.ServerExchange, body: Bytes) -> Bool
     let path = _path-of(exchange)
     var guarded = false
-    match options.authorize
-        case Option.Some(_)
-            guarded = true
-        case Option.None
-            pass
+    if options.authorize is Option.Some(_)
+        guarded = true
     if guarded and exchange.request.method == "GET" and path == _metadata-path(_resource-url(options, exchange))
         _send-json(exchange, 200, _metadata-document(options, _resource-url(options, exchange)))
     elif path != options.path
@@ -2935,15 +2807,12 @@ word _metadata-path(resource: String) -> String
 
 word _challenge(resource: String, scopes: List<String>) -> String
     var challenge = "Bearer"
-    match _url(resource)
-        case Option.Some(parts)
-            let url = _origin(parts) + _metadata-path(resource)
-            if not text.contains(url, "\"")
-                challenge += " resource_metadata=\"" + url + "\""
-                if not list.is-empty(scopes)
-                    challenge += ", scope=\"" + text.join(scopes, " ") + "\""
-        case Option.None
-            pass
+    if _url(resource) is Option.Some(parts)
+        let url = _origin(parts) + _metadata-path(resource)
+        if not text.contains(url, "\"")
+            challenge += " resource_metadata=\"" + url + "\""
+            if not list.is-empty(scopes)
+                challenge += ", scope=\"" + text.join(scopes, " ") + "\""
     challenge
 
 word _metadata-document(options: HttpOptions, resource: String) -> String
@@ -3033,25 +2902,19 @@ word _is-int(value: String) -> Bool
 
 word _param-fault(server: Server, exchange: http.ServerExchange, params: Map<String, Json>) -> String
     var fault = ""
-    match _find-tool(server, _string(params, "name"))
-        case Option.Some(entry)
-            match _params-of(entry.tool.input-schema)
-                case Option.Some(mirrored)
-                    for param in mirrored
-                        let name = "mcp-param-" + text.lower(param.header)
-                        match _argument(_json(params, "arguments"), param.path)
-                            case Option.Some(value)
-                                if _too-long(exchange, name)
-                                    fault = _long-fault("Mcp-Param-" + param.header)
-                                elif not _header-matches(exchange, name, value, param.integer)
-                                    fault = "Mcp-Param-" + param.header + " is missing or does not match the body"
-                            case Option.None
-                                if http.header-has(exchange.request.headers, name)
-                                    fault = "Mcp-Param-" + param.header + " has no value in the body"
-                case Option.None
-                    pass
-        case Option.None
-            pass
+    if _find-tool(server, _string(params, "name")) is Option.Some(entry)
+        if _params-of(entry.tool.input-schema) is Option.Some(mirrored)
+            for param in mirrored
+                let name = "mcp-param-" + text.lower(param.header)
+                match _argument(_json(params, "arguments"), param.path)
+                    case Option.Some(value)
+                        if _too-long(exchange, name)
+                            fault = _long-fault("Mcp-Param-" + param.header)
+                        elif not _header-matches(exchange, name, value, param.integer)
+                            fault = "Mcp-Param-" + param.header + " is missing or does not match the body"
+                    case Option.None
+                        if http.header-has(exchange.request.headers, name)
+                            fault = "Mcp-Param-" + param.header + " has no value in the body"
     fault
 
 word _status-of(code: Int) -> Int
@@ -3372,22 +3235,16 @@ word _decode-prompt(value: Json) -> Result<Prompt, Error>
 word _decode-input-required(result: Json) -> Result<InputRequired, Error>
     let fields = _members(result)
     var state: Option<String> = Option.None
-    match fields["requestState"]
-        case Option.Some(value)
-            match value
-                case Json.Text(body)
-                    state = Option.Some(body)
-                case _
-                    return err(_protocol("requestState must be a string"))
-        case Option.None
-            pass
+    if fields["requestState"] is Option.Some(value)
+        match value
+            case Json.Text(body)
+                state = Option.Some(body)
+            case _
+                return err(_protocol("requestState must be a string"))
     let requests = _copy(_members(_json(fields, "inputRequests")))
     if list.is-empty(map.keys(requests))
-        match state
-            case Option.Some(_)
-                pass
-            case Option.None
-                return err(_protocol("an input_required result needs inputRequests or requestState"))
+        if state is Option.None
+            return err(_protocol("an input_required result needs inputRequests or requestState"))
     ok(InputRequired(requests, state))
 
 ## Decode a task, from a `tasks/get` result, a task-creating result, or a
@@ -3412,11 +3269,8 @@ word _task-json(task: Task) -> Json
     fields = map.put(fields, "createdAt", Json.Text(task.created-at))
     fields = map.put(fields, "lastUpdatedAt", Json.Text(task.last-updated-at))
     fields = map.put(fields, "ttlMs", _number-or-null(task.ttl-ms))
-    match task.poll-interval-ms
-        case Option.Some(interval)
-            fields = map.put(fields, "pollIntervalMs", Json.Number(int.to-string(interval)))
-        case Option.None
-            pass
+    if task.poll-interval-ms is Option.Some(interval)
+        fields = map.put(fields, "pollIntervalMs", Json.Number(int.to-string(interval)))
     if task.status == "completed"
         fields = _put-some(fields, "result", task.result)
     elif task.status == "failed"
@@ -3429,29 +3283,20 @@ word _task-json(task: Task) -> Json
 # result must be an object whose resultType, "complete" when absent, is one
 # the caller accepts.
 word _result(response: jsonrpc.Response, accepted: List<String>) -> Result<Json, Error>
-    match response.error
-        case Option.Some(problem)
-            return err(_rpc(problem))
-        case Option.None
-            pass
+    if response.error is Option.Some(problem)
+        return err(_rpc(problem))
     var result = Json.Null
-    match response.result
-        case Option.Some(value)
-            result = value
-        case Option.None
-            pass
+    if response.result is Option.Some(value)
+        result = value
     match result
         case Json.Object(fields)
             var kind = "complete"
-            match fields["resultType"]
-                case Option.Some(value)
-                    match value
-                        case Json.Text(body)
-                            kind = body
-                        case _
-                            kind = ""
-                case Option.None
-                    pass
+            if fields["resultType"] is Option.Some(value)
+                match value
+                    case Json.Text(body)
+                        kind = body
+                    case _
+                        kind = ""
             if list.contains(accepted, kind)
                 ok(result)
             else
@@ -3462,19 +3307,12 @@ word _result(response: jsonrpc.Response, accepted: List<String>) -> Result<Json,
 word _rpc(problem: jsonrpc.RpcError) -> Error
     var message = "server error " + int.to-string(problem.code) + ": " + _clean(problem.message, 1_000)
     if problem.code == unsupported-version
-        match problem.data
-            case Option.Some(data)
-                var supported: List<String> = []
-                for item in _items(_members(data), "supported")
-                    match item
-                        case Json.Text(value)
-                            if list.length(supported) < 8
-                                list.append(supported, _clean(value, 40))
-                        case _
-                            pass
-                message += " (server supports " + text.join(supported, ", ") + ")"
-            case Option.None
-                pass
+        if problem.data is Option.Some(data)
+            var supported: List<String> = []
+            for item in _items(_members(data), "supported")
+                if item is Json.Text(value) and list.length(supported) < 8
+                    list.append(supported, _clean(value, 40))
+            message += " (server supports " + text.join(supported, ", ") + ")"
     error.new("mcp-rpc", message, {"rpc-code": int.to-string(problem.code)})
 
 # Peer text on one line: at most width characters, with controls, line
@@ -3538,11 +3376,7 @@ word _string(fields: Map<String, Json>, key: String) -> String
     json.text(Json.Object(fields), key) catch ""
 
 word _has-string(fields: Map<String, Json>, key: String) -> Bool
-    match map.get(fields, key, Json.Null)
-        case Json.Text(_)
-            true
-        case _
-            false
+    map.get(fields, key, Json.Null) is Json.Text(_)
 
 word _flag(fields: Map<String, Json>, key: String) -> Bool
     json.bool(Json.Object(fields), key) catch false

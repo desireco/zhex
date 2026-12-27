@@ -1730,6 +1730,9 @@ func (f *FileInfo) collectExprBindings(x *expression, gate position, line int, o
 		f.collectStmtBlocks(x.statement, gate, line, out)
 	}
 	for _, arm := range x.arms {
+		if x.kind == "is" && (line == arm.pos.line || f.lineInsideBlock(line, gate)) {
+			*out = append(*out, arm.bindings...)
+		}
 		if f.lineInsideBlock(line, arm.pos) {
 			f.collectStmtBindings(arm.body, line, out)
 		}

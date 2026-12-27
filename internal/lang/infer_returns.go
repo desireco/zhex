@@ -10,6 +10,7 @@ import (
 // returnInference collects constraints on fresh terms, leaving the checked AST
 // untouched until all omitted signatures have concrete solutions.
 type returnInference struct {
+	names inferScope // where the names of `is` in a condition go (#547)
 	// callScope is the scope of the call being typed, for its hint.
 	callScope     inferScope
 	checker       *checker
@@ -422,14 +423,17 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 		s.returnStatement(stmt, env)
 		return namedType(string(neverType))
 	case "if":
-		condition := s.expr(stmt.expr, env, false)
+		holds := copyInferScope(env)
+		s.names = holds
+		condition := s.expr(stmt.expr, holds, false)
+		s.names = nil
 		if typ, ok := constraintType(condition); ok && typ != boolType && s.err == nil {
 			err := withHint(errorAt(stmt.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", typ), narrate(stmt.expr))), tryHint(typ))
 			s.err = withSpan(err, stmt.expr)
 		}
 		s.equal(condition, namedType("Bool"), stmt.pos)
 		reads, tail := s.valueReads, s.wordTail
-		left := s.block(stmt.body, copyInferScope(env), reads, false)
+		left := s.block(stmt.body, copyInferScope(holds), reads, false)
 		right := s.block(stmt.otherwise, copyInferScope(env), reads, false)
 		if !reads {
 			// An ordinary line: the arms' values drop, so they may end
@@ -453,13 +457,16 @@ func (s *returnInference) statement(stmt *statement, env inferScope) *typeConstr
 	case "flow":
 		return s.flowSteps(stmt, stmt.steps, env)
 	case "while":
-		condition := s.expr(stmt.expr, env, false)
+		holds := copyInferScope(env)
+		s.names = holds
+		condition := s.expr(stmt.expr, holds, false)
+		s.names = nil
 		if typ, ok := constraintType(condition); ok && typ != boolType && s.err == nil {
 			err := withHint(errorAt(stmt.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", typ), narrate(stmt.expr))), tryHint(typ))
 			s.err = withSpan(err, stmt.expr)
 		}
 		s.equal(condition, namedType("Bool"), stmt.pos)
-		s.block(stmt.body, copyInferScope(env), false, false)
+		s.block(stmt.body, copyInferScope(holds), false, false)
 		if whileNeverEnds(stmt) {
 			return namedType(string(neverType))
 		}
@@ -939,6 +946,20 @@ func (s *returnInference) expr(x *expression, env inferScope, checked bool) (res
 	if x == nil {
 		return namedType(string(unitType))
 	}
+	namesHere := s.names
+	defer func() { s.names = namesHere }()
+	switch {
+	case x.kind == "is":
+		s.names = nil
+		return s.is(x, env, namesHere)
+	case x.kind == "binary" && x.text == "and":
+		if namesHere == nil {
+			env = copyInferScope(env)
+			s.names = env
+		}
+	default:
+		s.names = nil
+	}
 	defer func() {
 		if result != nil && x.kind != "name" && x.kind != "hole" {
 			stampSite(result, x.pos, "value")
@@ -1245,13 +1266,16 @@ func (s *returnInference) collectEntries(entries []*collectEntry, env inferScope
 		case "splice":
 			s.equal(s.expr(e.expr, env, false), namedType("List", element), e.expr.pos)
 		case "if":
-			cond := s.expr(e.expr, env, false)
+			holds := copyInferScope(env)
+			s.names = holds
+			cond := s.expr(e.expr, holds, false)
+			s.names = nil
 			if typ, ok := constraintType(cond); ok && typ != boolType && s.err == nil {
 				err := withHint(errorAt(e.expr.pos, CodeConditionType, "%s", narrated(fmt.Sprintf("condition must have type Bool, found %s", typ), narrate(e.expr))), tryHint(typ))
 				s.err = withSpan(err, e.expr)
 			}
 			s.equal(cond, namedType("Bool"), e.expr.pos)
-			s.collectEntries(e.body, copyInferScope(env), element)
+			s.collectEntries(e.body, copyInferScope(holds), element)
 			if len(e.otherwise) > 0 {
 				s.collectEntries(e.otherwise, copyInferScope(env), element)
 			}

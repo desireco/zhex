@@ -26,12 +26,8 @@ word _file(args: List<String>) -> _Target
         if list.length(args) < 2
             fail("todo", "say which file: todo -f <file>")
         return _Target(args[1], args[2:])
-    match env.get("TODO_FILE")
-        case Option.Some(path)
-            if path != ""
-                return _Target(path, args)
-        case Option.None
-            pass
+    if env.get("TODO_FILE") is Option.Some(path) and path != ""
+        return _Target(path, args)
     match env.get("HOME")
         case Option.Some(home)
             _Target(file.join(home, ".todo.txt"), args)

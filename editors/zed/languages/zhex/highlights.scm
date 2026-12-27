@@ -26,7 +26,7 @@
 (pass_statement) @keyword
 (else_header) @keyword
 (collect_expression) @keyword
-["and" "or" "not" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "=" "+=" "-=" "->" "|>" "..."] @operator
+["and" "or" "not" "is" "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "=" "+=" "-=" "->" "|>" "..."] @operator
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 ["," ":"] @punctuation.delimiter
 "range" "file.stream" @function

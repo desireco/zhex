@@ -1100,6 +1100,20 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			r.prof.alloc(1, int64(len(fields))*16)
 		}
 		return value{record: &recordValue{name: v.record.name, fields: fields}}, nil
+	case "is":
+		subject, err := r.expression(x.left, env)
+		if err != nil {
+			return value{}, err
+		}
+		var pairs []boundValue
+		if !r.patternMatches(&x.arms[0].patterns[0], subject, &pairs) {
+			return value{}, nil
+		}
+		for _, pair := range pairs {
+			env[pair.b] = pair.v
+			r.traceBinding(x.arms[0].pos, pair.b, pair.v)
+		}
+		return value{boolean: true}, nil
 	case "match":
 		subject, err := r.expression(x.left, env)
 		if err != nil {
