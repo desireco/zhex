@@ -279,3 +279,34 @@ func TestDocCommandReadsFileUnderStdFolder(t *testing.T) {
 		t.Fatalf("code %d, stdout %q stderr %q", code, out, diagnostics)
 	}
 }
+
+// What a word needs from outside stands under its signature, and the whole
+// file's needs under the title (#553).
+func TestDocCommandShowsNeeds(t *testing.T) {
+	file := writeZhex(t, t.TempDir(), "notes.zhex", `## Reads a note.
+word load(path: String) -> String
+    file.read(path) try
+
+## Counts letters.
+word size(text: String) -> Int
+    text.length(text)
+
+word _stamp() -> Instant
+    instant.now()
+`)
+	code, out, diagnostics := runZhexDoc(t, file)
+	want := "# notes\n\n`needs file, clock`\n\n## `notes.load(path: String) -> Result<String, Error>`\n\n`needs file`\n\nReads a note.\n\n## `notes.size(text: String) -> Int`\n\nCounts letters.\n"
+	if code != 0 || diagnostics != "" || out != want {
+		t.Fatalf("code %d stderr %q stdout\n%s", code, diagnostics, out)
+	}
+	code, out, diagnostics = runZhexDoc(t, file, "--report=json")
+	want = `{"module":"notes","file":"` + file + `","needs":["file","clock"],"entries":[` +
+		`{"kind":"word","name":"load","signature":"notes.load(path: String) -> Result<String, Error>","needs":["file"],"doc":"Reads a note.","line":2},` +
+		`{"kind":"word","name":"size","signature":"notes.size(text: String) -> Int","needs":[],"doc":"Counts letters.","line":6}]}` + "\n"
+	if code != 0 || diagnostics != "" || out != want {
+		t.Fatalf("code %d stderr %q stdout\n%s", code, diagnostics, out)
+	}
+	if code, _, _ := runZhexDoc(t, file, "--json"); code != 2 {
+		t.Fatalf("an unknown flag gave status %d", code)
+	}
+}

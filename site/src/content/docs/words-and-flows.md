@@ -70,7 +70,36 @@ A mismatch or an expression that fails to check or evaluate prints a diagnostic 
 
 ## Generate docs
 
-`zhex doc <file.zhex>` renders a file's public words and `const` declarations as Markdown on standard output, like `zhex fmt`'s default. `zhex doc std/<name>` (for example `zhex doc std/http`) renders a shipped standard module the same way, from inside the binary. Each heading carries the qualified signature with effective parameter, return, and `Result` types as `words` reports them (`math.gcd(a: Int, b: Int) -> Int`, default parameters shown as `= ...`, constants as `const math.min-input: Int = 1`), followed by its `##` doc. Doctest examples render inside the owning word's section as fenced `text` transcripts (`> expression` and expected output), with the fence growing past any backticks in the expected output. Private `_` declarations are omitted. An undocumented public word or constant is a report line on standard error (`file.zhex: word name has no doc`), not a failure — the command still exits 0; unreadable files and compile errors exit nonzero.
+`zhex doc <file.zhex>` renders a file's public words and `const` declarations as Markdown on standard output, like `zhex fmt`'s default. `zhex doc std/<name>` (for example `zhex doc std/http`) renders a shipped standard module the same way, from inside the binary. Each heading carries the qualified signature with effective parameter, return, and `Result` types as `words` reports them (`math.gcd(a: Int, b: Int) -> Int`, default parameters shown as `= ...`, constants as `const math.min-input: Int = 1`), followed by [what it needs from outside](#what-a-word-needs-from-outside) and its `##` doc. Doctest examples render inside the owning word's section as fenced `text` transcripts (`> expression` and expected output), with the fence growing past any backticks in the expected output. Private `_` declarations are omitted. An undocumented public word or constant is a report line on standard error (`file.zhex: word name has no doc`), not a failure — the command still exits 0; unreadable files and compile errors exit nonzero.
+
+## What a word needs from outside
+
+Words such as `file.read` and `net.fetch` work in every file without a `use`. To see what a word reaches outside the program, ask `zhex doc`, hover in your editor, or type `words` in the REPL. They show a line such as `needs file, clock` under the signature. A word without that line works only on the values it is given.
+
+```sh
+zhex doc std/http
+```
+
+You write nothing for it. Zhex works the line out from the word's body and default values, and from every word and constant it names, in other modules too:
+
+- A word that is passed on counts where it is named: `list.try-map(paths, file.read)` needs `file`.
+- A call through a parameter adds nothing, because only the caller knows which word it gives.
+- Making a record counts the default values of its fields.
+
+`zhex doc` also shows the needs of the whole file under its title, private words and top-level lines included. Programs read `zhex doc <file> --report=json`: `module`, `file`, `needs`, and `entries` with `kind`, `name`, `signature`, `needs`, `doc` and `line`.
+
+These are the services and their words. All other built-in words only work on their values, also `file.join`, `net.status` and `instant.parse`.
+
+| Service | Words |
+| --- | --- |
+| `file` | `env.load`, `file.close`, `file.delete-tree`, `file.delete`, `file.exists`, `file.free-space`, `file.list`, `file.lock`, `file.make-folder-private`, `file.make-folder`, `file.make-temp-folder`, `file.modified`, `file.move`, `file.open-bytes`, `file.open`, `file.read-bytes`, `file.read-chunk`, `file.read-line`, `file.read-lossy`, `file.read`, `file.set-mode`, `file.size`, `file.stream`, `file.sync`, `file.unlock`, `file.write-bytes`, `file.write-private`, `file.write` |
+| `net` | `net.accept`, `net.close-listener`, `net.close-request`, `net.close-response`, `net.close`, `net.fetch`, `net.finish-response`, `net.listen`, `net.read-chunk`, `net.read-line`, `net.respond-stream`, `net.respond`, `net.write-chunk` |
+| `proc` | `proc.close-stdin`, `proc.ended`, `proc.kill`, `proc.open-url`, `proc.read-line`, `proc.run`, `proc.spawn`, `proc.wait`, `proc.write-bytes`, `proc.write-line` |
+| `env` | `env.all`, `env.get`, `env.load` |
+| `console` | `console.arg`, `console.args-count`, `console.args`, `console.err-write`, `console.err`, `console.exit`, `console.fail`, `console.lines`, `console.read-all`, `console.write`, `print`, `read-line` |
+| `terminal` | `terminal.enter-raw`, `terminal.leave-raw`, `terminal.read-key`, `terminal.size`, `terminal.stderr-is-tty`, `terminal.stdin-is-tty`, `terminal.stdout-is-tty` |
+| `clock` | `date.today`, `duration.sleep`, `instant.now`, `timezone.system` |
+| `random` | `random.secure-bytes`, `random.secure-int`, `random.uuid` |
 
 ## Run tests
 

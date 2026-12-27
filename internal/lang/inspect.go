@@ -378,7 +378,7 @@ func (f *FileInfo) HoverAt(line, col int) (HoverInfo, bool) {
 			}
 			if hitName(w.pos, w.name, line, col) {
 				return HoverInfo{
-					Contents:    formatWordHover(w),
+					Contents:    f.wordHover(w),
 					StartLine:   w.pos.line,
 					StartColumn: w.pos.column,
 					EndLine:     w.pos.line,
@@ -746,7 +746,7 @@ func (f *FileInfo) hoverForExpr(x *expression) (string, bool) {
 		return fmt.Sprintf("```zhex\n%s: %s\n```", x.word.field, functionType(params, x.word.result)), true
 	}
 	if x.word != nil {
-		return formatWordHover(x.word), true
+		return f.wordHover(x.word), true
 	}
 	if x.constDecl != nil {
 		return formatConstHover(x.constDecl, f.checked, f.constHoverRecords()), true
@@ -776,7 +776,7 @@ func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 		if f.program != nil {
 			if m := f.program.moduleNamed(modName); m != nil {
 				if w := m.words[member]; w != nil {
-					return formatWordHover(w), true
+					return f.wordHover(w), true
 				}
 				if c := m.consts[member]; c != nil {
 					return formatConstHover(c, f.checked, f.constHoverRecords()), true
@@ -793,7 +793,7 @@ func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 			if parsedMod := f.parseModule(modName); parsedMod != nil {
 				for _, w := range parsedMod.words {
 					if w.name == member {
-						return formatWordHoverNamed(w, modName), true
+						return formatWordHoverNamed(w, modName, ""), true
 					}
 				}
 				for _, c := range parsedMod.consts {
@@ -817,7 +817,7 @@ func (f *FileInfo) hoverByIdent(ident string) (string, bool) {
 	if f.program != nil {
 		for _, w := range f.program.words {
 			if w.name == ident {
-				return formatWordHover(w), true
+				return f.wordHover(w), true
 			}
 		}
 		for _, c := range f.program.consts {
@@ -2010,16 +2010,24 @@ func formatWordDetail(w *word) string {
 	return sig
 }
 
-func formatWordHover(w *word) string {
-	return formatWordHoverNamed(w, w.module)
+// wordHover shows a word; what it needs is known once the program is checked.
+func (f *FileInfo) wordHover(w *word) string {
+	needs := ""
+	if f.checked {
+		needs = needsLine(needsOf(w))
+	}
+	return formatWordHoverNamed(w, w.module, needs)
 }
 
-func formatWordHoverNamed(w *word, module string) string {
+func formatWordHoverNamed(w *word, module, needs string) string {
 	name := w.name
 	if module != "" {
 		name = module + "." + w.name
 	}
 	md := fmt.Sprintf("```zhex\nword %s%s\n```", name, formatWordDetail(w))
+	if needs != "" {
+		md += "\n\n`" + needs + "`"
+	}
 	if w.doc != "" {
 		md += "\n\n" + w.doc
 	}

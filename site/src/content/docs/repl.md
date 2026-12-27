@@ -123,6 +123,7 @@ zhex> word parse(s: String)
 ....>
 zhex> words
 bye() -> Unit
+    needs console
 parse(s: String) -> Result<Int, Error>
 zhex> parse("9") try
 9
@@ -133,9 +134,12 @@ zhex> word identity(value)
 7
 zhex> words
 bye() -> Unit
+    needs console
 identity(value: Int) -> Int
 parse(s: String) -> Result<Int, Error>
 ```
+
+A line such as `needs console` says [what a word needs from outside](words-and-flows.html#what-a-word-needs-from-outside) the program.
 
 Defaults appear as `= ...` in a word's effective signature. Calls can omit defaulted parameters and use named arguments as in source files:
 
@@ -145,6 +149,7 @@ zhex> word greet(name = "Ada")
 ....>
 zhex> words
 bye() -> Unit
+    needs console
 greet(name: String = ...) -> String
 zhex> greet()
 Hello Ada
@@ -159,6 +164,7 @@ zhex> ## Doubles a number.
 ....>
 zhex> words
 bye() -> Unit
+    needs console
 twice(n: Int) -> Int
     Doubles a number.
 ```

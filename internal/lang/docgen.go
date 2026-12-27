@@ -1,6 +1,7 @@
 package lang
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -51,12 +52,14 @@ func DocMarkdown(file, source string, resolve func(string) (ModuleSource, bool))
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", module)
+	writeNeeds(&b, needsOf(p.fileNodes()...))
 	var gaps []DocGap
 	for _, d := range decls {
 		switch d.kind {
 		case "word":
 			w := d.word
 			fmt.Fprintf(&b, "\n## `%s`\n", formatDocWordSignature(module, w))
+			writeNeeds(&b, needsOf(w))
 			if w.doc == "" {
 				gaps = append(gaps, DocGap{Kind: "word", Name: w.name})
 				continue
@@ -80,6 +83,61 @@ func DocMarkdown(file, source string, resolve func(string) (ModuleSource, bool))
 		}
 	}
 	return b.String(), gaps, nil
+}
+
+func writeNeeds(b *strings.Builder, needs []string) {
+	if line := needsLine(needs); line != "" {
+		fmt.Fprintf(b, "\n`%s`\n", line)
+	}
+}
+
+// docEntry is one public word or constant in `zhex doc --report=json`.
+type docEntry struct {
+	Kind      string   `json:"kind"`
+	Name      string   `json:"name"`
+	Signature string   `json:"signature"`
+	Needs     []string `json:"needs"`
+	Doc       string   `json:"doc"`
+	Line      int      `json:"line"`
+}
+
+// DocJSON gives what DocMarkdown shows as one JSON object, for programs. The
+// needs of the module are those of the whole file, private words included.
+func DocJSON(file, source string, resolve func(string) (ModuleSource, bool)) (string, []DocGap, error) {
+	p, err := CompileModules(file, source, resolve)
+	if err != nil {
+		return "", nil, err
+	}
+	module := strings.TrimSuffix(filepath.Base(file), ".zhex")
+	records := programRecords(p)
+	entries := []docEntry{}
+	for _, w := range p.words {
+		if w.field == "" && !strings.HasPrefix(w.name, "_") {
+			entries = append(entries, docEntry{"word", w.name, formatDocWordSignature(module, w), needsOf(w), w.doc, w.pos.line})
+		}
+	}
+	for _, c := range p.consts {
+		if !strings.HasPrefix(c.name, "_") {
+			entries = append(entries, docEntry{"const", c.name, formatDocConstSignature(module, c, records), needsOf(c), c.doc, c.pos.line})
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Line < entries[j].Line })
+	var gaps []DocGap
+	for _, entry := range entries {
+		if entry.Doc == "" {
+			gaps = append(gaps, DocGap{Kind: entry.Kind, Name: entry.Name})
+		}
+	}
+	var b strings.Builder
+	encoder := json.NewEncoder(&b)
+	encoder.SetEscapeHTML(false) // a signature keeps its -> and its <
+	err = encoder.Encode(struct {
+		Module  string     `json:"module"`
+		File    string     `json:"file"`
+		Needs   []string   `json:"needs"`
+		Entries []docEntry `json:"entries"`
+	}{module, file, needsOf(p.fileNodes()...), entries})
+	return b.String(), gaps, err
 }
 
 func formatDocWordSignature(module string, w *word) string {

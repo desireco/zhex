@@ -51,7 +51,7 @@ func TestReplSeamWordsListStaysClean(t *testing.T) {
 		t.Fatal(err)
 	}
 	sigs := s.Words()
-	if len(sigs) != 1 || sigs[0] != "bye() -> Unit" {
+	if len(sigs) != 1 || sigs[0] != "bye() -> Unit\n    needs console" {
 		t.Fatalf("words list %q", sigs)
 	}
 }

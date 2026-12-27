@@ -10,6 +10,7 @@ Tests are the language definition: write the failing behavioral test first (see 
 
 - [check.go](../internal/lang/check.go) — the `hostWords` registration (also the did-you-mean suggestion pool), the call-checker typing switch, `builtinTrailingDefaults` for constant trailing defaults, and the loop-only cases for `range` and `file.stream`.
 - [host.go](../internal/lang/host.go) — the `builtin` evaluation switch.
+- [needs.go](../internal/lang/needs.go) — `hostServices` for a word that reaches outside the program (then also the table on the [words page](../site/src/content/docs/words-and-flows.md)), or `pureHostWords`; a test fails when a word is in neither.
 - [infer_returns.go](../internal/lang/infer_returns.go) — return-type inference for built-in calls.
 - [effects.go](../internal/lang/effects.go) and [effect_constraints.go](../internal/lang/effect_constraints.go) — escaping Result-family inference; a new family changes propagation rules for every caller.
 - [syntax.go](../internal/lang/syntax.go) — the result-type constants and `resultParts`/`resultFamily`.
