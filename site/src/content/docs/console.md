@@ -134,6 +134,74 @@ zhex run examples/text-stats.zhex examples/text-stats-sample.txt
 
 In this invocation, `console.args-count() -> Int` returns `1`, and `console.arg(index) -> Result<String, Error>` returns a result containing the sample file path. Use `try` with `console.arg`; a negative or out-of-range index fails with `argument-missing`.
 
+### Options
+
+Describe a program's options as a record, and `console.options` reads and checks them:
+
+```zhex
+type Greet = record
+    ## Who to greet.
+    name: String = "world"
+    ## How many times.
+    times: Int = 1
+    ## In capitals.
+    loud: Bool = false
+
+let (options, rest) = console.options(["--name", "Ada", "--loud", "today"], Greet()) try
+let line = $"Hello {options.name}"
+print(if options.loud then text.upper(line) else line)
+print(text.join(rest, " "))
+```
+
+This prints `HELLO ADA` and `today`. A program passes `console.args()`, a list of all its arguments, in place of the list written here:
+
+```zhex
+type Greet = record
+    name: String = "world"
+
+let (options, rest) = console.options(console.args(), Greet()) catch problem
+    console.fail(error.message(problem))
+print("Hello " + options.name)
+print(list.length(rest))
+```
+
+| Field | On the command line |
+| --- | --- |
+| `String`, `Int` | `--name Ada` or `--name=Ada` |
+| `Bool` | `--loud`, or `--loud=true` and `--loud=false` |
+| `Option<String>`, `Option<Int>` | as above; keeps its default when it is not given |
+| `List<String>` | may be repeated, as in `--tag a --tag b`; replaces the default |
+
+- Options may stand anywhere among the words. The words are in `rest`, in order.
+- A lone `--` ends the options, so what follows is all words.
+- A value that begins with `--` needs the form with `=`.
+- There are no short forms such as `-n`. For `--help`, add a field `help: Bool = false`.
+
+A mistake fails with the code `option-invalid`, and its message can go to the user as it is, such as `unknown option --nme; did you mean --name?`. The details `option` and `reason` say which option and why.
+
+`console.usage(name, defaults)` writes the help from the same record, with the `##` lines above its fields:
+
+```zhex
+type Greet = record
+    ## Who to greet.
+    name: String = "world"
+    ## In capitals.
+    loud: Bool = false
+
+print(console.usage("greet", Greet()))
+```
+
+```text
+usage: greet [options]
+
+  --name <text>  Who to greet. (default: world)
+  --loud         In capitals.
+```
+
+A program with commands takes the first word itself, and reads the rest with that command's record: `console.options(console.args()[1:], Run())`.
+
+### Programs from standard input
+
 `zhex run -` reads the program itself from standard input instead of a file. It is called `-` in messages, arguments after it pass to the program as always, and `console.lines()` in such a program finds the end at once because the input was the program (`console.read-all()` returns `""`). `zhex run /dev/stdin` still names a path and goes on to work:
 
 ```sh

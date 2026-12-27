@@ -391,6 +391,9 @@ A line of the file given to `env.load` is not a KEY=VALUE assignment: the `=` is
 ## argument-missing
 `console.arg` received an index outside the program's command-line arguments. The message names the index and how many arguments were given; the failure lives inside the `Result` and surfaces through `try`. Check the index against `console.args-count()`.
 
+## option-invalid
+`console.options` could not read the program's arguments into the options record. The message names the option. The `option` detail holds the option as it was given, and `reason` is `unknown` (no field has that name; a close name is suggested), `missing-value` (the option stands last, or an argument that begins with `--` follows it; write `--name=value` for such a value), `wrong-value` (an `Int` field needs a whole number, and a `Bool` field takes only `true` or `false` after `=`) or `repeated` (only a `List<String>` option may be given more than once). The failure lives inside the `Result`: print `error.message` and `console.usage`, and end the program.
+
 ## array-range
 An array coordinate is outside `-extent .. extent - 1` for its axis. Negative coordinates count from the end (`-1` is the last index on that axis).
 

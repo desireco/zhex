@@ -305,6 +305,8 @@ var allocatingBuiltins = map[string]bool{
 	"json.at":                   true,
 	"json.list":                 true,
 	"json.decode":               true,
+	"console.args":              true,
+	"console.options":           true,
 	"xml.decode":                true,
 	"net.headers":               true,
 	"net.read-line":             true,

@@ -164,6 +164,7 @@ const (
 	CodeNetRespond      Code = "net-respond"
 	CodeEnvParse        Code = "env-parse"
 	CodeArgumentMissing Code = "argument-missing"
+	CodeOptionInvalid   Code = "option-invalid"
 
 	CodeDoctestMismatch Code = "doctest-mismatch"
 	CodeDoctestCheck    Code = "doctest-check"
@@ -194,7 +195,7 @@ var diagnosticCodes = []Code{
 	CodeUseMissing, CodeUseCycle, CodeUseReserved, CodeUseLocation, CodeModuleBody, CodePrivateUse,
 	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
-	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileModified, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeNetListen, CodeNetAccept, CodeNetRespond,
+	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileModified, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeOptionInvalid, CodeNetListen, CodeNetAccept, CodeNetRespond,
 	CodeConsoleOutput, CodeConsoleInput, CodeTerminalRaw, CodeTerminalSize, CodeProcessRun, CodeProcessOpenURL, CodeProcessSpawn, CodeProcessIO, CodeNetRequest, CodeNetRead, CodeCancelled, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextOnce, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8, CodeBufferUTF8, CodeEncodingDecode, CodeRandomError,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
 	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail,

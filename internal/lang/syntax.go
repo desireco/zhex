@@ -295,6 +295,7 @@ type parameter struct {
 	pos          position
 	binding      *binding
 	defaultExpr  *expression
+	doc          string // the ## lines above a record's field
 }
 
 type word struct {
@@ -610,6 +611,7 @@ type expression struct {
 	inferredPartial   valueType
 	holes             []int
 	jsonSchema        *jsonSchema
+	optionFields      []zhexrt.OptionField // console.options and console.usage
 	statement         *statement
 }
 

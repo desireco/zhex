@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"zhex/internal/zhexrt"
 )
 
 // The candidate lists behind did-you-mean hints come from iterating Go maps
@@ -19,7 +21,7 @@ func TestClosestNameBreaksTiesLexicographically(t *testing.T) {
 		{"aad", "aac", "aab", "aae"},
 		{"zz-aab", "aab", "aac"},
 	} {
-		if best, ok := closestName("aaa", candidates); !ok || best != "aab" {
+		if best, ok := zhexrt.ClosestName("aaa", candidates); !ok || best != "aab" {
 			t.Fatalf("closestName(aaa, %v) = (%q, %v), want (%q, true)", candidates, best, ok, "aab")
 		}
 	}
@@ -54,7 +56,7 @@ func closestNameReference(name string, candidates []string) (string, bool) {
 		if candidate == name {
 			continue
 		}
-		if d := editDistance(name, candidate); d < bestDistance {
+		if d := zhexrt.EditDistance(name, candidate); d < bestDistance {
 			best, bestDistance = candidate, d
 		}
 	}
@@ -77,7 +79,7 @@ func TestClosestNameSkipsCandidatesBeyondLengthLimit(t *testing.T) {
 		{"aaaa", []string{"aaab", "aa", "aaaaa", "aaaabb"}},
 		{"length", []string{"lenght", "lenth", "lengthy-one", "len"}},
 	} {
-		got, gotOK := closestName(tc.name, tc.candidates)
+		got, gotOK := zhexrt.ClosestName(tc.name, tc.candidates)
 		want, wantOK := closestNameReference(tc.name, tc.candidates)
 		if got != want || gotOK != wantOK {
 			t.Fatalf("closestName(%q, %v) = (%q, %v), reference gives (%q, %v)", tc.name, tc.candidates, got, gotOK, want, wantOK)
@@ -95,7 +97,7 @@ func TestClosestNameLongNameSkipsBeforeEditProgram(t *testing.T) {
 	}
 	name := strings.Repeat("x", 5_000_000)
 	start := time.Now()
-	if best, ok := closestName(name, candidates); ok {
+	if best, ok := zhexrt.ClosestName(name, candidates); ok {
 		t.Fatalf("no candidate is within the edit limit, got %q", best)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {

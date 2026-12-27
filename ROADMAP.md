@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Console: command-line options from a record (#548) — `let (options, rest) = console.options(console.args(), Options()) try` reads and checks them, and `console.usage(name, Options())` writes the help from the same record and the `##` lines above its fields.
 - Language: `value is pattern` (#547) — `if load(path) is Option.Some(saved) and saved.folder == folder`: a pattern in a condition, for every type `match` takes, with its names after `and` and in the body; `match` stays the way to handle every form.
 - Language: a name alone is the word itself (#546) — `let f = double` keeps the word, `let n = seven()` calls it; a line that only names a word is an error. Calls with arguments, `print x`, and flows are as they were.
 - Language: a constant can hold a list or a map (#545) — `const days = ["mon", "tue"]`; every use gives a copy of its own, so the constant never changes, and changing it directly is an error; code that only reads makes no copy. Sets wait for a way to write one with its values.

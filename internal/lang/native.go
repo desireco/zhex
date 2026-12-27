@@ -3705,6 +3705,11 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 	case "console.arg":
 		need(1)
 		return fmt.Sprintf("zhexrt.ArgsAt(%s, %s)", pos, args[0])
+	case "console.args":
+		return "zhexrt.ProgramArgs()"
+	case "console.options", "console.usage":
+		need(2)
+		return e.optionsCall(x, pos, args)
 	case "console.args-count":
 		return "zhexrt.ArgsCount()"
 	case "console.exit":

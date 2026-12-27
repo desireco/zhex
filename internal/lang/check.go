@@ -95,7 +95,7 @@ var hostWords = []string{
 	"file.join", "file.base", "file.extension", "file.directory-of",
 	"file.make-folder", "file.make-temp-folder", "file.delete", "file.delete-tree", "file.move", "file.sync",
 	"file.set-mode", "file.write-private", "file.make-folder-private", "file.lock", "file.unlock",
-	"console.arg", "console.args-count", "console.lines", "console.read-all", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
+	"console.arg", "console.args", "console.args-count", "console.options", "console.usage", "console.lines", "console.read-all", "console.exit", "console.fail", "console.err", "console.write", "console.err-write",
 	"terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty", "terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size",
 	"net.fetch", "net.status", "net.status-text", "net.url", "net.headers", "net.response-stream", "net.close-response",
 	"net.read-line", "net.read-chunk", "net.used", "net.close",
@@ -242,7 +242,7 @@ func (c *checker) unknownNameHint(name string, names []string) string {
 	}
 	if HostWord(name) && name != "print" && name != "range" && name != "file.stream" && name != "console.lines" {
 		args := "..."
-		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args-count" || name == "env.all" || name == "instant.now" || name == "random.uuid" {
+		if name == "buffer.new" || name == "bytes.empty" || name == "list.new" || name == "set.new" || name == "console.args" || name == "console.args-count" || name == "env.all" || name == "instant.now" || name == "random.uuid" {
 			args = ""
 		}
 		return fmt.Sprintf("call %s(%s)", name, args)
@@ -2167,6 +2167,9 @@ func (c *checker) expressionKind(x *expression, env *scope) (valueType, error) {
 					expected = inner
 				}
 			}
+			if x.text == "console.options" && i == 0 {
+				expected = listOfStrings
+			}
 			if (x.text == "set.add" || x.text == "set.contains" || x.text == "set.remove") && i == 1 && len(args) > 0 {
 				if elem, ok := setTypes(args[0]); ok {
 					expected = elem
@@ -3783,6 +3786,14 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			result = stringResultType
 		case "console.args-count":
 			result = intType
+		case "console.args":
+			result = listOfStrings
+		case "console.options", "console.usage":
+			found, err := c.checkOptions(x, args)
+			if err != nil {
+				return "", err
+			}
+			params, result = args, found
 		case "env.get":
 			params = []valueType{stringType}
 			result = valueType("Option<String>")

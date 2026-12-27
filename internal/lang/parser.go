@@ -113,6 +113,9 @@ func (p *parser) wordDoc(pos position) (string, position) {
 	var doc []string
 	for i := pos.line - 2; i >= 0; i-- {
 		line := strings.TrimSuffix(lines[i], "\r")
+		if pos.column > 1 {
+			line = strings.TrimLeft(line, " ")
+		}
 		if !strings.HasPrefix(line, "##") {
 			break
 		}
@@ -127,6 +130,12 @@ func (p *parser) wordDoc(pos position) (string, position) {
 	start := pos
 	start.line -= len(doc)
 	return strings.Join(doc, "\n"), start
+}
+
+// docAbove is the text of the ## lines right above a record's field.
+func (p *parser) docAbove(pos position) string {
+	doc, _ := p.wordDoc(pos)
+	return doc
 }
 
 func (p *parser) current() token { return p.tokens[p.index] }
@@ -551,7 +560,8 @@ func (p *parser) parseRecord() *recordType {
 			result.variants = append(result.variants, variant)
 		} else {
 			p.require(":")
-			f := parameter{name: field.text, pos: field.pos, typ: p.parseType()}
+			f := parameter{name: field.text, pos: field.pos, doc: p.docAbove(field.pos)}
+			f.typ = p.parseType()
 			if p.accept("=") {
 				f.defaultExpr = p.expression(0)
 			} else if len(result.fields) > 0 && result.fields[len(result.fields)-1].defaultExpr != nil {

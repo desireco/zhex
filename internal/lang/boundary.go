@@ -41,6 +41,7 @@ var engineBoundaryWords = map[string]bool{
 	"file.lock":                true,
 	"file.unlock":              true,
 	"console.arg":              true,
+	"console.options":          true,
 	"env.load":                 true,
 	"env.all":                  true,
 	"proc.run":                 true,

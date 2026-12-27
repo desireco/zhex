@@ -164,7 +164,7 @@ Imported names are qualified: `http.Request`, `http.fetch`.
 `http.body-json` gives a `Json` tree. `json.text`, `json.int`, `json.bool`, `json.list` and `json.object` read one required field and return Results; `json.field` returns an `Option` for an optional one.
 `json.decode(text, defaults)` fills a record from JSON text; `json.encode(value)` returns the text. Both return Results.
 Fail a word yourself with `fail(code, message)`, the short form of `return err(error.new(code, message))`. Its callers use `try` or `catch` as for a built-in.
-`console.arg(0)` is the first program argument. `console.fail(message)` prints to stderr and exits 1; `console.exit(status)` picks the status.
+`console.arg(0)` is the first program argument; `console.options(console.args(), Options())` reads `--name value` into a record. `console.fail(message)` prints to stderr and exits 1; `console.exit(status)` picks the status.
 
 ```zhex
 use std/http

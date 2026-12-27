@@ -1195,6 +1195,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: errorAt(x.pos, CodeArgumentMissing, "argument index %s is out of range; the program received %d", zhexrt.Str(i), len(r.args))}}, nil
 		}
 		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
+	case "console.args":
+		return textList(r.args), nil
+	case "console.options":
+		return readOptions(x, listTexts(args[0].list), args[1]), nil
+	case "console.usage":
+		return optionsUsage(x, args[0].text, args[1]), nil
 	case "console.args-count":
 		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
 	case "env.all", "proc.open-url", "proc.run", "proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill":

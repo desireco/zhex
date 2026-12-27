@@ -774,6 +774,14 @@ Fix: If one side is a `Result`, add postfix `try` to unwrap it. To compare an `O
 
 Learn: https://desireco.github.io/zhex/errors.html#operand-types
 
+## option-invalid
+
+`console.options` could not read the program's arguments into the options record.
+
+Fix: The message names the option. The `option` detail holds the option as it was given, and `reason` is `unknown` (no field has that name; a close name is suggested), `missing-value` (the option stands last, or an argument that begins with `--` follows it; write `--name=value` for such a value), `wrong-value` (an `Int` field needs a whole number, and a `Bool` field takes only `true` or `false` after `=`) or `repeated` (only a `List<String>` option may be given more than once). The failure lives inside the `Result`: print `error.message` and `console.usage`, and end the program.
+
+Learn: https://desireco.github.io/zhex/errors.html#option-invalid
+
 ## ordering-type
 
 Ordering comparison (`< <= > >=`) needs `Int` operands.

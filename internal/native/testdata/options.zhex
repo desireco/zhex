@@ -1,0 +1,59 @@
+# Command-line options from a record (#548).
+
+type Chat = record
+    ## Agent to talk to.
+    agent: String = "opencode"
+    ## Steps of one run,
+    ## at most.
+    steps: Int = 12
+    ## Take up the last conversation.
+    continue-last: Bool = false
+    color: Bool = true
+    ## Folder to work in.
+    folder: Option<String> = Option.None
+    port: Option<Int> = Option.Some(80)
+    ## A label to give.
+    label: List<String> = []
+
+type Must = record
+    name: String
+    count: Int
+
+word shown(args: List<String>) -> String
+    let (options, rest) = console.options(args, Chat()) catch problem
+        return $"{error.code(problem)} {error.detail(problem, "option")} {error.detail(problem, "reason")}: {error.message(problem)}"
+    $"{value.show(options)} {value.show(rest)}"
+
+print(shown([]))
+print(shown(["--agent", "codex", "fix", "--steps=3", "the bug", "--continue-last", "-"]))
+print(shown(["--agent=", "--steps", "-4", "-5", ""]))
+print(shown(["--continue-last=false", "--color=false", "--folder", "/tmp/a=b", "--port=8080"]))
+print(shown(["--folder=a=b", "--label", "x", "--label=y", "--", "--agent", "--", "-q"]))
+print(shown(["--agnet", "codex"]))
+print(shown(["--zzz=1"]))
+print(shown(["-agent", "codex"]))
+print(shown(["-q"]))
+print(shown(["--=x"]))
+print(shown(["--agent"]))
+print(shown(["--agent", "--steps", "1"]))
+print(shown(["--agent", "--"]))
+print(shown(["--steps", "many"]))
+print(shown(["--port", "1.5"]))
+print(shown(["--continue-last=yes"]))
+print(shown(["--steps", "1", "--steps", "2"]))
+print(shown(["--color", "--color"]))
+
+# The defaults stay as they are, and a list from them is a copy.
+let defaults = Chat(label: ["a"])
+let first = console.options(["--steps", "1"], defaults) try
+list.append(first.options.label, "b")
+list.append(first.rest, "c")
+print($"{value.show(first)} {value.show(defaults.label)} {defaults.steps}")
+
+let must = console.options(["--count", "2"], defaults: Must("Ada", 1)) try
+print($"{must.options.name} {must.options.count} {list.length(must.rest)}")
+
+print(console.usage("chat", Chat()))
+print(console.usage("run [project]", Chat(agent: "", folder: Option.Some("/tmp"), label: ["a", "b"], color: false)))
+print(console.usage("must", Must("", 0)))
+print(list.length(console.args()))

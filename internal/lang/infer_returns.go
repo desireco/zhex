@@ -1856,7 +1856,7 @@ var inferenceArities = map[string][2]int{
 	"set.add": {2, 2}, "set.remove": {2, 2}, "set.contains": {2, 2},
 	"set.length": {1, 1}, "set.values": {1, 1},
 	"json.parse": {1, 1}, "json.encode": {1, 1},
-	"json.field": {2, 2}, "json.at": {2, 2}, "json.text": {2, 2}, "json.int": {2, 2}, "json.bool": {2, 2}, "json.list": {2, 2}, "json.object": {2, 2}, "json.decode": {2, 2}, "xml.decode": {2, 2},
+	"json.field": {2, 2}, "json.at": {2, 2}, "json.text": {2, 2}, "json.int": {2, 2}, "json.bool": {2, 2}, "json.list": {2, 2}, "json.object": {2, 2}, "json.decode": {2, 2}, "console.options": {2, 2}, "console.usage": {2, 2}, "xml.decode": {2, 2},
 }
 
 type inferenceSignature struct {
@@ -1963,6 +1963,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("read-line", stringResultType, stringType)
 	add("console.arg", stringResultType, intType)
 	add("console.read-all", stringResultType)
+	add("console.args", listOfStrings)
 	add("console.args-count", intType)
 	add("fail", neverType, stringType, stringType)
 	add("console.exit", neverType, intType)
@@ -2557,6 +2558,20 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 		default:
 			return namedType("Unit")
 		}
+	case "console.usage":
+		if len(args) > 0 {
+			s.equal(args[0], namedType("String"), x.pos)
+		}
+		return namedType("String")
+	case "console.options":
+		target := freshType()
+		if len(args) > 0 {
+			s.equal(args[0], termFromType(listOfStrings), x.pos)
+		}
+		if len(args) > 1 {
+			s.equal(target, args[1], x.pos)
+		}
+		return namedType("Result", namedType("@record:options,rest", target, termFromType(listOfStrings)), namedType("Error"))
 	case "json.decode":
 		if len(args) > 0 {
 			s.equal(args[0], namedType("String"), x.pos)

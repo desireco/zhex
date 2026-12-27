@@ -226,7 +226,10 @@ var builtinParams = map[string][]string{
 	"file.unlock":              {"lock"},
 
 	"console.arg":        {"index"},
+	"console.args":       {},
 	"console.args-count": {},
+	"console.options":    {"args", "defaults"},
+	"console.usage":      {"name", "defaults"},
 	"console.lines":      {},
 	"console.read-all":   {},
 	"console.exit":       {"status"},
