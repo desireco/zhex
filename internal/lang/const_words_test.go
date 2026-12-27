@@ -28,7 +28,7 @@ func TestConstWords(t *testing.T) {
 func TestConstWordsRefused(t *testing.T) {
 	const written = "a constant needs the types of "
 	checkRefused(t, constHead, []refused{
-		{"const f = double", "11:11", "a constant cannot call double", "as in const f: (Int) -> Int = double"},
+		{"const f: Int = double", "11:16", "double is a word, and a value of type Int belongs here", "call double(...)"},
 		{"const f = guess(_)", "11:11", written + "guess, and they are not written", "write them at word guess, or declare the constant's type"},
 		{"const f = loose(_, 2)", "11:11", written + "loose", ""},
 		{"const f = _.run", "11:11", written + "_.run", "declare the constant's type"},

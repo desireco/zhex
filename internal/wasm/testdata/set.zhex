@@ -4,7 +4,7 @@
 # itself is interpreter-only in v1.
 
 word main()
-    var s: Set<Int> = set.new
+    var s: Set<Int> = set.new()
     var i = 0
     while i < 200
         set.add(s, i % 37)
@@ -24,7 +24,7 @@ word main()
     set.remove(s, 500)
     print(set.length(s))
 
-    var names: Set<String> = set.new
+    var names: Set<String> = set.new()
     var k = 0
     while k < 50
         set.add(names, "n" + int.to-string(k % 13))
@@ -38,7 +38,7 @@ word main()
     print(set.length(names))
     print(set.contains(names, "n0"))
 
-    var flags: Set<Bool> = set.new
+    var flags: Set<Bool> = set.new()
     set.add(flags, true)
     set.add(flags, false)
     set.add(flags, true)
@@ -46,7 +46,7 @@ word main()
     print(set.contains(flags, true))
     print(set.contains(flags, false))
 
-    var empty: Set<Int> = set.new
+    var empty: Set<Int> = set.new()
     print(set.length(empty))
     print(set.contains(empty, 1))
     let none = set.values(empty)

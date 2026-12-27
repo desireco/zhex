@@ -260,7 +260,7 @@ Learn: https://desireco.github.io/zhex/errors.html#const-cycle
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or a bare name where a word type is declared), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions).
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or the name alone, `double`), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions).
 
 Fix: Move other calls, comprehensions, control flow, or runtime bindings into a `word` or `let`.
 
@@ -1132,7 +1132,7 @@ Learn: https://desireco.github.io/zhex/errors.html#unterminated-text-block
 
 A line computes a value that nothing uses.
 
-Fix: Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
+Fix: Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed. A line that only names a word, such as `hello`, does not call it: write `hello()`.
 
 Learn: https://desireco.github.io/zhex/errors.html#unused-value
 

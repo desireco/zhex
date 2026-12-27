@@ -5,10 +5,10 @@ section: Language
 order: 37
 ---
 
-A `Set<T>` stores each value once and keeps members in insertion order. Elements are limited to `Int`, `String`, or `Bool` — anything else fails at check time (`Set elements must be Int, String, or Bool, found Set<List<Int>>`). There is no set literal: build one from an annotation-driven `set.new` and `set.add`. An ambiguous empty set needs the expected type (`set.new requires an expected Set type`):
+A `Set<T>` stores each value once and keeps members in insertion order. Elements are limited to `Int`, `String`, or `Bool` — anything else fails at check time (`Set elements must be Int, String, or Bool, found Set<List<Int>>`). There is no set literal: build one from an annotation-driven `set.new()` and `set.add`. An ambiguous empty set needs the expected type (`set.new requires an expected Set type`):
 
 ```zhex
-let seen: Set<Int> = set.new
+let seen: Set<Int> = set.new()
 set.add(seen, 3)
 set.add(seen, 1)
 set.add(seen, 3)
@@ -25,7 +25,7 @@ The output is `2` and `true`: the second `3` changes nothing, because a member i
 Both mutation words return the set they changed, so a set threads through a flow the way lists and maps do:
 
 ```zhex
-let seen: Set<Int> = set.new
+let seen: Set<Int> = set.new()
 let answer = flow seen
     set.add(7)
     set.contains(7)
@@ -40,7 +40,7 @@ The flow prints `true`: `seen` is passed as the first argument to `set.add`, and
 
 | Operation | Result | Behavior |
 | --- | --- | --- |
-| `set.new` | `Set<T>` | Annotation-driven empty set; the expected type must be a `Set`. |
+| `set.new()` | `Set<T>` | Annotation-driven empty set; the expected type must be a `Set`. |
 | `set.add(set, value)` | `Set<T>` | Insert the member and return the same set; an existing member is a no-op. |
 | `set.remove(set, value)` | `Set<T>` | Remove the member and return the same set; an absent member is a no-op. |
 | `set.contains(set, value)` | `Bool` | Whether the member is present. |

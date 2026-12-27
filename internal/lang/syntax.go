@@ -603,7 +603,6 @@ type expression struct {
 	propagate         bool
 	checkedIndex      bool
 	checkedCollection bool
-	bare              bool
 	grouped           bool
 	update            bool // the sum or difference of a += or -= (#544)
 	partial           bool

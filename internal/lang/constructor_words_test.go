@@ -69,7 +69,6 @@ func TestConstructorWordsRefused(t *testing.T) {
 		{"let f = Point(_, \"a\")", "13:9", "argument 2 of Point requires type Int, found String", ""},
 		{"let f = Point(z: _, y: 1)", "13:15", "record Point has no field \"z\"", ""},
 		{"let f = Point(x: _)", "13:9", "record Point requires field \"y\"", ""},
-		{"let f = Point", "13:9", "Point requires 2 arguments, found 0", "write Point(_, _) to keep"},
 		{"print(show(Point))", "13:12", "Point is a constructor, and a value of type Point belongs here", "call Point(...)"},
 		{"let n = 1 + Point", "13:13", "Point is a constructor, and a value belongs here", "write Point(_, _) for the constructor itself"},
 		{"let a = Option.Some(_)", "13:9", "nothing tells which types Option.Some takes", "as in let f: (Int) -> Option<Int> = Option.Some"},

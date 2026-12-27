@@ -78,7 +78,7 @@ A bare identifier first resolves as an ordinary value binding. Thus a value name
 
 A bound function value can be called using its identifier, with `operation(value)` or `operation value`. A lexical function-valued binding is a callable target. Preserve existing word-call resolution for same-named non-function value bindings rather than breaking old valid parenthesized calls. A non-callable value without an accessible callable target gets a precise diagnostic.
 
-A bare word name is never an implicit function reference. Use explicit holes to obtain a function value. Referring to a zero-parameter word as a function value is unsupported initially; do not invent `&word` or another reference operator in this feature. Existing named-word reporter registration remains its specifically checked interface.
+A bare word name was no function reference in this plan. That changed: a name alone is the word itself (#538, #539, #546), and explicit holes are for a word with some arguments given.
 
 ## Only underscores create partials
 

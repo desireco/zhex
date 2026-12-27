@@ -112,7 +112,7 @@ map.put(extra, "d", 4)
 map.merge(m, extra)
 for k, v in m
     print(k + ":" + v)
-var members: Set<String> = set.new
+var members: Set<String> = set.new()
 set.add(members, "first")
 set.add(members, "middle")
 set.add(members, "last")

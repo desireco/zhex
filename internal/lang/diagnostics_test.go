@@ -304,16 +304,16 @@ func TestUnknownPrintNameSuggestsCallSyntax(t *testing.T) {
 
 func TestBareCallsAndRequiredArguments(t *testing.T) {
 	var out strings.Builder
-	source := "word bye() -> Unit\n    print(1)\nbye\nprint 1 + 1\n"
+	source := "word bye() -> Unit\n    print(1)\nbye()\nprint 1 + 1\n"
 	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil || out.String() != "1\n2\n" {
 		t.Fatalf("output %q error %v", out.String(), err)
 	}
-	for _, source := range []string{"word greet(name: String) -> Unit\n    print(name)\ngreet\n", "text.lower\n"} {
+	for _, source := range []string{"word greet(name: String) -> Unit\n    print(name)\ngreet()\n", "text.lower()\n"} {
 		if got := runError(t, source); !strings.Contains(got, "requires 1 argument") {
 			t.Errorf("unexpected diagnostic: %s", got)
 		}
 	}
-	if _, err := Compile("test.zhex", "instant.now\n"); err != nil {
+	if _, err := Compile("test.zhex", "instant.now()\n"); err != nil {
 		t.Fatal(err)
 	}
 }

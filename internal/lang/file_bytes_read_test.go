@@ -792,7 +792,7 @@ func TestFileBytesReadContract(t *testing.T) {
 		{"file.read-chunk(" + zhexString(path) + ") try\n", "argument 1 of file.read-chunk requires type File, found String"},
 		{"let f = file.open-bytes(" + zhexString(path) + ") try\nfile.read-chunk(f, \"4\") try\n", "argument 2 of file.read-chunk requires type Int, found String"},
 		{"let f = file.open-bytes(" + zhexString(path) + ") try\nfile.read-chunk(f, 1, 2) try\n", "file.read-chunk requires 1 to 2 arguments, found 3"},
-		{"let f = file.open-bytes(" + zhexString(path) + ") try\nfile.read-chunk\n", "file.read-chunk requires 1 to 2 arguments, found 0"},
+		{"let f = file.open-bytes(" + zhexString(path) + ") try\nfile.read-chunk()\n", "file.read-chunk requires 1 to 2 arguments, found 0"},
 		{"let f = file.open-bytes(" + zhexString(path) + ") try\nfile.read-chunk _, _, _\n", "file.read-chunk requires 1 to 2 arguments, found 3"},
 		// A File stays excluded from the value words in both modes.
 		{"let f = file.open-bytes(" + zhexString(path) + ") try\nprint(f)\n", "print does not support type File"},

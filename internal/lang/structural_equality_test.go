@@ -142,10 +142,10 @@ check.equal([1, 2] == [1, 2], true, "lists agree")
 check.equal([1, 2] == [2, 1], false, "lists keep order")
 check.equal({"a": 1} == {"a": 1}, true, "maps agree")
 check.equal({"a": 1} == {"b": 1}, false, "maps disagree")
-var marks-a: Set<Int> = set.new
+var marks-a: Set<Int> = set.new()
 set.add(marks-a, 1)
 set.add(marks-a, 2)
-var marks-b: Set<Int> = set.new
+var marks-b: Set<Int> = set.new()
 set.add(marks-b, 2)
 set.add(marks-b, 1)
 check.equal(marks-a == marks-b, true, "sets ignore order")
@@ -226,7 +226,7 @@ func TestStructuralEqualityContexts(t *testing.T) {
 		choice + "const SAME: Bool = State.Waiting == State.Waiting\nprint(SAME)\n",
 		"type Point = record\n    x: Int\n    y: Int\nconst A: Point = Point(1, 2)\nconst SAME: Bool = A == Point(1, 2)\nprint(SAME)\n",
 		"let m: Map<String, List<Int>> = {\"a\": [1]}\nprint(m == {\"a\": [1]})\n",
-		"word same-xs() -> Bool\n    var s: Set<Int> = set.new\n    set.add(s, 1)\n    set.add(s, 2)\n    return set.values(s) == [1, 2]\nprint(same-xs())\n",
+		"word same-xs() -> Bool\n    var s: Set<Int> = set.new()\n    set.add(s, 1)\n    set.add(s, 2)\n    return set.values(s) == [1, 2]\nprint(same-xs())\n",
 	}
 	for _, src := range cases {
 		if _, err := Compile("test.zhex", src); err != nil {

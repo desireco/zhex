@@ -70,9 +70,11 @@ let small = picked(false)
 print(big(7) + small(7))
 let kept: () -> Unit = hello
 kept()
-let called: () -> Unit = later
+let called: () -> Unit = later()
 called()
-let answer = seven
+let answer = seven()
+let same = seven
+print(same() + answer)
 print(answer)
 let steps = Steps(first: text.trim)
 let first = steps.first

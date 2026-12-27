@@ -455,7 +455,7 @@ print(buffer.byte-length(buffer.clear(b)))
 // stays out of run mode.
 func TestEngineSetWords(t *testing.T) {
 	engineModule(t)
-	source := "var s: Set<Int> = set.new\nvar i = 0\nwhile i < 50\n    set.add(s, i % 17)\n    i = i + 1\nprint(set.length(s))\nprint(set.contains(s, 16))\nset.remove(s, 16)\nprint(set.contains(s, 16))\nvar total = 0\nlet xs = set.values(s)\nvar j = 0\nwhile j < list.length(xs)\n    total = total + xs[j]\n    j = j + 1\nprint(total)\nprint(s)\nvar names: Set<String> = set.new\nset.add(names, \"Ada\")\nset.add(names, \"Bo\")\nset.add(names, \"Ada\")\nprint(set.length(names))\nprint(names)\nvar flags: Set<Bool> = set.new\nset.add(flags, true)\nset.add(flags, false)\nset.add(flags, true)\nprint(set.length(flags))\nprint(flags)\nlet empty: Set<Int> = set.new\nprint(set.length(empty))\nprint(set.contains(empty, 1))\nprint(empty)\n"
+	source := "var s: Set<Int> = set.new()\nvar i = 0\nwhile i < 50\n    set.add(s, i % 17)\n    i = i + 1\nprint(set.length(s))\nprint(set.contains(s, 16))\nset.remove(s, 16)\nprint(set.contains(s, 16))\nvar total = 0\nlet xs = set.values(s)\nvar j = 0\nwhile j < list.length(xs)\n    total = total + xs[j]\n    j = j + 1\nprint(total)\nprint(s)\nvar names: Set<String> = set.new()\nset.add(names, \"Ada\")\nset.add(names, \"Bo\")\nset.add(names, \"Ada\")\nprint(set.length(names))\nprint(names)\nvar flags: Set<Bool> = set.new()\nset.add(flags, true)\nset.add(flags, false)\nset.add(flags, true)\nprint(set.length(flags))\nprint(flags)\nlet empty: Set<Int> = set.new()\nprint(set.length(empty))\nprint(set.contains(empty, 1))\nprint(empty)\n"
 	var interpreted bytes.Buffer
 	if err := lang.Run("probe.zhex", source, strings.NewReader(""), &interpreted); err != nil {
 		t.Fatalf("interpreter run: %v", err)

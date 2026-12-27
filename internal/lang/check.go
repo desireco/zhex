@@ -2062,12 +2062,6 @@ func (c *checker) expressionKind(x *expression, env *scope) (valueType, error) {
 				return typ, nil
 			}
 		}
-		if x.binding == nil && x.bare {
-			if word, _ := c.resolveWord(x.text); word != nil || HostWord(x.text) {
-				x.kind = "call"
-				return c.expression(x, env)
-			}
-		}
 		if x.binding == nil {
 			hint := c.unknownNameHint(x.text, env.names())
 			return "", withSpan(withHint(errorAt(x.pos, CodeUnknownName, "unknown name %q", x.text), hint), x)
@@ -3430,6 +3424,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 					span = x.args[0]
 				}
 				hint := printHint(args[0])
+				if open, _, ok := functionTypeParts(args[0]); ok && span != nil && span.kind == "name" {
+					hint = "to print what it gives, call it: " + strings.TrimPrefix(callHint(span.text, len(open)), "call ")
+				}
 				if path != "" {
 					hint = fmt.Sprintf("field %q has type %s; convert it to text with value.show first", path, bad)
 				}

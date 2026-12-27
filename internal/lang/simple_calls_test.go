@@ -14,7 +14,7 @@ word seven
 let sum = add 1, 2
 print sum
 print 1 + 1
-let n = seven
+let n = seven()
 print n
 flow 2
     add
@@ -97,7 +97,7 @@ func TestBareZeroCallStillChecksFailures(t *testing.T) {
 	source := `word parse
     text.to-int("7") try
 word outer
-    parse try
+    parse() try
 print(outer() try)
 `
 	var out bytes.Buffer
@@ -111,7 +111,7 @@ print(outer() try)
 
 func TestSimpleCallsWorkAcrossModulesAndFlowSeeds(t *testing.T) {
 	files := mapResolver(map[string]string{"math.zhex": "word increment value\n    value + 1\nword seed\n    6\n"})
-	source := "use math\nflow math.seed\n    math.increment\n    print\n"
+	source := "use math\nflow math.seed()\n    math.increment\n    print\n"
 	program, err := CompileModules("main.zhex", source, files)
 	if err != nil {
 		t.Fatal(err)

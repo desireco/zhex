@@ -7,11 +7,11 @@ word add(left: Int, right: Int) -> Int
 word seven
     7
 
-let default-greeting = greet
+let default-greeting = greet()
 let named-greeting = greet "Grace"
 let parenthesized-sum = add(1, 2)
 let bare-sum = add 1, 2
-let answer = seven
+let answer = seven()
 
 print default-greeting
 print named-greeting

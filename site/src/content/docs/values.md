@@ -95,7 +95,7 @@ print(list.length(mine) + " " + list.length(days))
 
 The last line prints `4 3`. Changing the constant itself, as in `list.append(days, "thu")` or `days[0] = "x"`, is an `immutable-name` error: name a copy with `let` first. An empty list or map needs the constant's type. Code that only reads, such as an index, a loop or `list.contains`, makes no copy. A word of your own that receives the constant and changes it changes its copy.
 
-A constant can also hold a word: a partial with constant arguments, or a word by its bare name where a word type is declared. Records and choices with such a field can be constants too, so a module can offer a set of words:
+A constant can also hold a word: a partial with constant arguments, or a word by its name alone, as in `const twice = double`, when the types at the word are written. Records and choices with such a field can be constants too, so a module can offer a set of words:
 
 ```zhex
 type Step = record

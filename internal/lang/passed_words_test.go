@@ -14,7 +14,7 @@ func TestPassedWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := runTextBlock(t, string(source))
-	want := "hello\nhello\nhello\nhello\n16\n0\n[2, 4]\n[\"C!\"]\nab\n0\n8\n17\nhello\nhello\n7\nX\n6\n1\nhello\nwait\n10\nhello\n"
+	want := "hello\nhello\nhello\nhello\n16\n0\n[2, 4]\n[\"C!\"]\nab\n0\n8\n17\nhello\nhello\n14\n7\nX\n6\n1\nhello\nwait\n10\nhello\n"
 	if err != nil || got != want {
 		t.Fatalf("error %v, output %q", err, got)
 	}
@@ -47,11 +47,20 @@ func TestPassedWordsPlaces(t *testing.T) {
 		// A String called text has no field, so text.trim is the word.
 		{"word trims(text: String) -> List<String>\n    text.split(text, \",\") |> list.map(text.trim)\nprint(trims(\" a\")[0])", "a\n"},
 		{"type T = record\n    trim: (String) -> String\nword own(text: T) -> List<String>\n    list.map([\"a\"], text.trim)\nprint(own(T(text.upper))[0])", "A\n"},
-		// Where nothing is passed on, the bare name calls, as before.
-		{"hello\nlet h = hello\ncall-it(hello)", "hi\nhi\nhi\n"},
-		// A word that gives a word is called where that word is asked for.
-		{"word later() -> () -> Unit\n    hello\nlet f: () -> Unit = later\nf()", "hi\n"},
-		{"word later()\n    double(_)\nlet f: (Int) -> Int = later\nprint(f(2))", "4\n"},
+		// A name alone is the word itself (#546).
+		{"hello()\nlet h = hello\ncall-it(h)\nh()", "hi\nhi\nhi\n"},
+		{"var f = double\nf = int.popcount\nprint(f(7))", "3\n"},
+		{"let f = if true\n    double\nelse\n    int.popcount\nprint(f(4))", "8\n"},
+		{"const twice = double\nprint(twice(4))", "8\n"},
+		{"word named(name: String = \"Ada\") -> String\n    name\nlet g = named\nlet h = named(_)\nprint(g() + h(\"Eve\"))", "AdaEve\n"},
+		{"word pick() -> (Int) -> Int\n    double\nlet f = pick()\nprint(f(1))", "2\n"},
+		// With arguments, or as the step of a flow, a word is still called without parentheses.
+		{"let n = double 4\nprint n\nprint \"a\"", "8\na\n"},
+		{"flow 4\n    double\n    print\nlet s = \"a\" |> text.upper\nprint s", "8\nA\n"},
+		{"word three\n    3\nword sum a: Int, b: Int\n    a + b\nprint sum(three(), 1)\n\"b\"\nwith text\n    upper\n    |> print", "4\nb\n"},
+		// A word that gives a word is called for it, like any other.
+		{"word later() -> () -> Unit\n    hello\nlet f: () -> Unit = later()\nf()", "hi\n"},
+		{"word later()\n    double(_)\nlet f: (Int) -> Int = later()\nprint(f(2))", "4\n"},
 		// A word that can fail fails when it is called, not when it is passed.
 		{"word risky(s: String) -> Int\n    text.to-int(s) try\nword safe(f: (String) -> Result<Int, Error>) -> Int\n    f(\"x\") catch 5\nprint(safe(risky) + safe(text.to-int))", "10\n"},
 	} {
@@ -64,10 +73,17 @@ func TestPassedWordsPlaces(t *testing.T) {
 }
 
 func TestPassedWordsRefused(t *testing.T) {
-	const kept = "a bare name in a binding calls the word; write double(_) to keep the word itself"
 	for _, tc := range []struct{ line, at, message, hint string }{
-		{"let f = double", "10:9", "double requires 1 argument, found 0", kept},
-		{"let f = text.replace", "10:9", "text.replace requires 3 arguments, found 0", "write text.replace(_, _, _) to keep"},
+		{"hello", "10:1", "this line names hello and does not call it", "to call it, write hello()"},
+		{"double", "10:1", "this line names double and does not call it", "to call it, write double(...)"},
+		{"word go()\n    hello", "11:5", "this line names hello and does not call it", "write hello()"},
+		{"let n: Int = double", "10:14", "double is a word, and a value of type Int belongs here", "call double(...)"},
+		{"word seven() -> Int\n    7\nprint(seven() + seven)", "12:17", "seven is a word, and a value belongs here", "call seven()"},
+		{"word seven() -> Int\n    7\nword go() -> Int\n    return seven", "13:12", "seven is a word, and a value of type Int belongs here", "call seven()"},
+		{"let n = hello try", "10:9", "hello is a word, and a value belongs here", "call hello()"},
+		{"flow hello\n    print", "10:6", "hello is a word, and a value belongs here", "call hello()"},
+		{"let x = hello\nprint x", "11:1", "print does not support type () -> Unit; x comes from hello", "to print what it gives, call it: x()"},
+		{"let f = list.length", "10:9", "nothing tells which types list.length takes here", "let f: (List<Int>) -> Int = list.length"},
 		{"print(double)", "10:7", "double is a word, and a value of type String belongs here", "call double(...)"},
 		{"print(hello)", "10:7", "hello is a word, and a value of type String belongs here", "call hello()"},
 		{"print(text.upper(hello))", "10:18", "hello is a word, and a value of type String belongs here", "call hello()"},

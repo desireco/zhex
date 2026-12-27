@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Language: a name alone is the word itself (#546) — `let f = double` keeps the word, `let n = seven()` calls it; a line that only names a word is an error. Calls with arguments, `print x`, and flows are as they were.
 - Language: a constant can hold a list or a map (#545) — `const days = ["mon", "tue"]`; every use gives a copy of its own, so the constant never changes, and changing it directly is an error; code that only reads makes no copy. Sets wait for a way to write one with its values.
 - Language: `count += 1` and `count -= 1` (#544) — for a `var` and a place in a list or an array, `+=` also for texts, on every target; the right side is one value, and there is no `*=` or `++`.
 - Language: constructors are partials and values like words (#541) — `Point(_, 0)`, `list.map(xs, Shape.Square)`, `Option.Some` — on every target.

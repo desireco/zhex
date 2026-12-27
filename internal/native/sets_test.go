@@ -7,7 +7,7 @@ import "testing"
 // quoted String members.
 func TestNativeSetWords(t *testing.T) {
 	diffCase(t, "sets",
-		`var s: Set<Int> = set.new
+		`var s: Set<Int> = set.new()
 var i = 0
 while i < 200
     set.add(s, i % 37)
@@ -26,7 +26,7 @@ while j < list.length(xs)
 print(total)
 print(s)
 
-var names: Set<String> = set.new
+var names: Set<String> = set.new()
 set.add(names, "Ada")
 set.add(names, "Bo")
 set.add(names, "Ada")
@@ -36,7 +36,7 @@ print(ys[0])
 print(ys[1])
 print(names)
 
-var flags: Set<Bool> = set.new
+var flags: Set<Bool> = set.new()
 set.add(flags, true)
 set.add(flags, false)
 set.add(flags, true)
@@ -44,7 +44,7 @@ print(set.length(flags))
 print(set.contains(flags, false))
 print(flags)
 
-let empty: Set<Int> = set.new
+let empty: Set<Int> = set.new()
 print(set.length(empty))
 print(set.contains(empty, 1))
 print(empty)

@@ -59,11 +59,6 @@ func (c *checker) effectResult(x *expression, env map[string]string, effects map
 		if f := env[x.text]; f != "" {
 			return []string{f}
 		}
-		if x.bare {
-			call := *x
-			call.kind = "call"
-			return c.effectResult(&call, env, effects)
-		}
 	case "index":
 		return []string{"Error"}
 	case "call":

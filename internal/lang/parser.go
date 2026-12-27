@@ -1150,12 +1150,6 @@ func (p *parser) wholeExpression() *expression {
 		}
 		return p.checkDepth(x)
 	}
-	if x.kind == "name" {
-		x.bare = true
-	}
-	if x.kind == "try" && x.left != nil && x.left.kind == "name" {
-		x.left.bare = true
-	}
 	return x
 }
 

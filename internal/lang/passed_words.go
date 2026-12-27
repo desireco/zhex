@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// A word's bare name stands for the word where a value is passed on (#538,
-// #539): as an argument, an element or a field, and where a word type is
-// declared. This pass knows the local names and turns such a name into the
+// A word's name alone stands for the word itself (#538, #539, #546): as an
+// argument, an element or a field, in a binding or an assignment, and where a
+// word type is declared. A line that only names a word is refused. This pass knows the local names and turns such a name into the
 // partial that `word(_)` makes, with as many holes as are asked for, so that
 // inference, checking and every target see what they know. A word without
 // parameters becomes a partial without holes.
@@ -16,10 +16,13 @@ import (
 type wanted struct {
 	typ   valueType // "" when the pass cannot know it
 	arity int       // how many arguments a function there takes; -1 when unknown
-	slot  bool      // a bare name here is a value passed on, and never a call
+	slot  bool      // a value passed on: an argument, an element or a field
+	kept  bool      // a value of any type that is kept under a name (#546)
 }
 
 var wantsNothing = wanted{arity: -1}
+
+var wantsAny = wanted{arity: -1, kept: true}
 
 func want(typ valueType, slot bool) wanted {
 	w := wanted{typ: typ, arity: -1, slot: slot}
@@ -108,19 +111,25 @@ func (c *checker) passStatement(s *statement, env passedScope, tail wanted, resu
 	bound := valueType("")
 	switch s.kind {
 	case "let", "var":
+		at = wantsAny
 		if s.annotation != "" {
 			if typ, ok := c.normalizeType(s.annotation); ok {
 				at, bound = want(typ, false), typ
 			}
-		} else if err := c.bareBinding(s, env); err != nil {
-			return err
 		}
 	case "assign":
 		at = want(env[s.name], false)
+		at.kept = true
 	case "return":
 		at = want(result, false)
 	case "expression":
 		at = tail
+		if at.typ == unitType {
+			at = wantsNothing // the line runs, and gives nothing
+		}
+		if err := c.namesOnly(s.expr, env, at); err != nil {
+			return err
+		}
 	}
 	for _, x := range []*expression{s.end, s.step, s.source} {
 		if err := c.passExpr(x, env, wantsNothing, result); err != nil {
@@ -429,21 +438,15 @@ func (c *checker) passable(name string, env passedScope) (w *word, minimum, maxi
 
 func (c *checker) passName(x *expression, env passedScope, at wanted) error {
 	function := at.arity >= 0 && at.typ != ""
-	if x.bare && !at.slot && !function {
-		return nil // a line or a binding of its own: the name calls
-	}
 	w, minimum, maximum, ok := c.passable(x.text, env)
 	if !ok {
 		return nil
 	}
-	if !at.slot && !function {
+	if !at.slot && !function && !(at.kept && at.typ == "") {
 		if w == nil && notPassed[x.text] {
 			return nil // its own diagnostic knows where it belongs
 		}
-		return c.passedToValue(x, minimum, "")
-	}
-	if !at.slot && minimum == 0 && w != nil && givesFunction(w, at.typ) {
-		return nil // the call itself gives the word that is asked for
+		return c.passedToValue(x, minimum, at.typ)
 	}
 	if at.typ != "" && !function {
 		return c.passedToValue(x, minimum, at.typ)
@@ -455,7 +458,7 @@ func (c *checker) passName(x *expression, env passedScope, at wanted) error {
 	if at.arity > minimum && at.arity <= maximum {
 		count = at.arity
 	}
-	x.kind, x.passed, x.bare = "call", true, false
+	x.kind, x.passed = "call", true
 	x.args = make([]*expression, count)
 	for i := range x.args {
 		x.args[i] = &expression{kind: "hole", text: "_", pos: x.pos, end: x.end}
@@ -468,19 +471,6 @@ func (c *checker) passName(x *expression, env passedScope, at wanted) error {
 		c.constructorWord(x, fields, given, typeParam, result)
 	}
 	return nil
-}
-
-// givesFunction reports whether calling a word gives a value of a word type,
-// which is what its bare name does where nothing is passed on.
-func givesFunction(w *word, typ valueType) bool {
-	if w.result != "" {
-		return w.result == typ
-	}
-	if len(w.body) == 0 {
-		return false
-	}
-	last := w.body[len(w.body)-1].expr
-	return last != nil && last.kind == "call" && (last.passed || expressionHasHole(last))
 }
 
 // passedToValue reports a word given where a plain value belongs.
@@ -506,20 +496,17 @@ func callHint(name string, minimum int) string {
 	return fmt.Sprintf("call %s(...)", name)
 }
 
-// bareBinding names the two ways out of `let f = double`: a bare name in a
-// binding calls the word.
-func (c *checker) bareBinding(s *statement, env passedScope) error {
-	x := s.expr
-	if x == nil || x.kind != "name" || !x.bare {
+// namesOnly refuses a line that only names a word: the name alone is the word
+// and does not call it.
+func (c *checker) namesOnly(x *expression, env passedScope, at wanted) error {
+	if x == nil || x.kind != "name" || at.typ != "" || at.kept || at.slot {
 		return nil
 	}
-	_, minimum, maximum, ok := c.passable(x.text, env)
-	if !ok || minimum == 0 {
+	_, minimum, _, ok := c.passable(x.text, env)
+	if !ok {
 		return nil
 	}
-	call := *x
-	return withHint(argumentCountError(&call, minimum, maximum, 0, false),
-		fmt.Sprintf("a bare name in a binding calls the word; write %s(%s) to keep the word itself", x.text, holesFor(minimum)))
+	return withSpan(withHint(errorAt(x.pos, CodeUnusedValue, "this line names %s and does not call it", x.text), "to call it, write "+strings.TrimPrefix(callHint(x.text, minimum), "call ")), x)
 }
 
 // hiddenWordHint says how to reach a word whose namespace a local name hides.

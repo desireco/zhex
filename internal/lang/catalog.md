@@ -139,7 +139,7 @@ Importing the same module name from both the embedded standard library and a sib
 A word with this name already exists, or it collides with a host word. Rename one of them.
 
 ## unused-value
-A line computes a value that nothing uses. Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed.
+A line computes a value that nothing uses. Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed. A line that only names a word, such as `hello`, does not call it: write `hello()`.
 
 ## unread-name
 A name nothing reads: a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, or a module in a `use`. It is often a mistake — a name that was meant and another one used, or something a change left behind. A `var` that is written and never read counts as not read, and a word that only its own body calls (alone or with words it only calls with) counts as not used.
@@ -518,7 +518,7 @@ A `const` declaration depends on itself, directly or through other constants. Br
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or a bare name where a word type is declared), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, comprehensions, control flow, or runtime bindings into a `word` or `let`.
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or the name alone, `double`), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, comprehensions, control flow, or runtime bindings into a `word` or `let`.
 
 ## const-type
 

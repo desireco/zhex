@@ -634,6 +634,9 @@ func replWithSignals(args []string, input io.Reader, output, diagnostics io.Writ
 		}
 	}
 	enter := func() (int, bool) {
+		if buffer == "bye\n" {
+			buffer = "bye()\n" // like words, bye alone is a command of the REPL
+		}
 		echo, err := enterEntry(buffer)
 		if err != nil {
 			var exit *lang.ExitError

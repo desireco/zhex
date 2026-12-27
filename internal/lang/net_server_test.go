@@ -901,7 +901,7 @@ func TestNetServerNativeEmission(t *testing.T) {
 func TestNetServerJSONAndConstRejections(t *testing.T) {
 	for _, tc := range []struct{ name, source string }{
 		{"json-encode", "let l = net.listen(\"127.0.0.1\", 0) try\njson.encode(l) try\n"},
-		{"const", "const c = net.listen\n"},
+		{"const", "const c = net.listen(\"127.0.0.1\", 0)\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer

@@ -16,7 +16,7 @@ word make-nested()
 
 word make-set()
     let seed = text.to-int("9") try
-    var s: Set<Int> = set.new
+    var s: Set<Int> = set.new()
     set.add(s, seed)
 
 word make-array()

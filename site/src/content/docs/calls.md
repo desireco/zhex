@@ -17,11 +17,11 @@ word add(left: Int, right: Int) -> Int
 word seven
     7
 
-let default-greeting = greet
+let default-greeting = greet()
 let named-greeting = greet "Grace"
 let parenthesized-sum = add(1, 2)
 let bare-sum = add 1, 2
-let answer = seven
+let answer = seven()
 
 print default-greeting
 print named-greeting
@@ -45,11 +45,11 @@ A word header may write parameters without parentheses: `word add left: Int, rig
 word answer
     42
 
-let value = answer
+let value = answer()
 print value
 ```
 
-At a complete expression boundary, an accessible word name with no following arguments calls the word with zero supplied arguments. A local value with the same name resolves as a value. Thus `let answer = answer` can call the word only when there is no binding named `answer` already in scope.
+A name with arguments or `()` calls the word. A name alone is the word itself, so a word without parameters is called with `()`: `let value = answer()` keeps `42`, and `let same = answer` keeps the word, to be called later as `same()`. A line that is only `answer` is an error, because it would do nothing.
 
 For one or more arguments, commas mark the argument boundaries: `add 1, 2` is equivalent to `add(1, 2)`. Each comma-separated argument is an ordinary expression. The short form can be a complete statement, a full right-hand side of a binding or assignment, the final expression in a word body, or a flow step. It does not turn whitespace into a general argument separator: `add 1 2` is invalid.
 
@@ -109,7 +109,7 @@ This prints `1`, `1`, and `12`. Each invocation gets a new empty list because th
 
 ## Pass a word on
 
-Where a value is passed on, the bare name of a word stands for the word itself: as an argument, an element of a list or a map, or a field of a record. A word without parameters is passed the same way:
+The name of a word alone is the word itself: in a binding, as an argument, an element of a list or a map, or a field of a record. A word without parameters is passed the same way:
 
 ```zhex
 word hello()
@@ -130,7 +130,7 @@ for step in [double, double(_)]
 
 This prints `hello` twice, then `A B`, and `8` twice: `double` and `double(_)` are the same word here. A parameter with a default may be left out, as in `greet(_)`, unless the place asks for it. A word that can fail is passed like any other, and fails when it is called.
 
-A line or a binding of its own still calls: `let answer = seven` keeps the result of `seven`. To keep the word itself, declare its type or write the open arguments:
+Give a word another name with `let`, and call it with parentheses or with arguments:
 
 ```zhex
 word seven() -> Int
@@ -139,12 +139,14 @@ word seven() -> Int
 word double(n: Int) -> Int
     n * 2
 
-let later: () -> Int = seven
-let twice = double(_)
+let later = seven
+let twice = double
 print(twice(later()))
+let n = twice 4
+print n
 ```
 
-This prints `14`. A declared type does the same for a parameter's default, a record field's default, and the last line or `return` of a word that gives a function. If calling the word gives the declared type already, it is called.
+This prints `14` and `8`. The same holds for a parameter's default, a record field's default, and the last line or `return` of a word that declares that it gives a function. In a `flow` and after `|>` a name alone is a step and is called, as in `"a" |> text.upper`.
 
 A local name comes first, so inside `word double-all(double: Int)` the name `double` is the number. A built-in such as `list.length` that works on many types takes its type from the place it goes to; where nothing tells it, the checker asks for one. `range`, `file.stream`, `console.lines`, `fail` and the `check` words cannot be passed on.
 

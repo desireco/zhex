@@ -170,33 +170,12 @@ func (c *checker) constWordValue(x, partial *expression, values []value, typ val
 	return value{function: &partialValue{target: &target, values: values, holes: partial.holes, source: partial}}, typ, nil
 }
 
-// bareConst passes the bare names of words in a constant on, and refuses one
-// that nothing says the type of: a bare name in a binding calls.
+// bareConst turns the names of words that stand alone in a constant into the
+// words themselves.
 func (c *checker) bareConst(x *expression, expected valueType) error {
-	env := passedScope{}
-	if x.kind == "name" && expected == "" {
-		if w, minimum, _, ok := c.passable(x.text, env); ok {
-			return withSpan(withHint(errorAt(x.pos, CodeConstExpr, "a constant cannot call %s", x.text),
-				fmt.Sprintf("to keep the word itself, declare its type, as in const f: %s = %s", c.exampleType(w, minimum), x.text)), x)
-		}
-	}
-	return c.passExpr(x, env, want(expected, false), "")
-}
-
-// exampleType is a type to show in a hint: the word's own as far as it is
-// written.
-func (c *checker) exampleType(w *word, count int) string {
-	params, result := make([]valueType, count), unitType
-	for i := range params {
-		params[i], result = intType, intType
-		if w != nil && w.params[i].typ != "" {
-			params[i] = w.params[i].typ
-		}
-	}
-	if w != nil && c.writtenResult(w) != "" {
-		result = c.writtenResult(w)
-	}
-	return string(functionType(params, result))
+	at := want(expected, false)
+	at.kept = true
+	return c.passExpr(x, passedScope{}, at, "")
 }
 
 // checkConstWords holds the types that constants gave to words against the

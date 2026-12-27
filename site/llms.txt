@@ -188,12 +188,12 @@
 - A simple call may omit call parentheses at a complete statement, binding/assignment right-hand side, final word value, or flow step. Commas separate arguments (`add 1, 2`); whitespace alone does not.
 - `print 1 + 1` passes one arithmetic result.
 - Keep nested calls parenthesized (`print(add(1, 2))`) and use parentheses for negative or list-literal first arguments; `values [0]` remains indexing.
-- A bare word name at a complete expression boundary calls an accessible zero-argument word, while a same-named value binding is a value.
+- A name with arguments or `()` calls a word; a name alone is the word itself, so call a word without parameters as `seven()`. A line that only names a word is an error.
 - A flow step receives the current value as its first argument, then any extra positional arguments, then named arguments; a named argument follows positional ones in any order (`"Ada" |> greet(mark: "?")`).
 - A `try` or `catch` binds where written: postfix on a call guards that call.
 - Ungrouped on a bare call's argument it guards that argument — parenthesize the call to guard it whole.
 - A standalone `_` slot creates an explicit function value with required parameters in hole order.
-- The bare name of a word is the word where a value is passed on — argument, list or map element, record field: `list.map(names, text.upper)`, `run-twice(hello)` for a word without parameters. `let x = hello` still calls; keep the word with `let f: () -> Unit = hello` or `let g = double(_)`.
+- `let f = double`, `const f = double`, `list.map(names, text.upper)` and `run-twice(hello)` keep or pass the word itself; `let n = seven()` calls. In a flow and after `|>`, a name alone is a step and is called.
 - A word is called straight out of a value: `fs[0](2)`, `op.run(2)` for a field, `pick()(2)`; positional arguments only, `(` in the same line. A namespace or module word of that name wins, and `x.with(...)` is always the record update.
 - Constructors are partials and values like words: `Point(_, 0)`, `list.map(xs, Shape.Square)`, `let f: (Int) -> Option<Int> = Option.Some`.
 - A `const` can hold a word: `const add-one = add(_, 1)`, `const f: (Int) -> Int = double`, also in a constant record; the word's types must be written at the word or at the constant.
@@ -827,7 +827,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [console-output](https://desireco.github.io/zhex/errors.html#console-output): Writing to the output stream failed — `print` and `console.write` both.
 - [console-utf8](https://desireco.github.io/zhex/errors.html#console-utf8): The input read from standard input is not valid UTF-8: a line from `read-line`, or all remaining input from `console.read-all`.
 - [const-cycle](https://desireco.github.io/zhex/errors.html#const-cycle): A `const` declaration depends on itself, directly or through other constants.
-- [const-expr](https://desireco.github.io/zhex/errors.html#const-expr): A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or a bare name where a word type is declared), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions).
+- [const-expr](https://desireco.github.io/zhex/errors.html#const-expr): A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or the name alone, `double`), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions).
 - [const-location](https://desireco.github.io/zhex/errors.html#const-location): `const` declarations are only allowed at the top level of a file or module, alongside `word`, `type`, and `use`.
 - [const-type](https://desireco.github.io/zhex/errors.html#const-type): A `const` holds `Int`, `Bool`, `String`, `Bytes`, a word such as `add(_, 1)`, and lists, maps, inline named records, and nominal `record` or `choice` values of those.
 - [date-parse](https://desireco.github.io/zhex/errors.html#date-parse): A date string is invalid.
