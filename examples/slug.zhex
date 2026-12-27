@@ -1,0 +1,16 @@
+const marks = ".,:;!?'"
+
+word plain(title: String) -> String
+    let letters = text.split(title, "")
+    let kept = [c for c in letters if not text.contains(marks, c)]
+    text.join(kept, "")
+
+word dashed(title: String) -> String
+    let parts = text.split(title, " ")
+    text.join([part for part in parts if part != ""], "-")
+
+word slug(title: String) -> String
+    title |> text.lower |> plain |> dashed
+
+for title in console.lines()
+    print(slug(title))

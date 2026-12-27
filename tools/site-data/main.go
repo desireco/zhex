@@ -110,15 +110,12 @@ type AocDay struct {
 }
 
 type pageData struct {
-	Manifesto  Manifesto
-	HeroSource string
-	HeroInput  string
-	HeroOutput string
-	Examples   []Example
-	Demos      []Demo
-	Aoc        []AocDay
-	Roadmap    Roadmap
-	Catalog    []CatalogEntry
+	Manifesto Manifesto
+	Examples  []Example
+	Demos     []Demo
+	Aoc       []AocDay
+	Roadmap   Roadmap
+	Catalog   []CatalogEntry
 }
 
 // CatalogEntry is one stable diagnostic code with its catalog prose; the
@@ -443,6 +440,7 @@ type exampleSpec struct {
 
 var exampleSpecs = []exampleSpec{
 	{"hello", "Console input", "Read a name, transform the value, and print a greeting.", "Ada\n", "Language", nil, nil, "text", 1, "One line of text"},
+	{"slug", "Web address from a title", "Join small words into one that turns a title into the last part of a web address.", "Small words. Big ideas!\n", "Language", nil, nil, "text", 1, "One title per line"},
 	{"composition", "Composition", "Build larger operations from small typed words and compose them with block flows, one-line |> flows, and parenthesized |> expressions inside calls and arithmetic.", "", "Language", nil, nil, "none", 0, ""},
 	{"with-blocks", "With blocks", "Fix one seed value and apply many operations to it.", "", "Language", nil, nil, "none", 0, ""},
 	{"calls", "Calls and defaults", "Call words with or without parentheses and compose them in flows.", "", "Language", nil, nil, "none", 0, ""},
@@ -780,11 +778,6 @@ func loadExamples(root string) (pageData, error) {
 			example.Modules = append(example.Modules, ExampleModule{File: file, Source: string(moduleSource), URL: url, Highlighted: string(highlight(string(moduleSource)))})
 		}
 		data.Examples = append(data.Examples, example)
-		if spec.id == "hello" {
-			data.HeroSource = string(source)
-			data.HeroInput = strings.TrimSuffix(spec.input, "\n")
-			data.HeroOutput = output.String()
-		}
 	}
 	return data, nil
 }

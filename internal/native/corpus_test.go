@@ -88,6 +88,7 @@ var corpusTable = map[string]corpusRow{
 	"records.zhex":                     {in: true},
 	"recovery.zhex":                    {in: true},
 	"score-report.zhex":                {in: true},
+	"slug.zhex":                        {in: true, stdin: "Small words. Big ideas!\n"},
 	"sorting.zhex":                     {in: true},
 	"temporal.zhex":                    {in: true},
 	"text-stats.zhex":                  {in: true},

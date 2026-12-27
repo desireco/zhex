@@ -230,13 +230,53 @@ p { overflow-wrap: anywhere; }
 }
 
 .hero {
-  padding-block: clamp(4.5rem, 9vw, 8rem);
+  padding-block: clamp(3.5rem, 5.5vw, 5rem);
   border-bottom: 1px solid var(--line);
 }
 
-.hero h1 { max-width: 1080px; }
-.hero .accent-line { color: var(--accent-strong); }
-.hero .lede { margin-top: 2rem; }
+/* One shape at two scales: the big block is the small one times 1.618. Every
+   measure is in em, so the blocks keep their proportion at any width. */
+.hero .motto {
+  --motto-size: 12.3cqi;
+  container-type: inline-size;
+  display: grid;
+  max-width: none;
+}
+.motto-block {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: max-content;
+  padding: .42em .42em .46em;
+  letter-spacing: -.065em;
+  white-space: nowrap;
+}
+/* A soft band of light behind the text. It only lightens, so contrast never drops. */
+.motto-block::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 20%, var(--shimmer) 50%, transparent 80%);
+  content: "";
+  opacity: .3;
+  transform: translateX(-100%);
+  animation: motto-shimmer 9s ease-in-out infinite;
+}
+.motto-block--words { --shimmer: var(--accent-soft); }
+.motto-block--ideas { --shimmer: var(--paper); }
+.motto-block--ideas::before { opacity: .6; animation-delay: 1.2s; }
+@keyframes motto-shimmer {
+  70%, 100% { transform: translateX(100%); }
+}
+/* The small block rests on the empty corner of the big one, never on its text. */
+.motto-block--words { z-index: 1; min-width: 50%; background: var(--accent); color: var(--ink); font-size: calc(var(--motto-size) / 1.618); }
+.motto-block--ideas { justify-self: end; min-width: 62%; margin-top: -.25em; background: var(--surface-strong); color: var(--accent-strong); font-size: var(--motto-size); }
+.hero .status { margin: 0; }
+.home-example .program { border-bottom: 0; }
+.home-example .program-body { padding: 0; }
+.hero .lede { max-width: none; margin-top: 2rem; }
+/* One sentence to a line where there is room. */
+.hero .lede span { display: block; }
 
 .actions {
   display: flex;
@@ -335,16 +375,6 @@ p { overflow-wrap: anywhere; }
   font-size: clamp(1.15rem, 2vw, 1.45rem);
 }
 
-.code-window {
-  min-width: 0;
-  overflow: hidden;
-  background: var(--code);
-  color: var(--code-text);
-  border: 1px solid var(--code);
-  box-shadow: 14px 14px 0 var(--accent);
-}
-
-.code-window__head,
 .code-label {
   display: flex;
   flex-wrap: wrap;
@@ -357,7 +387,6 @@ p { overflow-wrap: anywhere; }
   font: 650 12px/1.4 var(--mono);
 }
 
-.code-window__head a,
 .code-label a {
   color: inherit;
   font-weight: 750;
@@ -371,7 +400,6 @@ pre {
   font: 14px/1.8 var(--mono);
 }
 
-.code-window pre,
 .program-code pre { padding: 1.25rem 1rem; }
 
 .tok-keyword { color: var(--syntax-keyword); font-weight: 700; }
@@ -382,19 +410,6 @@ pre {
 .tok-function { color: var(--syntax-function); font-weight: 700; }
 .tok-variable { color: var(--syntax-variable); }
 .tok-comment { color: var(--syntax-comment); font-style: italic; }
-
-.console {
-  padding: 1rem;
-  border-top: 1px solid #59514b;
-  font: 14px/1.7 var(--mono);
-}
-
-.console span {
-  display: block;
-  margin-bottom: .35rem;
-  color: var(--code-muted);
-  font-size: 12px;
-}
 
 .principles-section {
   background: var(--ink);
@@ -1272,6 +1287,9 @@ body:has(.to-top) .site-footer { padding-bottom: 6rem; }
   h2 { font-size: clamp(2.35rem, 12vw, 4rem); }
 
   .hero { padding-block: 3.5rem; }
+  .hero .motto { --motto-size: 18.5cqi; }
+  .hero .lede { text-wrap: pretty; }
+  .hero .lede span { display: inline; }
   .section { padding-block: 3.5rem; }
   .page-intro { padding-block: 3.5rem 2.75rem; }
   .section-heading { margin-bottom: 2rem; }
@@ -1303,10 +1321,8 @@ body:has(.to-top) .site-footer { padding-bottom: 6rem; }
     grid-row: 1 / span 2;
   }
 
-  .code-window,
   .program-code { box-shadow: 6px 6px 0 var(--accent); }
 
-  .code-window__head,
   .code-label {
     flex-direction: column;
     gap: .45rem;
@@ -1317,8 +1333,6 @@ body:has(.to-top) .site-footer { padding-bottom: 6rem; }
     display: inline-flex;
     align-items: center;
   }
-
-  .code-window__head span:last-child { display: none; }
 
   .examples-intro { padding-block: 2rem 1.5rem; }
   .examples-intro h1 { font-size: clamp(2.5rem, 10vw, 3.5rem); }
@@ -1356,11 +1370,11 @@ body:has(.to-top) .site-footer { padding-bottom: 6rem; }
   h1,
   .page-intro h1 { font-size: clamp(2.75rem, 14vw, 3.5rem); }
   .command-block pre,
-  .code-window pre,
   .program-code pre { padding-inline: .85rem; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .motto-block::before { animation: none; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; }
 }

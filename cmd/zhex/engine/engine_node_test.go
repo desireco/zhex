@@ -102,6 +102,7 @@ var engineTable = map[string]engineRow{
 	"records.zhex":                     {},
 	"recovery.zhex":                    {},
 	"score-report.zhex":                {},
+	"slug.zhex":                        {stdin: "Small words. Big ideas!\n"},
 	"sorting.zhex":                     {},
 	"temporal.zhex":                    {},
 	"times-table.zhex":                 {stdin: "7\n"},
