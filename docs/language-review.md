@@ -58,7 +58,7 @@ Size: **S** is a word, a hint or one check; **M** touches grammar or checker and
 | 17 | Lists in constants | M | done, lists and maps (#545) |
 | 18 | Take a value out of an `Option` in an `if` | M | done as `if x is Option.Some(v)` (#547) |
 | 19 | `range` with a step, and in comprehensions | S | do |
-| 20 | Short functions: `_ + 1`, `_.name` | L | talk first |
+| 20 | Short functions: `_ + 1`, `_.name` | L | `_.name` done (#536); `_ + 1` stays a word of its own |
 | 21 | WebAssembly: defaults of words and records | L | do, in steps |
 
 ### 1. `catch` gives an `Option` its fallback
