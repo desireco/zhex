@@ -55,7 +55,7 @@ Size: **S** is a word, a hint or one check; **M** touches grammar or checker and
 | 14 | More in a `case` | M | do |
 | 15 | Fewer ways to call | M | talk first |
 | 16 | Say what is not used | S | do |
-| 17 | Lists in constants | M | talk first |
+| 17 | Lists in constants | M | done, lists and maps (#545) |
 | 18 | Take a value out of an `Option` in an `if` | M | talk first |
 | 19 | `range` with a step, and in comprehensions | S | do |
 | 20 | Short functions: `_ + 1`, `_.name` | L | talk first |

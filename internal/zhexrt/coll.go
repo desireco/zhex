@@ -143,6 +143,15 @@ func (m *Map[K, V]) Rows() []MapEntry[K, V] {
 	return m.Entries
 }
 
+// MapOf builds the map of a constant from its keys and values, in their order.
+func MapOf[K comparable, V any](keys []K, values []V) *Map[K, V] {
+	m := NewMap[K, V]()
+	for i, key := range keys {
+		m.put(key, values[i])
+	}
+	return m
+}
+
 // MapPut replaces or appends and returns the receiver; MapPutAt is the
 // literal-construction helper the emitter calls (no traversal guard, like
 // the interpreter's map literal).

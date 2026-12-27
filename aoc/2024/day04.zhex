@@ -21,8 +21,7 @@ word _cell(grid: List<String>, row: Int, column: Int) -> String
     else
         text.slice(grid[row], column, column + 1)
 
-word _offsets() -> List<Offset>
-    [Offset(0, 1), Offset(0, -1), Offset(1, 0), Offset(-1, 0), Offset(1, 1), Offset(1, -1), Offset(-1, 1), Offset(-1, -1)]
+const _offsets = [Offset(0, 1), Offset(0, -1), Offset(1, 0), Offset(-1, 0), Offset(1, 1), Offset(1, -1), Offset(-1, 1), Offset(-1, -1)]
 
 # Whether MAS continues from an X along one offset, bounds included.
 word _spells-mas(grid: List<String>, row: Int, column: Int, step: Offset) -> Bool
@@ -38,7 +37,7 @@ word part-one(grid: List<String>) -> Int
     for row, line in grid
         for column in range(0, text.length(line))
             if _cell(grid, row, column) == "X"
-                for step in _offsets()
+                for step in _offsets
                     if _spells-mas(grid, row, column, step)
                         count += 1
     count

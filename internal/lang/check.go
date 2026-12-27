@@ -1553,6 +1553,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 		if !ok {
 			return "", errorAt(s.pos, CodeRangeType, "collection loop requires a List, Array, or Map")
 		}
+		readsConstant(s.expr)
 		inner := newScope(env)
 		first := element
 		if s.secondName != "" {
@@ -1667,6 +1668,11 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			if err != nil {
 				return "", err
 			}
+			if index == 0 {
+				if err := constantFlow(s, step); err != nil {
+					return "", err
+				}
+			}
 			inner, fallible := resultInner(stepTyp)
 			if fallible && step.text == "ok" && index == len(s.steps)-1 && stepTyp == c.wordResult && !step.propagate {
 				result = stepTyp
@@ -1712,6 +1718,16 @@ func (c *checker) expressionExpected(x *expression, env *scope, expected valueTy
 }
 
 func (c *checker) expression(x *expression, env *scope) (valueType, error) {
+	typ, err := c.expressionKind(x, env)
+	if err == nil && x.kind == "call" {
+		if err := constantCall(x); err != nil {
+			return "", err
+		}
+	}
+	return typ, err
+}
+
+func (c *checker) expressionKind(x *expression, env *scope) (valueType, error) {
 	var typ valueType
 	switch x.kind {
 	case "statement-value":
@@ -1820,6 +1836,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
+		readsConstant(x.left)
 		if receiver == bytesType {
 			if len(x.args) != 1 {
 				return "", errorAt(x.pos, CodeArgumentCount, "Bytes indexing requires one index")
@@ -1879,6 +1896,7 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		if err != nil {
 			return "", err
 		}
+		readsConstant(x.left)
 		if receiver != bytesType {
 			kind, _, ok := collectionInner(receiver)
 			if !ok || kind != "List" {
@@ -1946,6 +1964,9 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 		x.left.checkedIndex = true
 		indexed, err := c.expressionExpected(x.left, env, "")
 		if err != nil {
+			return "", err
+		}
+		if err := constantChange(x.left.left); err != nil {
 			return "", err
 		}
 		if x.left.left.typ == bytesType {
@@ -2518,6 +2539,8 @@ func (c *checker) expression(x *expression, env *scope) (valueType, error) {
 			if err := c.checkEqualityType(x, left); err != nil {
 				return "", err
 			}
+			readsConstant(x.left)
+			readsConstant(x.right)
 			typ = boolType
 		case "<", "<=", ">", ">=":
 			if left != intType {
@@ -2595,6 +2618,7 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 			if typ == neverType {
 				continue
 			}
+			readsConstant(e.expr)
 			kind, inner, ok := collectionInner(typ)
 			if !ok || kind != "List" {
 				if *element != "" {
@@ -2657,6 +2681,7 @@ func (c *checker) checkCollectEntries(entries []*collectEntry, env *scope, eleme
 				}
 				continue
 			}
+			readsConstant(e.expr)
 			kind, inner, ok := collectionInner(source)
 			mapKey, mapValue, isMap := mapTypes(source)
 			if isMap {

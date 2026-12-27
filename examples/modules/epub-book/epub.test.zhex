@@ -12,11 +12,10 @@ word _bytes(values: List<Int>) -> Bytes
     bytes.from-list(values) catch problem
         console.fail(error.message(problem))
 
-word _chapters() -> List<epub.Chapter>
-    [
-        epub.Chapter("ch1.xhtml", "First", "<p>Hello, <em>reader</em>.</p>"),
-        epub.Chapter("ch2.xhtml", "Second & Last", "<p>Goodbye.</p>")
-    ]
+const _chapters = [
+    epub.Chapter("ch1.xhtml", "First", "<p>Hello, <em>reader</em>.</p>"),
+    epub.Chapter("ch2.xhtml", "Second & Last", "<p>Goodbye.</p>")
+]
 
 word test-utf8-vectors()
     # UTF-8 vectors: ASCII passes through, café's é is the two-byte form,
@@ -38,7 +37,7 @@ word test-container-xml()
     ], "\n"), "container.xml matches the pinned bytes")
 
 word test-content-opf()
-    check.equal(epub.content-opf("A Tiny Book", "Ada & Grace", _chapters()), text.join([
+    check.equal(epub.content-opf("A Tiny Book", "Ada & Grace", _chapters), text.join([
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
         "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"pub-id\">",
         "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">",
@@ -61,7 +60,7 @@ word test-content-opf()
     ], "\n"), "content.opf matches the pinned bytes")
 
 word test-nav-xhtml()
-    check.equal(epub.nav-xhtml("A Tiny Book", _chapters()), text.join([
+    check.equal(epub.nav-xhtml("A Tiny Book", _chapters), text.join([
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
         "<!DOCTYPE html>",
         "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">",
@@ -81,7 +80,7 @@ word test-nav-xhtml()
     ], "\n"), "nav.xhtml matches the pinned bytes")
 
 word test-chapter-xhtml()
-    let chapters = _chapters()
+    let chapters = _chapters
     check.equal(epub.chapter-xhtml(chapters[1]), text.join([
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
         "<!DOCTYPE html>",
@@ -113,7 +112,7 @@ word test-book-archive()
     # mimetype-first ordering, read from the archive Bytes: the first local
     # header is PK\x03\x04 with method 0 (stored), the name at offset 30 is
     # mimetype, and its data follows uncompressed
-    let book = epub.book("A Tiny Book", "Ada", _chapters())
+    let book = epub.book("A Tiny Book", "Ada", _chapters)
     check.equal([book[0], book[1], book[2], book[3]], [80, 75, 3, 4], "the archive opens with a local file header")
     check.true(book[8] == 0 and book[9] == 0, "the first entry is stored (method 0)")
     check.equal(book[30:38], epub.utf8("mimetype"), "the first entry name is mimetype")

@@ -507,6 +507,7 @@ type constDecl struct {
 	typ        valueType
 	expr       *expression
 	val        value
+	copies     bool        // it holds a list or map, so each use gets a copy (#545)
 	words      []constWord // the words it holds, to be checked once theirs are (#542)
 	state      int         // 0=unvisited, 1=visiting, 2=done (for cycle detection)
 	source     string      // the declaration's source slice, for Session.Export
@@ -589,6 +590,7 @@ type expression struct {
 	inputType         valueType
 	binding           *binding
 	constDecl         *constDecl
+	shared            bool // a use of a constant that only reads its list or map (#545)
 	word              *word
 	record            *recordType
 	fields            []int

@@ -23,8 +23,7 @@ word plus(day: String, count: Int) -> String
 word _part(day: String, from: Int, to: Int) -> Int
     text.to-int(text.slice(day, from, to)) catch 0
 
-word _names() -> List<String>
-    ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+const _names = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 # 0 for Monday to 6 for Sunday, after Sakamoto.
 word _weekday(day: String) -> Int
@@ -39,7 +38,7 @@ word _weekday(day: String) -> Int
 ## > weekday("2026-12-24")
 ## thu
 word weekday(day: String) -> String
-    _names()[_weekday(day)]
+    _names[_weekday(day)]
 
 word _bad(shown: String) -> Error
     error.new("day", shown + " is not a day; say 2026-12-24, today, tomorrow, fri, 3d, 2w, 1m or 1y")
@@ -67,7 +66,7 @@ word resolve(when: String, today: String) -> String
 
 word _is-weekday(low: String, at: Int) -> Bool
     let full = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"][at]
-    low == full or low == _names()[at]
+    low == full or low == _names[at]
 
 ## Move day on by an amount: a number and d, w, m or y. A month that is too
 ## short gives its last day.

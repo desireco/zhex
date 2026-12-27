@@ -103,8 +103,7 @@ word _step(seed: Int) -> Int
 word _pick(pool: List<String>, seed: Int) -> String
     pool[seed % list.length(pool)]
 
-word _kinds() -> List<String>
-    ["heading", "paragraph", "rule", "bullet", "ordered", "quote", "code", "table"]
+const _kinds = ["heading", "paragraph", "rule", "bullet", "ordered", "quote", "code", "table"]
 
 word _fragment(kind: String, seed: Int) -> String
     if kind == "heading"
@@ -128,7 +127,7 @@ word _case(seed: Int) -> Gen
     var s = seed
     let count = 1 + s % 6
     s = _step(s)
-    let kinds = _kinds()
+    let kinds = _kinds
     var frags: List<String> = list.new()
     var prev = ""
     var j = 0

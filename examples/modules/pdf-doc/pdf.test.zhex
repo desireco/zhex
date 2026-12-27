@@ -7,17 +7,16 @@
 # file — runs in the ticket's gate, not here; this file pins structure.
 use pdf
 
-word _chapters() -> List<pdf.Chapter>
-    [
-        pdf.Chapter("One", ["aaa bbb ccc ddd eee fff ggg hhh"]),
-        pdf.Chapter("Two", [
-            "p1 aa bb",
-            "p2 cc dd",
-            "p3 ee ff",
-            "p4 gg hh"
-        ]),
-        pdf.Chapter("Three", ["short body"])
-    ]
+const _chapters = [
+    pdf.Chapter("One", ["aaa bbb ccc ddd eee fff ggg hhh"]),
+    pdf.Chapter("Two", [
+        "p1 aa bb",
+        "p2 cc dd",
+        "p3 ee ff",
+        "p4 gg hh"
+    ]),
+    pdf.Chapter("Three", ["short body"])
+]
 
 word test-escape-law()
     check.equal(pdf.escape("a(b)\\c") try, "a\\(b\\)\\\\c", "punctuation escapes")
@@ -80,7 +79,7 @@ word test-chapter-lines()
     check.equal(fenced, ["failed"], "a chapter paragraph outside the fence fails pdf-latin1")
 
 word test-book-pages-and-assembly()
-    let chapters = _chapters()
+    let chapters = _chapters
     let pages = pdf.book-pages(chapters, 20, 4) try
     check.equal(list.length(pages), 5, "the book runs to five pages")
     check.true(text.contains(pages[0], "/F1 24 Tf"), "a chapter's first page sets the 24pt title size")

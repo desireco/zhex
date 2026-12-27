@@ -1,0 +1,88 @@
+# Constants that hold lists and maps (#545).
+type Stop = record
+    name: String
+    minutes: List<Int>
+
+type Route = choice
+    Line(stops: List<String>)
+    Closed
+
+const days = ["mon", "tue", "wed"]
+const ages = {"Ada": 36, "Bob": 41}
+const empty: List<Int> = []
+const nothing: Map<String, Int> = {}
+const grid = [[1, 2], [3, 4]]
+const stops = [Stop("Center", [5, 10]), Stop("Port", empty)]
+const route = Route.Line(days)
+const steps = [double(_), double(_)]
+const by-kind = {1: ["one", "uno"], 2: ["two"]}
+const pair = (names: days, sizes: [1, 2, 3])
+const keeps = grown(_, [7])
+const week: Option<List<String>> = Option.Some(days)
+
+word double(n: Int) -> Int
+    n * 2
+
+word grown(n: Int, base: List<Int>) -> Int
+    list.append(base, n)
+    list.length(base)
+
+word grow(names: List<String>) -> Int
+    list.append(names, "more")
+    list.length(names)
+
+word first-of(r: Route) -> String
+    match r
+        case Route.Line(names)
+            names[0]
+        case Route.Closed
+            "closed"
+
+print(days[0] + " " + days[-1] + " " + list.length(days))
+for day in days
+    print(day)
+for name, age in ages
+    print(name + " " + age)
+print(ages["Ada"] catch 0)
+print(map.contains(ages, "Eve"))
+print(list.length(empty) + map.length(nothing))
+
+let mine = days
+list.append(mine, "thu")
+print(list.length(mine) + " " + list.length(days))
+print(grow(days) + " " + grow(days) + " " + list.length(days))
+
+let row = grid[0]
+list.append(row, 9)
+print(list.length(row) + " " + list.length(grid[0]))
+for line in grid
+    list.append(line, 0)
+print(value.show(grid))
+
+let stop = stops[0]
+list.append(stop.minutes, 15)
+print(value.show(stop.minutes) + " " + value.show(stops[0].minutes))
+print(first-of(route))
+print(steps[1](21))
+let uno = map.get(by-kind, 1, [])
+list.append(uno, "ein")
+print(value.show(by-kind))
+print(pair.names[1] + " " + pair.sizes[2] + " " + list.length(pair.names))
+print(keeps(1) + " " + keeps(2))
+let whole = week catch []
+list.append(whole, "sun")
+print(list.length(week catch []))
+
+let all = collect
+    ...days
+    "thu"
+    "fri"
+print(text.join(all, ","))
+print(text.join([text.upper(day) for day in days], ","))
+print(text.join(list.map(days, text.upper), ","))
+print(days == ["mon", "tue", "wed"])
+print(text.join(days[1:], ","))
+print(days |> list.length)
+let more = list.append-all(["sun"], days)
+list.append(more, "x")
+print(list.length(more) + " " + list.length(days))

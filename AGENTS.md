@@ -46,16 +46,18 @@ There are no implicit conversions, except that `+` and `print` accept an `Int` b
 
 ```zhex
 const limit = 0x10
+const days = ["mon", "tue"]
 let max-count: Int = limit - 1
 var names: List<String> = []
 list.append(names, "item-" + max-count)
 let point = (cols: 80, rows: 24)
 let (cols, rows) = point
-print(names[-1] + " " + cols * rows)
+print(names[-1] + " " + cols * rows + days[0])
 ```
 
 `Int` is signed 128-bit; overflow and division by zero are errors. `Bool` never converts. Records and choices are nominal; inline records are structural.
 Negative indexes count from the end. User words are not generic.
+A `const` can hold a list or map. Every use gives a copy, so it never changes; `list.append(days, x)` on the constant itself is refused, so write `let mine = days` first.
 Arguments without a name come first; named arguments follow in any order, for words, built-ins, and record constructors alike.
 A defaulted parameter may be skipped by naming a later one, every parameter can be named, and the same rules cover flows and partials. A word held in a name takes no names, the bare form takes none, and `zhex fmt` keeps names as written.
 `record.with(field: value, ...)` gives a new record with those fields changed; the old one stays as it is. `==` and `!=` compare records, choices, lists, arrays, sets, maps, `Option`, and `Json` structurally, as `check.equal` does; two different types are refused, and so is any type with a part that cannot be compared (a word, file, process, lock, net handle, `Buffer`, or `Error`).

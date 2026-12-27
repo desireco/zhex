@@ -74,6 +74,9 @@ type watBytesSeg struct {
 // Unit), mirroring eval.block. Locals are discovered during emission and
 // declared in the function header afterwards.
 type watEmitter struct {
+	sharedConsts map[*constDecl]string // constants kept once, for the uses that only read (#545)
+	sharedDecls  []string
+
 	p       *Program
 	b       strings.Builder
 	depth   int
@@ -397,6 +400,9 @@ func (e *watEmitter) emit() string {
 		fmt.Fprintf(&out, "(elem declare func %s)\n", strings.Join(e.thunkNames, " "))
 	}
 	e.emitCloTypes(&out)
+	if len(e.sharedDecls) > 0 {
+		out.WriteString("\n;; constants that are only read\n" + strings.Join(e.sharedDecls, "\n") + "\n")
+	}
 	if len(e.bytesData) > 0 {
 		out.WriteString("\n;; const bytes data\n")
 		for _, seg := range e.bytesData {
@@ -2805,7 +2811,11 @@ func (e *watEmitter) nameExpr(x *expression) {
 		return
 	}
 	if x.constDecl != nil {
-		e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
+		if x.shared {
+			e.sharedConst(x)
+		} else {
+			e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
+		}
 		t := x.constDecl.typ
 		for at, idx := range x.fields {
 			var structName string
@@ -2924,6 +2934,14 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 		e.line("struct.new " + watInlineName(typ))
 		return
 	}
+	if v.list != nil {
+		e.constList(pos, v.list.items, typ)
+		return
+	}
+	if v.mapping != nil {
+		e.constMap(pos, v.mapping, typ)
+		return
+	}
 	r := e.byID[string(typ)]
 	if r == nil {
 		watFence(pos, string(typ))
@@ -2954,35 +2972,39 @@ func (e *watEmitter) variantPadding(i int) {
 func (e *watEmitter) listLiteral(x *expression) {
 	_, inner, _ := collectionInner(x.typ)
 	unit := isUnitValue(inner)
-	element := func(a *expression) {
-		e.expr(a)
+	e.listOf(len(x.args), inner, func(i int) {
+		e.expr(x.args[i])
 		if unit {
 			e.line("ref.null eq")
 		}
-	}
+	})
+}
+
+// listOf builds a list of count elements, each pushed by element.
+func (e *watEmitter) listOf(count int, inner valueType, element func(int)) {
 	array := watArrType(watSpecOf(inner))
-	if len(x.args) > watMaxNewFixed {
+	if count > watMaxNewFixed {
 		// Too many to hold on the stack for array.new_fixed: fill one
 		// slot at a time. Every element spec is defaultable.
 		items := e.temp("list"+e.nextID(), "(ref null "+array+")")
-		e.linef("i32.const %d", len(x.args))
+		e.linef("i32.const %d", count)
 		e.linef("array.new_default %s", array)
 		e.line("local.set " + items)
-		for i, a := range x.args {
+		for i := 0; i < count; i++ {
 			e.line("local.get " + items)
 			e.linef("i32.const %d", i)
-			element(a)
+			element(i)
 			e.linef("array.set %s", array)
 		}
 		e.line("local.get " + items)
 		e.line("ref.as_non_null")
 	} else {
-		for _, a := range x.args {
-			element(a)
+		for i := 0; i < count; i++ {
+			element(i)
 		}
-		e.linef("array.new_fixed %s %d", array, len(x.args))
+		e.linef("array.new_fixed %s %d", array, count)
 	}
-	e.linef("i32.const %d", len(x.args))
+	e.linef("i32.const %d", count)
 	e.line("i32.const 0")
 	e.line("struct.new " + watListType(watSpecOf(inner)))
 }

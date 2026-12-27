@@ -23,7 +23,7 @@ Every expression has a checked type. Local binding types are inferred from their
 | `NetStream` | The body-only stream handle of a response. See [network](net.html). |
 | Result values | Input and parsing operations return `Result<T, E>`; selected collection operations also offer checked forms. User word success types may be inferred from the body or declared with a return annotation; an escaping `try` makes the checker infer the effective Result signature. Explicit `Result<T, E>` signatures remain supported, but Results cannot be word parameters, ordinary values, or discarded; handle them immediately with `try` or `catch`. User-defined error types are not supported. See [results](results.html). |
 | Records | Nominal named types with typed, immutable fields. Two records of the same type compare with `==`/`!=` when every field can; they cannot be printed directly. See [records](records.html). |
-| Inline named records | Structural product values with 2+ explicitly named fields, such as `(cols: Int, rows: Int)`. Identity is structural regardless of field order (canonical lexicographic order); fields are read by name or destructured with `let (cols, rows) = ...`; equality-capable when every field is, printable recursively, and const when every field is deeply immutable. See [records](records.html#inline-named-records-labeled-tuples). |
+| Inline named records | Structural product values with 2+ explicitly named fields, such as `(cols: Int, rows: Int)`. Identity is structural regardless of field order (canonical lexicographic order); fields are read by name or destructured with `let (cols, rows) = ...`; equality-capable when every field is, printable recursively, and const when every field can be. See [records](records.html#inline-named-records-labeled-tuples). |
 | Choices | Nominal named types with a fixed set of alternatives and optional typed payloads; a choice can declare one type parameter. Use exhaustive `match` to select a case; choices compare with `==`/`!=` when every payload can, and cannot be printed directly. See [choices and matching](choices.html). |
 | `List<T>` / `Array<T>` | Homogeneous, shared mutable collections; lists build from literals, `collect` blocks, and comprehension expressions. Lists and arrays compare with `==`/`!=` by length or shape and equal elements in order when the elements can; they cannot be printed directly. See [lists and arrays](collections.html). |
 | `Map<K, V>` | Shared mutable key/value collection with insertion-ordered iteration. Keys are `String`, `Int`, or `Bool`; lookup returns built-in `Option<V>`. Maps compare with `==`/`!=` by the same keys and values whatever their order when the values can; they cannot be printed directly. See [maps](maps.html). |
@@ -75,7 +75,25 @@ const banner: String = "Retries: " + max-retries
 
 `const` is allowed only at file top level; placing it inside a word or block is a `const-location` error. Assigning to a constant is an `immutable-name` error, and word parameters, `let`/`var` bindings, loop bindings, `match` arm bindings, and `catch` bindings cannot shadow a module constant (`duplicate-name`).
 
-A constant must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, a word, an inline named record whose fields are all deeply immutable, or a nominal record or choice whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`), resources (`Buffer`, `File`, `NetResponse`, `NetStream`), `Unit`, `Result`, and `Error` are rejected (`const-type`).
+A constant holds `Int`, `Bool`, `String`, `Bytes`, a word, and lists, maps, records and choices of those. `Array` and `Set`, which have no literal, resources (`Buffer`, `File`, `NetResponse`, `NetStream`), `Unit`, `Result`, and `Error` are rejected (`const-type`).
+
+A list or map in a constant is a fixed table. Every use of it gives a copy of its own, so the constant never changes:
+
+```zhex
+const days = ["mon", "tue", "wed"]
+const ages = {"Ada": 36, "Bob": 41}
+const none: List<Int> = []
+
+for day in days
+    print(day)
+print(ages["Ada"] catch 0)
+
+let mine = days
+list.append(mine, "thu")
+print(list.length(mine) + " " + list.length(days))
+```
+
+The last line prints `4 3`. Changing the constant itself, as in `list.append(days, "thu")` or `days[0] = "x"`, is an `immutable-name` error: name a copy with `let` first. An empty list or map needs the constant's type. Code that only reads, such as an index, a loop or `list.contains`, makes no copy. A word of your own that receives the constant and changes it changes its copy.
 
 A constant can also hold a word: a partial with constant arguments, or a word by its bare name where a word type is declared. Records and choices with such a field can be constants too, so a module can offer a set of words:
 

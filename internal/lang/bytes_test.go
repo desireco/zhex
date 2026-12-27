@@ -200,9 +200,9 @@ match bin
 	if out != want {
 		t.Fatalf("got %q, want %q", out, want)
 	}
-	// const-type still rejects mutable collections, accepts Bytes.
-	if _, err := runFile(t, "const xs: List<Int> = [1]\n"); err == nil {
-		t.Fatal("List const must be rejected")
+	// const-type rejects sets, accepts Bytes.
+	if _, err := runFile(t, "const xs: Set<Int> = set.new()\n"); err == nil {
+		t.Fatal("Set const must be rejected")
 	} else if code, _ := codeOf(t, err); code != "const-type" {
 		t.Fatalf("code = %s", code)
 	}

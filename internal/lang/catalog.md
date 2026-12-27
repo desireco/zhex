@@ -155,7 +155,7 @@ A word with no declared result whose last line is an `if` or `match` with arms o
 When return inference finds two types that do not fit — a last line against a declared result, two returns, two arms, list elements, a caller's reading of an inferred word — the message names both types and both lines, with the caret under the second value. When one type is the Result of the other, the hint names `try` or `catch`.
 
 ## immutable-name
-A name defined with `let` cannot be reassigned. Declare it with `var` to allow updates.
+A name defined with `let` cannot be reassigned. Declare it with `var` to allow updates. A constant cannot be reassigned either, and the list or map it holds cannot be changed: name a copy first, as in `let mine = days`, and change that.
 
 ## assignment-type
 A binding annotation must match its value's type.
@@ -518,11 +518,11 @@ A `const` declaration depends on itself, directly or through other constants. Br
 
 ## const-expr
 
-A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or a bare name where a word type is declared), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, collections, control flow, or runtime bindings into a `word` or `let`.
+A `const` initializer must be a compile-time pure expression: literals, operators, grouping parentheses, other constants (and record field reads on them), list and map literals of those, value-only record or choice constructors, words that are kept and not called (`add(_, 1)`, or a bare name where a word type is declared), and the narrow `Bytes` constructor allowlist `bytes.empty()` and `bytes.from-utf8(<const String>)` (arbitrary non-UTF-8 byte constants wait for a byte literal — `bytes.from-list` and the `encoding.*` decoders return a `Result` and are not const expressions). Move other calls, comprehensions, control flow, or runtime bindings into a `word` or `let`.
 
 ## const-type
 
-A `const` must have a deeply immutable value type: `Int`, `Bool`, `String`, `Bytes`, a word such as `add(_, 1)`, an inline named record whose fields are all deeply immutable, or a nominal `record` or `choice` whose fields and payloads are recursively deeply immutable. Mutable collections (`List`, `Array`, `Map`, `Set`, `Stack`), resources (`Buffer`, `File`), `Unit`, `Result`, and `Error` cannot be module constants. A constant is worked out before types are inferred, so the types of a word it holds have to be written: at the word, or as the constant's type, as in `const f: (Int) -> Int = guess(_)`.
+A `const` holds `Int`, `Bool`, `String`, `Bytes`, a word such as `add(_, 1)`, and lists, maps, inline named records, and nominal `record` or `choice` values of those. `Array` and `Set`, which have no literal, resources (`Buffer`, `File`), `Unit`, `Result`, and `Error` cannot be module constants; a fixed set of texts or numbers can be a list, asked with `list.contains`. Every use of a constant list or map gives a copy, so the constant itself never changes. A constant is worked out before types are inferred, so the types of a word it holds have to be written: at the word, or as the constant's type, as in `const f: (Int) -> Int = guess(_)`.
 
 ## source-unreadable
 

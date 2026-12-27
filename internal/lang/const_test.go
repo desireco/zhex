@@ -248,8 +248,6 @@ func TestConstExprErrors(t *testing.T) {
 	}{
 		{"word-call", "word f() -> Int\n    1\nconst x = f()\nprint(x)\n"},
 		{"builtin-call", "const x = text.length(\"hi\")\nprint(x)\n"},
-		{"list-literal", "const x = [1, 2]\nprint(1)\n"},
-		{"map-literal", "const x = {\"a\": 1}\nprint(1)\n"},
 		{"if-expr", "const x = if true\n    1\nelse\n    2\nprint(x)\n"},
 		{"match-expr", "const o: Option<Int> = Option.Some(1)\nconst x = match o\n    case Option.None\n        0\n    case Option.Some(v)\n        v\nprint(x)\n"},
 		{"flow-expr", "word inc(n: Int) -> Int\n    n + 1\nconst x = flow 1\n    inc\nprint(x)\n"},
@@ -270,18 +268,16 @@ func TestConstTypeErrors(t *testing.T) {
 		name   string
 		source string
 	}{
-		{"list", "const xs: List<Int> = [1]\nprint(1)\n"},
 		{"array", "const xs: Array<Int> = [1]\nprint(1)\n"},
-		{"map", "const m: Map<String, Int> = {\"a\": 1}\nprint(1)\n"},
 		{"set", "const s: Set<Int> = set.new()\nprint(1)\n"},
 		{"buffer", "const b: Buffer = buffer.new()\nprint(1)\n"},
 		{"file", "const f: File = file.open(\"a\") try\nprint(1)\n"},
 		{"unit", "const u: Unit = 1\nprint(1)\n"},
 		{"result", "const r: Result<Int, Error> = ok(1)\nprint(1)\n"},
 		{"error", "const e: Error = error.new(\"x\", \"y\")\nprint(1)\n"},
-		{"option-list", "const o: Option<List<Int>> = Option.None\nprint(1)\n"},
-		{"record-with-list", "type Bag = record\n    items: List<Int>\nconst b = Bag([1])\nprint(1)\n"},
-		{"choice-with-list", "type Box = choice\n    Empty\n    Items(xs: List<Int>)\nconst b = Box.Empty\nprint(1)\n"},
+		{"option-set", "const o: Option<Set<Int>> = Option.None\nprint(1)\n"},
+		{"record-with-set", "type Bag = record\n    items: Set<Int>\nconst b = Bag(set.new())\nprint(1)\n"},
+		{"choice-with-set", "type Box = choice\n    Empty\n    Items(xs: Set<Int>)\nconst b = Box.Empty\nprint(1)\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -128,6 +128,9 @@ func (c *checker) evalConstBuiltin(x, partial *expression, expected valueType, d
 		values[i] = v
 		held[i] = constantExpression(arg, v, typ)
 	}
+	if err := constantCall(x); err != nil {
+		return value{}, "", err
+	}
 	previous := c.expected
 	c.expected = expected
 	typ, handled, err := c.checkBuiltinPartial(partial, newScope(nil))
@@ -148,7 +151,7 @@ func (c *checker) evalConstBuiltin(x, partial *expression, expected valueType, d
 
 // constantExpression stands for a value that is already worked out.
 func constantExpression(x *expression, v value, typ valueType) *expression {
-	return &expression{kind: "name", text: x.text, pos: x.pos, end: x.end, typ: typ, constDecl: &constDecl{name: x.text, pos: x.pos, typ: typ, val: v, state: 2}}
+	return &expression{kind: "name", text: x.text, pos: x.pos, end: x.end, typ: typ, constDecl: &constDecl{name: x.text, pos: x.pos, typ: typ, val: v, copies: constHas(v, isCollectionValue), state: 2}}
 }
 
 func (c *checker) constWordValue(x, partial *expression, values []value, typ valueType) (value, valueType, error) {
@@ -224,18 +227,11 @@ func checkHeldWords(words []constWord) error {
 
 // constValueWords visits the partials of the words a constant holds.
 func constValueWords(v value, visit func(*expression)) {
-	switch {
-	case v.function != nil && v.function.source != nil:
+	if v.function != nil && v.function.source != nil {
 		visit(v.function.source)
-	case v.record != nil:
-		for _, field := range v.record.fields {
-			constValueWords(field, visit)
-		}
-	case v.choice != nil:
-		for _, field := range v.choice.fields {
-			constValueWords(field, visit)
-		}
+		return
 	}
+	constHeld(v, func(held value) { constValueWords(held, visit) })
 }
 
 // constHasFunction reports a constant that holds a word, for the inference.

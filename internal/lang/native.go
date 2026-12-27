@@ -72,6 +72,9 @@ type nativeFunc struct {
 
 // nativeEmitter walks a checked Program and writes Go.
 type nativeEmitter struct {
+	sharedConsts map[*constDecl]string // constants kept once, for the uses that only read (#545)
+	sharedDecls  []string
+
 	p     *Program
 	b     strings.Builder
 	depth int
@@ -275,8 +278,11 @@ func (e *nativeEmitter) posVar(pos position) string {
 }
 
 // writePosVars writes the position variable declarations after the walk,
-// when every use is known.
+// when every use is known, and the constants that are kept once.
 func (e *nativeEmitter) writePosVars() {
+	for _, decl := range e.sharedDecls {
+		e.line(decl)
+	}
 	if len(e.posVars) == 0 {
 		return
 	}
@@ -416,6 +422,7 @@ func (e *nativeEmitter) collect() {
 	e.goNames = map[string]string{}
 	e.usedNames = map[string]bool{}
 	e.posVars = map[string]string{}
+	e.sharedConsts = map[*constDecl]string{}
 	e.defaultRoots = map[*expression]bool{}
 	e.expandingDefaults = map[*expression]bool{}
 	e.recordFields = map[string][]string{}
@@ -2457,7 +2464,12 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		return e.choiceConstructor(x.record, x.variant, nil, x)
 	}
 	if x.constDecl != nil {
-		base := e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
+		base := ""
+		if x.shared {
+			base = e.sharedConst(x)
+		} else {
+			base = e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ)
+		}
 		if len(x.fields) == 0 {
 			return base
 		}
@@ -2630,6 +2642,25 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 		}
 		return "&" + e.inlineStructName(typ) + "{" + strings.Join(parts, ", ") + "}"
 	}
+	if v.list != nil {
+		_, inner, _ := collectionInner(typ)
+		items := make([]string, len(v.list.items))
+		for i, item := range v.list.items {
+			items[i] = e.emitConstValue(pos, item, inner)
+		}
+		element := e.goType(pos, inner)
+		return fmt.Sprintf("&zhexrt.List[%s]{Items: []%s{%s}}", element, element, strings.Join(items, ", "))
+	}
+	if v.mapping != nil {
+		keyType, inner, _ := mapTypes(typ)
+		var keys, items []string
+		for _, row := range v.mapping.rows() {
+			keys = append(keys, e.emitConstValue(pos, v.mapping.keyValue(row.key), keyType))
+			items = append(items, e.emitConstValue(pos, row.value, inner))
+		}
+		key, element := e.goType(pos, keyType), e.goType(pos, inner)
+		return fmt.Sprintf("zhexrt.MapOf([]%s{%s}, []%s{%s})", key, strings.Join(keys, ", "), element, strings.Join(items, ", "))
+	}
 	r := e.byID[string(typ)]
 	if r == nil {
 		nativeFence(pos, "constant of type "+string(typ))
@@ -2655,6 +2686,18 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 		fields = append(fields, fmt.Sprintf("%s: %s", names[i], e.emitConstValue(pos, v.record.fields[i], f.typ)))
 	}
 	return fmt.Sprintf("&%s{%s}", name, strings.Join(fields, ", "))
+}
+
+// sharedConst names the package variable that keeps a constant whose list or
+// map this use only reads (#545).
+func (e *nativeEmitter) sharedConst(x *expression) string {
+	if name := e.sharedConsts[x.constDecl]; name != "" {
+		return name
+	}
+	name := fmt.Sprintf("__zhexConst%d", len(e.sharedConsts)+1)
+	e.sharedConsts[x.constDecl] = name
+	e.sharedDecls = append(e.sharedDecls, "var "+name+" = "+e.emitConstValue(x.pos, x.constDecl.val, x.constDecl.typ))
+	return name
 }
 
 // fieldExpr reads record fields off any receiver expression.

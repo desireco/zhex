@@ -43,8 +43,6 @@ const label: (a: String, b: Bool) = (b: true, a: "ok")
 
 func TestInlineRecordConstRejectsMutableFieldTypesAndResult(t *testing.T) {
 	for _, src := range []string{
-		"const s: (xs: List<Int>, n: Int) = (xs: [1], n: 2)\nprint(1)\n",
-		"const s: (m: Map<String, Int>, n: Int) = (m: {\"a\": 1}, n: 2)\nprint(1)\n",
 		"const s: (a: Array<Int>, n: Int) = (a: array.new([1], 2), n: 2)\nprint(1)\n",
 		"const s: (a: Set<Int>, n: Int) = (a: set.new(), n: 2)\nprint(1)\n",
 		"const s: (a: Buffer, n: Int) = (a: buffer.new(), n: 2)\nprint(1)\n",
@@ -53,7 +51,7 @@ func TestInlineRecordConstRejectsMutableFieldTypesAndResult(t *testing.T) {
 		"const s: (a: Error, n: Int) = (a: error.new(\"x\", \"y\"), n: 2)\nprint(1)\n",
 	} {
 		code, msg := compileErr(t, src)
-		if code != "const-type" || !strings.Contains(msg, "inline named records") {
+		if code != "const-type" || !strings.Contains(msg, "a constant holds") {
 			t.Errorf("%q: code=%s msg=%s", src, code, msg)
 		}
 	}

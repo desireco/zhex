@@ -219,7 +219,7 @@ func TestRaiseSitesUseTheirCodes(t *testing.T) {
 		{code: "const-location", source: "word f() -> Int\n    const x = 1\n    x\n"},
 		{code: "const-cycle", source: "const a = b\nconst b = a\nprint(a)\n"},
 		{code: "const-expr", source: "word f() -> Int\n    1\nconst x = f()\nprint(x)\n"},
-		{code: "const-type", source: "const xs: List<Int> = [1]\nprint(1)\n"},
+		{code: "const-type", source: "const xs: Set<Int> = set.new()\nprint(1)\n"},
 		{code: "unused-value", source: "1 + 1\nprint(1)\n"},
 		{code: "defer-location", source: "defer 1 + 2\n"},
 		{code: "defer-result", source: "defer text.to-int(\"1\")\n"},
