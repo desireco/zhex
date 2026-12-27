@@ -4450,6 +4450,10 @@
           "named": true
         },
         {
+          "type": "needs_line",
+          "named": true
+        },
+        {
           "type": "pass_statement",
           "named": true
         },
@@ -5587,6 +5591,10 @@
   {
     "type": "match",
     "named": false
+  },
+  {
+    "type": "needs_line",
+    "named": true
   },
   {
     "type": "not",

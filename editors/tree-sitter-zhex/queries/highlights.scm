@@ -20,6 +20,7 @@
 (escape_sequence) @string.escape
 (comment) @comment
 
+(needs_line) @keyword
 ["word" "type" "record" "choice" "match" "case" "use" "let" "var" "const" "if" "then" "elif" "else" "for" "while" "in" "flow" "with" "try" "catch" "return" "defer"] @keyword
 (break_statement) @keyword
 (continue_statement) @keyword

@@ -1307,6 +1307,15 @@ func (f *FileInfo) CompletionsAt(line, col int, prefix string) []CompletionItemI
 	if strings.HasPrefix(prefix, "std/") || (prefix == "std" && f.isUseLine(line)) {
 		return f.stdCompletions(prefix)
 	}
+	if line >= 1 && line <= len(f.lines) && strings.HasPrefix(f.lines[line-1], "needs ") {
+		var items []CompletionItemInfo
+		for _, service := range append([]string{"nothing"}, services...) {
+			if strings.HasPrefix(service, prefix) {
+				items = append(items, CompletionItemInfo{Label: service, Kind: "keyword", Detail: "service"})
+			}
+		}
+		return items
+	}
 	if dot := strings.LastIndexByte(prefix, '.'); dot >= 0 {
 		return f.dotCompletions(prefix[:dot], prefix[dot+1:], line)
 	}

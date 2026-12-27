@@ -710,6 +710,30 @@ Fix: Imported files declare words only; move the statements into the file you ru
 
 Learn: https://desireco.github.io/zhex/errors.html#module-body
 
+## needs-limit
+
+Code in this file reaches a service outside the program that the file's `needs` line does not name, or that `--needs=` does not allow for this run.
+
+Fix: The message shows the way from the place in the file to the built-in word: `store.load → http.fetch → net.fetch`. Take the call out of the file if it does not belong there, or write the line that the hint shows. The line makes a file honest and easy to review; it is no sandbox, and a file that may need `proc` can start any program.
+
+Learn: https://desireco.github.io/zhex/errors.html#needs-limit
+
+## needs-location
+
+A `needs` line stands at the top of a file, before its first word, type, constant or statement, with the `use` lines above or below it.
+
+Fix: Move the line there. The REPL takes no such line, because it belongs to a file.
+
+Learn: https://desireco.github.io/zhex/errors.html#needs-location
+
+## needs-service
+
+A `needs` line takes the services `file`, `net`, `proc`, `env`, `console`, `terminal`, `clock` and `random`, each once and with commas between them, or `nothing` alone.
+
+Fix: Write all services of a file in one line.
+
+Learn: https://desireco.github.io/zhex/errors.html#needs-service
+
 ## nesting-limit
 
 Expressions or blocks nest past the parser's limit.
@@ -1103,6 +1127,14 @@ No word with this name exists.
 Fix: The hint suggests the closest known word; check the spelling or define it.
 
 Learn: https://desireco.github.io/zhex/errors.html#unknown-word
+
+## unneeded-service
+
+A service in the file's `needs` line that nothing in the file needs.
+
+Fix: Take it out, so that the line says what the file really reaches; the hint shows the whole line. It is a warning, not an error, and shows where `unread-name` does: in the language server, `zhex run --report=json`, `zhex test`, and `zhex check`, which takes `--strict` to make it fail.
+
+Learn: https://desireco.github.io/zhex/errors.html#unneeded-service
 
 ## unread-name
 

@@ -747,7 +747,7 @@ func TestLSPServerStdModule(t *testing.T) {
 		t.Fatalf("unexpected hover: %+v", hover)
 	}
 
-	// Definition on math.min points into std/math.zhex line 9 (0-based 8).
+	// Definition on math.min points into std/math.zhex line 11 (0-based 10).
 	client.request("textDocument/definition", textDocumentPositionParams{
 		TextDocument: textDocumentIdentifier{URI: mainURI},
 		Position:     lspPosition{Line: 1, Character: 26},
@@ -757,7 +757,7 @@ func TestLSPServerStdModule(t *testing.T) {
 	if err := json.Unmarshal(resp.Result, &loc); err != nil {
 		t.Fatalf("unmarshal definition: %v", err)
 	}
-	if !strings.HasSuffix(loc.URI, "/std/math.zhex") || loc.Range.Start.Line != 8 || loc.Range.Start.Character != 5 {
+	if !strings.HasSuffix(loc.URI, "/std/math.zhex") || loc.Range.Start.Line != 10 || loc.Range.Start.Character != 5 {
 		t.Fatalf("unexpected std definition: %+v", loc)
 	}
 	defPath := uriToPath(loc.URI)

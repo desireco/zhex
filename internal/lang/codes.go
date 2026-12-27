@@ -104,7 +104,13 @@ const (
 	CodeUseReserved Code = "use-reserved"
 	CodeUseLocation Code = "use-location"
 	CodeModuleBody  Code = "module-body"
-	CodePrivateUse  Code = "private-use"
+
+	CodeNeedsLimit      Code = "needs-limit"
+	CodeNeedsService    Code = "needs-service"
+	CodeNeedsLocation   Code = "needs-location"
+	CodeUnneededService Code = "unneeded-service"
+
+	CodePrivateUse Code = "private-use"
 
 	CodeConstLocation Code = "const-location"
 	CodeConstCycle    Code = "const-cycle"
@@ -193,6 +199,7 @@ var diagnosticCodes = []Code{
 	CodeCompareType, CodeOrderingType, CodeAdditionType, CodeArithmeticType, CodeArgumentCount, CodeArgumentType,
 	CodeUnknownWord, CodePrintType, CodeRangeContext, CodeMainParameters,
 	CodeUseMissing, CodeUseCycle, CodeUseReserved, CodeUseLocation, CodeModuleBody, CodePrivateUse,
+	CodeNeedsLimit, CodeNeedsService, CodeNeedsLocation, CodeUnneededService,
 	CodeConstLocation, CodeConstCycle, CodeConstExpr, CodeConstType,
 	CodeIntegerOverflow, CodeDivisionZero, CodeIntShiftCount, CodeIntShiftWidth, CodeDepthLimit, CodeUnsupportedCode,
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileModified, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeOptionInvalid, CodeNetListen, CodeNetAccept, CodeNetRespond,

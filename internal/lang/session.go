@@ -224,6 +224,10 @@ func (s *Session) Enter(source string) (string, error) {
 	if err != nil {
 		return "", annotate(err, source)
 	}
+	if p.needs != nil {
+		return "", annotate(withHint(errorAt(p.needs.pos, CodeNeedsLocation, "a needs line belongs to a file, and the REPL has none"),
+			"leave it out; words shows what each word needs"), source)
+	}
 	if err := s.seamReject(p); err != nil {
 		return "", annotate(err, source)
 	}
@@ -603,6 +607,9 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 			return nil, annotateSource(err, sources)
 		}
 		if err := c.checkRecordDefaults(m.recordOrder); err != nil {
+			return nil, annotateSource(err, sources)
+		}
+		if err := checkNeeds(m.needs, m.fileNodes()); err != nil {
 			return nil, annotateSource(err, sources)
 		}
 	}

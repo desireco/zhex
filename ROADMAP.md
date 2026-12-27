@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Language: a file can say what it may reach outside (#554) — `needs file, clock` or `needs nothing` in one line at its top; a call that reaches more fails the check with the way there, and `zhex run --needs=file script.zhex` sets the same limit from outside.
 - Tooling: what a word needs from outside (#553) — `zhex doc`, hover and `words` show `needs file, clock`, worked out through every word, constant and default a word names, across modules; `zhex doc --report=json` gives the same to programs.
 - Console: command-line options from a record (#548) — `let (options, rest) = console.options(console.args(), Options()) try` reads and checks them, and `console.usage(name, Options())` writes the help from the same record and the `##` lines above its fields.
 - Language: `value is pattern` (#547) — `if load(path) is Option.Some(saved) and saved.folder == folder`: a pattern in a condition, for every type `match` takes, with its names after `and` and in the body; `match` stays the way to handle every form.

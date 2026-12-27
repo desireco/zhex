@@ -541,6 +541,7 @@ type Program struct {
 	records []*recordType
 	consts  []*constDecl
 	uses    []use
+	needs   *needsLimit // the file's needs line, nil without one
 	body    []*statement
 	sources map[string]string  // every file in the program, keyed by path, for annotated errors
 	modules map[string]*module // every loaded module, keyed by import origin (use.key)

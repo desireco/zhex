@@ -157,7 +157,8 @@ print("checked, not run")
 ### Modules, JSON and HTTP
 
 `use name` loads the sibling `name.zhex`; `use std/name` loads an embedded module. Both bind `name`, so one file cannot use both.
-A leading underscore makes a word, type or constant private. Built-in namespaces such as `list`, `file` and `net` are reserved module names.
+A leading underscore makes a word, type or constant private. Built-in namespaces (`list`, `net`) are reserved module names.
+`needs file, clock` at a file's top limits what it reaches outside; `needs nothing` keeps it pure.
 Imported names are qualified: `http.Request`, `http.fetch`.
 
 `std/http` treats every status as data, so check `http.is-ok(response)`. Close a response body with `defer`.
@@ -222,7 +223,7 @@ The checker validates the whole program first, so nothing runs partially. A diag
 Do what the hint says. `zhex run <file> --report=json` gives the same as JSON; `zhex errors <code>` explains a code; `--trace` shows what a run did.
 Codes passed to `error.new` belong to the application and are not in the catalog.
 Hints state the problem literally and name an action: no metaphors, and no wording that implies a keyword that does not exist.
-See [diagnostics](site/src/content/docs/diagnostics.md) and the [diagnostics plan](docs/diagnostics-plan.md).
+See the [diagnostics plan](docs/diagnostics-plan.md).
 
 ## Ticket workflow
 

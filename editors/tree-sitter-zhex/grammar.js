@@ -17,6 +17,9 @@ const keywords = [
   'flow', 'for', 'if', 'in', 'let', 'match', 'not', 'or', 'pass',
   'record', 'return', 'then', 'true', 'try', 'type', 'use', 'var', 'while', 'with', 'word',
 ];
+// The needs line of a file (#554) is one token, so that `needs` stays a name
+// everywhere else.
+const service = '(file|net|proc|env|console|terminal|clock|random|nothing)';
 module.exports = grammar({
   name: 'zhex',
   extras: $ => [/[ \t\r]/, $.comment, $._line_break],
@@ -38,7 +41,7 @@ module.exports = grammar({
     source_file: $ => seq(repeat(seq(optional($._statement), $._newline)), optional($._statement)),
     _field_name: $ => choice($.identifier, alias(choice(...keywords), $.identifier)),
     _statement: $ => choice(
-      $.word_definition, $.record_definition, $.choice_definition, $.alias_definition, $.variant_definition, $.field_definition, $.use_statement, $.binding, $.indexed_assignment, $.assignment, $.if_header, $.elif_header,
+      $.word_definition, $.record_definition, $.choice_definition, $.alias_definition, $.variant_definition, $.field_definition, $.use_statement, $.needs_line, $.binding, $.indexed_assignment, $.assignment, $.if_header, $.elif_header,
       $.else_header, $.for_header, $.while_header, $.flow_header, $.with_header, $.case_header, $.return_statement, $.break_statement, $.continue_statement, $.pass_statement, $.defer_statement, $.expression_statement, $.inline_flow,
     ),
     // The unparenthesized form takes a trailing comma only before the newline,
@@ -57,6 +60,7 @@ module.exports = grammar({
     variant_definition: $ => seq(field('name', $.identifier), group('(', ')', $.parameter)),
     field_definition: $ => seq(field('name', $._field_name), ':', field('type', $.type), optional(seq('=', field('default', $._expression)))),
     use_statement: $ => seq('use', field('name', $.identifier), optional(seq('/', field('module', $.identifier)))),
+    needs_line: _ => new RegExp(`needs[ \\t]+${service}([ \\t]*,[ \\t]*${service})*`),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $.type)),
     word_parameter: $ => seq(field('name', $.identifier), optional(seq(':', field('type', $.type))), optional(seq('=', field('default', $._expression)))),
     type: $ => choice('Int', 'Bool', 'String', 'Unit', 'Buffer', 'File', 'Error', $.identifier, $.inline_record_type, $.function_type, seq(choice('List', 'Array', 'Map', 'Option', $.identifier), '<', $.type, repeat(seq(',', $.type)), optional(','), '>')),

@@ -26,10 +26,12 @@ func unreadWarnings(p *Program) []*diagnostic {
 		u := newUnreadFile(p.sources, p.modules)
 		u.file(m.order, m.constOrder, m.recordOrder, m.uses, nil)
 		out = append(out, u.warnings()...)
+		out = append(out, u.unneeded(m.needs, m.fileNodes())...)
 	}
 	u := newUnreadFile(p.sources, p.modules)
 	u.file(p.words, p.consts, p.records, p.uses, p.body)
 	out = append(out, u.warnings()...)
+	out = append(out, u.unneeded(p.needs, p.fileNodes())...)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].pos, out[j].pos
 		if a.file != b.file {

@@ -8,6 +8,8 @@
 ##
 ## Import with `use std/jsonrpc`.
 
+needs nothing
+
 # A JSON-RPC request/response id: a JSON string or an integer-form JSON number.
 type Id = choice
     Int(value: Int)

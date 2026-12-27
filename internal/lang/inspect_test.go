@@ -441,7 +441,7 @@ func TestInspectStdModuleHoverDefinitionCompletions(t *testing.T) {
 		t.Errorf("hover on use std/math: ok=%v contents=%q", ok, h.Contents)
 	}
 	// Definition of math.min points into the embedded module.
-	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 9 {
+	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 11 {
 		t.Errorf("definition of math.min: ok=%v loc=%+v", ok, loc)
 	}
 	// Definition of the use directive points at std/math.zhex line 1.
@@ -491,7 +491,7 @@ func TestInspectStdModuleUncheckedFallback(t *testing.T) {
 	if h, ok := info.HoverAt(2, 13); !ok || !strings.Contains(h.Contents, "word math.min(left: Int, right: Int) -> Int") {
 		t.Errorf("fallback hover on math.min: ok=%v contents=%q", ok, h.Contents)
 	}
-	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 9 {
+	if loc, ok := info.DefinitionAt(2, 13); !ok || loc.File != "std/math.zhex" || loc.Line != 11 {
 		t.Errorf("fallback definition of math.min: ok=%v loc=%+v", ok, loc)
 	}
 

@@ -268,6 +268,7 @@ type module struct {
 	constOrder  []*constDecl
 	recordOrder []*recordType
 	uses        []use
+	needs       *needsLimit
 }
 
 // key identifies a loaded module's import origin, matching use.key.
@@ -345,6 +346,9 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		if err := c.checkRecordDefaults(m.recordOrder); err != nil {
 			return nil, annotateSource(err, sources)
 		}
+		if err := checkNeeds(m.needs, m.fileNodes()); err != nil {
+			return nil, annotateSource(err, sources)
+		}
 	}
 	c.module, c.words, c.consts, c.uses = "", make(map[string]*word), make(map[string]*constDecl), useNames(p.uses)
 	c.moduleScope = moduleScope(modules, p.uses)
@@ -385,6 +389,9 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 		return nil, annotateSource(err, sources)
 	}
 	if err = c.unusedValueError(); err != nil {
+		return nil, annotateSource(err, sources)
+	}
+	if err = checkNeeds(p.needs, p.fileNodes()); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	p.sources = sources
@@ -541,7 +548,7 @@ func loadModules(uses []use, known map[string]*module, importingPath string, res
 					"imported files declare words only; move the statements into the file you run"),
 					"move the run logic into a zero-argument word main in the file you run — zhex run and zhex compile invoke it as the entry point"), mp.body[0].pos, end)
 			}
-			m := &module{name: u.name, path: src.Path, std: u.std, words: make(map[string]*word), consts: make(map[string]*constDecl)}
+			m := &module{name: u.name, path: src.Path, std: u.std, needs: mp.needs, words: make(map[string]*word), consts: make(map[string]*constDecl)}
 			for _, record := range mp.records {
 				record.module = m.name
 				record.std = m.std

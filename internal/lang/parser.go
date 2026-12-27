@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"zhex/internal/zhexrt"
 )
@@ -50,7 +51,19 @@ func parse(file, source string) (program *Program, err error) {
 	}()
 	p := parser{tokens: tokens}
 	program = &Program{}
+	late := position{}
 	for !p.at("eof") {
+		top := len(program.records)+len(program.words)+len(program.consts)+len(program.body) == 0
+		if top && p.needsAhead() {
+			if program.needs != nil {
+				panic(withHint(errorAt(p.current().pos, CodeNeedsService, "a file has one needs line"), "write all services in the first one"))
+			}
+			program.needs = p.parseNeeds()
+			continue
+		}
+		if late.line == 0 && p.lateNeeds() {
+			late = p.current().pos
+		}
 		if p.at("type") {
 			program.records = append(program.records, p.parseRecord())
 		} else if p.at("word") {
@@ -62,6 +75,9 @@ func parse(file, source string) (program *Program, err error) {
 		} else {
 			program.body = append(program.body, p.parseStatement())
 		}
+	}
+	if late.line != 0 && !slices.ContainsFunc(program.words, func(w *word) bool { return w.name == "needs" }) {
+		return nil, needsLocation(late)
 	}
 	program.words = append(program.words, p.fieldWords...)
 	return program, nil

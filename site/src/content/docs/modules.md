@@ -31,6 +31,45 @@ The complete two-file program lives in the repository. Its entry file imports th
 zhex run examples/modules/main.zhex
 ```
 
+## Say what a file may reach
+
+One line at the top of a file limits what its code may reach outside the program:
+
+```zhex
+needs file, console
+
+for path in file.list(".") try
+    print(path)
+```
+
+The names are the services `file`, `net`, `proc`, `env`, `console`, `terminal`, `clock` and `random`; the [words page](words-and-flows.html#what-a-word-needs-from-outside) lists the words of each. `needs nothing` says that a file only works on the values it is given.
+
+Somebody who reviews a change, or a program an agent wrote, reads one line. When a later change adds a network call, the check fails before anything runs:
+
+```text
+notes.zhex:7:5: store.load needs net (store.load → http.fetch → net.fetch), and this file says needs file, console
+        store.load("today") try
+        ^^^^^^^^^^
+hint: take this out of the file, or write needs file, net, console at its top
+```
+
+- The line is optional. A file without it has no limit.
+- It stands before the first word, type, constant and statement, with the `use` lines above or below it. A file has one, and the REPL takes none.
+- It covers the words of the file, its constants, its default values and its top level. What a used module needs counts when this file calls it.
+- A module's own line holds for that module, whoever uses it.
+- A service that nothing in the file needs is a warning, like a name that nothing reads.
+- `needs` is not reserved. Anywhere else it is a name like any other.
+
+For a script that you did not write, set the limit from outside. Nothing runs when the script needs more:
+
+```sh
+zhex run --needs=file,console script.zhex
+```
+
+`--needs=nothing` allows no service, and `zhex check` takes the same flag.
+
+The line keeps code honest and easy to review. It is no sandbox: a file that may need `proc` can start any program, and that program can do anything. Confine code that you do not trust.
+
 ## Standard library modules
 
 `use std/<name>` imports an embedded pure-Zhex standard module and binds it under `<name>`, so `use std/math` makes `math.min`, `math.max`, and `math.clamp` available. The modules ship inside the binary: the interpreter, native and WebAssembly compilers, browser engine, REPL, `zhex test`, `zhex doctests`, `zhex doc`, `zhex fmt`, and `zhex lsp` all resolve them without copying files. A standard module name is one segment (`use std/http`; `use std/http/server` and `use std/http.extra` fail `expected-name`), and `use std` without a slash is still a sibling module named `std`.

@@ -387,7 +387,7 @@
 
 - The REPL, diagnostics, [profiling and benchmarking](https://desireco.github.io/zhex/docs/performance.html), [Zhex Laws](https://desireco.github.io/zhex/docs/laws.html) (experimental Lean 4.36.0 proof checking), compiling to WebAssembly and native Go, canonical formatting (`zhex fmt [-w|--write] [--check] [path...]`), documentation generation (`zhex doc <file.zhex|std/<name>>` — stdout Markdown with public qualified signatures, `##` docs, and `## >` doctests as fenced transcripts; private declarations omitted; undocumented public ones report on stderr; `--report=json` for programs),
   what a word needs from outside (`needs file, clock` in `zhex doc`, hover and `words`, worked out through every word and constant it names; services: `file`, `net`, `proc`, `env`, `console`, `terminal`, `clock`, `random`),
-  checking without running (`zhex check <path>... [-r|--recursive] [--report=text|json] [--strict]` — errors as `zhex run` prints them and unread-name warnings with `warning:` before the message; `--strict` fails on a warning),
+  checking without running (`zhex check <path>... [-r|--recursive] [--report=text|json] [--strict] [--needs=<service>,...]` — errors as `zhex run` prints them and unread-name warnings with `warning:` before the message; `--strict` fails on a warning),
   the stdio language server (`zhex lsp` — diagnostics with codes and learn URLs, warnings at severity 2 with the "unnecessary" tag, hover, go-to-definition across sibling modules and into embedded `std/<name>.zhex` locations, document symbols, completions including `math.` members and `use std/` standard-module names, and formatting), and editor support.
 
 ## Vocabulary
@@ -685,6 +685,8 @@
 - A module's own imports stay private to it, and two modules never collide.
 - A file — entry or module — declares its words under one name: a dotted word name fails `expected-name` (a used module's real public word or constant keeps `duplicate-word`), and only the REPL accepts one, since a session replaces an adopted word under the name it was adopted by.
 - A leading underscore makes a word, type, or `const` module-private: accessing one from outside fails `private-use`, and it is never suggested cross-module.
+- `needs file, clock` or `needs nothing`, one line before the first declaration, limits what a file reaches outside: more fails `needs-limit` with the way there, an unneeded service is the warning `unneeded-service`; `needs` is no reserved word.
+- `zhex run --needs=file,console script.zhex` (also `zhex check`) sets the same limit from outside; it is no sandbox, as `proc` can start any program.
 - A public signature, record field, or choice payload cannot expose a private type, even through a List, Array, Map, or Result.
 - Imported choice constructors and cases are qualified (`model.Status.Ready`).
 - Embedded pure-Zhex standard modules import with `use std/<name>` and bind `<name>` (`use std/math` provides `math.min(left: Int, right: Int)`, `math.max(left: Int, right: Int)`, and `math.clamp(value: Int, low: Int, high: Int)` over `Int`, with private `_less`;
@@ -889,6 +891,9 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [loop-control](https://desireco.github.io/zhex/errors.html#loop-control): `break` or `continue` appeared outside a `while` or `for` loop — at the top level or in a word body outside a loop.
 - [main-parameters](https://desireco.github.io/zhex/errors.html#main-parameters): A file whose top level has no statements names `word main` as its entry point, and `zhex run` and `zhex compile` call it with no arguments.
 - [module-body](https://desireco.github.io/zhex/errors.html#module-body): An imported file contains top-level statements.
+- [needs-limit](https://desireco.github.io/zhex/errors.html#needs-limit): Code in this file reaches a service outside the program that the file's `needs` line does not name, or that `--needs=` does not allow for this run.
+- [needs-location](https://desireco.github.io/zhex/errors.html#needs-location): A `needs` line stands at the top of a file, before its first word, type, constant or statement, with the `use` lines above or below it.
+- [needs-service](https://desireco.github.io/zhex/errors.html#needs-service): A `needs` line takes the services `file`, `net`, `proc`, `env`, `console`, `terminal`, `clock` and `random`, each once and with commas between them, or `nothing` alone.
 - [nesting-limit](https://desireco.github.io/zhex/errors.html#nesting-limit): Expressions or blocks nest past the parser's limit.
 - [net-accept](https://desireco.github.io/zhex/errors.html#net-accept): `net.accept` could not produce a request: the timeout is negative (`reason` `invalid-argument`), the listener is closed (`reason` `closed` — close-listener is idempotent and unblocks a blocked accept), the request head failed to read or parse — oversized, malformed, or closed before complete (`reason` `other`, message `net.accept: request read failed`), or the wait was cancelled (#337, code `cancelled`).
 - [net-listen](https://desireco.github.io/zhex/errors.html#net-listen): `net.listen` could not bind the server socket: the host or port is invalid (`reason` `invalid-argument` — an empty host, a host with a scheme, path, whitespace, control bytes, or an unbracketed colon, or a port outside `0..65535`; port `0` binds an ephemeral port), the address is already bound (`reason` `address-in-use`), the process may not bind it (`reason` `permission-denied`), or the bind failed otherwise (`reason` `other`).
@@ -939,6 +944,7 @@ Every built-in diagnostic code with its one-line meaning and its learn URL, one 
 - [unknown-name](https://desireco.github.io/zhex/errors.html#unknown-name): No binding, word, or record field has this name.
 - [unknown-type](https://desireco.github.io/zhex/errors.html#unknown-type): A written type is not valid: an unknown name, a recursive or generic definition where that is not supported, or a `Set` without exactly one element type of `Int`, `String`, or `Bool`.
 - [unknown-word](https://desireco.github.io/zhex/errors.html#unknown-word): No word with this name exists.
+- [unneeded-service](https://desireco.github.io/zhex/errors.html#unneeded-service): A service in the file's `needs` line that nothing in the file needs.
 - [unread-name](https://desireco.github.io/zhex/errors.html#unread-name): A name nothing reads: a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, or a module in a `use`.
 - [unsupported-code](https://desireco.github.io/zhex/errors.html#unsupported-code): An internal invariant failed: the checker approved something the evaluator cannot run.
 - [unterminated-string](https://desireco.github.io/zhex/errors.html#unterminated-string): A string literal has no closing quote before the end of the line.

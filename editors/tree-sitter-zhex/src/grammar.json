@@ -224,6 +224,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "needs_line"
+        },
+        {
+          "type": "SYMBOL",
           "name": "binding"
         },
         {
@@ -778,6 +782,10 @@
           ]
         }
       ]
+    },
+    "needs_line": {
+      "type": "PATTERN",
+      "value": "needs[ \\t]+(file|net|proc|env|console|terminal|clock|random|nothing)([ \\t]*,[ \\t]*(file|net|proc|env|console|terminal|clock|random|nothing))*"
     },
     "parameter": {
       "type": "SEQ",

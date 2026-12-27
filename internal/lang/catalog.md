@@ -141,6 +141,20 @@ A word with this name already exists, or it collides with a host word. Rename on
 ## unused-value
 A line computes a value that nothing uses. Calls stay allowed for their effects, including with `try` or `catch` and as the last step of a flow; a literal, name, field, index, operator, comparison, record, list, map, partial, or comprehension on an ordinary line is refused. In a word that answers that type, write `return …` to answer here, or remove the line; elsewhere, bind it with `let`, or remove the line. The last line of a value word, the right side of a binding, a `collect` block, a doctest, and a REPL entry are read and stay allowed. A line that only names a word, such as `hello`, does not call it: write `hello()`.
 
+## needs-limit
+Code in this file reaches a service outside the program that the file's `needs` line does not name, or that `--needs=` does not allow for this run. The message shows the way from the place in the file to the built-in word: `store.load → http.fetch → net.fetch`. Take the call out of the file if it does not belong there, or write the line that the hint shows. The line makes a file honest and easy to review; it is no sandbox, and a file that may need `proc` can start any program.
+
+## needs-service
+A `needs` line takes the services `file`, `net`, `proc`, `env`, `console`, `terminal`, `clock` and `random`, each once and with commas between them, or `nothing` alone. Write all services of a file in one line.
+
+## needs-location
+A `needs` line stands at the top of a file, before its first word, type, constant or statement, with the `use` lines above or below it. Move the line there. The REPL takes no such line, because it belongs to a file.
+
+## unneeded-service
+A service in the file's `needs` line that nothing in the file needs. Take it out, so that the line says what the file really reaches; the hint shows the whole line.
+
+It is a warning, not an error, and shows where `unread-name` does: in the language server, `zhex run --report=json`, `zhex test`, and `zhex check`, which takes `--strict` to make it fail.
+
 ## unread-name
 A name nothing reads: a `let` or `var`, a parameter, a name in a pattern, a loop or `catch name` binding, a private word, type, or constant, or a module in a `use`. It is often a mistake — a name that was meant and another one used, or something a change left behind. A `var` that is written and never read counts as not read, and a word that only its own body calls (alone or with words it only calls with) counts as not used.
 

@@ -387,3 +387,21 @@ let pairs = [x + y for x in xs for y in ys if x > 0 if y > 0]
   (binding (identifier) (list_literal (binary_expression (identifier) (integer)) (comprehension_for (identifier) (identifier)) (comprehension_if (binary_expression (identifier) (integer)))))
   (binding (identifier) (list_literal (splice_expression (identifier)) (comprehension_for (identifier) (identifier))))
   (binding (identifier) (list_literal (binary_expression (identifier) (identifier)) (comprehension_for (identifier) (identifier)) (comprehension_for (identifier) (identifier)) (comprehension_if (binary_expression (identifier) (integer))) (comprehension_if (binary_expression (identifier) (integer))))))
+
+==================
+The needs line of a file, and needs as a name
+==================
+use store
+needs file, clock
+let needs = 1
+needs(2)
+print(needs + 1)
+
+---
+
+(source_file
+  (use_statement (identifier))
+  (needs_line)
+  (binding (identifier) (integer))
+  (expression_statement (call_expression (identifier) (integer)))
+  (expression_statement (call_expression (identifier) (binary_expression (identifier) (integer)))))

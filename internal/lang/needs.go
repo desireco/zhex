@@ -137,9 +137,9 @@ func (n *needsWalk) expr(x *expression) {
 	}
 	switch {
 	case x.word != nil:
-		n.uses = append(n.uses, needUse{pos: x.pos, name: x.word.shown(), to: x.word})
+		n.uses = append(n.uses, needUse{pos: x.pos, name: qualified(x.word.module, x.word.shown()), to: x.word})
 	case x.constDecl != nil:
-		n.uses = append(n.uses, needUse{pos: x.pos, name: x.constDecl.name, to: x.constDecl})
+		n.uses = append(n.uses, needUse{pos: x.pos, name: qualified(x.constDecl.module, x.constDecl.name), to: x.constDecl})
 	case x.kind == "call" && x.record != nil:
 		n.uses = append(n.uses, needUse{pos: x.pos, name: x.text, to: recordDefaults{x.record, x.variant}})
 	case x.kind == "call" && x.binding == nil:
@@ -158,6 +158,13 @@ func (n *needsWalk) expr(x *expression) {
 		n.block([]*statement{x.statement})
 	}
 	n.entries(x.entries)
+}
+
+func qualified(module, name string) string {
+	if module == "" {
+		return name
+	}
+	return module + "." + name
 }
 
 func (n *needsWalk) entries(entries []*collectEntry) {
@@ -208,14 +215,22 @@ func needsOf(nodes ...needNode) []string {
 
 // fileNodes are all the nodes of a program's own file.
 func (p *Program) fileNodes() []needNode {
-	nodes := []needNode{&topLevel{p.body}}
-	for _, w := range p.words {
+	return append(declaredNodes(p.words, p.consts, p.records), &topLevel{p.body})
+}
+
+func (m *module) fileNodes() []needNode {
+	return declaredNodes(m.order, m.constOrder, m.recordOrder)
+}
+
+func declaredNodes(words []*word, consts []*constDecl, records []*recordType) []needNode {
+	var nodes []needNode
+	for _, w := range words {
 		nodes = append(nodes, w)
 	}
-	for _, c := range p.consts {
+	for _, c := range consts {
 		nodes = append(nodes, c)
 	}
-	for _, r := range p.records {
+	for _, r := range records {
 		if r.builtin || r.alias {
 			continue
 		}

@@ -12,8 +12,8 @@ import (
 )
 
 // checkCommand implements `zhex check <path>... [-r|--recursive]
-// [--report=text|json] [--strict]`: it checks files and folders' .zhex
-// files without running anything. Errors read as `zhex run` prints them;
+// [--report=text|json] [--strict] [--needs=<service>,...]`: it checks files
+// and folders' .zhex files without running anything. Errors read as `zhex run` prints them;
 // warnings print in the same form with `warning:` before the message.
 // Status is 0 with no error (warnings or not), 1 with an error — or with a
 // warning under --strict — and 2 for wrong usage.
@@ -21,8 +21,15 @@ func checkCommand(args []string, diagnostics io.Writer) int {
 	var paths []string
 	recursive, strict := false, false
 	report := "text"
+	var allowed []string // nil without --needs
 	for _, arg := range args {
 		switch {
+		case strings.HasPrefix(arg, "--needs="):
+			var problem error
+			if allowed, problem = lang.ParseServices(strings.TrimPrefix(arg, "--needs=")); problem != nil {
+				fmt.Fprintln(diagnostics, problem)
+				return 2
+			}
 		case arg == "--report=text" || arg == "--report=json":
 			report = strings.TrimPrefix(arg, "--report=")
 		case arg == "-r" || arg == "--recursive":
@@ -93,6 +100,9 @@ func checkCommand(args []string, diagnostics io.Writer) int {
 		p, err := lang.CompileModules(file, string(source), func(name string) (lang.ModuleSource, bool) {
 			return readModule(dir, name)
 		})
+		if err == nil && allowed != nil {
+			err = lang.WithinNeeds(p, allowed)
+		}
 		if err != nil {
 			status = 1
 			printCheckDiagnostic(report, diagnostics, err)

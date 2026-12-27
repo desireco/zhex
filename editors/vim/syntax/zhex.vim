@@ -11,6 +11,7 @@ syntax match zhexDefinition /[A-Za-z_][A-Za-z0-9_]*\%([-\.][A-Za-z_][A-Za-z0-9_]
 syntax match zhexParameter /[A-Za-z_][A-Za-z0-9_]*\%([-\.][A-Za-z_][A-Za-z0-9_]*\)*\ze\s*:/
 syntax keyword zhexKeyword word nextgroup=zhexDefinition skipwhite
 syntax keyword zhexKeyword type record choice collect match case use let var const if then elif else for while in flow with try catch return break continue pass defer
+syntax match zhexKeyword /^needs\ze\s\+\%(file\|net\|proc\|env\|console\|terminal\|clock\|random\|nothing\)\>/
 syntax keyword zhexType Int Bool String Bytes Unit Buffer File Lock Proc NetListener NetRequest NetResponseWriter NetResponse NetStream Error Json Result List Array Map Set Option Date Time Duration Instant TimeZone ZonedDateTime InputError ParseError FileError BufferError
 syntax keyword zhexBoolean true false
 syntax keyword zhexOperator and or not is
