@@ -11,7 +11,7 @@ import (
 // types, and maps hard failures back through rtFail. The engine keeps the
 // time/tzdata fallback so named zones load without system zoneinfo; native
 // programs import it only when they call timezone.load.
-func temporalBuiltin(x *expression, args []value) (value, error) {
+func (r *runtime) temporalBuiltin(x *expression, args []value) (value, error) {
 	pos := rtPos(x.pos)
 	hard := func(fn func() value) (value, error) {
 		return rtFail(func() value {
@@ -44,7 +44,7 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 			return value{moment: time.Time(d)}
 		})
 	case "date.today":
-		return value{moment: time.Time(zhexrt.DateToday(zhexrt.TimeZoneAt(args[0].zone)))}, nil
+		return value{moment: time.Time(zhexrt.DateAt(r.now(), zhexrt.TimeZoneAt(args[0].zone)))}, nil
 	case "time.new":
 		return hard(func() value {
 			t := zhexrt.TimeNew(pos, args[0].number, args[1].number, args[2].number)
@@ -84,7 +84,7 @@ func temporalBuiltin(x *expression, args []value) (value, error) {
 	case "duration.to-milliseconds":
 		return value{number: zhexrt.DurationToMilliseconds(zhexrt.Duration(args[0].number.AsInt64()))}, nil
 	case "instant.now":
-		return value{moment: time.Time(zhexrt.InstantNow())}, nil
+		return value{moment: time.Time(r.now())}, nil
 	case "instant.parse":
 		res := zhexrt.InstantParse(pos, args[0].text)
 		if res.Err != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"zhex/internal/zhexrt"
 )
 
@@ -161,6 +162,32 @@ func (r *runtime) evalCheckBool(x *expression, actual, want bool, label string) 
 		prefix += " (" + label + ")"
 	}
 	return withSpan(errorAt(x.pos, code, "%s: expected %t, got %t", prefix, want, actual), x)
+}
+
+// now is the time the program sees: the one check.clock set, or the real one.
+func (r *runtime) now() zhexrt.Instant {
+	if r.clock != nil {
+		return zhexrt.Instant(*r.clock)
+	}
+	return zhexrt.InstantNow()
+}
+
+// sleepOnTestClock is duration.sleep after check.clock: it moves the test's
+// clock on and does not wait. A pending cancellation still ends it.
+func (r *runtime) sleepOnTestClock(x *expression, d zhexrt.Duration) (value, error) {
+	if res := zhexrt.DurationSleep(rtPos(x.pos), 0, r.cancel); res.Err != nil {
+		return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+	}
+	if d > 0 {
+		now, err := rtFail(func() zhexrt.Instant {
+			return zhexrt.InstantAddDuration(rtPos(x.pos), zhexrt.Instant(*r.clock), d)
+		})
+		if err != nil {
+			return value{}, err
+		}
+		*r.clock = time.Time(now)
+	}
+	return value{result: &inputResult{value: value{}}}, nil
 }
 
 func (r *runtime) evalCheckFail(x *expression, message string) error {

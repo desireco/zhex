@@ -1970,6 +1970,7 @@ var inferenceBuiltins = func() map[string]inferenceSignature {
 	add("console.fail", neverType, stringType)
 	add("check.true check.false", unitType, boolType, stringType)
 	add("check.fail", unitType, stringType)
+	add("check.clock", unitType, instantType)
 	add("env.get", "Option<String>", stringType)
 	add("env.load", valueTypeResultUnitError, stringType)
 	add("env.all", "Map<String, String>")

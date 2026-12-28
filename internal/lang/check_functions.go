@@ -145,7 +145,7 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 	}
 	switch x.text {
 	case "range", "file.stream", "console.lines", "ok", "err", "fail", "console.exit", "console.fail",
-		"check.equal", "check.not-equal", "check.true", "check.false", "check.fail":
+		"check.equal", "check.not-equal", "check.true", "check.false", "check.fail", "check.clock":
 		return "", true, errorAt(x.pos, CodeArgumentType, "%s cannot be partially applied", x.text)
 	}
 	terms := inferScope{}

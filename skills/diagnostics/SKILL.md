@@ -146,6 +146,14 @@ Fix: The `operation` names the interrupted word and the message repeats it (`rea
 
 Learn: https://desireco.github.io/zhex/errors.html#cancelled
 
+## check-clock
+
+`check.clock(instant)` sets the time for one test, so it stands only in a `*.test.zhex` file.
+
+Fix: A program or a module can never give a wrong time to the code that uses it. Set the clock in a `word test-...()` of a test file and run the file with `zhex test`.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-clock
+
 ## check-equal
 
 `check.equal(actual, expected, label = "")` failed because `actual` and `expected` differ structurally.

@@ -59,7 +59,7 @@ var callbackArity = map[string]int{
 var notPassed = map[string]bool{
 	"range": true, "file.stream": true, "console.lines": true, "ok": true, "err": true, "fail": true,
 	"console.exit": true, "console.fail": true, "check.equal": true, "check.not-equal": true,
-	"check.true": true, "check.false": true, "check.fail": true, "error.set-reporter": true,
+	"check.true": true, "check.false": true, "check.fail": true, "check.clock": true,
 }
 
 // passWords runs the pass over the given words and the top level of a file.
@@ -318,9 +318,7 @@ func (c *checker) passArguments(x *expression, env passedScope, offset int, resu
 	if err := c.passExpr(x.left, env, wantsNothing, result); err != nil {
 		return err
 	}
-	if x.text == "error.set-reporter" && !env.has(x.text) {
-		return nil // it takes the name of a word by a rule of its own
-	}
+
 	types, names := c.passedParameters(x.text, env)
 	if x.left != nil {
 		types, _, _ = functionTypeParts(c.calledType(x.left, env))

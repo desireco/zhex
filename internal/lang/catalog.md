@@ -521,6 +521,10 @@ A `.test.zhex` file run by `zhex test` exited nonzero without a diagnostic of it
 
 `check.fail(message)` triggered an explicit assertion failure. Inspect the failing branch and message.
 
+## check-clock
+
+`check.clock(instant)` sets the time for one test, so it stands only in a `*.test.zhex` file. A program or a module can never give a wrong time to the code that uses it. Set the clock in a `word test-...()` of a test file and run the file with `zhex test`.
+
 ## not-available-in-build
 
 The build that ran the program does not provide this construct. `zhex compile` fences constructs its emitter does not support yet, `duration.sleep` among them (compiled WebAssembly has no timer or cancellation), and compiled WebAssembly (browser and WASI) does not carry the `encoding.*`, `hash.*`, and `random.*` words, nor the process and environment snapshot words `proc.run`, `proc.open-url`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.close-stdin`, `proc.read-line`, `proc.wait`, `proc.kill`, and `env.all`, nor the `net.*` HTTP client words and the `NetResponse`/`NetStream` resource types (there is no networking path in either WebAssembly skin); the browser engine build has no filesystem, console arguments, terminal access, process launching, full environment snapshot, networking, or blocking timer (`file.*` filesystem words, `file.stream`, `console.arg`, `env.load`, `env.all`, `proc.run`, `proc.open-url`, `proc.spawn`, `proc.write-line`, `proc.write-bytes`, `proc.close-stdin`, `proc.read-line`, `proc.wait`, `proc.kill`, `duration.sleep`, the `terminal.*` words, and the `net.*` words). Run the program with `zhex run`, or rewrite it with constructs the build supports.

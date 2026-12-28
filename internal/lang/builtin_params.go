@@ -291,6 +291,7 @@ var builtinParams = map[string][]string{
 	"check.true":      {"value", "label"},
 	"check.false":     {"value", "label"},
 	"check.fail":      {"message"},
+	"check.clock":     {"instant"},
 
 	"value.show": {"any"},
 }

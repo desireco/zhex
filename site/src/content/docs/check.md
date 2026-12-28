@@ -5,7 +5,7 @@ section: Standard library
 order: 105
 ---
 
-The `check` namespace provides built-in assertions for tests and verification scripts. Every `check.*` word returns `Unit`, cannot be caught with `catch`, cannot be partially applied, and raises a source-located runtime diagnostic on failure.
+The `check` namespace provides built-in assertions for tests and verification scripts. Every `check.*` word returns `Unit`, cannot be caught with `catch`, and cannot be partially applied. An assertion that fails raises a source-located runtime diagnostic. `check.clock` asserts nothing: it sets the time for a test.
 
 `check` is a reserved module name (`use check` fails `use-reserved`).
 
@@ -16,6 +16,7 @@ The `check` namespace provides built-in assertions for tests and verification sc
 - `check.true(value, label = "") -> Unit` — requires a `Bool` value and fails with `check-true` when it is `false`.
 - `check.false(value, label = "") -> Unit` — requires a `Bool` value and fails with `check-false` when it is `true`.
 - `check.fail(message) -> Unit` — always fails with `check-fail` and the given message.
+- `check.clock(instant) -> Unit` — sets the clock of this test; see [A clock for a test](#a-clock-for-a-test).
 
 ```zhex
 check.equal(1 + 1, 2)
@@ -68,6 +69,27 @@ word test-abs()
 - A script-style test that hangs is ended after ten minutes and reported as a failure of that file.
 - Running a `*.test.zhex` file with `zhex run` exits nonzero and reminds you to run it with `zhex test <file>`.
 - Interactive terminals show live per-file/per-test progress with durations, color, symbols (`✓`/`✗`), and a bottom failure recap; piped runs and `NO_COLOR` emit plain ASCII `PASS`/`FAIL` lines, and `--report=json` keeps stdout empty with JSON diagnostic envelopes on stderr.
+
+## A clock for a test
+
+`check.clock(instant)` stops the clock at an instant, from that line to the end of the test. The code under test does not change and does not know:
+
+```zhex
+word test-a-reminder-waits-ten-minutes()
+    check.clock(instant.parse("2026-01-02T10:00:00Z") try)
+    let start = instant.now()
+    duration.sleep(duration.parse("10m") try) try
+    check.equal(instant.to-string(instant.now()), "2026-01-02T10:10:00Z")
+    check.equal(duration.to-string(duration.between(start, instant.now())), "10m0s")
+```
+
+- `instant.now` and `date.today` give the time that was set, in every module the test calls.
+- `duration.sleep` moves the clock on by its duration and returns at once, so a test of an hour's wait takes no time. Zero and negative durations leave it where it is.
+- A second `check.clock` sets the clock again, also to an earlier time.
+- Each test has its own. The next test starts with the real clock.
+- It stands only in `*.test.zhex` files. Anywhere else the checker refuses it with `check-clock`, so no program or module can give a wrong time to the code that uses it.
+- `date.today(zone)` still depends on the zone. Name one with `timezone.load` when the day matters; `timezone.system` is the zone of the computer that runs the test.
+- Waits for something outside the program stay real: `proc.wait`, `net.accept`, `file.lock`, `terminal.read-key`, and the time limit of a request. So do the times a disk gives its files (`file.modified`).
 
 ## Diagnostics and builds
 

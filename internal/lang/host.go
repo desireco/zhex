@@ -94,8 +94,15 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	}
 	switch x.text {
 	case "date.new", "date.parse", "date.to-string", "date.add-days", "date.today", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds":
-		return temporalBuiltin(x, args)
+		return r.temporalBuiltin(x, args)
+	case "check.clock":
+		now := args[0].moment
+		r.clock = &now
+		return value{}, nil
 	case "duration.sleep":
+		if r.clock != nil {
+			return r.sleepOnTestClock(x, zhexrt.Duration(args[0].number.AsInt64()))
+		}
 		// The interruptible wait (#334): the shared runtime consumes a
 		// pending cancellation before any early return, so the pending flag
 		// never survives a zero or negative sleep. A nil cancel sleeps
@@ -112,7 +119,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		}
 		return value{result: &inputResult{value: value{}}}, nil
 	case "instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.system", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration":
-		return temporalBuiltin(x, args)
+		return r.temporalBuiltin(x, args)
 	case "terminal.stdin-is-tty", "terminal.stdout-is-tty", "terminal.stderr-is-tty",
 		"terminal.enter-raw", "terminal.leave-raw", "terminal.read-key", "terminal.size":
 		return r.terminalBuiltin(x, args)

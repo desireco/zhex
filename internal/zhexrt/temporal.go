@@ -377,9 +377,11 @@ func TimeZoneSystem(pos Pos) Result[TimeZone] {
 func TimeZoneName(z TimeZone) string { return z.Name() }
 
 // DateToday is date.today: the calendar day at the current instant in zone.
-func DateToday(zone TimeZone) Date {
-	now := temporalNow().In(zone.Location())
-	year, month, day := now.Date()
+func DateToday(zone TimeZone) Date { return DateAt(InstantNow(), zone) }
+
+// DateAt is the calendar day in zone at the instant now.
+func DateAt(now Instant, zone TimeZone) Date {
+	year, month, day := time.Time(now).In(zone.Location()).Date()
 	return Date(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
 }
 

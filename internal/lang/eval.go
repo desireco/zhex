@@ -165,6 +165,7 @@ type runtime struct {
 	args            []string
 	records         map[string]*recordType
 	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
+	clock           *time.Time     // the time check.clock set for this test; nil reads the real clock
 	cancel          *zhexrt.Cancel
 	stop            *atomic.Bool // set when a bounded replay runs out of time; nil in ordinary runs
 	syncInput       bool         // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
@@ -1138,9 +1139,6 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		}
 		return value{}, errorAt(x.pos, CodeUnsupportedCode, "unmatched choice")
 	case "call":
-		if x.text == "error.set-reporter" {
-			return value{}, nil
-		}
 		if err := r.callee(x, env); err != nil {
 			return value{}, err
 		}

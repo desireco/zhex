@@ -103,7 +103,7 @@ var hostWords = []string{
 	"proc.run", "proc.open-url",
 	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
 	"proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill",
-	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail",
+	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail", "check.clock",
 	"value.show",
 }
 
@@ -3429,9 +3429,6 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 					return "", errorAt(x.pos, CodeWordResult, "err carries %s; declared error type is %s", family, resultFamily(result))
 				}
 			}
-		case "error.report":
-			params = []valueType{errorType}
-			result = unitType
 		case "error.new":
 			params = []valueType{stringType, stringType, errorDetailsType}
 			result = errorType
@@ -3889,6 +3886,14 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			result = unitType
 		case "check.fail":
 			params = []valueType{stringType}
+			result = unitType
+		case "check.clock":
+			// Only a test may set the time, so no program can hold a word that does.
+			if len(args) == 1 && !strings.HasSuffix(x.pos.file, ".test.zhex") {
+				return "", withHint(withSpan(errorAt(x.pos, CodeCheckClock, "check.clock stands only in a *.test.zhex file"), x),
+					"set the clock in a word test-...() of a *.test.zhex file and run it with zhex test")
+			}
+			params = []valueType{instantType}
 			result = unitType
 		case "read-line":
 			params = []valueType{stringType}
