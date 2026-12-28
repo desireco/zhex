@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,6 +53,23 @@ func requireTool(t *testing.T, name string) {
 	}
 }
 
+// programTime is the processor time that the programs run so far have used.
+// The tests that bound a run measure with it, not with the clock on the wall:
+// other packages' tests take the same cores, and a waiting program is not a
+// slow one.
+var programTime atomic.Int64
+
+func countProgramTime(cmd *exec.Cmd) {
+	if state := cmd.ProcessState; state != nil {
+		programTime.Add(int64(state.UserTime() + state.SystemTime()))
+	}
+}
+
+// usedSince is the processor time used since programTime was start.
+func usedSince(start int64) time.Duration {
+	return time.Duration(programTime.Load() - start)
+}
+
 // runNode executes testdata/run.mjs against a compiled module and returns
 // its stdout, stderr, and exit status. Extra runner args select the browser
 // host's inputs (DESIGN-M3 §1c): --root seeds the virtual FS, --stdin
@@ -67,6 +85,7 @@ func runNode(t *testing.T, wasmPath string, runnerArgs ...string) (string, strin
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
+	defer countProgramTime(cmd)
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -621,6 +640,7 @@ func runWasmtime(t *testing.T, wasmPath, rootDir, stdinPath string, env []string
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
+	defer countProgramTime(cmd)
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -778,7 +798,7 @@ func TestDifferential(t *testing.T) {
 	}
 }
 
-// growthBound is the wall-clock canary for the growth fixtures (#187):
+// growthBound is the canary for the growth fixtures (#187):
 // amortized appends finish in well under a second under both skins, while
 // the grow-by-one appends this gate caught were O(n^2) — 100k appends copy
 // ~5e9 elements and blow far past the bound. Generous enough that loaded
@@ -800,9 +820,9 @@ func TestDifferentialGrowth(t *testing.T) {
 	wantOut, wantCode := interpreted.String(), exitCode(runErr)
 
 	browser := compileFixture(t, "grow-lists", lang.WatSkinBrowser)
-	start := time.Now()
+	start := programTime.Load()
 	out, _, code := runNode(t, browser)
-	if elapsed := time.Since(start); elapsed > growthBound {
+	if elapsed := usedSince(start); elapsed > growthBound {
 		t.Fatalf("browser skin took %s (bound %s): list growth is quadratic again", elapsed, growthBound)
 	}
 	if out != wantOut || code != wantCode {
@@ -815,9 +835,9 @@ func TestDifferentialGrowth(t *testing.T) {
 	if err := os.WriteFile(stdinPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start = time.Now()
+	start = programTime.Load()
 	out, _, code = runWasmtime(t, wasi, t.TempDir(), stdinPath, nil)
-	if elapsed := time.Since(start); elapsed > growthBound {
+	if elapsed := usedSince(start); elapsed > growthBound {
 		t.Fatalf("wasi skin took %s (bound %s): list growth is quadratic again", elapsed, growthBound)
 	}
 	if out != wantOut || code != wantCode {
@@ -864,7 +884,7 @@ func TestDifferentialStreamIO(t *testing.T) {
 	}
 }
 
-// sortBound is the wall-clock canary for the sort fixture (#188): a merge
+// sortBound is the canary for the sort fixture (#188): a merge
 // sort over the fixture's lists finishes in well under a second under both
 // skins, while the insertion sort this gate caught was O(n^2) — the four
 // heavy sorts compare and shift ~2e9 times and blow far past the bound.
@@ -886,9 +906,9 @@ func TestDifferentialSort(t *testing.T) {
 	wantOut, wantCode := interpreted.String(), exitCode(runErr)
 
 	browser := compileFixture(t, "sort-lists", lang.WatSkinBrowser)
-	start := time.Now()
+	start := programTime.Load()
 	out, _, code := runNode(t, browser)
-	if elapsed := time.Since(start); elapsed > sortBound {
+	if elapsed := usedSince(start); elapsed > sortBound {
 		t.Fatalf("browser skin took %s (bound %s): list sorting is quadratic again", elapsed, sortBound)
 	}
 	if out != wantOut || code != wantCode {
@@ -901,9 +921,9 @@ func TestDifferentialSort(t *testing.T) {
 	if err := os.WriteFile(stdinPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start = time.Now()
+	start = programTime.Load()
 	out, _, code = runWasmtime(t, wasi, t.TempDir(), stdinPath, nil)
-	if elapsed := time.Since(start); elapsed > sortBound {
+	if elapsed := usedSince(start); elapsed > sortBound {
 		t.Fatalf("wasi skin took %s (bound %s): list sorting is quadratic again", elapsed, sortBound)
 	}
 	if out != wantOut || code != wantCode {
@@ -911,7 +931,7 @@ func TestDifferentialSort(t *testing.T) {
 	}
 }
 
-// mapBound is the wall-clock canary for map growth (#188): building two
+// mapBound is the canary for map growth (#188): building two
 // 100k-entry maps with amortized storage finishes in about a second under
 // both skins, while the grow-by-one-entry puts this gate caught copied ~1e10
 // words and blew far past the bound.
@@ -943,9 +963,9 @@ func TestMapGrowthIsNotQuadratic(t *testing.T) {
 		if err := Compile("growth.zhex", mapGrowth, path, nil, skin.skin); err != nil {
 			t.Fatal(err)
 		}
-		start := time.Now()
+		start := programTime.Load()
 		out, stderr, code := skin.run(path)
-		if elapsed := time.Since(start); elapsed > mapBound {
+		if elapsed := usedSince(start); elapsed > mapBound {
 			t.Errorf("%s skin took %s (bound %s): map growth is quadratic again", skin.name, elapsed, mapBound)
 		}
 		if out != "200000\n" || code != 0 {

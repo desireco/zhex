@@ -1,6 +1,7 @@
 package native
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -28,15 +29,20 @@ for r in range(0, 1000)
 print(map.length(seen))
 `
 	binary := compileAndBuild(t, "map-remove-performance", source)
-	start := time.Now()
-	got, stderr, code := runBinary(t, binary, "")
+	// The program's own processor time: other packages' tests take the same
+	// cores, and a waiting program is not a slow one.
+	cmd := exec.Command(binary)
+	var out, diag strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &diag
+	_ = cmd.Run() // the exit status is read below
+	got, stderr, code := out.String(), diag.String(), cmd.ProcessState.ExitCode()
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	if got != "99000\n" {
 		t.Fatalf("stdout = %q", got)
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	if elapsed := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime(); elapsed > 3*time.Second {
 		t.Fatalf("1000 removals took %s", elapsed)
 	}
 }

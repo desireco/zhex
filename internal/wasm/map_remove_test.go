@@ -181,9 +181,9 @@ print(map.length(words) + map.length(numbers))
 			if err := Compile("remove-quick.zhex", source, path, nil, skin.skin); err != nil {
 				t.Fatal(err)
 			}
-			start := time.Now()
+			start := programTime.Load()
 			out, stderr, code := skin.run(path)
-			if elapsed := time.Since(start); elapsed > 5*time.Second {
+			if elapsed := usedSince(start); elapsed > 5*time.Second {
 				t.Errorf("%s took %s; want under 5s", skin.name, elapsed)
 			} else {
 				t.Logf("%s removal run took %s", skin.name, elapsed)
