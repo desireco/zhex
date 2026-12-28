@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeListPhaseAWords(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "list-concat", `let merged = list.concat([[1, 2], [], [3]])
 print(list.length(merged))
 print(merged[2])

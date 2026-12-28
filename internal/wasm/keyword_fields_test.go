@@ -13,6 +13,7 @@ import (
 // TestDifferentialKeywordFields: fields named by keywords (#397) agree with
 // the interpreter under both skins.
 func TestDifferentialKeywordFields(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source, err := os.ReadFile(filepath.Join("testdata", "keyword-fields.zhex"))
 	if err != nil {

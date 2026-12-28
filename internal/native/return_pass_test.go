@@ -10,6 +10,7 @@ import (
 // Early return (#406) and pass with ok() (#398) agree with the interpreter:
 // the fixtures the WebAssembly gate runs.
 func TestNativeReturnPass(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"return-early", "return-stream", "pass", "while-true-return"} {
 		source, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", name+".zhex"))
 		if err != nil {
@@ -46,6 +47,7 @@ print(grow([1]))
 // A returned value that calls a word is evaluated before the traversal
 // guard is released, so a mutation inside it still fails.
 func TestNativeReturnCallStillGuarded(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "return-guarded-call", `word push(xs: List<Int>) -> Int
     list.append(xs, 9)
     1

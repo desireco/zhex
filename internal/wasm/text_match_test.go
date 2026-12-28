@@ -19,6 +19,7 @@ type textMatchFixture struct {
 }
 
 func TestWasmTextMatchCases(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tool := range []string{"node", "wasmtime"} {
 		if _, err := exec.LookPath(tool); err != nil {

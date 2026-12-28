@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeInlineFlowInExpressions(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-flow-exprs", `type Point = record
     x: Int
     y: Int

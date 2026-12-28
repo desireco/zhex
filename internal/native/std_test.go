@@ -8,10 +8,12 @@ import (
 )
 
 func TestNativeStdModule(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "std-math", "use std/math\nprint(math.min(3, 5))\nprint(math.clamp(12, 0, 10))\n", "")
 }
 
 func TestNativeStdAndSiblingSameBoundNameCoexist(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	files := map[string]lang.ModuleSource{
 		"helper": {

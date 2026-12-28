@@ -127,6 +127,7 @@ word through(n: Int) -> Int
 
 // The shipped modules, on failures that need no network and start nothing.
 func TestNativeShippedModuleCallers(t *testing.T) {
+	t.Parallel()
 	uses := `use std/http
 use std/oauth
 use std/process

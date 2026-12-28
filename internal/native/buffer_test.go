@@ -12,6 +12,7 @@ import (
 // partials; to-text as a Result; to-bytes as an immutable snapshot that
 // bytes.* reads back; clear and byte-length.
 func TestNativeBufferVocabulary(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "buffer-vocab", `let b = buffer.new()
 let same = buffer.add-line(b, "one")
 buffer.append(same, "two")
@@ -85,6 +86,7 @@ print(buffer.to-text-lossy(raw) == "\uFFFDA")
 // pinned lossy vectors, and buffer-utf8/buffer-range diagnostics with
 // their details.
 func TestNativeBufferLineSemanticsAndUTF8(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "buffer-lines", `let b = buffer.new()
 buffer.add-line(b, "")
 print(buffer.line-count(b))
@@ -144,6 +146,7 @@ print(buffer.byte-length(raw))
 // message as runtime diagnostics, set-line fails inside its Result, and
 // nothing mutates on failure.
 func TestNativeBufferCapAndRuntimeDiagnostics(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "buffer-cap-append", "let b = buffer.new()\nbuffer.append(b, text.repeat(\"a\", 67108864))\nprint(buffer.byte-length(b))\nbuffer.append(b, \"x\")\nprint(\"unreachable\")\n", "")
 	diffCase(t, "buffer-cap-append-bytes", "let b = buffer.new()\nbuffer.append-bytes(b, bytes.from-utf8(text.repeat(\"a\", 67108864)))\nbuffer.append-bytes(b, bytes.from-list([1]) try)\nprint(\"unreachable\")\n", "")
 	diffCase(t, "buffer-cap-add-line", "let b = buffer.new()\nbuffer.append(b, text.repeat(\"a\", 67108864))\nbuffer.add-line(b, \"\")\nprint(\"unreachable\")\n", "")
@@ -201,6 +204,7 @@ print(digest)
 // buffer.line and buffer.set-line plain and checked (#323), success and
 // failure, match the interpreter.
 func TestNativeBufferPlainLines(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/buffer-plain.zhex")
 	if err != nil {
 		t.Fatal(err)

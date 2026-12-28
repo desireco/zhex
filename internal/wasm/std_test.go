@@ -8,6 +8,7 @@ import (
 )
 
 func TestWasmStdAndSiblingSameBoundNameCoexist(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	files := map[string]lang.ModuleSource{
 		"helper": {

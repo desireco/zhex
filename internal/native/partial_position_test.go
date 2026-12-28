@@ -5,6 +5,7 @@ import "testing"
 // TestNativePartialFailurePosition pins #432. A partial that fails reports
 // where it was invoked, as in the interpreter, not where it was made.
 func TestNativePartialFailurePosition(t *testing.T) {
+	t.Parallel()
 	const xs = "let xs = [1, 2, 3]\n"
 	for _, tc := range []struct{ name, source string }{
 		{"remove-at", xs + "let drop = list.remove-at(xs, _)\nprint(\"made\")\ndrop(9)\n"},
@@ -34,6 +35,9 @@ func TestNativePartialFailurePosition(t *testing.T) {
 		{"read-only-error", "let parse = text.to-int(_)\nlet n = parse(\"x\") catch problem\n    print(error.line(problem))\n    print(error.column(problem))\n    0\nprint(n)\n"},
 		{"json-decode", "type S = record\n    a: Int\nlet read = json.decode(_, S(1))\nlet v = read(\"x\") catch problem\n    print(error.line(problem))\n    print(error.column(problem))\n    S(2)\nprint(v.a)\n"},
 	} {
-		t.Run(tc.name, func(t *testing.T) { diffCase(t, tc.name, tc.source, "") })
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			diffCase(t, tc.name, tc.source, "")
+		})
 	}
 }

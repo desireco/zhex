@@ -13,6 +13,7 @@ import (
 // asked for without opening the file. Root reads everything, so the case is
 // skipped there.
 func TestWASIDeleteTreeRefusesLockedPlainFileWithTrailingSlash(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	if os.Geteuid() == 0 {
 		t.Skip("root can read a 000 file, so the permission edge does not exist")

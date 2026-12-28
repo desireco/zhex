@@ -155,6 +155,7 @@ func fenceMatches(named string, blockers []string) bool {
 // host (and wasmtime, skip-safe); out-of-subset files fail emission with
 // code not-available-in-build naming a row blocker.
 func TestCorpusGate(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	root := filepath.Join("..", "..", "examples")
 
@@ -194,6 +195,7 @@ func TestCorpusGate(t *testing.T) {
 	for _, rel := range files {
 		row := corpusTable[rel]
 		t.Run(rel, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join(root, filepath.FromSlash(rel))
 			source, err := os.ReadFile(path)
 			if err != nil {
@@ -265,6 +267,7 @@ func TestCorpusGate(t *testing.T) {
 // convention (runtime error: plus the interpreter's first line minus its
 // position); success rows exit 0 with empty stderr.
 func TestDifferentialM4(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct{ name, stderr string }{
 		{name: "xml"},

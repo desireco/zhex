@@ -128,9 +128,8 @@ const fenceSuffix = " is not available in this build"
 // out-of-subset files fail emission with code not-available-in-build
 // naming a row blocker (#185 acceptance criterion 1).
 func TestNativeCorpusGate(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
-	// todo.zhex reads the list this names; without it, the one in the home folder
-	t.Setenv("TODO_FILE", filepath.Join(t.TempDir(), "todo.txt"))
 	root := filepath.Join("..", "..", "examples")
 
 	var files []string
@@ -169,6 +168,7 @@ func TestNativeCorpusGate(t *testing.T) {
 	for _, rel := range files {
 		row := corpusTable[rel]
 		t.Run(rel, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join(root, filepath.FromSlash(rel))
 			source, err := os.ReadFile(path)
 			if err != nil {

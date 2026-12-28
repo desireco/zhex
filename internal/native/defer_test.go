@@ -8,6 +8,7 @@ import (
 )
 
 func TestNativeDefer(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "defer-lifo", `word note(s: String) -> Unit
     print(s)
 

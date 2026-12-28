@@ -58,6 +58,8 @@ Each day is one file beside a `test.zhex` sibling module: the solution words plu
 - Generated native programs declare the same floor (`emittedGo` in `internal/native/compile.go`). A test pins it to `go.mod`, so raise both together.
 - The README badges show each workflow's newest run. The **Main health** workflow (`.github/workflows/main-health.yml`, twice a day) keeps one `ci-red` issue open, mentioning the owner, while any workflow's newest run on `main` has not passed. It comments only when the failing set changes and closes the issue itself. Fix forward or re-run; do not close that issue by hand.
 - `just publish` runs `go vet` and `just test` on a clean tree and pushes `main`. Every push to `main` deploys the website.
+- `just test` runs its parts side by side and takes about three minutes on 16 cores with nothing cached. It needs `just` 1.42 or newer.
+- Tests in `internal/native`, `internal/wasm` and `cmd/zhex/engine` begin with `t.Parallel()`, because each spends its time in a build or a program of its own. Leave it out of a test that changes the environment, the working folder or a package variable, sends signals, or measures time: nothing runs beside such a test.
 - `just bench` measures the interpreter with allocation counts ([measurements](docs/measurements.md)); `just test-race` runs the race detector.
 - Code rules for the WebAssembly compiler are in [docs/wasm-plan.md](docs/wasm-plan.md#rules-for-changing-the-compiler).
 

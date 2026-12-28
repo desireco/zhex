@@ -13,6 +13,7 @@ import (
 // A literal past V8's 10,000-element cap on array.new_fixed still loads and
 // gives the same text and elements on both compiled skins (#412).
 func TestCompiledLongLiterals(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	text := func(runes int) string {
 		alphabet := []rune("abé中😀 xyz.")

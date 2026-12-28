@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeComprehension(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "comprehension-clauses", `word mark(n: Int) -> Bool
     print(n)
     n > 1
@@ -54,6 +55,7 @@ print(doubled[1][0])
 }
 
 func TestNativeComprehensionLimitMatchesInterpreter(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "comprehension-limit", `let big: List<Int> = list.new()
 for n in range(0, 500001)
     list.append(big, n)

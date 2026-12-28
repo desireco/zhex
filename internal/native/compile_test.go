@@ -100,6 +100,7 @@ func diffCase(t *testing.T, name, source, stdin string) {
 // a word, a prompted read-line with try, a flow — compiles to Go, builds
 // with go build, and matches the interpreter byte-for-byte.
 func TestNativeSmokeHello(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "hello",
 		"word greet(name: String) -> String\n    \"Hello, \" + name + \"!\"\n\nlet name = read-line(\"Your name: \") try\n\nflow name\n    greet\n    print\n", "Ada\n")
 }
@@ -109,6 +110,7 @@ func TestNativeSmokeHello(t *testing.T) {
 // recursion, word defaults of nothing, string building with the Int
 // exception.
 func TestNativeArithmeticAndWords(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "arith",
 		"word double(n: Int) -> Int\n    n * 2\n\nword fib(n: Int) -> Int\n    if n < 2\n        n\n    else\n        fib(n - 1) + fib(n - 2)\n\nprint(int.to-string(fib(20)))\nprint(int.to-string(double(21)))\nprint(\"sum: \" + (2 + 3))\n", "")
 }
@@ -117,12 +119,14 @@ func TestNativeArithmeticAndWords(t *testing.T) {
 // runtime failure renders exactly as zhex run's diagnostic — position,
 // excerpt, caret — and exits 1.
 func TestNativeRuntimeErrorDiagnostic(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "divzero", "let a = 1\nlet b = 0\nprint(a / b)\n", "")
 }
 
 // TestNativeTryCatch: catch with a block fallback and an unhandled
 // top-level try.
 func TestNativeTryCatch(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "recovery",
 		"let raw-retries = \"abc\"\nlet retries = text.to-int raw-retries catch\n    print(\"That is not a whole number. I'll use 3 retries.\")\n    3\nprint(\"Retries: \" + int.to-string(retries))\n", "")
 	diffCase(t, "unhandled", "let n = text.to-int(\"x\") try\nprint(\"unreachable\")\n", "")
@@ -186,6 +190,7 @@ func TestEmittedGoModFollowsTheRepositoryFloor(t *testing.T) {
 // directory is the normal rebuild — the runtime directory is rewritten from
 // scratch, so files from an earlier run never join the build.
 func TestNativeRebuildReplacesStaleRuntime(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	outDir := filepath.Join(t.TempDir(), "program")
 	if err := Compile("program.zhex", "print(\"one\")\n", outDir, nil); err != nil {
@@ -229,6 +234,7 @@ func TestBinaryNameSuffixesWindowsTargets(t *testing.T) {
 // first line, source excerpt, caret — never raw Go panics, and the exit
 // status matches. Each row diffs against the interpreter oracle.
 func TestNativeRuntimeDiagnostics(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"divzero", "let a = 1\nlet b = 0\nprint(a / b)\n"},
 		{"overflow", "print(170141183460469231731687303715884105727 + 1)\n"},
@@ -249,6 +255,7 @@ func TestNativeRuntimeDiagnostics(t *testing.T) {
 // is not valid UTF-8 and file.read would refuse it), and out-of-range values
 // now fail in bytes.from-list before the write.
 func TestNativeFileWriteBytes(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "b.bin")
 	diffCase(t, "bytes",
 		"let b = bytes.from-list([0, 255, 65, 128]) try\n"+
@@ -265,6 +272,7 @@ func TestNativeFileWriteBytes(t *testing.T) {
 // interpreter, and a missing path fails file-sync with reason not-found —
 // every row differential against the interpreter.
 func TestNativeFileSync(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	tmp := filepath.Join(dir, "state.json.tmp")
 	path := filepath.Join(dir, "state.json")
@@ -282,6 +290,7 @@ func TestNativeFileSync(t *testing.T) {
 // target: the boundary law's output and the collection-limit diagnostic
 // render exactly as the interpreter's, the zhexrt body being the shared one.
 func TestNativeTextSentences(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "sentences",
 		"print(text.join(text.sentences(\"One. Two! Three?\"), \"|\"))\n"+
 			"print(text.join(text.sentences(\"He said \\\"Stop.\\\" Then left. Wait... Really?\"), \"|\"))\n", "")
@@ -294,6 +303,7 @@ func TestNativeTextSentences(t *testing.T) {
 // and an empty end fails list-range with the family diagnostic — every
 // row differential against the interpreter.
 func TestNativeListEnds(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "list-ends",
 		"let xs = [1, 2, 3]\nprint(list.first(xs))\nprint(list.last(xs))\nprint(list.length(xs))\n"+
 			"let words = [\"a\", \"b\", \"c\"]\nprint(list.last(words))\nprint(list.length(words))\n"+
@@ -309,6 +319,7 @@ func TestNativeListEnds(t *testing.T) {
 // negative count, shift-left overflow — rendered byte-identically to the
 // interpreter's diagnostics.
 func TestNativeIntShifts(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "int-bits",
 		"print(int.and(12, 10))\nprint(int.or(12, 10))\nprint(int.xor(12, 10))\nprint(int.and(-1, 255))\nprint(int.xor(-1, 5))\n"+
 			"print(int.and(-170141183460469231731687303715884105728, -1))\nprint(int.xor(-1267650600228229401496703205376, -1))\n"+
@@ -328,6 +339,7 @@ func TestNativeIntShifts(t *testing.T) {
 // sign combination, exact multiples, zero, flow and partial forms, the
 // signed 128-bit edges, and the zero-modulus diagnostic.
 func TestNativeIntModFloor(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "int-mod-floor",
 		"print(int.mod-floor(7, 3))\nprint(int.mod-floor(-7, 3))\n"+
 			"print(int.mod-floor(7, -3))\nprint(int.mod-floor(-7, -3))\n"+
@@ -355,6 +367,7 @@ func TestNativeIntModFloor(t *testing.T) {
 // and as every line of a Unit word - and a statement match follows the
 // same rule. The mutation words keep their host-word receiver paths.
 func TestNativeBranchStatementOrdinaryLines(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "branch-loop",
 		"let xs = [1]\nfor n in range(0, 4)\n    if n > 1\n        list.append xs, n\nprint(int.to-string(list.length(xs)))\n", "")
 	diffCase(t, "branch-arms",
@@ -374,6 +387,7 @@ func TestNativeBranchStatementOrdinaryLines(t *testing.T) {
 // negative indexes fail list-range / array-range preserving the original
 // negative index, and Map<Int, V> key -1 is unchanged.
 func TestNativeNegativeIndexing(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "neg-list-and-array",
 		"let xs = [10, 20, 30]\nprint(xs[-1])\nprint(xs[-3])\nxs[-2] = 25\nprint(xs[1])\nprint(xs[-1] try)\n"+
 			"let oob = xs[-4] catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"index\"))\n    print(error.detail(problem, \"length\"))\n    0\nprint(oob)\n"+
@@ -390,6 +404,7 @@ func TestNativeNegativeIndexing(t *testing.T) {
 // app.zhex beside a folder app is common. Compile replaces only what an
 // earlier compile wrote (#517).
 func TestCompileKeepsFilesItDidNotWrite(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"main.go", "go.mod", "zhexrt", "app"} {
 		dir := filepath.Join(t.TempDir(), "app")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -413,6 +428,7 @@ func TestCompileKeepsFilesItDidNotWrite(t *testing.T) {
 // Other files in the folder are no reason to refuse, and a second compile
 // into the same folder goes through.
 func TestCompileIntoAFolderInUse(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	dir := filepath.Join(t.TempDir(), "app")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -434,6 +450,7 @@ func TestCompileIntoAFolderInUse(t *testing.T) {
 
 // A source without .zhex has the same path as its output folder.
 func TestCompileOutputIsAFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "plain")
 	if err := os.WriteFile(path, []byte("print(1)\n"), 0o644); err != nil {
 		t.Fatal(err)

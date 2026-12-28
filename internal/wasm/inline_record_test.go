@@ -48,14 +48,17 @@ func readInlineFixture(t *testing.T, name string) string {
 }
 
 func TestWasmInlineRecordParityBrowserAndWASI(t *testing.T) {
+	t.Parallel()
 	wasmInlineParity(t, "inline-records", readInlineFixture(t, "inline-records.zhex"))
 }
 
 func TestWasmInlineRecordEqualityPrintAndConst(t *testing.T) {
+	t.Parallel()
 	wasmInlineParity(t, "inline-record-const", readInlineFixture(t, "inline-record-const.zhex"))
 }
 
 func TestWasmInlineRecordDestructuringAndInference(t *testing.T) {
+	t.Parallel()
 	source := `word pair(s)
     s
 word area(s)

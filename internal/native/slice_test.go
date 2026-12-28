@@ -8,6 +8,7 @@ import "testing"
 // extremes, fresh-copy independence, active-iteration safety, flows,
 // partials, and multiple element types.
 func TestNativeSlice(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "slice",
 		`type Tag = record
     name: String

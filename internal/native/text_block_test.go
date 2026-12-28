@@ -5,6 +5,7 @@ import "testing"
 // Text blocks (#507): the native target reads the same several-line String
 // the interpreter lexes — nothing escaped, closing indentation stripped.
 func TestNativeTextBlocks(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "text-blocks", `let old = """
     word a()
         print("x\n")

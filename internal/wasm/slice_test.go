@@ -14,6 +14,7 @@ import (
 // clamping, fresh-copy independence, active iteration, flows, partials, and
 // chained indexing/slicing.
 func TestWasmSlice(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source := `type Tag = record
     name: String

@@ -9,6 +9,7 @@ import "testing"
 // success type, took the body as value-carrying, and assigned the dropped
 // Int to the Unit result, which did not compile.
 func TestNativeUnitTailDropsValue(t *testing.T) {
+	t.Parallel()
 	const fallible = "word f() -> Int\n    let n = text.to-int(\"1\") try\n    n\n"
 	for _, tc := range []struct{ name, source string }{
 		{"tail-arm", fallible + "word main() -> Unit\n    if true\n        f() try\n    else\n        print(\"else\")\n"},

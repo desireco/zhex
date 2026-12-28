@@ -10,6 +10,7 @@ import (
 // seams with a catchable not-available-in-build.
 
 func TestEngineMCPServer(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `use std/mcp
 
@@ -34,6 +35,7 @@ mcp.serve-stdio(server) try
 }
 
 func TestEngineMCPClientBoundary(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	for _, source := range []string{
 		`use std/mcp

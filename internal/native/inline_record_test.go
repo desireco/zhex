@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeInlineRecordConstructionFieldsAndDestructuring(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-basic", `let p = (rows: 24, cols: 80)
 print(p)
 print(p.cols)
@@ -19,6 +20,7 @@ print(x - y)
 }
 
 func TestNativeInlineRecordNestedContainersAndEquality(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-nested", `let a = (x: 1, y: (z: true, s: "q"))
 let b = (y: (s: "q", z: true), x: 1)
 print(a == b)
@@ -47,6 +49,7 @@ print(pair.size.cols + pair.size.rows)
 }
 
 func TestNativeInlineRecordPrintConstAndModules(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-const", `const size: (cols: Int, rows: Int) = (rows: 24, cols: 80)
 const area: Int = size.cols * size.rows
 print(size)
@@ -58,6 +61,7 @@ print(n)
 }
 
 func TestNativeInlineRecordInferenceAcrossWordsAndPartials(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-infer", `word divmod(a, b)
     (quotient: a / b, remainder: a % b)
 word area(s)
@@ -76,6 +80,7 @@ for item in out
 }
 
 func TestNativeInlineRecordConstBackend(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-const-128", `const big: (a: Int, b: Int) = (b: 170141183460469231731687303715884105727, a: -170141183460469231731687303715884105727)
 print(big)
 print(big.a)
@@ -83,6 +88,7 @@ print(big.a)
 }
 
 func TestNativeInlineRecordEvaluatesFieldsInSourceOrder(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-order", `word mark(n: Int) -> Int
     print(n)
     n
@@ -94,6 +100,7 @@ print(nested.outer.a + nested.z)
 }
 
 func TestNativeInlineRecordPrintPartial(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-print-partial", `let x = (cols: 1, rows: 2)
 let show = print _
 show(x)
@@ -103,6 +110,7 @@ show-nested((inner: (b: 4, a: 3), z: 5))
 }
 
 func TestNativeInlineRecordReviewRegressions(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "inline-record-review", `word same(a, b)
     a == b
 

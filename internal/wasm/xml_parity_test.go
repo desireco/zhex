@@ -128,6 +128,7 @@ func diffLines(t *testing.T, documents []string, out, want string) {
 
 // Compiled xml.decode gives the interpreter's value or message (#413).
 func TestCompiledXMLMatchesTheInterpreter(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	diffXML(t, xmlParityDocuments())
 }
@@ -135,6 +136,7 @@ func TestCompiledXMLMatchesTheInterpreter(t *testing.T) {
 // Every BMP character, first in a name and later in one, is accepted or
 // refused as encoding/xml does.
 func TestCompiledXMLNamesMatchTheInterpreter(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	accepts := func(document string) bool {
 		_, err := xml.NewDecoder(strings.NewReader(document)).Token()

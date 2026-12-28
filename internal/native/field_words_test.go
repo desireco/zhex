@@ -6,6 +6,7 @@ import (
 )
 
 func TestNativeFieldWords(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/field-words.zhex")
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 // bare expression. Non-call values on ordinary lines are refused by the
 // checker (#475); the helpers keep each result type reachable through a call.
 func TestNativeDroppedValueAtBlockEnd(t *testing.T) {
+	t.Parallel()
 	const prelude = `type S = record
     a: Int
 type C = choice
@@ -85,7 +86,10 @@ word f(n: Int) -> $T
 			"line": "word go-on() -> Unit\n    " + tc.value + "\n    print(\"x\")\n    if true\n        " + tc.value + "\n    " + tc.value + "\n\ngo-on()\n",
 			"top":  tc.value + "\nprint(\"x\")\n" + tc.value + "\n",
 		} {
-			t.Run(form+"/"+tc.name, func(t *testing.T) { diffCase(t, form+"-"+tc.name, source+body, "") })
+			t.Run(form+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				diffCase(t, form+"-"+tc.name, source+body, "")
+			})
 		}
 	}
 }

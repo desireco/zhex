@@ -15,6 +15,7 @@ type textMatchFixture struct {
 }
 
 func TestNativeTextMatchCases(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../lang/testdata/text-match-cases.jsonl")
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestNativeReviewBooleanGrouping(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"not-group", "let a = false\nlet b = true\nif not (a or b)\n    print(\"true\")\nelse\n    print(\"false\")\n"},
 		{"left-group", "let a = true\nlet b = false\nlet c = false\nif (a or b) and c\n    print(\"true\")\nelse\n    print(\"false\")\n"},
@@ -21,15 +22,18 @@ func TestNativeReviewBooleanGrouping(t *testing.T) {
 }
 
 func TestNativeReviewRangeBoundsOnce(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "range-bounds", "word bound() -> Int\n    print(\"bound\")\n    2\nfor n in range(0, bound())\n    print(n)\n", "")
 	diffCase(t, "range-snapshot", "var end = 2\nfor n in range(0, end)\n    end = 0\n    print(n)\n", "")
 }
 
 func TestNativeReviewBlockAssignments(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "block-assign", "var x = 1\nx = if true\n    2\nelse\n    3\nprint(x)\nx = match Option.Some(4)\n    case Option.Some(value)\n        value\n    case Option.None\n        0\nprint(x)\n", "")
 }
 
 func TestNativeReviewUnusedBindings(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"list-neither", "for index, value in [1]\n    print(\"once\")\n"},
 		{"list-index", "for index, value in [1]\n    print(index)\n"},
@@ -54,10 +58,12 @@ func TestNativeReviewUnusedBindings(t *testing.T) {
 }
 
 func TestNativeReviewArrayShape(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "array-shape-text", "let a = array.new([2], \"a\")\nprint(array.shape(a)[0])\n", "")
 }
 
 func TestNativeReviewRelativeOutput(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	// t.TempDir(): a hard kill must never leave the output tree inside the
 	// repository; the relative `-o program` build inside it still exercises
@@ -73,6 +79,7 @@ func TestNativeReviewRelativeOutput(t *testing.T) {
 }
 
 func TestNativeReviewEvaluationOrder(t *testing.T) {
+	t.Parallel()
 	const words = "word first() -> Int\n    print(\"first\")\n    1\nword second() -> String\n    print(\"second\")\n    \"2\"\nword add(a: Int, b: Int) -> Int\n    a + b\n"
 	for _, tc := range []struct{ name, source string }{
 		{"call-order", "print(add(first(), text.to-int(second()) try))\n"},
@@ -93,10 +100,12 @@ func TestNativeReviewEvaluationOrder(t *testing.T) {
 }
 
 func TestNativeReviewPartialDefaultTiming(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "partial-default-time", "word defaulted() -> Int\n    print(\"default\")\n    2\nword finish(a: Int, b: Int = [defaulted()][0]) -> Int\n    a + b\nlet f = finish(_)\nprint(\"created\")\nprint(f(1))\nprint(f(2))\n", "")
 }
 
 func TestNativeReviewModuleDefaults(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	const moduleSource = "word _default() -> Int\n    print(\"default\")\n    2\nword finish(a: Int = _default()) -> Int\n    a\n"
 	resolve := func(name string) (lang.ModuleSource, bool) {
@@ -113,10 +122,12 @@ func TestNativeReviewModuleDefaults(t *testing.T) {
 }
 
 func TestNativeReviewUnusedBlockValues(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "unused-block", "let unused = if true\n    print(\"effect\")\n    1\nelse\n    0\nlet other = flow \"flow effect\"\n    print\n", "")
 }
 
 func TestNativeReviewIdentifierCollisions(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"runtime-local", "let zhexrt = 1\nprint(zhexrt)\n"},
 		{"runtime-word", "word zhexrt() -> Int\n    1\nprint(zhexrt())\n"},
@@ -128,6 +139,7 @@ func TestNativeReviewIdentifierCollisions(t *testing.T) {
 }
 
 func TestNativeReviewColonSourcePath(t *testing.T) {
+	t.Parallel()
 	const name, source = "C:/source/program", "print(1 / 0)\n"
 	wantOut, wantDiag, wantCode := interpret(t, name, source, "")
 	outDir := filepath.Join(t.TempDir(), "colon-path")
@@ -141,10 +153,12 @@ func TestNativeReviewColonSourcePath(t *testing.T) {
 }
 
 func TestNativeReviewMapMergeOrder(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "map-merge-order", "word source() -> Map<String, Int>\n    print(\"source\")\n    {\"a\": 1}\nword target() -> Map<String, Int>\n    print(\"target\")\n    let m: Map<String, Int> = {}\n    m\nlet merged = map.merge(target(), source())\nprint(map.length(merged))\n", "")
 }
 
 func TestNativeReviewImportedSignatureTypes(t *testing.T) {
+	t.Parallel()
 	const moduleSource = "type Pair = record\n    x: Int\ntype Nested = record\n    pair: Pair\n"
 	resolve := func(name string) (lang.ModuleSource, bool) {
 		return lang.ModuleSource{Path: "model.zhex", Source: moduleSource}, name == "model"
@@ -160,6 +174,7 @@ func TestNativeReviewImportedSignatureTypes(t *testing.T) {
 }
 
 func TestNativeReviewImportedRecordTypes(t *testing.T) {
+	t.Parallel()
 	const shapes = `type Leaf = record
     n: Int
 
@@ -214,6 +229,7 @@ type Box = choice
 }
 
 func TestNativeReviewNestedDefaultCalls(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "nested-default", "word f(a: Int, b: Int = 1) -> Int\n    a + b\nprint(f(f(1)))\n", "")
 }
 
@@ -221,6 +237,7 @@ func TestNativeReviewNestedDefaultCalls(t *testing.T) {
 // 257th call's site — the interpreter reports the call, not the callee's
 // declaration — for self and mutual recursion.
 func TestNativeReviewDepthLimitCallSite(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "depth-self",
 		"word count(n: Int) -> Int\n    count(n - 1)\nprint(\"before\")\nprint(count(3))\n", "")
 	diffCase(t, "depth-mutual",
@@ -233,6 +250,7 @@ func TestNativeReviewDepthLimitCallSite(t *testing.T) {
 // String keys, Int elements by a String key), and a stdin line longer than
 // the read-line buffer's 4096-byte starting capacity.
 func TestNativeReviewFixtureGaps(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "paths-empty",
 		"print(file.directory-of(\"\"))\nprint(file.base(\"\"))\nprint(file.extension(\"\"))\nprint(file.join(\"\", \"\"))\nprint(file.join(\"\", \"b\"))\nprint(file.join(\"a\", \"\"))\n", "")
 	diffCase(t, "sort-by-shapes",
@@ -247,6 +265,7 @@ func TestNativeReviewFixtureGaps(t *testing.T) {
 // level, a step feeding a later step, a step as a block tail, and a step
 // inside a word with an inferred Result signature.
 func TestNativeReviewFlowTry(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing.txt")
 	for _, tc := range []struct{ name, source string }{
 		{"flow-try-discard", fmt.Sprintf("print(\"before\")\nflow %q\n    file.read try\nprint(\"done\")\n", missing)},

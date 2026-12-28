@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeRecordWith(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "record-with", `type Land = record
     phase: String
     step: String = ""

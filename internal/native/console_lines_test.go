@@ -20,6 +20,7 @@ print("end")
 `
 
 func TestNativeConsoleLines(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "consolelines", `word header() -> String
     for line in console.lines()
         return line
@@ -47,6 +48,7 @@ print(header())
 }
 
 func TestNativeConsoleReadAll(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "consolereadall", `let first = read-line("") try
 print(first)
 let all = console.read-all() try
@@ -63,6 +65,7 @@ print(empty == "")
 }
 
 func TestNativeConsoleLinesFailures(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "consolelinesutf8", nativeEcho, "a\n\xff\nb\n")
 
 	// A directory as standard input fails the read.
@@ -85,6 +88,7 @@ func TestNativeConsoleLinesFailures(t *testing.T) {
 }
 
 func TestNativeConsoleLinesCancelled(t *testing.T) {
+	t.Parallel()
 	binary := compileAndBuild(t, "consolelinescancel", nativeEcho)
 	p := startNativeCancelProc(t, binary)
 	if _, err := p.stdin.Write([]byte("a\n")); err != nil {

@@ -7,6 +7,7 @@ import "testing"
 // arms, handlers, loops, and tails, with defers run — byte-identical to
 // the interpreter, including the unhandled top-level diagnostic.
 func TestNativeFailWord(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"if-arm", "word half(n: Int) -> Int\n" +
 			"    if n % 2 != 0\n        fail(\"odd\", $\"{n} is odd\")\n    n / 2\n" +

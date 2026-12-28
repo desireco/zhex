@@ -6,6 +6,7 @@ import "testing"
 // agree with the interpreter byte-for-byte, including the print braces and
 // quoted String members.
 func TestNativeSetWords(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "sets",
 		`var s: Set<Int> = set.new()
 var i = 0

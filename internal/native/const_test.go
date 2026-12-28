@@ -9,6 +9,7 @@ import (
 )
 
 func TestNativeConstsPrimitivesRecordsChoicesAndInt128(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "consts-rich", `type Inner = record
     label: String
     count: Int
@@ -58,6 +59,7 @@ match SHAPE
 }
 
 func TestNativeConstsModules(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	modules := map[string]lang.ModuleSource{
 		"cfg": {

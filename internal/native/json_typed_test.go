@@ -415,6 +415,7 @@ func typedJSONCases() []string {
 const typedJSONRandomCases = 1500
 
 func TestNativeTypedJSON(t *testing.T) {
+	t.Parallel()
 	lines := typedJSONCases()
 	shapes := typedJSONShapes()
 	kinds := []string{"OF", "OF", "OF", "ON", "ON", "IN", "IN", "LI", "MI", "II", "OI", "NU", "ST", "BO", "OL", "MO", "PA", "PA", "PA", "SE"}
@@ -459,6 +460,7 @@ func diffLines(t *testing.T, name, source string, lines []string) {
 // field from its type's declared default, afresh per record, and a defaults
 // record at that place still wins (#488). The runs must agree byte-for-byte.
 func TestNativeTypedJSONTypeDefaults(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "typedjson-defaults", `type Item = record
     id: Int = 0
     note: String = ""
@@ -548,6 +550,7 @@ print(wins.item.note)
 // through flows, function values, partials, and word defaults; the run ends on
 // an unhandled failure after its deferred encode.
 func TestNativeTypedJSONCalls(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "typedjsoncalls", `type State = record
     mine: Bool
     type: List<Int> = []
@@ -644,6 +647,7 @@ run() try
 // TestNativeTypedJSONModules: record types from modules, private ones
 // included, and two modules' types of one name.
 func TestNativeTypedJSONModules(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	dir := t.TempDir()
 	files := map[string]string{

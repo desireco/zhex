@@ -7,6 +7,7 @@ import (
 )
 
 func TestNativeBytesVocabulary(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "bytes-vocab", `let e = bytes.empty()
 print(e)
 print(bytes.length(e))
@@ -55,6 +56,7 @@ print(u)
 }
 
 func TestNativeBytesCheckedAndCollections(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "bytes-collections", `type Blob = record
     data: Bytes
     label: String = "x"
@@ -109,6 +111,7 @@ print(decode(bytes.from-utf8("ok")) try)
 }
 
 func TestNativeBytesConsts(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "bytes-consts", `const E: Bytes = bytes.empty()
 const B = bytes.from-utf8("café")
 type Blob = record
@@ -135,6 +138,7 @@ match bin
 }
 
 func TestNativeBytesRuntimeDiagnostics(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "bytes-at-oob", "let b = bytes.from-list([1, 2]) try\nprint(bytes.at(b, 5))\n", "")
 	diffCase(t, "bytes-to-list-limit", "var big = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nfor i in range(1, 16)\n    big = big + big\nlet b = bytes.from-utf8(big)\nprint(list.length(bytes.to-list(b)))\n", "")
 	diffCase(t, "bytes-from-utf8-cap", "let b = bytes.from-utf8(text.repeat(\"a\", 67108865))\nprint(b)\n", "")
@@ -163,6 +167,7 @@ func TestNativeBytesFileAppend(t *testing.T) {
 }
 
 func TestNativeBytesInlineRecords(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "bytes-inline-records", `const PAIR = (data: bytes.from-utf8("ab"), n: 1)
 let b = bytes.from-utf8("abc")
 print((data: b, n: 1))
@@ -182,6 +187,7 @@ print(PAIR == (data: bytes.from-utf8("ab"), n: 1))
 }
 
 func TestNativeDeferBytesPlainFailure(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "defer-bytes-at-oob", `word bad() -> Int
     let b = bytes.from-utf8("hi")
     defer bytes.at(b, 9)

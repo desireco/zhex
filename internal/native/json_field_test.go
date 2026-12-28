@@ -10,6 +10,7 @@ import (
 // interpreter: the shared fixture, ending in an unhandled failure, and the
 // code and operation compiled WebAssembly does not carry.
 func TestNativeJSONFields(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", "json-fields.zhex"))
 	if err != nil {
 		t.Fatal(err)

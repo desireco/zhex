@@ -9,6 +9,7 @@ import (
 // == and != on records, choices, lists, arrays, sets, maps, Option, and Json
 // (#526): native matches the interpreter byte-for-byte.
 func TestNativeStructuralEquality(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/equality.zhex")
 	if err != nil {
 		t.Fatal(err)
@@ -18,6 +19,7 @@ func TestNativeStructuralEquality(t *testing.T) {
 
 // A deeply nested value compares the same way on every target (#526).
 func TestNativeStructuralEqualityDeepValue(t *testing.T) {
+	t.Parallel()
 	deep := "1"
 	for i := 0; i < 200; i++ {
 		deep = "(v: " + deep + ", n: 0)"

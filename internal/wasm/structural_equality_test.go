@@ -6,11 +6,13 @@ import (
 )
 
 func TestWasmStructuralEqualityParityBrowserAndWASI(t *testing.T) {
+	t.Parallel()
 	wasmInlineParity(t, "equality", readInlineFixture(t, "equality.zhex"))
 }
 
 // A deeply nested value compares the same way on every target (#526).
 func TestWasmStructuralEqualityDeepValue(t *testing.T) {
+	t.Parallel()
 	deep := "1"
 	for i := 0; i < 200; i++ {
 		deep = "(v: " + deep + ", n: 0)"

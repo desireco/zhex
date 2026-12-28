@@ -9,6 +9,7 @@ import (
 )
 
 func TestWasmInlineFlowInExpressions(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source := `type Point = record
     x: Int

@@ -21,6 +21,7 @@ import (
 // one-line install hint covering the real install paths. Tested directly so
 // it does not depend on PATH state.
 func TestMissingToolMessage(t *testing.T) {
+	t.Parallel()
 	want := "wasm-tools is not installed; zhex compile needs it to assemble the WebAssembly module (code: missing-tool)\n" +
 		"hint: install it — cargo install wasm-tools (rustup), pacman -S wasm-tools (Arch), or brew install wasm-tools (macOS)\n"
 	var err error = &MissingToolError{}
@@ -107,6 +108,7 @@ const failWat = `(module
 // invocation, the env.print import, and both trap paths before any Zhex
 // source is involved.
 func TestRunnerContract(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	dir := t.TempDir()
 
@@ -491,6 +493,7 @@ func stagedFailWat(code int, message string, withLen bool) string {
 // offset 0 and the runner decodes it; fixed codes 13 and 14 stay in the
 // table and work without the accessor.
 func TestRunnerStagedFailMessage(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct {
 		name    string
@@ -563,6 +566,7 @@ func TestRunnerStagedFailMessage(t *testing.T) {
 }
 
 func TestAssembleRejectsInvalidWat(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	err := assemble("(module\n  (bogus", filepath.Join(t.TempDir(), "bad.wasm"))
 	if err == nil || !strings.HasPrefix(err.Error(), "wasm-tools failed:") {
@@ -654,6 +658,7 @@ const wasiExitWat = `(module
     (call $proc_exit (i32.const 3))))`
 
 func TestWasmtimeRunnerContract(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	dir := t.TempDir()
 	root := filepath.Join(dir, "root")
@@ -684,6 +689,7 @@ func TestWasmtimeRunnerContract(t *testing.T) {
 // Surprises 1); the pipeline's separate validate step must catch them and
 // surface the tool's stderr.
 func TestAssembleRejectsTypeInvalidModule(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	outPath := filepath.Join(t.TempDir(), "bad.wasm")
 	err := assemble("(module (func (result i32) (i64.const 0)))", outPath)
@@ -728,6 +734,7 @@ func compileFixture(t *testing.T, name string, skin lang.WatSkin) string {
 // through the interpreter and the compiled module; stdout must match byte
 // for byte and the exit status must agree.
 func TestDifferential(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, name := range []string{
 		"fib", "core", "lists", "choices", "arrays",
@@ -823,6 +830,7 @@ func TestDifferentialGrowth(t *testing.T) {
 // per-line host crossings this change buffers. Correctness gate only (the
 // win is a small constant factor; the #6 benchmark carries the numbers).
 func TestDifferentialStreamIO(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	var stdin bytes.Buffer
 	for i := 0; i < 100000; i++ {
@@ -951,6 +959,7 @@ func TestMapGrowthIsNotQuadratic(t *testing.T) {
 // insertion-order iteration. Both skins must match the interpreter byte
 // for byte.
 func TestDifferentialMaps(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	path := filepath.Join("testdata", "grow-maps.zhex")
 	source, err := os.ReadFile(path)
@@ -980,6 +989,7 @@ func TestDifferentialMaps(t *testing.T) {
 }
 
 func TestWASIOutputScratchIsolation(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct {
 		name   string
@@ -1008,6 +1018,7 @@ func TestWASIOutputScratchIsolation(t *testing.T) {
 }
 
 func TestBufferedStdinScratchIsolation(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source := `let first = read-line("") try
 var padding = "x"
@@ -1044,6 +1055,7 @@ print(second)
 }
 
 func TestWASIFileBufferScratchIsolation(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct {
 		name    string
@@ -1090,6 +1102,7 @@ file.close(input)
 }
 
 func TestCompiledZeroDivisorPreservesOutput(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, op := range []string{"/", "%"} {
 		t.Run(op, func(t *testing.T) {
@@ -1121,6 +1134,7 @@ func TestCompiledZeroDivisorPreservesOutput(t *testing.T) {
 // native target run them before the diagnostic (see the defer differential
 // rows).
 func TestCompiledDeferTrapSkipsDefers(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct {
 		name    string
@@ -1259,6 +1273,7 @@ func m3DifferentialCases() []m3Case {
 }
 
 func TestSiteArrayRankDiagnostic(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	requireTool(t, "node")
 	outPath := filepath.Join(t.TempDir(), "rank.wasm")
@@ -1354,6 +1369,7 @@ true
 // and ".." refusals are pinned only in memory — through both run.mjs and
 // the site's zhex-run.mjs.
 func TestBrowserDotDotRefusals(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	requireTool(t, "node")
 	outPath := compileFixture(t, "dotdot-refuse", lang.WatSkinBrowser)
@@ -1647,6 +1663,7 @@ func TestM3Fences(t *testing.T) {
 // list.contains is available alongside map.keys. A mistyped variant still
 // fails during type checking before compilation.
 func TestJSONRPCWasmCompiles(t *testing.T) {
+	t.Parallel()
 	source := "use std/jsonrpc\n" + `let m = jsonrpc.parse("[]") catch problem
     print(error.code(problem))
     jsonrpc.Message.Notification(jsonrpc.Notification("#err", Option.None))
@@ -1670,6 +1687,7 @@ print("done")
 // compile. The program typechecks first: a deliberately mistyped variant
 // fails with a type error, not a fence.
 func TestHTTPWasmFence(t *testing.T) {
+	t.Parallel()
 	source := "use std/http\n" + `let m = http.body-read-line(http.body-from-text("x")) catch problem
     print(error.code(problem))
     Option.None
@@ -1704,6 +1722,7 @@ print(text.join(http.header-names(h), ","))
 // skins (byte order mark, NUL id, and repairs included), while sse.next
 // reaches the Body stream and fences on NetStream.
 func TestSSEWasm(t *testing.T) {
+	t.Parallel()
 	wasmInlineParity(t, "sse-codec", `use std/sse
 let nul = bytes.to-utf8-lossy(bytes.from-list([0]) catch bytes.empty())
 let mark = bytes.to-utf8-lossy(bytes.from-list([239, 187, 191]) catch bytes.empty())
@@ -1731,6 +1750,7 @@ print("done")
 // pure helpers reach encoding.base64url-encode, while refresh reaches the
 // std/http NetStream type. Both programs typecheck first.
 func TestOAuthWasmFence(t *testing.T) {
+	t.Parallel()
 	source := "use std/oauth\nprint(oauth.code-challenge(\"v\"))\nlet p = oauth.jwt-payload(\"a.b.c\") catch problem\n    Json.Null\n"
 	login := "use std/oauth\nlet t = oauth.refresh(oauth.Provider(\"https://a.example\", \"https://a.example\", \"c\"), \"r\") catch problem\n    oauth.OAuthTokens(\"\")\nprint(t.access-token)\n"
 	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
@@ -1756,6 +1776,7 @@ func TestOAuthWasmFence(t *testing.T) {
 // compiled build. Wide literals refuse at emission (TestWatFences in
 // internal/lang); this is the runtime half of the same fence.
 func TestCompiledIntWidthFence(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source := "print(3037000500 * 3037000500)\n"
 	var interpreted bytes.Buffer
@@ -1779,6 +1800,7 @@ func TestCompiledIntWidthFence(t *testing.T) {
 // mathematical result leaves the signed 64-bit range fails the shared
 // integer-overflow code.
 func TestCompiledIntShiftBoundaries(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct {
 		name   string
@@ -1809,6 +1831,7 @@ func TestCompiledIntShiftBoundaries(t *testing.T) {
 // the interpreter byte for byte on stdout and exit status and pinning the
 // compiled runtime error line.
 func TestDifferentialIntModFloorSkins(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct {
 		name   string
@@ -1864,6 +1887,7 @@ func TestDifferentialIntModFloorSkins(t *testing.T) {
 // temporal-range text of fail code 25 renders identically under the browser
 // runner and the WASI skin.
 func TestWasmDurationMilliseconds(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {
 		if err := Compile("sleep.zhex", "duration.sleep(duration.from-milliseconds(1)) try\n", filepath.Join(t.TempDir(), "sleep.wasm"), nil, skin); err == nil || !strings.Contains(err.Error(), "duration.sleep is not available in this build") {
@@ -1904,6 +1928,7 @@ func requireToolOK(tool string) bool {
 }
 
 func TestCompiledDiagnostics(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for _, tc := range []struct{ name, stderr string }{
 		{"overflow", "runtime error: integer overflow\n"},

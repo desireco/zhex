@@ -1093,6 +1093,7 @@ func fuzzGenerate(i int) string {
 // on every machine and every run (DESIGN-M4 §7), and distinct seeds produce
 // distinct programs (a broken seeding scheme would silently collapse them).
 func TestFuzzDeterminism(t *testing.T) {
+	t.Parallel()
 	seen := make(map[string]int, fuzzProgramCount)
 	for i := 0; i < fuzzProgramCount; i++ {
 		a, b := fuzzGenerate(i), fuzzGenerate(i)
@@ -1114,10 +1115,12 @@ func TestFuzzDeterminism(t *testing.T) {
 // byte for byte and the exit status must agree. Traps (division by zero,
 // overflow) are part of the grammar: both engines exit 1 on stdout-parity.
 func TestFuzzDifferential(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	for i := 0; i < fuzzProgramCount; i++ {
 		i := i
 		t.Run(fmt.Sprintf("seed%d", fuzzSeedBase+i), func(t *testing.T) {
+			t.Parallel()
 			source := fuzzGenerate(i)
 			var interpreted strings.Builder
 			runErr := lang.Run("fuzz.zhex", source, strings.NewReader(""), &interpreted)

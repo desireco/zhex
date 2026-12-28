@@ -2,10 +2,13 @@
 default:
     @just --list
 
-# Run interpreter and website tests.
-test: doctests aoc
+# Run interpreter and website tests, their independent parts side by side.
+[parallel]
+test: doctests aoc go-tests build-site
+
+# Run every Go test: the interpreter, the compiled targets, and the tools.
+go-tests:
     go test -timeout 20m ./...
-    just build-site
 
 # Check the experimental Zhex Laws proofs and project workflow with pinned Lean.
 laws:

@@ -13,6 +13,7 @@ import (
 // TestDifferentialSmallWords: the #508 shared table runs unchanged on the
 // interpreter, browser, and WASI targets.
 func TestDifferentialSmallWords(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source, err := os.ReadFile(filepath.Join("testdata", "small-words.zhex"))
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 // The WASI build removes a link rather than what it points to (#319). The
 // in-memory browser host has no links.
 func TestWASIDeleteTreeNeverFollowsLinks(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	root := t.TempDir()
 	at := func(name string) string { return filepath.Join(root, filepath.FromSlash(name)) }

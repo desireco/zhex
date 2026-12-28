@@ -10,6 +10,7 @@ import (
 )
 
 func TestWasmConstsExecution(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	modules := map[string]lang.ModuleSource{
 		"cfg": {
@@ -97,6 +98,7 @@ match cfg.DEFAULT_MODE
 }
 
 func TestWasmConstInt64Fence(t *testing.T) {
+	t.Parallel()
 	wasmPath := filepath.Join(t.TempDir(), "big.wasm")
 	err := Compile("big.zhex", "const BIG = 9223372036854775807 + 1\nprint(BIG)\n", wasmPath, nil, lang.WatSkinBrowser)
 	if err == nil || !strings.Contains(err.Error(), "integers beyond the signed 64-bit range") {

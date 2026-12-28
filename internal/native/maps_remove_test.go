@@ -9,6 +9,7 @@ import (
 )
 
 func TestNativeMapRemoveKeepsOrder(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "map-remove-order", `var m: Map<String, Int> = {"a": 1, "b": 2, "c": 3, "d": 4}
 map.remove(m, "b")
 map.put(m, "b", 5)
@@ -44,6 +45,7 @@ print(map.length(seen))
 // to look at. The rest puts and removes by a fixed rule and reads the map and
 // the set in every way that goes through their entries.
 func TestNativeMapRemoveMatchesInterpreter(t *testing.T) {
+	t.Parallel()
 	source := `word shown(m: Map<Int, Int>) -> String
     var out = ""
     for key, value in m

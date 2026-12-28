@@ -10,6 +10,7 @@ import (
 // path, and a link that is removed without its target, all in a temporary
 // folder.
 func TestNativeDeleteTree(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	at := func(name string) string { return filepath.Join(work, name) }
 	for _, dir := range []string{"target", "tree"} {

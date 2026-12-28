@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeCollectPhaseB(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "collect-entries", `let left = [1, 2]
 let merged = collect
     0
@@ -46,6 +47,7 @@ print(list.length(fallback))
 }
 
 func TestNativeCollectLimitMatchesInterpreter(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "collect-limit", `let big: List<Int> = list.new()
 for n in range(0, 500001)
     list.append(big, n)

@@ -15,6 +15,7 @@ import (
 // decoder and argument errors reporting the same codes, reasons, and
 // operations as the interpreter.
 func TestEngineEncodingHashRandom(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	deterministic := `word hex(data: Bytes) -> String
     encoding.hex-encode(data)

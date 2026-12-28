@@ -14,6 +14,7 @@ import (
 // interpreter side of this call is pinned in internal/lang with the
 // operating system swapped out, so no test ever reaches a real root.
 func TestCompiledRecursiveRootRemovalIsRefused(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	root := t.TempDir()
 	marker := filepath.Join(root, "marker.txt")

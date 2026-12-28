@@ -6,6 +6,7 @@ import (
 )
 
 func TestNativeOwnName(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/own-name.zhex")
 	if err != nil {
 		t.Fatal(err)

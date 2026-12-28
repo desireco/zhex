@@ -18,6 +18,7 @@ import (
 // bounded waits everywhere.
 
 func TestNativeHTTPHeadersAndDefaults(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "std-http-headers", `use std/http
 var h = http.headers-new()
 h = http.header-append(h, "Set-Cookie", "a=1")
@@ -51,6 +52,7 @@ print(http.is-ok(http.Response()))
 }
 
 func TestNativeHTTPInMemoryBodies(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "std-http-bodies", `use std/http
 let text = http.body-from-text("héllo")
 print(http.body-text(text) try)
@@ -90,6 +92,7 @@ let chunk = http.body-read-chunk(http.body-from-text("x")) catch problem
 }
 
 func TestNativeHTTPFetchVectors(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if string(body) != "req-body" {
@@ -120,6 +123,7 @@ print(http.body-used(resp.body))
 }
 
 func TestNativeHTTPFetchBytesAndErrors(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/bin" {
 			w.Write([]byte{0, 255, 1, 254, 128, 97, 195, 40})
@@ -152,6 +156,7 @@ let again = http.body-bytes(capped.body) catch problem
 }
 
 func TestNativeHTTPFetchStreamUploadRejected(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "first")
 	}))

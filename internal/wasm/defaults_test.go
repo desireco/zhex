@@ -14,6 +14,7 @@ import (
 // word parameter defaults in calls, flows and partials, and record field
 // defaults — run unchanged on the interpreter, browser, and WASI targets.
 func TestDifferentialDefaults(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source, err := os.ReadFile(filepath.Join("testdata", "defaults.zhex"))
 	if err != nil {
@@ -48,6 +49,7 @@ func TestDifferentialDefaults(t *testing.T) {
 // TestDifferentialModuleDefaults: a module word's and a module record's
 // defaults run in the declaring module on both WebAssembly targets (#534).
 func TestDifferentialModuleDefaults(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	modules := map[string]string{
 		"math.zhex": "word fallback() -> Int\n    7\nword choose(n: Int = fallback()) -> Int\n    n\ntype Config = record\n    retries: Int = fallback()\n",

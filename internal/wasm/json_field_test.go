@@ -15,6 +15,7 @@ import (
 // last line is an unhandled failure. Compiled Int is 64-bit, so the four
 // wider numbers are the one place the targets differ.
 func TestDifferentialJSONFields(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source, err := os.ReadFile(filepath.Join("testdata", "json-fields.zhex"))
 	if err != nil {

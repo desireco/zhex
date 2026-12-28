@@ -9,6 +9,7 @@ import "testing"
 // differential rows never compare entropy.
 
 func TestNativeEncodingHashVectors(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "encoding-vectors", `word hex(data: Bytes) -> String
     encoding.hex-encode(data)
 print(encoding.base64-encode(bytes.from-utf8("")))
@@ -157,6 +158,7 @@ print(hash.hmac-sha256(bytes.from-utf8("key"), bytes.from-utf8("data")) == hash.
 }
 
 func TestNativeRandomShapesAndErrors(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "random-shapes", `print(random.secure-bytes(0) try)
 print(bytes.length(random.secure-bytes(16) try))
 print(bytes.length(random.secure-bytes(1048576) try))

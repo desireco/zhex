@@ -13,6 +13,7 @@ import (
 // internal/lang/std_jsonrpc_test.go.
 
 func TestNativeJSONRPCEncodeVectors(t *testing.T) {
+	t.Parallel()
 	source := `use std/jsonrpc
 print(jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(1), "ping")) try)
 print(jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(7), "add", Option.Some(json.parse("{\"a\":1,\"b\":2}") try))) try)
@@ -31,6 +32,7 @@ print(jsonrpc.encode-error(Option.None, jsonrpc.RpcError(jsonrpc.invalid-request
 }
 
 func TestNativeJSONRPCParseVectors(t *testing.T) {
+	t.Parallel()
 	source := `use std/jsonrpc
 word show(raw: String) -> String
     let m = jsonrpc.parse(raw) catch problem
@@ -93,6 +95,7 @@ print(jsonrpc.id-equal(jsonrpc.Id.Int(1), jsonrpc.Id.Text("1")))
 }
 
 func TestNativeJSONRPCRejections(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, raw, message string
 	}{
@@ -129,6 +132,7 @@ print("reached-fallback")
 }
 
 func TestNativeJSONRPCPassesThroughJSONErrors(t *testing.T) {
+	t.Parallel()
 	source := `use std/jsonrpc
 let a = jsonrpc.parse("{") catch problem
     print(error.code(problem))
@@ -143,6 +147,7 @@ print("second done")
 }
 
 func TestNativeJSONRPCInvalidNumberPropagates(t *testing.T) {
+	t.Parallel()
 	source := `use std/jsonrpc
 let bad = jsonrpc.Request(jsonrpc.Id.Int(1), "m", Option.Some(Json.Number("1.2.3")))
 let enc = jsonrpc.encode-request(bad) catch problem
@@ -155,6 +160,7 @@ print(enc == "failed")
 }
 
 func TestNativeJSONRPCSingleLine(t *testing.T) {
+	t.Parallel()
 	source := `use std/jsonrpc
 let params = json.parse("{\"text\":\"a\\nb\"}") try
 let enc = jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(1), "m", Option.Some(params))) try

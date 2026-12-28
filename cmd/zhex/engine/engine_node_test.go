@@ -227,6 +227,7 @@ func TestEngineDifferentialExamples(t *testing.T) {
 	for _, rel := range files {
 		row := engineTable[rel]
 		t.Run(rel, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join(root, filepath.FromSlash(rel))
 			source, err := os.ReadFile(path)
 			if err != nil {
@@ -310,6 +311,7 @@ func runProbe(t *testing.T, source, stdin string, extra ...string) probeResult {
 // owner's width ruling for this build, where the in-process interpreter
 // at full width would succeed, so those rows pin the engine directly.
 func TestEngineIntShifts(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	for _, tc := range []struct {
 		name   string
@@ -375,6 +377,7 @@ func TestEngineIntShifts(t *testing.T) {
 // TestEngineBytes pins #350's Bytes value type in the browser engine: the
 // interpreter-backed engine carries bytes.* and the pinned lossy vectors.
 func TestEngineBytes(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `let b = bytes.from-list([0, 255, 65, 128]) try
 print(b)
@@ -416,6 +419,7 @@ print(bad)
 // browser engine: the interpreter-backed engine carries the accumulator
 // words, the Result to-text, the line views, and the UTF-8 failures.
 func TestEngineBufferUnifiedAccumulator(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `let b = buffer.new()
 buffer.append(b, "hello ")
@@ -455,6 +459,7 @@ print(buffer.byte-length(buffer.clear(b)))
 // insertion-order values, the print braces, and the REPL-style echo path
 // stays out of run mode.
 func TestEngineSetWords(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := "var s: Set<Int> = set.new()\nvar i = 0\nwhile i < 50\n    set.add(s, i % 17)\n    i = i + 1\nprint(set.length(s))\nprint(set.contains(s, 16))\nset.remove(s, 16)\nprint(set.contains(s, 16))\nvar total = 0\nlet xs = set.values(s)\nvar j = 0\nwhile j < list.length(xs)\n    total = total + xs[j]\n    j = j + 1\nprint(total)\nprint(s)\nvar names: Set<String> = set.new()\nset.add(names, \"Ada\")\nset.add(names, \"Bo\")\nset.add(names, \"Ada\")\nprint(set.length(names))\nprint(names)\nvar flags: Set<Bool> = set.new()\nset.add(flags, true)\nset.add(flags, false)\nset.add(flags, true)\nprint(set.length(flags))\nprint(flags)\nlet empty: Set<Int> = set.new()\nprint(set.length(empty))\nprint(set.contains(empty, 1))\nprint(empty)\n"
 	var interpreted bytes.Buffer
@@ -476,6 +481,7 @@ func TestEngineSetWords(t *testing.T) {
 // running engine — the playground's worker loads through this one loader,
 // never a copy of its steps.
 func TestEngineLoaderWorkerBranch(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	dir := t.TempDir()
 	shipped := func(source, name string) string {
@@ -515,6 +521,7 @@ func TestEngineLoaderWorkerBranch(t *testing.T) {
 // TestEngineRunSourceTrace pins the opt-in trace: off by default, on it
 // streams the --trace JSONL vocabulary.
 func TestEngineRunSourceTrace(t *testing.T) {
+	t.Parallel()
 	source := "let x = 1\nprint(x)\n"
 	if result := runProbe(t, source, ""); result.Output != "1\n" || result.Trace != "" {
 		t.Fatalf("traceless run gave %+v", result)
@@ -530,6 +537,7 @@ func TestEngineRunSourceTrace(t *testing.T) {
 // path, the lexical path words, and read-line against the supplied stdin
 // keep working.
 func TestEngineBoundaryWords(t *testing.T) {
+	t.Parallel()
 	run := func(t *testing.T, source, stdin string) (output, report string, exit int) {
 		t.Helper()
 		result := runProbe(t, source, stdin)
@@ -712,6 +720,7 @@ net.close(net.response-stream(net.fetch("GET", "http://127.0.0.1:1/x", empty, by
 // values, the round trip, partials, and the out-of-range diagnostic match
 // the interpreter exactly.
 func TestEngineDurationMillisecondWords(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `print(duration.to-string(duration.from-milliseconds(0)))
 print(duration.to-string(duration.from-milliseconds(1)))
@@ -765,6 +774,7 @@ print(duration.to-string(ms(3)))
 // through the host resolve hook, stdin reads, survival past a runtime
 // failure, and a requested exit.
 func TestEngineSessionLaws(t *testing.T) {
+	t.Parallel()
 	mathPath, err := filepath.Abs(filepath.Join("..", "..", "..", "examples", "modules", "math.zhex"))
 	if err != nil {
 		t.Fatal(err)
@@ -880,6 +890,7 @@ func runInteractiveJob(t *testing.T, job map[string]any) interactiveResult {
 // wait (no busy-wait), and the joined output and exit status are
 // byte-identical to the same program piped through the interpreter.
 func TestEngineInteractiveRun(t *testing.T) {
+	t.Parallel()
 	source := "let a = read-line(\"> \") try\nprint(a)\nlet b = read-line(\"> \") try\nprint(text.length(b))\n"
 	var interpreted bytes.Buffer
 	runErr := lang.Run("interactive.zhex", source, strings.NewReader("Ada\nfour\n"), &interpreted)
@@ -921,6 +932,7 @@ func TestEngineInteractiveRun(t *testing.T) {
 // reason detail surfaces byte-identically, and an unhandled read past close
 // fails with the coded console-input report and exit 1.
 func TestEngineInteractiveRunEOF(t *testing.T) {
+	t.Parallel()
 	t.Run("close yields the end-of-file reason", func(t *testing.T) {
 		source := "let first = read-line(\"\") try\nprint(first)\nlet second = read-line(\"\") catch e\n    error.detail(e, \"reason\")\nprint(second)\n"
 		var interpreted bytes.Buffer
@@ -963,6 +975,7 @@ func TestEngineInteractiveRunEOF(t *testing.T) {
 // and the deliver/close wrappers are Released at run end and at close, so
 // each run's functions stop leaking for the module's lifetime.
 func TestEngineInteractiveLateDeliverNeverParks(t *testing.T) {
+	t.Parallel()
 	late := func(t *testing.T, got interactiveResult) {
 		t.Helper()
 		if got.LateDeliverMs > 2000 {
@@ -995,6 +1008,7 @@ func TestEngineInteractiveLateDeliverNeverParks(t *testing.T) {
 // interpreter's own IsIncomplete/DelimiterIndent/LastStatementIndent on the
 // same sources — the CLI REPL's editable-indentation law.
 func TestEngineProbes(t *testing.T) {
+	t.Parallel()
 	sources := []string{
 		"word f() -> Int\n",
 		"1 + 1\n",
@@ -1096,6 +1110,7 @@ func jsonEqual(t *testing.T, a, b []byte) bool {
 // arm, and as every line of a Unit word. Every run is differential against
 // the interpreter in this process.
 func TestEngineBranchStatementOrdinaryLines(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	cases := []struct {
 		name   string
@@ -1132,6 +1147,7 @@ func TestEngineBranchStatementOrdinaryLines(t *testing.T) {
 // trapped. Every run is differential against the interpreter in this
 // process.
 func TestEngineListEnds(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	cases := []struct {
 		name   string
@@ -1163,6 +1179,7 @@ func TestEngineListEnds(t *testing.T) {
 }
 
 func TestEngineComprehensions(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `let ys = [x * 10 + y for x in [1, 2, 3] if x > 1 for y in [4, 5] if y > 4]
 print(list.length(ys))
@@ -1192,6 +1209,7 @@ print(doubled[0][1])
 }
 
 func TestEngineStdModule(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	result := runProbe(t, "use std/math\nprint(int.to-string(math.clamp(12, 0, 10)))\n", "")
 	if result.Output != "10\n" || result.Exit != 0 || result.Diagnostics != "" {
@@ -1221,6 +1239,7 @@ func TestEngineStdModule(t *testing.T) {
 // works with no sibling sse.zhex beside the probe, and a stream cannot be
 // opened there.
 func TestEngineSSE(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := "use std/http\nuse std/sse\n" + `let frame = sse.format(sse.Event("add", "a\nb", "7"))
 for ev in sse.parse(text.split(frame, "\n"))
@@ -1251,6 +1270,7 @@ let none = sse.next(http.body-from-text("data: x")) catch problem
 // with no sibling jsonrpc.zhex beside the probe, proving embedded
 // resolution.
 func TestEngineJSONRPC(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := "use std/jsonrpc\n" + `print(jsonrpc.encode-request(jsonrpc.Request(jsonrpc.Id.Int(1), "ping")) try)
 let m = jsonrpc.parse("[]") catch problem
@@ -1275,6 +1295,7 @@ print(jsonrpc.id-equal(jsonrpc.Id.Int(1), jsonrpc.Id.Text("1")))
 // net.* seams fences with the engine's not-available-in-build boundary —
 // catchable inside its own Result, like the net.* rows.
 func TestEngineHTTP(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := "use std/http\n" + `let h = http.header-append(http.header-set(http.headers-new(), "Set-Cookie", "a=1"), "set-cookie", "b=2")
 print(text.join(http.header-values(h, "SET-COOKIE"), "|"))
@@ -1301,6 +1322,7 @@ let l = http.listen("127.0.0.1", 0) catch problem
 // TestEngineOAuth pins std/oauth in the browser engine (#339): the pure
 // words work, and the words that reach the net.* seams fence.
 func TestEngineOAuth(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := "use std/oauth\n" + `print(oauth.code-challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
 print(text.length(oauth.random-token() try))
@@ -1325,6 +1347,7 @@ let other = oauth.login(provider) catch problem
 }
 
 func TestEngineConsoleWritesAndTerminalFence(t *testing.T) {
+	t.Parallel()
 	t.Run("console writes stream without newlines", func(t *testing.T) {
 		result := runProbe(t, "console.write(\"a\")\nconsole.err-write(\"b\")\nconsole.write(\"\")\nprint(\"c\")\n", "")
 		if result.Output != "ac\n" || result.Exit != 0 {
@@ -1420,6 +1443,7 @@ func TestEngineStdProcessFenced(t *testing.T) {
 // (#521): it leaves the word with the error.new error, catchable by the
 // caller, exactly as the interpreter runs it.
 func TestEngineFailWord(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `word half(n: Int) -> Int
     if n % 2 != 0
@@ -1442,6 +1466,7 @@ print(h)
 // TestEngineErrorDetails pins the details of error.new and error.wrap in the
 // browser engine (#396) against the interpreter's answers.
 func TestEngineErrorDetails(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `var found: Map<String, String> = {"reason": "used"}
 let made = error.new("app-bad", "bad", found)

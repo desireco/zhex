@@ -11,6 +11,7 @@ import (
 // TestNativeValueShow runs the shared #530 table through the native
 // target, byte-for-byte against the interpreter.
 func TestNativeValueShow(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", "value-show.zhex"))
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +23,7 @@ func TestNativeValueShow(t *testing.T) {
 // filesystem on the native target: a File and a Lock are named with
 // no path in them, in a temp folder made for this test.
 func TestNativeValueShowOpaqueKinds(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "show.txt")
 	if err := os.WriteFile(path, []byte("contents"), 0o644); err != nil {
 		t.Fatal(err)

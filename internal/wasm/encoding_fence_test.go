@@ -14,6 +14,7 @@ import (
 // before any tool runs — in the browser and WASI skins alike, for plain
 // calls and partials.
 func TestEncodingHashRandomWasmFence(t *testing.T) {
+	t.Parallel()
 	calls := []struct{ word, source string }{
 		{"encoding.base64-encode", "print(encoding.base64-encode(bytes.empty()))\n"},
 		{"encoding.base64-decode", "let b = encoding.base64-decode(\"Zg==\") try\nprint(b)\n"},

@@ -13,6 +13,7 @@ import (
 // TestDifferentialValueShow: the #530 shared table runs unchanged on
 // the interpreter, browser, and WASI targets.
 func TestDifferentialValueShow(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source, err := os.ReadFile(filepath.Join("testdata", "value-show.zhex"))
 	if err != nil {

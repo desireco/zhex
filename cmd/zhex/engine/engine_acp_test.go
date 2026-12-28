@@ -13,6 +13,7 @@ import (
 // exist in the engine build).
 
 func TestEngineACPServer(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	source := `use std/acp
 
@@ -89,6 +90,7 @@ acp.serve(agent) try
 }
 
 func TestEngineACPClientBoundary(t *testing.T) {
+	t.Parallel()
 	engineModule(t)
 	// acp.spawn sits on proc.spawn, a boundary word: the fence propagates
 	// through the std module and is catchable, like the net.listen row.

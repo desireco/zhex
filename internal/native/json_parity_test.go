@@ -13,6 +13,7 @@ import (
 // back through error.detail. The surrogate failure used to carry another
 // message and offset 0.
 func TestNativeJSONParseFailureDiagnostics(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"unpaired-surrogate", "let tree = json.parse(\"{\\\"a\\\": \\\"x\\\\ud800y\\\"}\") catch problem\n    print(error.code(problem))\n    print(error.detail(problem, \"offset\"))\n    print(error.message(problem))\n    Json.Null\n"},
 		{"surrogate-pair", "let tree = json.parse(\"\\\"\\\\ud83c\\\\udf89\\\"\") try\nmatch tree\n    case Json.Text(value)\n        print(value)\n    case _\n        print(\"other\")\n"},
@@ -49,6 +50,7 @@ func loadJSONSyntaxCases(t *testing.T) []string {
 // differential runs also agrees between the interpreter and a native binary,
 // including the message, path, and offset a program can read.
 func TestNativeJSONSyntaxCases(t *testing.T) {
+	t.Parallel()
 	var source strings.Builder
 	source.WriteString(`word report(problem: Error)
     print(error.code(problem) + " | " + error.message(problem) + " | " + error.detail(problem, "path") + " | " + error.detail(problem, "offset"))

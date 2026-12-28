@@ -11,6 +11,7 @@ import (
 )
 
 func TestWasmMapRemoveMatches(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	cases := []struct {
 		name, source string

@@ -51,6 +51,7 @@ func TestDifferentialReturnPass(t *testing.T) {
 // A returned value is evaluated while traversal guards are still held, as in
 // the interpreter.
 func TestReturnValueStaysGuarded(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source := "word push(xs: List<Int>) -> Int\n    list.append(xs, 9)\n    1\n\nword grow(xs: List<Int>) -> Result<Int, Error>\n    for x in xs\n        return ok(push(xs))\n    ok(0)\n\nprint(grow([1]) try)\n"
 	for _, skin := range []lang.WatSkin{lang.WatSkinBrowser, lang.WatSkinWASI} {

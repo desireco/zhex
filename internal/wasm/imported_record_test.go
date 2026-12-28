@@ -13,6 +13,7 @@ import (
 // imported file that names another type of its file compiles and runs on both
 // WebAssembly skins, matching the interpreter byte for byte.
 func TestWasmImportedRecordTypesParityBrowserAndWASI(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	const shapes = `type Leaf = record
     n: Int

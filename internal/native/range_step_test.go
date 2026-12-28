@@ -3,6 +3,7 @@ package native
 import "testing"
 
 func TestNativeRangeStep(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "range-step-up", `for n in range(0, 5, 2)
     print(n)
 for n in range(3, 0, -1)

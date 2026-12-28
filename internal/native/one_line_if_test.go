@@ -8,6 +8,7 @@ import (
 // One-line if values (#525): the program that shows every case prints on the
 // native target what the interpreter prints.
 func TestNativeOneLineIf(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/one-line-if.zhex")
 	if err != nil {
 		t.Fatal(err)

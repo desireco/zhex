@@ -8,6 +8,7 @@ import (
 )
 
 func TestNativeFileReadLineFailuresCanBeCaught(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "valid.txt")
 	invalid := filepath.Join(dir, "invalid.txt")
@@ -36,6 +37,7 @@ func TestNativeFileReadLineFailuresCanBeCaught(t *testing.T) {
 // TestNativeFileReadLineEndOfFile pins #407 on the native target: Some for
 // every line, then None that stays after the file grows.
 func TestNativeFileReadLineEndOfFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "lines.txt")
 	diffCase(t, "file-read-line-eof", fmt.Sprintf(`word next(f: File) -> String
     match file.read-line(f) try
@@ -55,6 +57,7 @@ file.close(f)
 }
 
 func TestNativeFileCloseProducesUnit(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "file.txt")
 	if err := os.WriteFile(path, []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -63,6 +66,7 @@ func TestNativeFileCloseProducesUnit(t *testing.T) {
 }
 
 func TestNativeBuiltinFailureInspection(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source string }{
 		{"parse", "let n = text.to-int(\"x\") catch e\n    print(error.operation(e))\n    0\nprint(n)\n"},
 		{"partial-parse", "let parse = text.to-int(_)\nlet n = parse(\"x\") catch e\n    print(error.operation(e))\n    0\nprint(n)\n"},

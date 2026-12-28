@@ -4,6 +4,7 @@ import "testing"
 
 // A variable written but never read is valid Zhex at both scopes.
 func TestNativeAssignedUnreadVarParity(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, source string
 	}{

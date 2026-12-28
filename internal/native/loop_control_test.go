@@ -8,6 +8,7 @@ import (
 )
 
 func TestNativeLoopControl(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "loop-control-while", `var n = 0
 while true
     n = n + 1

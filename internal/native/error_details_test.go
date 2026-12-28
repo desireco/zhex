@@ -6,6 +6,7 @@ import "testing"
 // interpreted: the copy, the empty default, a wrapped error and its cause,
 // partials, and the std/http reasons built on them.
 func TestNativeErrorDetails(t *testing.T) {
+	t.Parallel()
 	source := `use std/http
 
 word _fail(problem: Error) -> Result<Int, Error>

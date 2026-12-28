@@ -11,6 +11,7 @@ import (
 )
 
 func TestWasmBytes(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	sourceBytes, err := os.ReadFile(filepath.Join("testdata", "bytes.zhex"))
 	if err != nil {
@@ -35,6 +36,7 @@ func TestWasmBytes(t *testing.T) {
 }
 
 func TestWasmBytesFileWrite(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	source := `let b = bytes.from-list([0, 255, 65, 128]) try
 file.write-bytes(b, "raw.bin") try
@@ -66,6 +68,7 @@ print(file.read("text.bin") try)
 // TestWasmBytesFileAppendOnDisk checks the WASI module's real files byte
 // for byte; the browser skin's virtual files are only visible to the program.
 func TestWasmBytesFileAppendOnDisk(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	root := t.TempDir()
 	stdin := filepath.Join(t.TempDir(), "stdin")
@@ -93,6 +96,7 @@ func TestWasmBytesFileAppendOnDisk(t *testing.T) {
 }
 
 func TestWasmBytesDiagnostics(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	cases := []struct{ name, source, stderr string }{
 		{"bytes-at-oob", "let b = bytes.from-list([1, 2]) try\nprint(bytes.at(b, 5))\n", "runtime error: byte index is out of range\n"},
@@ -115,6 +119,7 @@ func TestWasmBytesDiagnostics(t *testing.T) {
 }
 
 func TestWasmConstBytesExceedsV8ArrayNewFixedCap(t *testing.T) {
+	t.Parallel()
 	requireTool(t, "wasm-tools")
 	payload := "A" + strings.Repeat("b", 12000) + "Z"
 	source := "const BIG = bytes.from-utf8(\"" + payload + "\")\n" +

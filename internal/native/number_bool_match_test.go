@@ -6,6 +6,7 @@ import (
 )
 
 func TestNativeIntBoolMatch(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/number-bool-match.zhex")
 	if err != nil {
 		t.Fatal(err)

@@ -64,6 +64,7 @@ var nativeLossyVectors = []struct {
 // the interpreter: binary bytes with no UTF-8 validation, an empty file,
 // the inclusive bound, the argument range, and every failure code.
 func TestNativeFileReadBytes(t *testing.T) {
+	t.Parallel()
 	raw := []byte{0x00, 0xFF, 0x41, 0x80, 0x0A, 0xC3, 0x28}
 	path := nativeRawFile(t, "raw.bin", raw)
 	empty := nativeRawFile(t, "empty.bin", nil)
@@ -172,6 +173,7 @@ let e = file.read-bytes(%q, 16) catch problem
 // pinned vector decodes as the interpreter decodes it, valid text equals
 // file.read, and the strict read of invalid text still fails.
 func TestNativeFileReadLossy(t *testing.T) {
+	t.Parallel()
 	var source strings.Builder
 	for i, tc := range nativeLossyVectors {
 		path := nativeRawFile(t, "lossy-"+strconv.Itoa(i)+".bin", tc.in)
@@ -250,6 +252,7 @@ const rebuild = `word rebuild(f: File, n: Int)
 // argument range, both wrong-mode directions, closed precedence, the
 // idempotent close, and the partial forms.
 func TestNativeFileReadChunk(t *testing.T) {
+	t.Parallel()
 	path := nativeRawFile(t, "ten.bin", []byte("0123456789"))
 	empty := nativeRawFile(t, "empty.bin", nil)
 	big := nativeRawFile(t, "big.bin", bytes.Repeat([]byte("z"), 65536+100))
@@ -416,6 +419,7 @@ file.close(missing)
 // deferred file.close runs on the normal tail and on an early failure, so
 // the caller sees closed afterwards (Go's own defer carries it).
 func TestNativeFileReadChunkWithDefer(t *testing.T) {
+	t.Parallel()
 	path := nativeRawFile(t, "ten.bin", []byte("0123456789"))
 	pinnedCase(t, "file-read-chunk-defer", describeChunk+fmt.Sprintf(`word first-length(f: File) -> Result<Int, Error>
     defer file.close(f)
@@ -456,6 +460,7 @@ print(describe(k))
 // of the new words: stderr, exit status, and stdout produced before the
 // failure all match the interpreter.
 func TestNativeFileBytesReadDiagnostics(t *testing.T) {
+	t.Parallel()
 	path := nativeRawFile(t, "ten.bin", []byte("0123456789"))
 	for _, tc := range []struct{ name, call string }{
 		{"too-large", fmt.Sprintf("print(bytes.length(file.read-bytes(%q, 3) try))", path)},

@@ -9,6 +9,7 @@ import (
 )
 
 func TestNativeTemporalDateAndTime(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "temporal_date_time", `let d = date.new(2024, 2, 29)
 print(date.to-string(d))
 print(date.to-string(date.add-days(d, 1)))
@@ -28,6 +29,7 @@ print(time.to-string(badTime))
 }
 
 func TestNativeTemporalDuration(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "temporal_duration", `print(duration.to-string(duration.new(1500000000)))
 print(duration.to-string(duration.new(-1)))
 print(duration.to-string(duration.parse("1h2m3s4ms5µs6ns") try))
@@ -53,6 +55,7 @@ print(duration.to-string(duration.between(a, b)))
 }
 
 func TestNativeTemporalInstantAndZoned(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "temporal_instant_zoned", `let zone = timezone.load("America/New_York") try
 print(timezone.name(zone))
 let utc = timezone.load("UTC") try
@@ -81,6 +84,7 @@ print(instant.to-string(zoned.instant(old)))
 }
 
 func TestNativeTemporalDiagnostics(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "temporal_diagnostics_caught", `let d = date.parse("bad") catch e
     print(error.code(e) + "|" + error.operation(e) + "|" + error.message(e))
     date.new(2024, 1, 1)
@@ -146,6 +150,7 @@ print(timezone.name(zone))
 }
 
 func TestNativeTemporalValuesInAggregates(t *testing.T) {
+	t.Parallel()
 	diffCase(t, "temporal_aggregates", `type Stamp = record
     when: Instant
     dur: Duration
@@ -222,6 +227,7 @@ func nativeProgramDeps(t *testing.T, binary string) map[string]bool {
 // pull regexp (or regexp/syntax) into every native binary, and
 // time/tzdata is linked only when timezone.load is used.
 func TestNativeNonTemporalBinaryOmitsRegexpAndTZData(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	for _, tc := range []struct {
 		name, source string

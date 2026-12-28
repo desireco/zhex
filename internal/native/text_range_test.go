@@ -8,6 +8,7 @@ import (
 // text.slice without an end and text.insert out of range (#325) match the
 // interpreter.
 func TestNativeTextSliceAndInsertRange(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../wasm/testdata/text-slice.zhex")
 	if err != nil {
 		t.Fatal(err)

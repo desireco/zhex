@@ -10,6 +10,7 @@ import (
 // TestNativeKeywordFields: fields named by keywords (#397), and by Go's own
 // keywords, compile to struct fields that do not collide.
 func TestNativeKeywordFields(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile(filepath.Join("..", "wasm", "testdata", "keyword-fields.zhex"))
 	if err != nil {
 		t.Fatal(err)

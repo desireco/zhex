@@ -6,6 +6,7 @@ import (
 )
 
 func TestNativeOptions(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("testdata/options.zhex")
 	if err != nil {
 		t.Fatal(err)
