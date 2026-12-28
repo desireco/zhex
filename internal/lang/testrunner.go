@@ -124,7 +124,7 @@ func (s *TestSuite) Names() []string {
 var runTestHook func(name string)
 
 // RunTest executes one discovered test word in isolation with fresh runtime
-// state (no leaked reporter, captured stdout, optional trace writer).
+// state (captured stdout, optional trace writer).
 func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestCaseResult {
 	w := s.byName[name]
 	if w == nil {

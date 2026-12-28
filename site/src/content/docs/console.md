@@ -177,7 +177,7 @@ print(list.length(rest))
 - A value that begins with `--` needs the form with `=`.
 - There are no short forms such as `-n`. For `--help`, add a field `help: Bool = false`.
 
-A mistake fails with the code `option-invalid`, and its message can go to the user as it is, such as `unknown option --nme; did you mean --name?`. The details `option` and `reason` say which option and why.
+A mistake fails with the code `option-invalid`, and its message can go to the user as it is, such as `unknown option --nme; did you mean --name?`. There are no `--no-` forms: `--no-color` fails and says to write `--color=false`. The details `option` and `reason` say which option and why.
 
 `console.usage(name, defaults)` writes the help from the same record, with the `##` lines above its fields:
 
@@ -229,7 +229,7 @@ Static checker errors occur before any input is read or output is written. Runti
 
 ## End a program with a chosen status
 
-`console.exit(status)` terminates the program immediately with an integer status from `0` through `255`. A valid deliberate exit writes no diagnostic and does not trigger the automatic error reporter. Status `0` means success; a nonzero status lets the program report failure in its own way. It may appear in a `catch` handler, where it ends the run instead of supplying the Result's fallback value:
+`console.exit(status)` terminates the program immediately with an integer status from `0` through `255`. A valid deliberate exit writes no diagnostic. Status `0` means success; a nonzero status lets the program report failure in its own way. It may appear in a `catch` handler, where it ends the run instead of supplying the Result's fallback value:
 
 ```zhex
 let line = read-line("Number: ") try
@@ -239,7 +239,7 @@ let number = text.to-int(line) catch problem
 print(number)
 ```
 
-If `status` is outside `0..255`, `console.exit` raises a source-located `console-exit-status` runtime diagnostic instead of clamping or wrapping it. That runtime failure is eligible for the configured error reporter. Active `file.stream` loops close on exit; files opened explicitly with `file.open` remain the program's responsibility to close with `file.close`. In the REPL, `console.exit` ends the entire process with the requested status.
+If `status` is outside `0..255`, `console.exit` raises a source-located `console-exit-status` runtime diagnostic instead of clamping or wrapping it. Active `file.stream` loops close on exit; files opened explicitly with `file.open` remain the program's responsibility to close with `file.close`. In the REPL, `console.exit` ends the entire process with the requested status.
 
 ## Fail with a message
 
@@ -251,7 +251,7 @@ let name = read-line("Name: ") catch problem
 print("Hello, " + name)
 ```
 
-This is a deliberate failure path: it writes no language diagnostic and does not call the automatic error reporter. Active `file.stream` loops close as the program exits; explicit `file.open` handles still need `file.close`. Calling `console.fail` from a reporter cannot replace the original program outcome.
+This is a deliberate failure path: it writes no language diagnostic. Active `file.stream` loops close as the program exits; explicit `file.open` handles still need `file.close`.
 
 `fail(code, message)` is the word-level sibling, not this word: it fails the enclosing word with an application `Error` its caller handles with `try` or `catch` — the short form of `return err(error.new(code, message))`, placed at the `fail` call (see [results and error handling](results.html)). Only at the top level does `fail` end the program, and then as the reported unhandled error with status 1. `console.fail` skips the word boundary entirely: no code, no diagnostic, exit 1 from anywhere.
 

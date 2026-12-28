@@ -49,6 +49,9 @@ func ParseOptions(pos Pos, args []string, fields []OptionField) (OptionsGiven, *
 		option, value, joined := strings.Cut(arg, "=")
 		at := slices.IndexFunc(fields, func(f OptionField) bool { return "--"+f.Name == option })
 		if at < 0 {
+			if name, no := strings.CutPrefix(option, "--no-"); no && slices.ContainsFunc(fields, func(f OptionField) bool { return f.Name == name && f.Kind == "Bool" }) {
+				return fail(option, "unknown", "unknown option %s; write --%s=false", option, name)
+			}
 			if near := nearestOption(option, fields); near != "" {
 				return fail(option, "unknown", "unknown option %s; did you mean %s?", option, near)
 			}

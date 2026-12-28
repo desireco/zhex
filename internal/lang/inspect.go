@@ -2023,7 +2023,7 @@ func formatWordDetail(w *word) string {
 func (f *FileInfo) wordHover(w *word) string {
 	needs := ""
 	if f.checked {
-		needs = needsLine(needsOf(w))
+		needs = needsLine(needsOf(wordNodes(w)...))
 	}
 	return formatWordHoverNamed(w, w.module, needs)
 }

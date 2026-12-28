@@ -58,15 +58,10 @@ var pureHostWords = []string{
 	"net.method", "net.request-url", "net.request-headers", "net.request-stream",
 }
 
-// needNode is something whose code can need a service: a *word, a *constDecl,
-// a recordDefaults, or the *topLevel of a file.
+// needNode is something whose code can need a service: the body of a *word,
+// the *expression of one default, a *constDecl, or the *topLevel of a file.
+// A default stands by itself because only a call that leaves it out runs it.
 type needNode any
-
-// recordDefaults are the defaults that making a record or a variant works out.
-type recordDefaults struct {
-	record  *recordType
-	variant int
-}
 
 type topLevel struct{ body []*statement }
 
@@ -84,23 +79,11 @@ type needsWalk struct{ uses []needUse }
 func (n *needsWalk) node(node needNode) {
 	switch node := node.(type) {
 	case *word:
-		for i := range node.params {
-			n.expr(node.params[i].defaultExpr)
-		}
 		n.block(node.body)
+	case *expression:
+		n.expr(node)
 	case *constDecl:
 		n.expr(node.expr)
-	case recordDefaults:
-		fields := node.record.fields
-		if node.record.choice {
-			if node.variant >= len(node.record.variants) {
-				return
-			}
-			fields = node.record.variants[node.variant].fields
-		}
-		for i := range fields {
-			n.expr(fields[i].defaultExpr)
-		}
 	case *topLevel:
 		n.block(node.body)
 	}
@@ -131,17 +114,31 @@ func (n *needsWalk) host(pos position, name string) {
 	}
 }
 
+// leftOut adds the defaults that a call, a partial or a bare name leaves to
+// be worked out.
+func (n *needsWalk) leftOut(x *expression, name string, params []parameter) {
+	for i := range params {
+		if def := params[i].defaultExpr; def != nil && (i >= len(x.args) || x.args[i].kind == "default") {
+			n.uses = append(n.uses, needUse{pos: x.pos, name: name, to: def})
+		}
+	}
+}
+
 func (n *needsWalk) expr(x *expression) {
-	if x == nil {
+	// The place of a default that is left out holds the default itself, which
+	// belongs to another place, often in another file: leftOut has counted it.
+	if x == nil || x.kind == "default" {
 		return
 	}
 	switch {
 	case x.word != nil:
-		n.uses = append(n.uses, needUse{pos: x.pos, name: qualified(x.word.module, x.word.shown()), to: x.word})
+		name := qualified(x.word.module, x.word.shown())
+		n.uses = append(n.uses, needUse{pos: x.pos, name: name, to: x.word})
+		n.leftOut(x, name, x.word.params)
 	case x.constDecl != nil:
 		n.uses = append(n.uses, needUse{pos: x.pos, name: qualified(x.constDecl.module, x.constDecl.name), to: x.constDecl})
 	case x.kind == "call" && x.record != nil:
-		n.uses = append(n.uses, needUse{pos: x.pos, name: x.text, to: recordDefaults{x.record, x.variant}})
+		n.leftOut(x, x.text, madeFields(x.record, x.variant))
 	case x.kind == "call" && x.binding == nil:
 		n.host(x.pos, x.text)
 	}
@@ -158,6 +155,33 @@ func (n *needsWalk) expr(x *expression) {
 		n.block([]*statement{x.statement})
 	}
 	n.entries(x.entries)
+}
+
+// madeFields are the fields that making a record or a variant fills.
+func madeFields(r *recordType, variant int) []parameter {
+	if !r.choice {
+		return r.fields
+	}
+	if variant >= len(r.variants) {
+		return nil
+	}
+	return r.variants[variant].fields
+}
+
+// wordNodes are a word's body and its defaults: what the tools show as the
+// needs of the word.
+func wordNodes(w *word) []needNode {
+	return append([]needNode{w}, defaultNodes(w.params)...)
+}
+
+func defaultNodes(params []parameter) []needNode {
+	var nodes []needNode
+	for i := range params {
+		if def := params[i].defaultExpr; def != nil {
+			nodes = append(nodes, def)
+		}
+	}
+	return nodes
 }
 
 func qualified(module, name string) string {
@@ -225,7 +249,7 @@ func (m *module) fileNodes() []needNode {
 func declaredNodes(words []*word, consts []*constDecl, records []*recordType) []needNode {
 	var nodes []needNode
 	for _, w := range words {
-		nodes = append(nodes, w)
+		nodes = append(nodes, wordNodes(w)...)
 	}
 	for _, c := range consts {
 		nodes = append(nodes, c)
@@ -235,7 +259,7 @@ func declaredNodes(words []*word, consts []*constDecl, records []*recordType) []
 			continue
 		}
 		for i := range max(1, len(r.variants)) {
-			nodes = append(nodes, recordDefaults{r, i})
+			nodes = append(nodes, defaultNodes(madeFields(r, i))...)
 		}
 	}
 	return nodes

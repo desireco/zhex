@@ -2542,9 +2542,7 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		return base
 	}
 	if x.binding == nil {
-		// A bare word name in expression position carries no binding to
-		// emit. Only a checker-typed word argument reaches here (the
-		// reporter of error.set-reporter), and that call fences first.
+		// A bare word name in expression position carries no binding to emit.
 		nativeFence(x.pos, "the word "+x.text+" as a value")
 	}
 	base := e.bindingRef(x.binding)
@@ -3299,12 +3297,6 @@ func (e *nativeEmitter) call(x *expression) string {
 			return e.choiceConstructor(x.record, x.variant, e.callArgs(x), x)
 		}
 		return e.recordConstructor(x)
-	}
-	if x.text == "error.set-reporter" {
-		// The checker types the reporter argument by hand, so it is a bare
-		// word name with nothing to emit. Fence on the call before the
-		// arguments, the way every other unsupported builtin does.
-		nativeFence(x.pos, x.text)
 	}
 	if x.text == "fail" {
 		// fail(code, message) leaves the word with err(error.new(...)):

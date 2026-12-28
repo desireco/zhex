@@ -17,7 +17,7 @@ const exportSkipReason = "not serializable (File, function, Error, or Unit value
 
 // Export reconstructs the session's adopted state as one Zhex source file:
 // use lines, type declarations and word definitions by their original source
-// slices, annotated bindings as literals, and the installed reporter. It is
+// slices, and annotated bindings as literals. It is
 // engine-side serialization for the #65 prototype's repl.save/repl.load: a
 // fresh session Enters the file and resumes with the same words and values.
 // Buffers reconstruct losslessly: valid UTF-8 through buffer.new plus one
@@ -68,9 +68,7 @@ func (s *Session) Export() (string, error) {
 			out.WriteString(statement + "\n")
 		}
 	}
-	if s.reporter != nil {
-		out.WriteString("error.set-reporter(" + s.reporter.text + ")\n")
-	}
+
 	return out.String(), nil
 }
 

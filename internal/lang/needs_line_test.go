@@ -9,6 +9,7 @@ var needsModules = map[string]string{
 	"store":  "word load(path: String) -> String\n    _open(path) try\nword _open(path: String) -> String\n    file.read(path) try\nword base(path: String) -> String\n    file.base(path)\n",
 	"honest": "needs nothing\nword stamp() -> Instant\n    instant.now()\n",
 	"wide":   "needs file, clock\nword stamp() -> Instant\n    instant.now()\n",
+	"rows":   "type Row = record\n    a: Int\n    at: Instant = instant.now()\n    b: Int = 0\nword count(a: Int, at: Instant = instant.now(), b: Int = 0) -> Int\n    a + b\n",
 }
 
 func compileWithNeeds(source string) (*Program, error) {
@@ -36,6 +37,9 @@ func TestNeedsLine(t *testing.T) {
 		{"too much, in a constant", "needs nothing\nconst op = random.uuid\n", "main.zhex:2:12: random.uuid needs random"},
 		{"through a module", "use store\nneeds clock\nword f() -> String\n    store.load(\"a\") try\n",
 			"main.zhex:4:5: store.load needs file (store.load → store._open → file.read), and this file says needs clock"},
+		{"a skipped default of a module's word", "needs nothing\nuse rows\n\n\n\nword f() -> Int\n    rows.count(1, b: 2)\n", "main.zhex:7:5: rows.count needs clock (rows.count → instant.now)"},
+		{"a skipped default of a module's field", "needs nothing\nuse rows\n\n\n\nword f() -> rows.Row\n    rows.Row(1, b: 2)\n", "main.zhex:7:5: rows.Row needs clock (rows.Row → instant.now)"},
+		{"a module's defaults, all given", "needs nothing\nuse rows\nword f(at: Instant) -> Int\n    rows.Row(1, at).b + rows.count(1, at)\n", ""},
 		{"the place itself, not who calls it", "needs nothing\nword f()\n    g()\nword g()\n    print(1)\n", "main.zhex:5:5: print needs console, and"},
 		{"the first of two places", "needs nothing\nword f()\n    print(1)\n    console.err(\"a\")\nlet at = instant.now()\nprint(value.show(at))\n", "main.zhex:3:5: print needs console, and this file says needs nothing|write needs console, clock at its top"},
 		{"a module's own line", "use honest\nprint(value.show(honest.stamp()))\n", "honest.zhex:3:5: instant.now needs clock, and this file says needs nothing"},

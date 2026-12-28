@@ -82,19 +82,19 @@ func LastStatementIndent(source string) (int, bool) {
 // without locking, so a driver that works across goroutines serializes the
 // calls itself.
 type Session struct {
-	input        *bufio.Reader
-	output       io.Writer
-	diagnostics  io.Writer
-	trace        io.Writer // nil disables the JSONL step-event stream
-	scope        *scope
-	records      map[string]*recordType
-	consts       map[string]*constDecl
-	words        map[string]*word   // own words plus adopted words under qualified names
-	modules      map[string]*module // adopted modules, keyed by use name
-	uses         []use              // the use directives named directly; a module's own imports do not count
-	sources      map[string]string  // every adopted module's text, for annotated errors
-	frame        frame
-	reporter     *expression
+	input       *bufio.Reader
+	output      io.Writer
+	diagnostics io.Writer
+	trace       io.Writer // nil disables the JSONL step-event stream
+	scope       *scope
+	records     map[string]*recordType
+	consts      map[string]*constDecl
+	words       map[string]*word   // own words plus adopted words under qualified names
+	modules     map[string]*module // adopted modules, keyed by use name
+	uses        []use              // the use directives named directly; a module's own imports do not count
+	sources     map[string]string  // every adopted module's text, for annotated errors
+	frame       frame
+
 	resolve      func(name string) (ModuleSource, bool)
 	active       []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
 	seam         bool           // RegisterReplSeam ran: the repl vocabulary is live and reserved against shadowing
@@ -664,7 +664,7 @@ func (s *Session) Words() []string {
 			}
 		}
 		sig := fmt.Sprintf("%s(%s) -> %s", name, strings.Join(params, ", "), w.result)
-		if line := needsLine(needsOf(w)); line != "" {
+		if line := needsLine(needsOf(wordNodes(w)...)); line != "" {
 			sig += "\n    " + line
 		}
 		if w.doc != "" {

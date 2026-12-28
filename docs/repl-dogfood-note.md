@@ -96,7 +96,7 @@ buffer.add-line(b, "one")         annotated, let/var kept; a text buffer
 let grid: Array<Int> = array.new([2, 2], 0) try   over bytes.from-list; arrays
 grid[0, 1] = 5                   rebuild with fill + indexed writes
 var count: Int = 4
-error.set-reporter(report)       when a reporter is installed
+
 ```
 
 The literal printer covers Int/Bool/String (Go quoting), lists and maps

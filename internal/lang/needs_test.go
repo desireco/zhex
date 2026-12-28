@@ -46,7 +46,7 @@ func checkedNeeds(t *testing.T, source string, modules map[string]string) map[st
 	}
 	out := map[string]string{"(file)": strings.Join(needsOf(p.fileNodes()...), " ")}
 	for _, w := range p.words {
-		out[w.name] = strings.Join(needsOf(w), " ")
+		out[w.name] = strings.Join(needsOf(wordNodes(w)...), " ")
 	}
 	return out
 }
@@ -91,6 +91,12 @@ word stamp() -> Instant
 		{"a constant of a module", "use store\nword f() -> String\n    store.reader(\"a\") try\n", "file"},
 		{"a plain constant of a module", "use store\nword f() -> String\n    store.place\n", ""},
 		{"the default of a field", "use store\nword f() -> String\n    let source = store.Source()\n    source.read(\"a\") try\n", "file"},
+		{"a default that is given", "word g(a: Int, at: Instant = instant.now(), b: Int = 0) -> Int\n    a + b\nword f(at: Instant) -> Int\n    g(1, at)\n", ""},
+		{"a default that is skipped by name", "word g(a: Int, at: Instant = instant.now(), b: Int = 0) -> Int\n    a + b\nword f() -> Int\n    g(1, b: 2)\n", "clock"},
+		{"a default given in a flow", "word g(a: Int, at: Instant = instant.now()) -> Int\n    a\nword f(at: Instant) -> Int\n    1 |> g(at)\n", ""},
+		{"a default given in a partial", "word g(a: Int, at: Instant = instant.now()) -> Int\n    a\nword f(at: Instant) -> List<Int>\n    list.map([1], g(_, at))\n", ""},
+		{"a default behind a bare name", "word g(a: Int, at: Instant = instant.now()) -> Int\n    a\nword f() -> List<Int>\n    list.map([1], g)\n", "clock"},
+		{"the default of a field that is given", "type Row = record\n    a: Int\n    at: Instant = instant.now()\nword f(at: Instant) -> Row\n    Row(1, at)\n", ""},
 		{"a loop over a file", "word f(path: String)\n    for line in file.stream(path)\n        pass\n", "file"},
 		{"a loop over the input", "word f()\n    for line in console.lines()\n        pass\n", "console"},
 		{"a condition", "word f() -> Int\n    if env.get(\"A\") is Option.Some(a) and a == \"b\"\n        return 1\n    0\n", "env"},
@@ -166,5 +172,20 @@ func TestServicesTableMatchesThePage(t *testing.T) {
 		if row := fmt.Sprintf("| `%s` | %s |\n", service, strings.Join(words, ", ")); !strings.Contains(string(page), row) {
 			t.Errorf("words-and-flows.md misses this row:\n%s", row)
 		}
+	}
+}
+
+func TestDocShowsWhatAConstantNeeds(t *testing.T) {
+	text, _, err := DocMarkdown("m.zhex", "const stamp = instant.now\nconst size = 1\n", nil)
+	if err != nil || strings.Count(text, "`needs clock`") != 2 {
+		t.Fatalf("error %v, want the line under the title and under the constant:\n%s", err, text)
+	}
+}
+
+// The word went with #313; a call of it is an unknown word like any other.
+func TestReporterWordIsUnknown(t *testing.T) {
+	_, err := CompileModules("a.zhex", "word r(p: Error) -> Unit\n    print(error.message(p))\nerror.set-reporter(r)\n", nil)
+	if err == nil || !strings.Contains(err.Error(), `unknown word "error.set-reporter"`) {
+		t.Fatalf("got %v", err)
 	}
 }

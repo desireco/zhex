@@ -70,7 +70,7 @@ A mismatch or an expression that fails to check or evaluate prints a diagnostic 
 
 ## Generate docs
 
-`zhex doc <file.zhex>` renders a file's public words and `const` declarations as Markdown on standard output, like `zhex fmt`'s default. `zhex doc std/<name>` (for example `zhex doc std/http`) renders a shipped standard module the same way, from inside the binary. Each heading carries the qualified signature with effective parameter, return, and `Result` types as `words` reports them (`math.gcd(a: Int, b: Int) -> Int`, default parameters shown as `= ...`, constants as `const math.min-input: Int = 1`), followed by [what it needs from outside](#what-a-word-needs-from-outside) and its `##` doc. Doctest examples render inside the owning word's section as fenced `text` transcripts (`> expression` and expected output), with the fence growing past any backticks in the expected output. Private `_` declarations are omitted. An undocumented public word or constant is a report line on standard error (`file.zhex: word name has no doc`), not a failure — the command still exits 0; unreadable files and compile errors exit nonzero.
+`zhex doc <file.zhex>` renders a file's public words and `const` declarations as Markdown on standard output, like `zhex fmt`'s default. `zhex doc std/<name>` (for example `zhex doc std/http`) renders a shipped standard module the same way, from inside the binary. Each heading carries the qualified signature with effective parameter, return, and `Result` types as `words` reports them (`math.gcd(a: Int, b: Int) -> Int`, default parameters shown as `= ...`, constants as `const math.min-input: Int = 1`), each followed by [what it needs from outside](#what-a-word-needs-from-outside) and its `##` doc. Doctest examples render inside the owning word's section as fenced `text` transcripts (`> expression` and expected output), with the fence growing past any backticks in the expected output. Private `_` declarations are omitted. An undocumented public word or constant is a report line on standard error (`file.zhex: word name has no doc`), not a failure — the command still exits 0; unreadable files and compile errors exit nonzero.
 
 ## What a word needs from outside
 
@@ -84,7 +84,7 @@ You write nothing for it. Zhex works the line out from the word's body and defau
 
 - A word that is passed on counts where it is named: `list.try-map(paths, file.read)` needs `file`.
 - A call through a parameter adds nothing, because only the caller knows which word it gives.
-- Making a record counts the default values of its fields.
+- A default value counts where a call leaves it out, for the parameters of a word and the fields of a record. `note("tea", at)` does not need `clock` when `at` stands in for the default `instant.now()`.
 
 `zhex doc` also shows the needs of the whole file under its title, private words and top-level lines included. Programs read `zhex doc <file> --report=json`: `module`, `file`, `needs`, and `entries` with `kind`, `name`, `signature`, `needs`, `doc` and `line`.
 

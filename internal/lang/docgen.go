@@ -59,7 +59,7 @@ func DocMarkdown(file, source string, resolve func(string) (ModuleSource, bool))
 		case "word":
 			w := d.word
 			fmt.Fprintf(&b, "\n## `%s`\n", formatDocWordSignature(module, w))
-			writeNeeds(&b, needsOf(w))
+			writeNeeds(&b, needsOf(wordNodes(w)...))
 			if w.doc == "" {
 				gaps = append(gaps, DocGap{Kind: "word", Name: w.name})
 				continue
@@ -71,6 +71,7 @@ func DocMarkdown(file, source string, resolve func(string) (ModuleSource, bool))
 		case "const":
 			c := d.constDecl
 			fmt.Fprintf(&b, "\n## `%s`\n", formatDocConstSignature(module, c, records))
+			writeNeeds(&b, needsOf(c))
 			if c.doc == "" {
 				gaps = append(gaps, DocGap{Kind: "const", Name: c.name})
 				continue
@@ -113,7 +114,7 @@ func DocJSON(file, source string, resolve func(string) (ModuleSource, bool)) (st
 	entries := []docEntry{}
 	for _, w := range p.words {
 		if w.field == "" && !strings.HasPrefix(w.name, "_") {
-			entries = append(entries, docEntry{"word", w.name, formatDocWordSignature(module, w), needsOf(w), w.doc, w.pos.line})
+			entries = append(entries, docEntry{"word", w.name, formatDocWordSignature(module, w), needsOf(wordNodes(w)...), w.doc, w.pos.line})
 		}
 	}
 	for _, c := range p.consts {

@@ -387,6 +387,44 @@ func checkerTypeNames() []string {
 	return names
 }
 
+// TestPlanCountsTheBuiltInWords fails when the inventory's number is not the
+// number of words there are.
+func TestPlanCountsTheBuiltInWords(t *testing.T) {
+	path := filepath.Join("..", "..", "docs", "standard-library-plan.md")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "registers **" + strconv.Itoa(len(hostWords)) + " names**"; !strings.Contains(string(source), want) {
+		t.Errorf("%s does not say that hostWords %s", path, want)
+	}
+}
+
+// TestDocumentLinksLeadSomewhere fails when a repository document links to a
+// file that is gone.
+func TestDocumentLinksLeadSomewhere(t *testing.T) {
+	root := filepath.Join("..", "..")
+	paths, err := filepath.Glob(filepath.Join(root, "docs", "*.md"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no documents: %v", err)
+	}
+	for _, name := range []string{"README.md", "AGENTS.md", "CONTRIBUTING.md", "ROADMAP.md"} {
+		paths = append(paths, filepath.Join(root, name))
+	}
+	link := regexp.MustCompile(`\]\(([A-Za-z0-9_./-]+/[A-Za-z0-9_./-]+|[A-Za-z0-9_-]+\.md)(#[^)]*)?\)`)
+	for _, path := range paths {
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, found := range link.FindAllStringSubmatch(string(source), -1) {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), found[1])); err != nil {
+				t.Errorf("%s links to %s, which is not there", path, found[1])
+			}
+		}
+	}
+}
+
 // TestEditorTypesCoverCheckerTypes fails when an editor's built-in type list
 // misses a type. The tree-sitter and Zed queries highlight types by syntax
 // node, so they carry no list to compare.
