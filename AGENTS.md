@@ -60,14 +60,14 @@ Negative indexes count from the end. User words are not generic.
 A `const` can hold a list or map. Every use gives a copy, so it never changes; `list.append(days, x)` on the constant itself is refused, so write `let mine = days` first.
 Arguments without a name come first; named arguments follow in any order, for words, built-ins, and record constructors alike.
 A defaulted parameter may be skipped by naming a later one, every parameter can be named, and the same rules cover flows and partials. A word held in a name takes no names, the bare form takes none, and `zhex fmt` keeps names as written.
-`record.with(field: value, ...)` gives a new record with those fields changed; the old one stays as it is. `==` and `!=` compare records, choices, lists, arrays, sets, maps, `Option`, and `Json` structurally, as `check.equal` does; two different types are refused, and so is any type with a part that cannot be compared (a word, file, process, lock, net handle, `Buffer`, or `Error`).
+`record.with(field: value, ...)` gives a new record with those fields changed; the old one stays as it is. `==` and `!=` compare values of one type structurally, as `check.equal` does; a type with a part that cannot be compared (a word, file, process, lock, net handle, `Buffer`, or `Error`) is refused.
 An empty list or map and a bare `Option.None` need a type from context. See [values](site/src/content/docs/values.md) and [records](site/src/content/docs/records.md).
-A `"""` text block writes several lines into one `String`: nothing inside is escaped, and the spaces before the closing marks come off every line. `""">` joins paragraph lines with spaces; empty lines remain. `$"Hello {name}, {n + 1} left"` puts `String` and `Int` values in, a `$"""` block too; `{{` is a brace. See [syntax](site/src/content/docs/syntax.md).
+A `"""` text block is one `String` of several lines: nothing inside is escaped, and the spaces before the closing marks come off every line. `""">` joins paragraph lines with spaces. `$"Hello {name}, {n + 1} left"` puts `String` and `Int` values in, a `$"""` block too; `{{` is a brace. See [syntax](site/src/content/docs/syntax.md).
 
 ### Words and results
 
 The last line is the word's value; `return` leaves early. A word that returns nothing says `-> Unit` when its last `if` or `match` arms differ.
-An ordinary line whose value nothing uses must be a call or a `Unit` value; a computed value nobody uses fails `unused-value` (`this value is not used`), hinting `return …` in a word that answers that type and `let` elsewhere. Calls stay allowed, also with `try` or `catch` behind them; a word's last line, a binding right side, a `collect` block, a doctest, and a REPL entry are read and stay allowed. `if`/`match` arms, `for`/`while` bodies, and a `catch` handler that gives no value look at their last line arm by arm.
+An ordinary line whose value nothing uses must be a call or a `Unit` value; a computed value nobody uses fails `unused-value` (`this value is not used`), hinting `return …` in a word that answers that type and `let` elsewhere. Calls stay allowed, also with `try` or `catch` behind them. `if`/`match` arms, loop bodies, and a `catch` handler that gives no value look at their last line arm by arm.
 Every fallible call returns `Result<T, Error>` and must be handled where it is bound with `try` or `catch`. A binding cannot hold a Result. `catch` also gives an `Option` its fallback: `ages["Bob"] catch 0`.
 `try` passes the failure to the caller, so the word becomes fallible and its callers handle it too. Parameters are never `Result`.
 
@@ -227,21 +227,22 @@ See the [diagnostics plan](docs/diagnostics-plan.md).
 
 ## Ticket workflow
 
-File every new ticket into the board's **Inbox**. From there the owner moves it: to **Ready** when it may be built, to Backlog or Future when it has to wait. **Ready means go, and no agent moves a card there.** Take work from Ready, or what the owner asks for in words. Work on tracked tickets (issues on the project board) in this order:
+File every new ticket into the board's **Inbox**. From there the owner moves it: to **Ready** when it may be built, to Backlog or Future when it has to wait. **Ready means go, and no agent moves a card there.** Take work from Ready, or what the owner asks for in words, in this order:
 
 1. **Analyze first.** Read the ticket and study the relevant code or docs. If it is unclear or incomplete, update its title and description so it states the goal, scope and acceptance criteria accurately.
-2. **Claim before working.** Post your plan as a comment, then move the card to In Progress. A ticket must be In Progress while anyone works on it, so nobody else starts the same work. If nobody has claimed it, claim it before you start. Keep little work open: finish and merge what is In Progress before starting the next ticket. Prefer a few tickets done well over many started.
+2. **Claim before working.** Post your plan as a comment, then move the card to In Progress. A ticket must be In Progress while anyone works on it, so nobody else starts the same work. Finish and merge what is In Progress before starting the next ticket.
 3. **Follow the plan** until every part is done; keep scope to what the ticket describes.
 4. **Return unfinished tickets.** If you cannot finish, stop, comment with what is done and what remains, and move the card to Backlog. Never leave a ticket In Progress unattended.
 5. **Verify and record.** Make it work (tests, build, deploy checks), then update everything that records truth: website docs, repository docs, AGENTS.md, ROADMAP.md and the board. A new word, signature change, rename or removal follows the [vocabulary checklist](docs/vocabulary-checklist.md), tests first.
-6. **Close last, after the merge.** A ticket stays open and In Progress until its work is merged into `main`. A green branch, a passing review or a local commit is not enough. Let the pull request close it (`Closes #NNN`), or close it by hand once the commit is on `main`. Then move the card to Done with a short ship note naming the pull request or commit. If the work is finished but not merged, say so in a comment with the branch name, and push the branch so it is not only on one machine.
+6. **Close last, after the merge.** A ticket stays open and In Progress until its work is on `main`; a green branch, a passing review or a local commit is not enough. Then close it (`Closes #NNN` or by hand) and move the card to Done with a short ship note naming the commit or pull request. If the work is finished but not merged, push the branch and name it in a comment.
+7. **Clean up.** Once a ticket is closed and its work is on `main`, delete its worktree and its branch, also on GitHub.
 
-**Done is the owner's review queue.** It holds cards the owner has not reviewed yet. After their review a card moves to **Archive**, where finished work is kept for the record.
-A card also moves to Archive once its issue has been closed for more than a week, counted from the close date. Whenever you touch the board, leave only the last week's cards in Done (owner's rule).
+**Done is the owner's review queue.** After their review a card moves to **Archive**, where finished work is kept for the record.
+Whenever you touch the board, also archive every card whose issue was closed more than a week ago (owner's rule).
 
 ## Verifying work
 
-- `just test` must pass for any change. It covers the interpreter, the wasm and native differential gates, examples, AoC and the website build. It needs `wasm-tools`.
+- `just test` must pass for any change: the interpreter, the wasm and native gates, examples, AoC and the website build. It needs `wasm-tools`.
 - `go vet ./...` must be clean.
 - Tests are the language definition. Change behavior test-first.
 - Quick check of a program: `go run ./cmd/zhex run <file>`. A clean run means names and types resolved. To check without running, `go run ./cmd/zhex check <file or folder> [-r]`; it also reports unread-name warnings, as `zhex run --report=json`, `zhex test`, and the language server do — a plain `zhex run` stays quiet.
