@@ -242,7 +242,7 @@ Whenever you touch the board, also archive every card whose issue was closed mor
 
 ## Verifying work
 
-- `just test` must pass for any change: the interpreter, the wasm and native gates, examples, AoC and the website build. It needs `wasm-tools`.
+- `just test` must pass before every push, as GitHub does not run the tests for `main`: the interpreter, the wasm and native gates, examples, AoC and the website build. It needs `wasm-tools`.
 - `go vet ./...` must be clean.
 - Tests are the language definition. Change behavior test-first.
 - Quick check of a program: `go run ./cmd/zhex run <file>`. A clean run means names and types resolved. To check without running, `go run ./cmd/zhex check <file or folder> [-r]`; it also reports unread-name warnings, as `zhex run --report=json`, `zhex test`, and the language server do — a plain `zhex run` stays quiet.

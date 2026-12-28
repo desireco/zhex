@@ -36,24 +36,12 @@ jobs:
       - name: Install site dependencies
         run: npm ci --prefix site
       # The pins are the versions test.yml and laws.yml install: change all three together.
-      - name: Install WebAssembly tools for the differential gate
+      - name: Install the WebAssembly assembler
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
-          tool: wasm-tools@1.264.0,wasmtime@50.0.0
-      - name: Report WebAssembly tool versions
-        run: wasm-tools --version && wasmtime --version
-      - name: Test interpreter and site data
-        run: go test -timeout 20m ./...
-      - name: Check Go source
-        run: go vet ./...
-      # The doctests and aoc recipes' commands: just test runs both locally,
-      # but CI only built the site, so a broken doc example or a failing
-      # module test landed green.
-      - name: Test examples and Advent of Code puzzles
-        run: |
-          go build -o bin/zhex ./cmd/zhex
-          bin/zhex test examples
-          bin/zhex test aoc
+          tool: wasm-tools@1.264.0
+      # The tests run before a push, with just test. The build below still runs
+      # every example and checks the finished pages, and stops when one fails.
       - name: Build the browser engine for the playground
         run: |
           mkdir -p site/public

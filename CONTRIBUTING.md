@@ -53,7 +53,8 @@ Each day is one file beside a `test.zhex` sibling module: the solution words plu
 
 ## Toolchain, CI, and publishing
 
-- The toolchain floor is the `go` directive in `go.mod` (Go 1.26.0). CI installs exactly that version in one job and the newest Go in another.
+- The toolchain floor is the `go` directive in `go.mod` (Go 1.26.0). Check a change against it with `GOTOOLCHAIN=go1.26.0 go test ./...`; the website is built with it.
+- The tests run on the machine that pushes, not on GitHub: `just test` before every push, and `just laws` and `just laws-targets` when the Laws change. A push to `main` runs the website build, a short check on Windows and macOS, and, when editor files change, the editor checks. The **Verification bar** (`test.yml`) runs for pull requests; it and **Zhex Laws** can be started by hand.
 - `go vet` at that floor rejects a computed string passed as a printf format. The native emitter keeps plain lines (`e.line(text)`, written verbatim) apart from formatted ones (`e.linef(format, args...)`).
 - Generated native programs declare the same floor (`emittedGo` in `internal/native/compile.go`). A test pins it to `go.mod`, so raise both together.
 - The README badges show each workflow's newest run. The **Main health** workflow (`.github/workflows/main-health.yml`, twice a day) keeps one `ci-red` issue open, mentioning the owner, while any workflow's newest run on `main` has not passed. It comments only when the failing set changes and closes the issue itself. Fix forward or re-run; do not close that issue by hand.

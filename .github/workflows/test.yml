@@ -1,8 +1,8 @@
 name: Verification bar
 
+# Pushes to main do not run it (owner, 2026-12-27): just test has passed on the
+# machine that pushes. It is here for other people's pull requests and by hand.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 

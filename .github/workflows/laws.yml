@@ -1,22 +1,8 @@
 name: Zhex Laws
 
+# By hand only (owner, 2026-12-27): just laws and just laws-targets run the
+# same checks before a push.
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/laws.yml
-      - examples/modules/math.zhex
-      - go.mod
-      - go.sum
-      - internal/lang/**
-      - internal/laws/**
-      - internal/native/**
-      - internal/wasm/**
-      - internal/zhexrt/**
-      - justfile
-      - laws/**
-      - site/src/content/docs/laws.md
-      - tools/laws/**
   workflow_dispatch:
 
 permissions:
