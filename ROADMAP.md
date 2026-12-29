@@ -3,6 +3,7 @@
 Build a readable language from small, composable words. The Go interpreter lets us try the syntax and settle behavior before choosing a compiled implementation.
 
 ## Done
+- Modules: subfolder imports, `as` aliases, and pure-Zhex GitHub/git packages with capability limits (#202) — `use ui/screen`, `use db/table as db-table`, `zhex mod init`, `zhex get [<source>[@<version>] [as <name>]]`, line-oriented `zhex.mod` with SHA-256 verification and pure-Zhex checks, cached in `~/.zhex/mod/` (`$ZHEX_MOD_CACHE`); external packages default to `needs nothing` across transitive imports until granted explicitly with `use <pkg> needs <services>`, warning on `proc`.
 - Testing: a clock for a test (#555) — `check.clock(instant)` stops the clock for one test; `instant.now` and `date.today` give that time, and `duration.sleep` moves it on without waiting. Only `*.test.zhex` files may use it. Files in memory are the next part of the story.
 - Language: a file can say what it may reach outside (#554) — `needs file, clock` or `needs nothing` in one line at its top; a call that reaches more fails the check with the way there, and `zhex run --needs=file script.zhex` sets the same limit from outside.
 - Tooling: what a word needs from outside (#553) — `zhex doc`, hover and `words` show `needs file, clock`, worked out through every word, constant and default a word names, across modules; `zhex doc --report=json` gives the same to programs.

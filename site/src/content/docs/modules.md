@@ -70,6 +70,21 @@ zhex run --needs=file,console script.zhex
 
 The line keeps code honest and easy to review. It is no sandbox: a file that may need `proc` can start any program, and that program can do anything. Confine code that you do not trust.
 
+## Subfolder modules and packages
+
+`use` also accepts slash paths for modules organized into subfolders, optional `as <alias>` renames when two modules share a last segment, and optional `needs` limits for external packages:
+
+```zhex
+use ui/screen
+use db/table as db-table
+use md needs nothing
+use weather needs net
+```
+
+- **Subfolder resolution**: `use ui/screen` checks `ui/screen.zhex` beside the importing file, then at the project's `zhex.mod` root (and `src/ui/screen.zhex` when a project uses `src/`), binding the last segment `screen` (or the `as` alias). Inside `ui/screen.zhex`, a sibling `use paint` resolves `ui/paint.zhex` first.
+- **GitHub packages (`zhex.mod`, `zhex get`)**: initialize a manifest with `zhex mod init github.com/you/app`, and install pure-Zhex packages from GitHub (or local git repos) with `zhex get github.com/user/pkg[@v0.1.0] [as name]`. Versions use git tags or `v0.0.0-YYYYMMDD-<shortsha>` pseudo-versions; every package is verified to contain only pure Zhex and data files (no native binaries or foreign scripts), hashed with SHA-256 into `zhex.mod`, and cached in `$ZHEX_MOD_CACHE` (default `~/.zhex/mod/`). Run `zhex get` with no arguments to download and verify every pinned dependency.
+- **Packages get `needs nothing` by default**: an external package (and anything it brings in) cannot reach `file`, `net`, `proc`, `env`, `console`, `terminal`, `clock`, or `random` until the importing file allows it explicitly (`use weather needs net`). If a newer package version starts needing another service, `zhex check` fails before anything runs and names the exact call chain. Allowing `proc` lets a package start external programs with your rights; `zhex get` and checker hints warn explicitly when a package needs `proc`.
+
 ## Standard library modules
 
 `use std/<name>` imports an embedded pure-Zhex standard module and binds it under `<name>`, so `use std/math` makes `math.min`, `math.max`, and `math.clamp` available. The modules ship inside the binary: the interpreter, native and WebAssembly compilers, browser engine, REPL, `zhex test`, `zhex doctests`, `zhex doc`, `zhex fmt`, and `zhex lsp` all resolve them without copying files. A standard module name is one segment (`use std/http`; `use std/http/server` and `use std/http.extra` fail `expected-name`), and `use std` without a slash is still a sibling module named `std`.

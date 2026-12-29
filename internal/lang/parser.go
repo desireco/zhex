@@ -258,13 +258,26 @@ func (p *parser) fieldName() token {
 	return p.require("name")
 }
 
-// parseUse reads a top-level import: use math for a sibling module, or
-// use std/math for an embedded standard module. Module names are simple —
-// the dot belongs to qualified calls, not to use.
+// parseUse reads a top-level import:
+//
+//	use math
+//	use std/math
+//	use ui/screen
+//	use ui/screen as scr
+//	use weather needs net
+//	use md needs nothing
 func (p *parser) parseUse() use {
 	t := p.take()
 	first := p.name()
+	if strings.Contains(first.text, ".") {
+		panic(withHint(errorAt(first.pos, CodeExpectedName, "expected a module name, found %q", first.text),
+			"module names cannot contain dots; use the module's name, as in use math"))
+	}
+	isStd := false
+	segments := []string{first.text}
+	end := first.end
 	if first.text == "std" && p.accept("/") {
+		isStd = true
 		if p.at("newline") || p.at("eof") {
 			panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name, found %s", foundText(p.current())),
 				"write use std/<name>, as in use std/math"))
@@ -278,19 +291,63 @@ func (p *parser) parseUse() use {
 			panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name, found %q", "/"),
 				"standard module names are one segment; write use std/<name>"))
 		}
+		segments = []string{"std", n.text}
+		end = n.end
+	} else {
+		for p.accept("/") {
+			if p.at("newline") || p.at("eof") {
+				panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name after %q, found %s", "/", foundText(p.current())),
+					"write a module segment after /, as in use ui/screen"))
+			}
+			seg := p.name()
+			if strings.Contains(seg.text, ".") {
+				panic(withHint(errorAt(seg.pos, CodeExpectedName, "expected a module name, found %q", seg.text),
+					"module paths cannot contain dots; write slash segments such as use ui/screen"))
+			}
+			segments = append(segments, seg.text)
+			end = seg.end
+		}
+	}
+	bound := segments[len(segments)-1]
+	importPath := strings.Join(segments, "/")
+	if len(segments) == 1 {
+		importPath = ""
+	}
+	if isStd {
+		importPath = ""
+	}
+	// Optional local alias: `as <name>` (context-sensitive, not a reserved keyword).
+	if p.current().kind == "name" && p.current().text == "as" {
+		p.take()
+		alias := p.name()
+		if strings.Contains(alias.text, ".") {
+			panic(withHint(errorAt(alias.pos, CodeExpectedName, "expected a module alias, found %q", alias.text),
+				"module aliases are simple names without dots, as in use ui/screen as scr"))
+		}
+		if importPath == "" {
+			importPath = strings.Join(segments, "/")
+		}
+		bound = alias.text
+		end = alias.end
+	}
+	// Optional per-import capability allowance: `needs nothing` or `needs file, net`.
+	var limit *needsLimit
+	if p.at("needs") {
+		needsTok := p.take()
+		limit = p.parseNeedsServices(needsTok.pos)
+		end = limit.end
+	}
+	if !p.at("eof") {
 		p.require("newline")
-		return use{name: n.text, std: true, pos: t.pos, end: n.end}
 	}
-	if strings.Contains(first.text, ".") {
-		panic(withHint(errorAt(first.pos, CodeExpectedName, "expected a module name, found %q", first.text),
-			"module names cannot contain dots; use the module's name, as in use math"))
+	return use{
+		name:       bound,
+		importPath: importPath,
+		std:        isStd,
+		needs:      limit,
+		pos:        t.pos,
+		end:        end,
 	}
-	if p.at("/") {
-		panic(withHint(errorAt(p.current().pos, CodeExpectedName, "expected a module name, found %q", "/"),
-			"only embedded standard modules use a slash; write use std/<name> or use <name>"))
-	}
-	p.require("newline")
-	return use{name: first.text, pos: t.pos, end: first.end}
 }
 
 // parseConst reads a top-level constant declaration: const name [: Type] = expr.

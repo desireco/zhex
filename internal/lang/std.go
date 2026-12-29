@@ -110,12 +110,12 @@ func SetStandardModulesForTest(files fs.FS) (restore func()) {
 // standard library never falls back to the resolver and never touches disk.
 func resolveUse(u use, resolve func(string) (ModuleSource, bool)) (ModuleSource, bool) {
 	if u.std {
-		return StdModule(u.name)
+		return StdModule(u.baseName())
 	}
 	if resolve == nil {
 		return ModuleSource{}, false
 	}
-	return resolve(u.name)
+	return resolve(u.target())
 }
 
 // missingModuleHint prefers the std/ spelling over creating a file when a

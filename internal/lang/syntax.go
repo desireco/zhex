@@ -302,6 +302,7 @@ type word struct {
 	name               string
 	module             string // owning module's bound name; "" in the entry file and the REPL
 	std                bool   // true when declared in an embedded std/<module> module
+	originKey          string // canonical module origin when different from std/module or module
 	pos                position
 	params             []parameter
 	result             valueType
@@ -329,6 +330,9 @@ func (w *word) shown() string {
 // origin returns the word's unique module origin ("std/<name>" for embedded
 // standard modules, "<name>" for sibling modules, "" for entry/REPL).
 func (w *word) origin() string {
+	if w.originKey != "" {
+		return w.originKey
+	}
 	if w.std {
 		return "std/" + w.module
 	}
@@ -341,7 +345,8 @@ type hostFunc func(r *runtime, x *expression, args []value) (value, error)
 
 type recordType struct {
 	module        string
-	std           bool // true when declared in an embedded std/<module> module
+	std           bool   // true when declared in an embedded std/<module> module
+	originKey     string // canonical module origin when different from std/module or module
 	name          string
 	pos           position
 	fields        []parameter
@@ -457,6 +462,9 @@ type matchArm struct {
 // origin returns the record's unique module origin ("std/<name>" for embedded
 // standard modules, "<name>" for sibling modules, "" for entry/REPL).
 func (r *recordType) origin() string {
+	if r.originKey != "" {
+		return r.originKey
+	}
 	if r.std {
 		return "std/" + r.module
 	}
@@ -480,28 +488,53 @@ func (r *recordType) id() string {
 	return r.origin() + "." + r.name
 }
 
-// A use directive imports a module: use math, or use std/math for an embedded
-// standard module. name is the bound name in both forms.
+// A use directive imports a module: use math, use std/math, use ui/screen,
+// optionally renamed with `as alias`, and optionally capability-limited with
+// `needs ...`. name is the local bound name in all forms.
 type use struct {
-	name string
-	std  bool     // use std/<name> rather than a sibling <name>.zhex
-	pos  position // the use token
-	end  position // end of the module name, for the caret span
+	name        string      // local bound name (last path segment, or `as` alias)
+	importPath  string      // full path such as "ui/screen" or "std/math" ("" for plain use <name>)
+	resolvedKey string      // canonical loaded module origin set by loadModules
+	std         bool        // use std/<name> rather than a project or package module
+	needs       *needsLimit // optional per-import capability allowance (`use pkg needs net`)
+	pos         position    // the use token
+	end         position    // end of the module path/alias, for the caret span
 }
 
-// key identifies the import source for dedup and collision checks: std/math
-// and math are different imports that bind the same local name.
-func (u use) key() string {
+// target returns the raw import path (e.g. "ui/screen", "std/math", or "math").
+func (u use) target() string {
+	if u.importPath != "" {
+		return u.importPath
+	}
 	if u.std {
 		return "std/" + u.name
 	}
 	return u.name
 }
 
+// baseName returns the last segment of the import path (the module's own name).
+func (u use) baseName() string {
+	t := u.target()
+	if i := strings.LastIndex(t, "/"); i >= 0 {
+		return t[i+1:]
+	}
+	return t
+}
+
+// key identifies the import source for dedup and collision checks: std/math,
+// math, and ui/math are distinct origins even when bound under the same name.
+func (u use) key() string {
+	if u.resolvedKey != "" {
+		return u.resolvedKey
+	}
+	return u.target()
+}
+
 type constDecl struct {
 	name       string
 	module     string // owning module's bound name; "" in the entry file and the REPL
 	std        bool   // true when declared in an embedded std/<module> module
+	originKey  string // canonical module origin when different from std/module or module
 	pos        position
 	end        position
 	annotation valueType
@@ -518,6 +551,9 @@ type constDecl struct {
 // origin returns the constant's unique module origin ("std/<name>" for
 // embedded standard modules, "<name>" for sibling modules, "" for entry/REPL).
 func (c *constDecl) origin() string {
+	if c.originKey != "" {
+		return c.originKey
+	}
 	if c.std {
 		return "std/" + c.module
 	}

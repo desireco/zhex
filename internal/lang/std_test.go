@@ -778,12 +778,15 @@ func TestSiblingModuleWithSameNameCannotBypassStdPrivacy(t *testing.T) {
 	})
 }
 
-func TestUseNonStdSlashHint(t *testing.T) {
+func TestUseSlashPathMissingAndTrailingSlash(t *testing.T) {
+	// Subfolder/package slash paths parse cleanly and report use-missing when absent (#202).
 	err := compileStdErr(t, "use foo/bar\n", nil)
-	if code, _ := codeOf(t, err); code != "expected-name" {
-		t.Fatalf("code = %q (%v), want expected-name", code, err)
+	if code, _ := codeOf(t, err); code != "use-missing" {
+		t.Fatalf("code = %q (%v), want use-missing", code, err)
 	}
-	if !strings.Contains(err.Error(), "only embedded standard modules use a slash") {
-		t.Fatalf("missing slash hint: %v", err)
+	// A trailing slash is still a syntax error.
+	bad := compileStdErr(t, "use foo/\n", nil)
+	if code, _ := codeOf(t, bad); code != "expected-name" {
+		t.Fatalf("trailing slash code = %q (%v), want expected-name", code, bad)
 	}
 }

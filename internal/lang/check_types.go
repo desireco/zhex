@@ -43,7 +43,7 @@ func (c *checker) importedRecords(uses []string) map[string]*recordType {
 		if module := c.usedModule(name); module != nil {
 			for _, record := range module.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
-					records[record.sourceName()] = record
+					records[name+"."+record.name] = record
 					records[record.id()] = record
 				}
 			}

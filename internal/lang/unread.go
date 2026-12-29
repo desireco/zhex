@@ -19,8 +19,8 @@ import (
 func unreadWarnings(p *Program) []*diagnostic {
 	var out []*diagnostic
 	for _, m := range p.modules {
-		if m.std {
-			// A standard module's own files never warn a user.
+		if m.std || m.external {
+			// Standard and external package modules never warn a user.
 			continue
 		}
 		u := newUnreadFile(p.sources, p.modules)

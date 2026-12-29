@@ -18,21 +18,17 @@ import (
 	"zhex/internal/laws"
 	"zhex/internal/lsp"
 	"zhex/internal/native"
+	"zhex/internal/pkgmod"
 	"zhex/internal/wasm"
 	"zhex/internal/zhexrt"
 )
 
-// readModule loads a sibling module file — the resolution rule for use.
+// readModule loads a sibling, subfolder, or zhex.mod package module file.
 func readModule(dir, name string) (lang.ModuleSource, bool) {
-	path := filepath.Join(dir, name+".zhex")
-	source, err := os.ReadFile(path)
-	if err != nil {
-		return lang.ModuleSource{}, false
-	}
-	return lang.ModuleSource{Path: path, Source: string(source)}, true
+	return pkgmod.Resolver(dir)(name)
 }
 
-const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [--needs=<service>,...] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=native|browser|wasi] | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> [--report=text|json] | zhex check <path>... [-r|--recursive] [--report=text|json] [--strict] [--needs=<service>,...] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
+const usage = "usage: zhex run <file.zhex|-> [--report=text|json] [--trace[=words|count]] [--profile[=json|pprof[=<path>]]] [--heartbeat=<duration>] [--cost] [--needs=<service>,...] [args...] [-- [args...]] (- reads the program from standard input) | zhex bench <file.zhex> [--stdin <file>]... [-n <runs>] [--report=text|json] | zhex compile <file.zhex> [-o <out>] [--target=native|browser|wasi] | zhex get [<source>[@<version>] [as <name>]] | zhex mod init <module-path> | zhex repl [--trace] | zhex doctests <file.zhex> [--report=text|json] | zhex doc <file.zhex|std/<name>> [--report=text|json] | zhex check <path>... [-r|--recursive] [--report=text|json] [--strict] [--needs=<service>,...] | zhex test [path] [--report=text|json] [-k <pattern>] [--trace] [--gaps] [-w|--watch] [-r|--recursive] | zhex laws [-project <laws.json> | -word <w> -requires <r> -expects <e> [-proof <p.lean>] <file.zhex>] [-report=text|json] | zhex errors [code] [--json] | zhex fmt [-w|--write] [--check] [path...] | zhex lsp"
 
 func main() { os.Exit(runWithSignals(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -60,6 +56,12 @@ func dispatch(args []string, input io.Reader, output, diagnostics io.Writer, sig
 	}
 	if len(args) >= 1 && args[0] == "compile" {
 		return compileCmd(args[1:], diagnostics)
+	}
+	if len(args) >= 1 && args[0] == "get" {
+		return getCmd(args[1:], output, diagnostics)
+	}
+	if len(args) >= 1 && args[0] == "mod" {
+		return modCmd(args[1:], output, diagnostics)
 	}
 	if len(args) >= 1 && args[0] == "doctests" {
 		return doctests(args[1:], input, output, diagnostics)

@@ -282,7 +282,7 @@ func (s *Session) Enter(source string) (string, error) {
 		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
-					records[record.sourceName()] = record
+					records[u.name+"."+record.name] = record
 					records[record.id()] = record
 				}
 			}

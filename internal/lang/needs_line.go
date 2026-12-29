@@ -48,7 +48,18 @@ func needsLocation(pos position) error {
 }
 
 func (p *parser) parseNeeds() *needsLimit {
-	limit := &needsLimit{pos: p.take().pos}
+	pos := p.take().pos
+	limit := p.parseNeedsServices(pos)
+	if !p.at("eof") {
+		p.require("newline")
+	}
+	return limit
+}
+
+// parseNeedsServices reads `nothing` or a comma-separated service list after
+// `needs`, shared by top-level `needs ...` and `use <mod> needs ...`.
+func (p *parser) parseNeedsServices(pos position) *needsLimit {
+	limit := &needsLimit{pos: pos}
 	nothing := false
 	for {
 		t := p.require("name")
@@ -74,9 +85,6 @@ func (p *parser) parseNeeds() *needsLimit {
 	limit.end = p.lastEnd()
 	if nothing && len(limit.services) > 0 {
 		panic(withSpanRange(withHint(errorAt(limit.pos, CodeNeedsService, "needs nothing stands alone"), "take nothing out, or the services"), limit.pos, limit.end))
-	}
-	if !p.at("eof") {
-		p.require("newline")
 	}
 	limit.line = limitLine(limit.names())
 	return limit
@@ -204,6 +212,42 @@ func checkNeeds(limit *needsLimit, nodes []needNode) error {
 	})
 }
 
+// checkUseNeeds enforces per-import capability limits (`use pkg needs ...`).
+// External packages (installed from zhex.mod) default to `needs nothing` when
+// imported across a package boundary, so a package — or anything it brings in —
+// cannot reach the outside until the importing file allows it explicitly (#202).
+func checkUseNeeds(importerPkg string, importerExternal bool, uses []use, modules map[string]*module) error {
+	for _, u := range uses {
+		m := modules[u.key()]
+		if m == nil {
+			continue
+		}
+		sameExternalPkg := importerExternal && m.external && importerPkg != "" && importerPkg == m.pkg
+		var allowed []string
+		var limitDesc string
+		switch {
+		case u.needs != nil:
+			allowed = u.needs.names()
+			limitDesc = fmt.Sprintf("use %s says %s", u.target(), u.needs.line)
+		case m.external && !sameExternalPkg:
+			allowed = []string{}
+			limitDesc = fmt.Sprintf("package %s allows nothing by default", u.target())
+		default:
+			continue
+		}
+		if err := checkLimit(m.fileNodes(), allowed, limitDesc, func(needs []string) string {
+			extra := ""
+			if slices.Contains(needs, "proc") {
+				extra = " (note: proc lets a package run any external program)"
+			}
+			return fmt.Sprintf("write use %s %s if you trust it, or remove the call%s", u.target(), limitLine(needs), extra)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ParseServices reads the limit of `--needs=file,clock` and `--needs=nothing`.
 func ParseServices(text string) ([]string, error) {
 	if text == "nothing" {
@@ -227,6 +271,16 @@ func WithinNeeds(p *Program, allowed []string) error {
 		return annotateSource(err, p.sources)
 	}
 	return nil
+}
+
+// ProgramNeeds compiles a file and returns the sorted list of host services
+// (file, net, proc, env, console, terminal, clock, random) reachable from it.
+func ProgramNeeds(entryPath, entrySource string, resolve func(string) (ModuleSource, bool)) ([]string, error) {
+	p, err := CompileModules(entryPath, entrySource, resolve)
+	if err != nil {
+		return nil, err
+	}
+	return needsOf(p.fileNodes()...), nil
 }
 
 // unneeded warns of each service in the line that nothing in the file needs.

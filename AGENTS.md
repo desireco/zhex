@@ -156,7 +156,7 @@ print("checked, not run")
 
 ### Modules, JSON and HTTP
 
-`use name` loads the sibling `name.zhex`; `use std/name` loads an embedded module. Both bind `name`, so one file cannot use both.
+`use name` loads the sibling `name.zhex`; `use ui/screen` loads a subfolder module (`as alias` renames it); `use std/name` loads an embedded module; `zhex mod init` and `zhex get` pin pure-Zhex GitHub/git packages in `zhex.mod` (default `needs nothing`; allow with `use pkg needs ...`). Both `use std/name` and `use name` bind `name`, so one file cannot use both.
 A leading underscore makes a word, type or constant private. Built-in namespaces (`list`, `net`) are reserved module names.
 `needs file, clock` at a file's top limits what it reaches outside; `needs nothing` keeps it pure.
 Imported names are qualified: `http.Request`, `http.fetch`.
