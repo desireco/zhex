@@ -49,6 +49,16 @@ func TestExamples(t *testing.T) {
 		{name: "life", want: "Generation 0\n.......\n.......\n...#...\n....#..\n..###..\n.......\n.......\nGeneration 1\n.......\n.......\n.......\n..#.#..\n...##..\n...#...\n.......\nGeneration 2\n.......\n.......\n.......\n....#..\n..#.#..\n...##..\n.......\nGeneration 3\n.......\n.......\n.......\n...#...\n....##.\n...##..\n.......\nGeneration 4\n.......\n.......\n.......\n....#..\n.....#.\n...###.\n.......\n"},
 		{name: "edit-distance", want: "kitten → sitting: 3\nempty → abc: 3\ncafé → cafe: 1\n"},
 		{name: "choices", want: "running\nCould not start: network unavailable\n7\n0\n"},
+		{
+			name:  "adventure",
+			input: "east\ntake matches\nwest\nnorth\ntake oil\ninventory\nup\nlight\n",
+			want:  "The Quiet Lighthouse\nLight the brass lamp at the top of the tower.\nCourtyard\nSalt wind sweeps the stone yard. The lighthouse door stands north; a weathered shed lies east.\nExits: east, north.\n> Weathered Shed\nOars, coiled rope, and a salt-dusted bench crowd the walls. The courtyard is back to the west.\nYou see: matches.\nExits: west.\n> Taken: matches.\n> Courtyard\nSalt wind sweeps the stone yard. The lighthouse door stands north; a weathered shed lies east.\nExits: east, north.\n> Stone Hall\nA narrow hall smelling of sea air and lamp oil. Stairs climb up to the lantern room; the courtyard is south.\nYou see: oil.\nExits: south, up.\n> Taken: oil.\n> Carrying: matches, oil.\n> Lantern Room\nTall panes of glass look out over dark water. The great brass lamp waits at the center; stairs lead down.\nExits: down.\n> Oil fills the basin. The match catches, and a steady beam sweeps across the dark water.\nYou win.\n",
+		},
+		{
+			name:  "adventure",
+			input: "help\nwest\nnorth\nup\nlight\ndown\ntake oil\ndrop oil\ntake oil\nxyzzy\nquit\n",
+			want:  "The Quiet Lighthouse\nLight the brass lamp at the top of the tower.\nCourtyard\nSalt wind sweeps the stone yard. The lighthouse door stands north; a weathered shed lies east.\nExits: east, north.\n> Commands: go <dir>, look, take <item>, drop <item>, inventory, light, help, quit.\n> You cannot go west from here.\n> Stone Hall\nA narrow hall smelling of sea air and lamp oil. Stairs climb up to the lantern room; the courtyard is south.\nYou see: oil.\nExits: south, up.\n> Lantern Room\nTall panes of glass look out over dark water. The great brass lamp waits at the center; stairs lead down.\nExits: down.\n> The brass lamp is dry. You need oil.\n> Stone Hall\nA narrow hall smelling of sea air and lamp oil. Stairs climb up to the lantern room; the courtyard is south.\nYou see: oil.\nExits: south, up.\n> Taken: oil.\n> Dropped: oil.\n> Taken: oil.\n> Unknown command: xyzzy. Type help for commands.\n> You leave the lighthouse dark.\n",
+		},
 		{name: "records", want: "Ada, age 36\n(cols: 80, rows: 24)\n80\ntrue\n"},
 		{name: "collections", want: "3\nGrace\n3\n0: Ada\ncollection-iterating\n1: Grace\ncollection-iterating\n2: Lin\ncollection-iterating\n2\nLin\n4\n4\n3\n2\n2\n1\n1:b\nx=1\n2\ntext-to-int\n0\n3\n20\n60\n5\n20\n100\nyes\n0\n2:b\n1:a\n3\n20\n60\n2:b\n3\n3\n1\n5\n0,0: 1\n0,1: 2\n0,2: 3\n1,0: 4\n1,1: 5\n1,2: 6\n6\n7\n12\n2\nGrace\n2\n"},
 		{name: "composition", want: "32\n32\n32\n32\n33\n"},
@@ -121,6 +131,10 @@ func TestExamples(t *testing.T) {
 		{name: "modules/epub-book/main", want: "chapters: 2\nbook bytes: 2644\nmimetype first: 97\n"},
 		{name: "modules/epub-book/epub.test", want: "PASS test-utf8-vectors\nPASS test-container-xml\nPASS test-content-opf\nPASS test-nav-xhtml\nPASS test-chapter-xhtml\nPASS test-book-archive\n"},
 		{name: "modules/epub-book/zip.test", want: "PASS test-crc32-vectors\nPASS test-single-entry-archive\nPASS test-multi-entry-archive\nPASS test-empty-edges\n"},
+		// site-gen composes json.parse frontmatter, md.zhex, html.zhex, and Buffer
+		// to build a folder of Markdown posts into static HTML pages and an index.
+		{name: "modules/site-gen/main", want: "built 3 files: index.html, escaping.html, small-words.html\n--- index.html ---\n<!DOCTYPE html>\n<html>\n<head>\n<title>Field Notes</title>\n</head>\n<body>\n<header>\n<h1>Field Notes</h1>\n<p>Small words, static HTML.</p>\n</header>\n<ul class=\"posts\">\n<li><a href=\"escaping.html\">Static HTML &amp; &lt;escaping&gt;</a> <span class=\"date\">2026-12-28</span> <p>One rule: escaped unless raw.</p></li>\n<li><a href=\"small-words.html\">Why small words scale</a> <span class=\"date\">2026-12-20</span> <p>Checked composition keeps programs readable.</p></li>\n</ul>\n</body>\n</html>\n"},
+		{name: "modules/site-gen/site.test", want: "PASS test-parse-page\nPASS test-parse-errors\nPASS test-render-escaping-and-order\nPASS test-build-folder-in-memory\nPASS test-build-folder-write-failure\n"},
 	}
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%s/%d", tc.name, i), func(t *testing.T) {
@@ -211,7 +225,8 @@ func TestDuplicatedModuleFiles(t *testing.T) {
 	root := "../../examples/modules"
 	copies := map[string][]string{
 		// original path: copy paths — add one line per new copy.
-		"md-report/md.zhex": {"writer/md.zhex"},
+		"md-report/md.zhex":   {"writer/md.zhex", "site-gen/md.zhex"},
+		"html-page/html.zhex": {"site-gen/html.zhex"},
 	}
 	for original, duplicates := range copies {
 		want, err := os.ReadFile(filepath.Join(root, original))

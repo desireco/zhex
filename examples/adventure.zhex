@@ -1,0 +1,213 @@
+# The Quiet Lighthouse: a short text adventure built from records, a command
+# choice, checked match dispatch, and a while loop over console input.
+
+type Room = record
+    name: String
+    summary: String
+    exits: Map<String, String>
+
+type State = record
+    here: String
+    placed: Map<String, String>
+    lit: Bool
+    done: Bool
+
+type Command = choice
+    Go(direction: String)
+    Look
+    Take(item: String)
+    Drop(item: String)
+    Inventory
+    Light
+    Help
+    Quit
+    Unknown(words: String)
+
+const all-items = ["matches", "oil"]
+
+word build-world() -> Map<String, Room>
+    {
+        "courtyard": Room(
+            "Courtyard",
+            "Salt wind sweeps the stone yard. The lighthouse door stands north; a weathered shed lies east.",
+            {"north": "hall", "east": "shed"}
+        ),
+        "shed": Room(
+            "Weathered Shed",
+            "Oars, coiled rope, and a salt-dusted bench crowd the walls. The courtyard is back to the west.",
+            {"west": "courtyard"}
+        ),
+        "hall": Room(
+            "Stone Hall",
+            "A narrow hall smelling of sea air and lamp oil. Stairs climb up to the lantern room; the courtyard is south.",
+            {"up": "lantern", "south": "courtyard"}
+        ),
+        "lantern": Room(
+            "Lantern Room",
+            "Tall panes of glass look out over dark water. The great brass lamp waits at the center; stairs lead down.",
+            {"down": "hall"}
+        )
+    }
+
+word initial-state() -> State
+    State("courtyard", {"matches": "shed", "oil": "hall"}, false, false)
+
+word items-at(placed: Map<String, String>, spot: String) -> List<String>
+    [item for item in all-items if map.get(placed, item, "") == spot]
+
+word describe(state: State, world: Map<String, Room>)
+    match world[state.here]
+        case Option.Some(room)
+            print(room.name)
+            print(room.summary)
+            let here-items = items-at(state.placed, state.here)
+            if list.length(here-items) > 0
+                print("You see: " + text.join(here-items, ", ") + ".")
+            let ways = list.sort(map.keys(room.exits))
+            print("Exits: " + text.join(ways, ", ") + ".")
+        case Option.None
+            print("You are nowhere.")
+
+word normalize-direction(word-text: String) -> String
+    if word-text == "n"
+        "north"
+    elif word-text == "s"
+        "south"
+    elif word-text == "e"
+        "east"
+    elif word-text == "w"
+        "west"
+    elif word-text == "u"
+        "up"
+    elif word-text == "d"
+        "down"
+    else
+        word-text
+
+word parse-command(raw: String) -> Command
+    let clean = text.lower(text.trim(raw))
+    if clean == ""
+        return Command.Look
+    let parts = [part for part in text.split(clean, " ") if part != ""]
+    let verb = parts[0]
+    let rest = if list.length(parts) > 1
+        text.join(list.slice(parts, 1), " ")
+    else
+        ""
+    if verb == "look" or verb == "l"
+        Command.Look
+    elif verb == "inventory" or verb == "inv" or verb == "i"
+        Command.Inventory
+    elif verb == "help" or verb == "h"
+        Command.Help
+    elif verb == "quit" or verb == "q"
+        Command.Quit
+    elif verb == "light"
+        Command.Light
+    elif verb == "go" and rest != ""
+        Command.Go(normalize-direction(rest))
+    elif verb == "north" or verb == "n" or verb == "south" or verb == "s" or verb == "east" or verb == "e" or verb == "west" or verb == "w" or verb == "up" or verb == "u" or verb == "down" or verb == "d"
+        Command.Go(normalize-direction(verb))
+    elif verb == "take" and rest != ""
+        Command.Take(rest)
+    elif verb == "drop" and rest != ""
+        Command.Drop(rest)
+    else
+        Command.Unknown(clean)
+
+word move-to(state: State, world: Map<String, Room>, direction: String) -> State
+    match world[state.here]
+        case Option.Some(room)
+            match room.exits[direction]
+                case Option.Some(next-room)
+                    let updated = state.with(here: next-room)
+                    describe(updated, world)
+                    updated
+                case Option.None
+                    print("You cannot go " + direction + " from here.")
+                    state
+        case Option.None
+            state
+
+word place-item(placed: Map<String, String>, item: String, spot: String) -> Map<String, String>
+    let empty: Map<String, String> = {}
+    let next = map.merge(placed, empty)
+    map.put(next, item, spot)
+    next
+
+word take-item(state: State, item: String) -> State
+    let spot = map.get(state.placed, item, "")
+    if spot == "bag"
+        print("You already carry the " + item + ".")
+        state
+    elif spot == state.here
+        print("Taken: " + item + ".")
+        state.with(placed: place-item(state.placed, item, "bag"))
+    else
+        print("There is no " + item + " here.")
+        state
+
+word drop-item(state: State, item: String) -> State
+    if map.get(state.placed, item, "") == "bag"
+        print("Dropped: " + item + ".")
+        state.with(placed: place-item(state.placed, item, state.here))
+    else
+        print("You are not carrying " + item + ".")
+        state
+
+word light-lamp(state: State) -> State
+    if state.here != "lantern"
+        print("There is no lamp to light here.")
+        state
+    elif map.get(state.placed, "oil", "") != "bag"
+        print("The brass lamp is dry. You need oil.")
+        state
+    elif map.get(state.placed, "matches", "") != "bag"
+        print("You have oil, but nothing to strike a flame.")
+        state
+    else
+        print("Oil fills the basin. The match catches, and a steady beam sweeps across the dark water.")
+        print("You win.")
+        state.with(lit: true, done: true)
+
+word step(state: State, world: Map<String, Room>, command: Command) -> State
+    match command
+        case Command.Look
+            describe(state, world)
+            state
+        case Command.Go(direction)
+            move-to(state, world, direction)
+        case Command.Take(item)
+            take-item(state, item)
+        case Command.Drop(item)
+            drop-item(state, item)
+        case Command.Inventory
+            let carried = items-at(state.placed, "bag")
+            if list.length(carried) == 0
+                print("Carrying: nothing.")
+            else
+                print("Carrying: " + text.join(carried, ", ") + ".")
+            state
+        case Command.Light
+            light-lamp(state)
+        case Command.Help
+            print("Commands: go <dir>, look, take <item>, drop <item>, inventory, light, help, quit.")
+            state
+        case Command.Quit
+            print("You leave the lighthouse dark.")
+            state.with(done: true)
+        case Command.Unknown(words)
+            print("Unknown command: " + words + ". Type help for commands.")
+            state
+
+let world = build-world()
+var state = initial-state()
+print("The Quiet Lighthouse")
+print("Light the brass lamp at the top of the tower.")
+describe(state, world)
+
+while not state.done
+    let line = read-line("> ") catch
+        break
+    let command = parse-command(line)
+    state = step(state, world, command)

@@ -13,7 +13,7 @@ const runnable = data.Examples.filter(e => e.Wasm);
 // runnable examples is the very list below — so an example that silently
 // turns fenced on its page is caught here and nowhere else in the site
 // build. Bump it when the corpus changes.
-assert.equal(runnable.length, 30, 'runnable example count');
+assert.equal(runnable.length, 31, 'runnable example count');
 for (const example of data.Examples) {
   assert.ok(!example.Wasm || !example.WasmNote, `${example.ID} cannot be runnable and fenced at once`);
   if (!example.Wasm) assert(example.WasmNote, `${example.ID} fence note`);

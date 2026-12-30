@@ -1,0 +1,97 @@
+# Tests for the static site generator module: frontmatter parsing, escaping,
+# newest-first index ordering, and end-to-end folder builds in memory via
+# check.files() and check.fail-next-write().
+
+use site
+
+const post-a = """
+---
+{"title": "First & <early>", "date": "2026-12-01", "summary": "Opening note.", "tags": ["zhex", "intro"]}
+---
+
+# Hello
+
+First paragraph.
+
+- alpha
+- beta
+"""
+
+const post-b = """
+---
+{"title": "Second note", "date": "2026-12-15", "summary": "Follow-up <entry>."}
+---
+
+## Details
+
+Body text here.
+"""
+
+word test-parse-page()
+    let page = site.parse-page("first", post-a) try
+    check.equal(page.slug, "first", "slug preserved")
+    check.equal(page.title, "First & <early>", "title decoded from JSON")
+    check.equal(page.date, "2026-12-01", "date decoded")
+    check.equal(page.summary, "Opening note.", "summary decoded")
+    check.equal(page.tags, ["zhex", "intro"], "tags decoded")
+    check.true(text.starts-with(page.body-md, "# Hello"), "markdown body follows fence")
+
+word _expect-parse-err(slug: String, raw: String, code: String, label: String)
+    let got = site.parse-page(slug, raw) catch problem
+        check.equal(error.code(problem), code, label)
+        return
+    check.fail(label + ": expected error " + code + ", got " + got.title)
+
+word test-parse-errors()
+    _expect-parse-err("bad", "# Just markdown", "site-frontmatter", "missing fence fails")
+    _expect-parse-err("bad", "---\n{\"date\": \"2026-12-01\"}\n---\nBody\n", "site-frontmatter", "missing title fails")
+    _expect-parse-err("bad", "---\n{\"title\": \"Ok\", \"tags\": [1, 2]}\n---\nBody\n", "site-frontmatter", "non-string tags fail")
+    _expect-parse-err("../escape", post-a, "site-slug", "path traversal slug fails")
+
+word test-render-escaping-and-order()
+    let p1 = site.parse-page("first", post-a) try
+    let p2 = site.parse-page("second", post-b) try
+    let outputs = site.render-site("Field Notes", "Small words.", [p1, p2])
+    check.equal(list.length(outputs), 3, "index plus two posts")
+    check.equal(outputs[0].path, "index.html", "index comes first")
+    check.equal(outputs[1].path, "second.html", "newer post comes before older")
+    check.equal(outputs[2].path, "first.html", "older post comes last")
+
+    let index-html = outputs[0].html
+    check.true(text.contains(index-html, "<a href=\"second.html\">Second note</a>"), "index links to second post")
+    check.true(text.contains(index-html, "<a href=\"first.html\">First &amp; &lt;early&gt;</a>"), "index escapes title")
+    check.true(text.contains(index-html, "Follow-up &lt;entry&gt;."), "index escapes summary")
+    check.true(text.index-of(index-html, "second.html") < text.index-of(index-html, "first.html"), "index lists newest first")
+
+    let first-html = outputs[2].html
+    check.true(text.contains(first-html, "<title>First &amp; &lt;early&gt; — Field Notes</title>"), "page title escaped")
+    check.true(text.contains(first-html, "<p class=\"meta\">2026-12-01 · zhex, intro</p>"), "meta combines date and tags")
+    check.true(text.contains(first-html, "<li>alpha</li>"), "markdown list rendered")
+
+word test-build-folder-in-memory()
+    check.files()
+    file.make-folder("/site/posts", true) try
+    file.write(post-a, "/site/posts/first.md") try
+    file.write(post-b, "/site/posts/second.md") try
+    file.write("ignored", "/site/posts/notes.txt") try
+
+    let written = site.build-folder("/site/posts", "/site/dist", "Field Notes", "Small words.") try
+    check.equal(written, ["index.html", "second.html", "first.html"], "only .md files built")
+    check.true(file.exists("/site/dist/index.html"), "index written")
+    check.true(file.exists("/site/dist/first.html"), "first page written")
+    check.true(file.exists("/site/dist/second.html"), "second page written")
+    check.false(file.exists("/site/dist/notes.html"), "non-markdown ignored")
+
+    let rendered = file.read("/site/dist/second.html") try
+    check.true(text.contains(rendered, "<h2>Details</h2>"), "markdown heading rendered to disk")
+
+word test-build-folder-write-failure()
+    check.files()
+    file.make-folder("/site/posts", true) try
+    file.write(post-a, "/site/posts/first.md") try
+    check.fail-next-write("permission-denied")
+
+    let _written = site.build-folder("/site/posts", "/site/dist", "Field Notes", "Small words.") catch problem
+        check.equal(error.code(problem), "file-write", "write failure propagates cleanly")
+        return
+    check.fail("expected write failure")

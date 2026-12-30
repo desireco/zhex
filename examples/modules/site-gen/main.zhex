@@ -1,0 +1,74 @@
+# Static site generator showcase: reads a folder of Markdown files with JSON
+# frontmatter and writes an HTML tree (index.html plus one page per post).
+#
+# Run on your own folders:
+#   zhex run examples/modules/site-gen/main.zhex <posts-dir> <out-dir>
+#
+# Without arguments, builds a two-post sample site in a temporary folder,
+# prints the generated files and index, and cleans up after itself.
+
+use site
+
+const sample-intro = """
+---
+{"title": "Why small words scale", "date": "2026-12-20", "summary": "Checked composition keeps programs readable.", "tags": ["zhex", "design"]}
+---
+
+# Why small words scale
+
+A program made of small typed words stays easy for a human reviewer to read.
+
+- parse frontmatter with `json.parse`
+- render body blocks with `md.to-html`
+- escape every title and tag with `html.escape-text`
+"""
+
+const sample-notes = """
+---
+{"title": "Static HTML & <escaping>", "date": "2026-12-28", "summary": "One rule: escaped unless raw.", "tags": ["html", "notes"]}
+---
+
+## One clear rule
+
+Titles, tags, and summaries pass through `html.escape-text` before they ever reach disk.
+
+```zhex
+let files = site.build-folder("posts", "dist", "Field Notes", "Small words, static HTML.") try
+```
+"""
+
+word _cleanup(folder: String)
+    file.delete-tree(folder) catch
+        return
+
+word _run-demo() -> Result<Unit, Error>
+    let work = file.make-temp-folder("zhex-site-gen-") try
+    defer _cleanup(work)
+    let src-dir = file.join(work, "posts")
+    let out-dir = file.join(work, "dist")
+    file.make-folder(src-dir, true) try
+    file.write(sample-intro, file.join(src-dir, "small-words.md")) try
+    file.write(sample-notes, file.join(src-dir, "escaping.md")) try
+
+    let written = site.build-folder(src-dir, out-dir, "Field Notes", "Small words, static HTML.") try
+    print("built " + list.length(written) + " files: " + text.join(written, ", "))
+    print("--- index.html ---")
+    let index-html = file.read(file.join(out-dir, "index.html")) try
+    print(text.trim(index-html))
+    ok()
+
+word _run-folders(src-dir: String, out-dir: String) -> Result<Unit, Error>
+    let written = site.build-folder(src-dir, out-dir, "Field Notes", "Small words, static HTML.") try
+    print("built " + list.length(written) + " files in " + out-dir + ": " + text.join(written, ", "))
+    ok()
+
+let count = console.args-count()
+if count == 0
+    _run-demo() try
+elif count == 2
+    let src-dir = console.arg(0) try
+    let out-dir = console.arg(1) try
+    _run-folders(src-dir, out-dir) try
+else
+    console.fail("usage: zhex run examples/modules/site-gen/main.zhex [<posts-dir> <out-dir>]")
+    console.exit(1)

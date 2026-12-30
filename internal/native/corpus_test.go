@@ -31,6 +31,7 @@ var corpusTable = map[string]corpusRow{
 	// beyond wasm — error.*, console.*, env.get, and the full temporal
 	// family (timezone.load, zoned.*, date.*, time.*, duration.*,
 	// instant.*) — because the Go runtime already implements them
+	"adventure.zhex":                   {in: true, stdin: "east\ntake matches\nwest\nnorth\ntake oil\ninventory\nup\nlight\n"},
 	"bytes.zhex":                       {in: true},
 	"cleanup.zhex":                     {in: true},
 	"event-stream.zhex":                {in: true},
@@ -82,6 +83,11 @@ var corpusTable = map[string]corpusRow{
 	"modules/writer/main.zhex":         {in: true},
 	"modules/writer/md.zhex":           {in: true},
 	"modules/writer/writer.test.zhex":  {blockers: []string{"check.equal"}},
+	"modules/site-gen/html.zhex":       {in: true},
+	"modules/site-gen/md.zhex":         {in: true},
+	"modules/site-gen/site.zhex":       {in: true},
+	"modules/site-gen/main.zhex":       {in: true},
+	"modules/site-gen/site.test.zhex":  {blockers: []string{"check.equal"}},
 	"palindrome.zhex":                  {in: true, stdin: "racecar\n"},
 	"partials.zhex":                    {in: true},
 	"paths.zhex":                       {in: true},

@@ -1,0 +1,180 @@
+# A minimal static site generator: JSON frontmatter + Markdown pages in,
+# escaped HTML pages and an index out. Built over the sibling md and html
+# modules and Buffer, with no template engine or config surface.
+
+use md
+use html
+
+## One parsed Markdown page with JSON frontmatter.
+type Page = record
+    slug: String
+    title: String
+    date: String
+    summary: String
+    tags: List<String>
+    body-md: String
+
+## One rendered file relative to the output folder.
+type Output = record
+    path: String
+    html: String
+
+word _extract-string(fields: Map<String, Json>, key: String, fallback: String) -> Result<String, Error>
+    match fields[key]
+        case Option.None
+            ok(fallback)
+        case Option.Some(value)
+            match value
+                case Json.Text(shown)
+                    ok(shown)
+                case _
+                    err(error.new("site-frontmatter", "frontmatter field \"" + key + "\" must be a string"))
+
+word _extract-tags(fields: Map<String, Json>) -> Result<List<String>, Error>
+    let empty: List<String> = []
+    match fields["tags"]
+        case Option.None
+            ok(empty)
+        case Option.Some(value)
+            match value
+                case Json.List(items)
+                    let out: List<String> = []
+                    for item in items
+                        match item
+                            case Json.Text(tag)
+                                list.append(out, tag)
+                            case _
+                                return err(error.new("site-frontmatter", "frontmatter field \"tags\" must hold only strings"))
+                    ok(out)
+                case _
+                    err(error.new("site-frontmatter", "frontmatter field \"tags\" must be a list of strings"))
+
+word _split-frontmatter(raw: String) -> Result<List<String>, Error>
+    let normalized = text.replace(raw, "\r\n", "\n")
+    if not text.starts-with(normalized, "---\n")
+        return err(error.new("site-frontmatter", "page must start with a --- JSON frontmatter fence"))
+    let rest = text.slice(normalized, 4)
+    let end = text.index-of(rest, "\n---\n")
+    if end >= 0
+        return ok([text.slice(rest, 0, end), text.slice(rest, end + 5)])
+    if text.ends-with(rest, "\n---")
+        return ok([text.slice(rest, 0, text.length(rest) - 4), ""])
+    err(error.new("site-frontmatter", "unterminated --- frontmatter fence"))
+
+word _check-slug(slug: String) -> Result<Unit, Error>
+    if slug == "" or text.contains(slug, "/") or text.contains(slug, "..")
+        return err(error.new("site-slug", "invalid page slug: " + slug))
+    ok()
+
+## Parse a Markdown source with JSON frontmatter into a Page record.
+word parse-page(slug: String, raw: String) -> Result<Page, Error>
+    _check-slug(slug) try
+    let parts = _split-frontmatter(raw) try
+    let tree = json.parse(parts[0]) try
+    match tree
+        case Json.Object(fields)
+            let title = _extract-string(fields, "title", "") try
+            if text.trim(title) == ""
+                return err(error.new("site-frontmatter", "frontmatter requires a non-empty \"title\""))
+            let date = _extract-string(fields, "date", "") try
+            let summary = _extract-string(fields, "summary", "") try
+            let tags = _extract-tags(fields) try
+            ok(Page(slug, title, date, summary, tags, text.trim(parts[1])))
+        case _
+            err(error.new("site-frontmatter", "frontmatter must be a JSON object"))
+
+word _page-sort-key(page: Page) -> String
+    page.date + "\u0000" + page.slug
+
+## Order pages newest first by date, with slugs breaking ties deterministically.
+word order-pages(pages: List<Page>) -> List<Page>
+    let ascending = list.sort-by(pages, _page-sort-key)
+    let count = list.length(ascending)
+    let ordered: List<Page> = []
+    var i = count - 1
+    while i >= 0
+        list.append(ordered, ascending[i])
+        i = i - 1
+    ordered
+
+word _meta-line(page: Page) -> String
+    let pieces: List<String> = []
+    if page.date != ""
+        list.append(pieces, page.date)
+    if list.length(page.tags) > 0
+        list.append(pieces, text.join(page.tags, ", "))
+    text.join(pieces, " · ")
+
+## Render one Page as a complete HTML document using Buffer, html, and md.
+word render-page(site-title: String, page: Page) -> String
+    let home = html.link(site-title, "index.html") catch html.escape-text(site-title)
+    let nav = html.element("nav", [], home)
+    let heading = html.element("h1", [], html.escape-text(page.title))
+    let meta-text = _meta-line(page)
+    let header-inner = if meta-text == ""
+        heading
+    else
+        heading + "\n" + html.element("p", [html.attr("class", "meta")], html.escape-text(meta-text))
+    let header = html.element("header", [], "\n" + header-inner + "\n")
+    let article-body = md.to-html(md.parse(page.body-md))
+    let article = html.element("article", [], "\n" + article-body + "\n")
+    let body = flow buffer.new()
+    with buffer
+        add-line(nav)
+        add-line(header)
+        add-line(article)
+        to-text-lossy
+    html.page(page.title + " — " + site-title, body)
+
+word _index-item(page: Page) -> String
+    let target = page.slug + ".html"
+    let link = html.link(page.title, target) catch html.escape-text(page.title)
+    let parts: List<String> = [link]
+    if page.date != ""
+        list.append(parts, html.element("span", [html.attr("class", "date")], html.escape-text(page.date)))
+    if page.summary != ""
+        list.append(parts, html.element("p", [], html.escape-text(page.summary)))
+    html.element("li", [], text.join(parts, " "))
+
+## Render the site index page listing all pages newest first.
+word render-index(site-title: String, tagline: String, pages: List<Page>) -> String
+    let heading = html.element("h1", [], html.escape-text(site-title))
+    let header-inner = if tagline == ""
+        heading
+    else
+        heading + "\n" + html.element("p", [], html.escape-text(tagline))
+    let header = html.element("header", [], "\n" + header-inner + "\n")
+    let rows = list.map(order-pages(pages), _index-item)
+    let listing = html.element("ul", [html.attr("class", "posts")], "\n" + text.join(rows, "\n") + "\n")
+    let body = flow buffer.new()
+    with buffer
+        add-line(header)
+        add-line(listing)
+        to-text-lossy
+    html.page(site-title, body)
+
+## Render every output file (index.html plus one HTML page per post) in memory.
+word render-site(site-title: String, tagline: String, pages: List<Page>) -> List<Output>
+    let ordered = order-pages(pages)
+    let files: List<Output> = [Output("index.html", render-index(site-title, tagline, ordered))]
+    for page in ordered
+        list.append(files, Output(page.slug + ".html", render-page(site-title, page)))
+    files
+
+## Build a folder of .md pages into an output folder of static HTML files.
+word build-folder(src-dir: String, out-dir: String, site-title: String, tagline: String) -> Result<List<String>, Error>
+    let entries = file.list(src-dir) try
+    let pages: List<Page> = []
+    for name in entries
+        if text.ends-with(name, ".md")
+            let slug = text.slice(name, 0, text.length(name) - 3)
+            let raw = file.read(file.join(src-dir, name)) try
+            let page = parse-page(slug, raw) try
+            list.append(pages, page)
+    let outputs = render-site(site-title, tagline, pages)
+    file.make-folder(out-dir, true) try
+    let written: List<String> = []
+    for item in outputs
+        file.write(item.html, file.join(out-dir, item.path)) try
+        list.append(written, item.path)
+    ok(written)

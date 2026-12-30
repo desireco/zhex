@@ -33,6 +33,7 @@ var corpusTable = map[string]corpusRow{
 	// read (DESIGN-M4 §1 "In-subset after M4 — +1"); the demos/*.zhex rows
 	// are the demos page's runs (#116, trimmed by #118) — demos, not
 	// examples-page cards
+	"adventure.zhex":              {in: true, stdin: "east\ntake matches\nwest\nnorth\ntake oil\ninventory\nup\nlight\n"},
 	"calls.zhex":                  {in: true},
 	"collatz.zhex":                {in: true},
 	"composition.zhex":            {in: true},
@@ -117,6 +118,13 @@ var corpusTable = map[string]corpusRow{
 	"modules/writer/main.zhex":        {blockers: []string{"text.repeat", "text.sentences"}},
 	"modules/writer/md.zhex":          {in: true},
 	"modules/writer/writer.test.zhex": {blockers: []string{"text.sentences", "check.equal"}},
+	// site-gen's library modules stay in-subset; main.zhex builds on disk
+	// via file.make-temp-folder and site.test.zhex uses check.equal/check.files.
+	"modules/site-gen/html.zhex":      {in: true},
+	"modules/site-gen/md.zhex":        {in: true},
+	"modules/site-gen/site.zhex":      {in: true},
+	"modules/site-gen/main.zhex":      {blockers: []string{"file.make-temp-folder", "console.args-count"}},
+	"modules/site-gen/site.test.zhex": {blockers: []string{"check.equal"}},
 }
 
 // corpusResolve mirrors the CLI's module reader: `use name` resolves the
