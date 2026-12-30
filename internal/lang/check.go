@@ -103,7 +103,7 @@ var hostWords = []string{
 	"proc.run", "proc.open-url",
 	"net.listen", "net.port", "net.accept", "net.method", "net.request-url", "net.request-headers", "net.request-stream", "net.respond", "net.respond-stream", "net.write-chunk", "net.finish-response", "net.close-request", "net.close-listener",
 	"proc.spawn", "proc.write-line", "proc.write-bytes", "proc.close-stdin", "proc.read-line", "proc.wait", "proc.ended", "proc.kill",
-	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail", "check.clock",
+	"check.equal", "check.not-equal", "check.true", "check.false", "check.fail", "check.clock", "check.files", "check.fail-next-write",
 	"value.show",
 }
 
@@ -138,6 +138,7 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"check.not-equal":       {arity: 3, values: []value{{text: ""}}, kind: stringType},
 	"check.true":            {arity: 2, values: []value{{text: ""}}, kind: stringType},
 	"check.false":           {arity: 2, values: []value{{text: ""}}, kind: stringType},
+	"check.fail-next-write": {arity: 1, values: []value{{text: "other"}}, kind: stringType},
 	"terminal.read-key":     {arity: 1, values: []value{{number: zhexrt.I64(0)}}, kind: intType},
 	// #331: net.fetch's request timeout in milliseconds.
 	"net.fetch": {arity: 5, values: []value{{number: zhexrt.I64(300000)}}, kind: intType},
@@ -3944,6 +3945,20 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 					"set the clock in a word test-...() of a *.test.zhex file and run it with zhex test")
 			}
 			params = []valueType{instantType}
+			result = unitType
+		case "check.files":
+			if len(args) == 0 && !strings.HasSuffix(x.pos.file, ".test.zhex") {
+				return "", withHint(withSpan(errorAt(x.pos, CodeCheckFiles, "check.files stands only in a *.test.zhex file"), x),
+					"enable in-memory files in a word test-...() of a *.test.zhex file and run it with zhex test")
+			}
+			params = []valueType{}
+			result = unitType
+		case "check.fail-next-write":
+			if len(args) <= 1 && !strings.HasSuffix(x.pos.file, ".test.zhex") {
+				return "", withHint(withSpan(errorAt(x.pos, CodeCheckFiles, "check.fail-next-write stands only in a *.test.zhex file"), x),
+					"inject write failures in a word test-...() of a *.test.zhex file and run it with zhex test")
+			}
+			params = []valueType{stringType}
 			result = unitType
 		case "read-line":
 			params = []valueType{stringType}

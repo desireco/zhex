@@ -20,12 +20,18 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 	case "env.all":
 		return mapRTValue(zhexrt.EnvAll()), nil
 	case "proc.open-url":
+		if r.memfs != nil {
+			return value{result: &inputResult{err: errorAt(x.pos, CodeCheckFiles, "cannot run external process %q while check.files() is active: child processes cannot see in-memory test files", x.text)}}, nil
+		}
 		res := procOpenURL(rtPos(x.pos), args[0].text)
 		if res.Err != nil {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
 		return value{result: &inputResult{}}, nil
 	case "proc.spawn":
+		if r.memfs != nil {
+			return value{result: &inputResult{err: errorAt(x.pos, CodeCheckFiles, "cannot run external process %q while check.files() is active: child processes cannot see in-memory test files", x.text)}}, nil
+		}
 		argv := make([]string, len(args[0].list.items))
 		for i, item := range args[0].list.items {
 			argv[i] = item.text
@@ -75,6 +81,9 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 		}
 		return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
 	case "proc.run":
+		if r.memfs != nil {
+			return value{result: &inputResult{err: errorAt(x.pos, CodeCheckFiles, "cannot run external process %q while check.files() is active: child processes cannot see in-memory test files", x.text)}}, nil
+		}
 		argv := make([]string, len(args[0].list.items))
 		for i, item := range args[0].list.items {
 			argv[i] = item.text

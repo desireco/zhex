@@ -59,7 +59,7 @@ var callbackArity = map[string]int{
 var notPassed = map[string]bool{
 	"range": true, "file.stream": true, "console.lines": true, "ok": true, "err": true, "fail": true,
 	"console.exit": true, "console.fail": true, "check.equal": true, "check.not-equal": true,
-	"check.true": true, "check.false": true, "check.fail": true, "check.clock": true,
+	"check.true": true, "check.false": true, "check.fail": true, "check.clock": true, "check.files": true, "check.fail-next-write": true,
 }
 
 // passWords runs the pass over the given words and the top level of a file.

@@ -17,6 +17,8 @@ The `check` namespace provides built-in assertions for tests and verification sc
 - `check.false(value, label = "") -> Unit` — requires a `Bool` value and fails with `check-false` when it is `true`.
 - `check.fail(message) -> Unit` — always fails with `check-fail` and the given message.
 - `check.clock(instant) -> Unit` — sets the clock of this test; see [A clock for a test](#a-clock-for-a-test).
+- `check.files() -> Unit` — switches this test onto an isolated in-memory filesystem; see [Files in memory for a test](#files-in-memory-for-a-test).
+- `check.fail-next-write(reason = "other") -> Unit` — makes the next in-memory file write fail with `file-write` and `reason` (`"other"`, `"permission-denied"`, or `"not-found"`).
 
 ```zhex
 check.equal(1 + 1, 2)
@@ -90,6 +92,30 @@ word test-a-reminder-waits-ten-minutes()
 - It stands only in `*.test.zhex` files. Anywhere else the checker refuses it with `check-clock`, so no program or module can give a wrong time to the code that uses it.
 - `date.today(zone)` still depends on the zone. Name one with `timezone.load` when the day matters; `timezone.system` is the zone of the computer that runs the test.
 - Waits for something outside the program stay real: `proc.wait`, `net.accept`, `file.lock`, `terminal.read-key`, and the time limit of a request. So do the times a disk gives its files (`file.modified`).
+
+## Files in memory for a test
+
+`check.files()` switches `file.*` onto a fresh, empty in-memory filesystem for the rest of the test. The code under test does not change and never touches the real disk:
+
+```zhex
+word test-save-and-write-error()
+    check.files()
+    file.make-folder("/notes", true) try
+    file.write("hello", "/notes/a.txt") try
+    check.equal(file.read("/notes/a.txt") try, "hello")
+    check.fail-next-write("permission-denied")
+    var reason = ""
+    file.write("x", "/notes/b.txt") catch err
+        reason = error.detail(err, "reason")
+    check.equal(reason, "permission-denied")
+```
+
+- Covers all `file.*` operations (`read`, `read-bytes`, `read-lossy`, `open`, `open-bytes`, `read-line`, `read-chunk`, `close`, `stream`, `write`, `write-bytes`, `write-private`, `list`, `exists`, `size`, `modified`, `free-space`, `make-folder`, `make-folder-private`, `make-temp-folder`, `delete`, `delete-tree`, `move`, `sync`, `set-mode`, `lock`, `unlock`) with the same error codes and detail fields as disk.
+- `file.modified` uses the test's clock, so `check.files()` and `check.clock(...)` compose cleanly.
+- `check.fail-next-write(reason = "other")` arms a one-shot `file-write` failure (`"other"`, `"permission-denied"`, or `"not-found"`) on the next `file.write`, `file.write-bytes`, or `file.write-private`.
+- Each test starts with its own real filesystem again; parallel tests never share in-memory files.
+- External process calls (`proc.run`, `proc.spawn`, `proc.open-url`) are refused with `check-files` while in-memory files are active because child processes cannot see them.
+- Both `check.files` and `check.fail-next-write` stand only in `*.test.zhex` files (`check-files` elsewhere).
 
 ## Diagnostics and builds
 

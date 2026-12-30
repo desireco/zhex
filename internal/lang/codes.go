@@ -181,6 +181,7 @@ const (
 	CodeCheckFalse      Code = "check-false"
 	CodeCheckFail       Code = "check-fail"
 	CodeCheckClock      Code = "check-clock"
+	CodeCheckFiles      Code = "check-files"
 
 	CodeNotAvailableInBuild Code = "not-available-in-build"
 
@@ -206,7 +207,7 @@ var diagnosticCodes = []Code{
 	CodeFileOpen, CodeFileRead, CodeFileWrite, CodeFileUTF8, CodeFileExists, CodeFileList, CodeFileSize, CodeFileModified, CodeFileFreeSpace, CodeFileLock, CodeFileMakeFolder, CodeFileMode, CodeFileDelete, CodeFileMove, CodeFileSync, CodeEnvRead, CodeEnvParse, CodeArgumentMissing, CodeOptionInvalid, CodeNetListen, CodeNetAccept, CodeNetRespond,
 	CodeConsoleOutput, CodeConsoleInput, CodeTerminalRaw, CodeTerminalSize, CodeProcessRun, CodeProcessOpenURL, CodeProcessSpawn, CodeProcessIO, CodeNetRequest, CodeNetRead, CodeCancelled, CodeConsoleUTF8, CodeTextToInt, CodeReplaceEmpty, CodeTextOnce, CodeTextCodePoint, CodeTextPadWidth, CodeTextPadFill, CodeTextRepeatCount, CodeBufferRange, CodeBytesLimit, CodeBytesRange, CodeBytesUTF8, CodeBufferUTF8, CodeEncodingDecode, CodeRandomError,
 	CodeDoctestMismatch, CodeDoctestCheck, CodeTestFailed,
-	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail, CodeCheckClock,
+	CodeCheckEqual, CodeCheckNotEqual, CodeCheckTrue, CodeCheckFalse, CodeCheckFail, CodeCheckClock, CodeCheckFiles,
 	CodeNotAvailableInBuild, CodeSourceUnreadable, CodeOutputUnwritable,
 }
 

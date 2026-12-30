@@ -286,12 +286,14 @@ var builtinParams = map[string][]string{
 	"proc.ended":       {"proc"},
 	"proc.kill":        {"proc"},
 
-	"check.equal":     {"actual", "expected", "label"},
-	"check.not-equal": {"actual", "expected", "label"},
-	"check.true":      {"value", "label"},
-	"check.false":     {"value", "label"},
-	"check.fail":      {"message"},
-	"check.clock":     {"instant"},
+	"check.equal":           {"actual", "expected", "label"},
+	"check.not-equal":       {"actual", "expected", "label"},
+	"check.true":            {"value", "label"},
+	"check.false":           {"value", "label"},
+	"check.fail":            {"message"},
+	"check.clock":           {"instant"},
+	"check.files":           {},
+	"check.fail-next-write": {"reason"},
 
 	"value.show": {"any"},
 }

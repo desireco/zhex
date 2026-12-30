@@ -472,8 +472,12 @@ func (f *fileValue) readChunk(pos position, maxBytes i128) value {
 		return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
 	}
 	buf := make([]byte, int(maxBytes.AsInt64()))
+	var src io.Reader = f.handle
+	if f.memReader != nil {
+		src = f.memReader
+	}
 	for attempts := 0; ; attempts++ {
-		n, rerr := f.handle.Read(buf)
+		n, rerr := src.Read(buf)
 		if n > 0 {
 			switch {
 			case rerr == io.EOF:
@@ -534,5 +538,7 @@ func (f *fileValue) close() {
 		return
 	}
 	f.closed = true
-	f.handle.Close()
+	if f.handle != nil {
+		f.handle.Close()
+	}
 }

@@ -21,6 +21,7 @@ type value struct {
 	buffer   *bufferValue
 	file     *fileValue
 	lock     *zhexrt.Lock
+	memLock  *memLock
 	net      *netValue
 	proc     *zhexrt.Proc
 	record   *recordValue
@@ -76,13 +77,14 @@ type bufferValue struct{ zhexrt.Buffer }
 // the sticky end of file of the handle's read word, and readErr byte mode's
 // recorded read failure.
 type fileValue struct {
-	path    string
-	handle  *os.File
-	reader  *bufio.Reader
-	closed  bool
-	mode    fileMode
-	eof     bool
-	readErr error
+	path      string
+	handle    *os.File
+	memReader io.Reader
+	reader    *bufio.Reader
+	closed    bool
+	mode      fileMode
+	eof       bool
+	readErr   error
 }
 
 type errorOccurrence struct {
@@ -166,6 +168,7 @@ type runtime struct {
 	records         map[string]*recordType
 	defers          []deferredCall // active deferred calls, LIFO; nil until a defer executes
 	clock           *time.Time     // the time check.clock set for this test; nil reads the real clock
+	memfs           *memFS         // the in-memory filesystem check.files set for this test; nil uses real disk
 	cancel          *zhexrt.Cancel
 	stop            *atomic.Bool // set when a bounded replay runs out of time; nil in ordinary runs
 	syncInput       bool         // program read-line stays synchronous with no line pump (the interactive REPL's editor owns the terminal); waits like duration.sleep still see cancel
@@ -465,7 +468,13 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 		if err := streamBoundary(s.pos); err != nil {
 			return value{}, err
 		}
-		f, err := openFile(s.pos, v.text)
+		var f *fileValue
+		var err error
+		if r.memfs != nil {
+			f, err = r.memfs.openFile(s.pos, v.text, fileModeLine)
+		} else {
+			f, err = openFile(s.pos, v.text)
+		}
 		if err != nil {
 			if d, ok := err.(*diagnostic); ok {
 				d.operation = "file.stream"

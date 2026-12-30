@@ -178,6 +178,14 @@ Fix: Inspect the expression and fix the code under test or the expectation.
 
 Learn: https://desireco.github.io/zhex/errors.html#check-false
 
+## check-files
+
+`check.files()` and `check.fail-next-write(reason = "other")` provide an isolated in-memory filesystem for one test, so they stand only in a `*.test.zhex` file.
+
+Fix: While in-memory files are active, external process calls (`proc.run`, `proc.spawn`, `proc.open-url`) are also refused with `check-files` because child processes cannot see in-memory test files.
+
+Learn: https://desireco.github.io/zhex/errors.html#check-files
+
 ## check-not-equal
 
 `check.not-equal(actual, expected, label = "")` failed because both values are structurally equal.
