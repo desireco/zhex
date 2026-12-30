@@ -18,7 +18,7 @@ description: Repair guide for Zhex diagnostic codes — use when a zhex report o
 
 `+` adds two `Int`s, concatenates two `String`s, or concatenates a `String` and an `Int` — the string-context Int exception.
 
-Fix: Other equal operand types, such as two `Bool`s, cannot use `+`; convert explicitly. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: Lists are joined with `list.concat([a, b])`; other equal operand types, such as two `Bool`s, cannot use `+` — convert explicitly. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#addition-type
 
@@ -26,7 +26,7 @@ Learn: https://desireco.github.io/zhex/errors.html#addition-type
 
 A word call passed the wrong number of arguments.
 
-Fix: The message states how many the word takes.
+Fix: The message states how many the word takes; for `list.concat`, the hint notes that it takes one list of lists (`list.concat([a, b])`).
 
 Learn: https://desireco.github.io/zhex/errors.html#argument-count
 
@@ -42,7 +42,7 @@ Learn: https://desireco.github.io/zhex/errors.html#argument-missing
 
 An argument's type does not match the parameter, an inline named record literal or destructuring pattern has a missing or unknown field, or a codec does not support the value type.
 
-Fix: There are no implicit conversions; convert at the call site. When the checker can trace the value to the word that produced it, the message says where it comes from.
+Fix: There are no implicit conversions; convert at the call site. For `xs + [x]` the hint points to `list.concat([a, b])`, and for `list.concat(a)` on a flat list it points to passing one list of lists. When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 Learn: https://desireco.github.io/zhex/errors.html#argument-type
 
@@ -418,7 +418,7 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-indent
 
 A keyword appears where a name is required, or a declared name contains a dot.
 
-Fix: `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
+Fix: `word`, `let`, `var`, `if`, `then`, and the other keywords are reserved — the hint says it is a keyword and to take another name. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
 
 Learn: https://desireco.github.io/zhex/errors.html#expected-name
 
@@ -426,7 +426,7 @@ Learn: https://desireco.github.io/zhex/errors.html#expected-name
 
 The parser expected a specific token and found something else.
 
-Fix: The message names both; fix the line to match the expected grammar. When a `[` follows `List`, `Array`, `Map`, `Option`, or `Result` in a type annotation or result signature, the hint names the angle-bracket spelling: write `Result<Int, Error>`, not `Result[Int, Error]`.
+Fix: The message names both; fix the line to match the expected grammar. When a `[` follows `List`, `Array`, `Map`, `Option`, or `Result` in a type annotation or result signature, the hint names the angle-bracket spelling: write `Result<Int, Error>`, not `Result[Int, Error]`. When `catch` or `try` appears inside `[…]`, bind the value on a line before or use `map.get(m, key, fallback)`.
 
 Learn: https://desireco.github.io/zhex/errors.html#expected-token
 
@@ -1132,7 +1132,7 @@ Learn: https://desireco.github.io/zhex/errors.html#unknown-type
 
 No word with this name exists.
 
-Fix: The hint suggests the closest known word; check the spelling or define it.
+Fix: The hint suggests the closest known word (or notes that `range` stands in `for` and in `[… for …]`); check the spelling or define it.
 
 Learn: https://desireco.github.io/zhex/errors.html#unknown-word
 

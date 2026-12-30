@@ -50,7 +50,7 @@ func TestOneLineIfRefused(t *testing.T) {
 		{"let x = 1 + if true then 2 else 3\n", "1:13", "an if value cannot stand beside an operator without parentheses", "parenthesize the if value, as in 1 + (if a then b else c)"},
 		{"let x = if true then text.to-int(\"1\") try else 0\n", "1:39", "a one-line if value cannot end in try", "write the block form to end a value in try"},
 		{"word f() -> Result<Int, Error>\n    if true then fail(\"x\", \"y\") else 0\n", "2:18", "fail cannot leave a word from a one-line if value", "write the block form to leave the word, or handle the failure with a value here"},
-		{"let then = 1\n", "1:5", `expected a name, found keyword "then"`, ""},
+		{"let then = 1\n", "1:5", `expected a name, found keyword "then"`, `"then" is a keyword; take another name`},
 		{"print(if true then 1)\n", "1:21", `expected else, found ")"`, "write both values: if condition then value else value"},
 		{"print(if true 1)\n", "1:15", `expected then, found "1"`, "write a one-line if value: if condition then value else value"},
 		{"let x = if true then return 1 else 2\n", "1:22", `expected an expression, found "return"`, "`return` is a statement; write it on its own line"},

@@ -187,6 +187,16 @@ func (s *returnInference) mismatchHint(a, b *typeConstraint) string {
 		}
 	}
 	for _, t := range []*typeConstraint{a, b} {
+		if _, kind, ok := t.findSite(); ok && kind == "list.concat" {
+			return "list.concat takes one list of lists, as in list.concat([a, b])"
+		}
+		if t.root().name == "List" && len(t.root().args) == 1 {
+			if _, kind, ok := t.root().args[0].findSite(); ok && kind == "list.concat" {
+				return "list.concat takes one list of lists, as in list.concat([a, b])"
+			}
+		}
+	}
+	for _, t := range []*typeConstraint{a, b} {
 		if _, kind, ok := t.findSite(); ok {
 			if kind == "declared" {
 				return "make the last statement's type match the signature, or fix the signature"
@@ -885,7 +895,11 @@ func (s *returnInference) infer(words []*word) error {
 			}
 		}
 		if !found {
-			return errorAt(rule.pos, CodeArgumentType, "type %s is not supported", concrete)
+			err := errorAt(rule.pos, CodeArgumentType, "type %s is not supported", concrete)
+			if strings.HasPrefix(string(concrete), "List<") && len(rule.names) == 2 && rule.names[0] == "Int" && rule.names[1] == "String" {
+				return withHint(err, "lists are joined with list.concat([a, b])")
+			}
+			return err
 		}
 	}
 	for x, term := range s.partialTerms {
@@ -2211,10 +2225,18 @@ func (s *returnInference) call(x *expression, args []*typeConstraint, checked bo
 	case "list.new":
 		return namedType("List", freshType())
 	case "list.concat":
-		element := freshType()
-		if len(args) > 0 {
-			s.equal(args[0], namedType("List", namedType("List", element)), x.pos)
+		if len(args) != 1 {
+			if s.err == nil {
+				s.err = withHint(errorAt(x.pos, CodeArgumentCount, "list.concat requires 1 argument, found %d", len(args)),
+					"list.concat takes one list of lists, as in list.concat([a, b])")
+			}
+			return namedType("List", freshType())
 		}
+		element := freshType()
+		expected := namedType("List", namedType("List", element))
+		expected.site, expected.siteKind = x.pos, "list.concat"
+		expected.args[0].site, expected.args[0].siteKind = x.pos, "list.concat"
+		s.equal(args[0], expected, x.pos)
 		if checked {
 			return namedType("Result", namedType("List", element), namedType("Error"))
 		}

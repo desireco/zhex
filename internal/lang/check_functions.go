@@ -1,6 +1,9 @@
 package lang
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // hasFlowLeadingHole reports whether a call-shaped flow step starts with a
 // standalone `_` hole (before flow-value prepending with offset==1, or after
@@ -209,7 +212,11 @@ func (c *checker) checkBuiltinPartial(x *expression, env *scope) (valueType, boo
 			}
 		}
 		if !found {
-			return "", true, errorAt(x.pos, CodeArgumentType, "type %s is not supported", typ)
+			err := errorAt(x.pos, CodeArgumentType, "type %s is not supported", typ)
+			if strings.HasPrefix(string(typ), "List<") && len(rule.names) == 2 && rule.names[0] == "Int" && rule.names[1] == "String" {
+				return "", true, withHint(err, "lists are joined with list.concat([a, b])")
+			}
+			return "", true, err
 		}
 	}
 	argTypes := make([]valueType, len(args))

@@ -71,10 +71,10 @@ A string contains an escape Zhex does not support, or invalid UTF-8. Strings are
 A character cannot start any token. Check for stray punctuation or a non-ASCII symbol; names are ASCII letters, digits, underscores, and hyphenated segments.
 
 ## expected-token
-The parser expected a specific token and found something else. The message names both; fix the line to match the expected grammar. When a `[` follows `List`, `Array`, `Map`, `Option`, or `Result` in a type annotation or result signature, the hint names the angle-bracket spelling: write `Result<Int, Error>`, not `Result[Int, Error]`.
+The parser expected a specific token and found something else. The message names both; fix the line to match the expected grammar. When a `[` follows `List`, `Array`, `Map`, `Option`, or `Result` in a type annotation or result signature, the hint names the angle-bracket spelling: write `Result<Int, Error>`, not `Result[Int, Error]`. When `catch` or `try` appears inside `[…]`, bind the value on a line before or use `map.get(m, key, fallback)`.
 
 ## expected-name
-A keyword appears where a name is required, or a declared name contains a dot. `word`, `let`, `var`, `if`, and the other keywords are reserved; choose a name that is not one of them. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
+A keyword appears where a name is required, or a declared name contains a dot. `word`, `let`, `var`, `if`, `then`, and the other keywords are reserved — the hint says it is a keyword and to take another name. A dot qualifies a word or constant of a used module, so a `use` names the module alone, and a file's `const` and `word` declarations take one name without dots — other files call them qualified. Only the REPL accepts a word declared under a qualified name, because a session replaces an adopted word under the name it was adopted by.
 
 ## unknown-type
 A written type is not valid: an unknown name, a recursive or generic definition where that is not supported, or a `Set` without exactly one element type of `Int`, `String`, or `Bool`. Check the spelling against the built-in types and your records, choices, and aliases, and use `List<T>` when the elements cannot be Set elements.
@@ -213,7 +213,7 @@ Ordering comparison (`< <= > >=`) needs `Int` operands.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## addition-type
-`+` adds two `Int`s, concatenates two `String`s, or concatenates a `String` and an `Int` — the string-context Int exception. Other equal operand types, such as two `Bool`s, cannot use `+`; convert explicitly.
+`+` adds two `Int`s, concatenates two `String`s, or concatenates a `String` and an `Int` — the string-context Int exception. Lists are joined with `list.concat([a, b])`; other equal operand types, such as two `Bool`s, cannot use `+` — convert explicitly.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## arithmetic-type
@@ -221,14 +221,14 @@ When the checker can trace the value to the word that produced it, the message s
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## argument-count
-A word call passed the wrong number of arguments. The message states how many the word takes.
+A word call passed the wrong number of arguments. The message states how many the word takes; for `list.concat`, the hint notes that it takes one list of lists (`list.concat([a, b])`).
 
 ## argument-type
-An argument's type does not match the parameter, an inline named record literal or destructuring pattern has a missing or unknown field, or a codec does not support the value type. There are no implicit conversions; convert at the call site.
+An argument's type does not match the parameter, an inline named record literal or destructuring pattern has a missing or unknown field, or a codec does not support the value type. There are no implicit conversions; convert at the call site. For `xs + [x]` the hint points to `list.concat([a, b])`, and for `list.concat(a)` on a flat list it points to passing one list of lists.
 When the checker can trace the value to the word that produced it, the message says where it comes from.
 
 ## unknown-word
-No word with this name exists. The hint suggests the closest known word; check the spelling or define it.
+No word with this name exists. The hint suggests the closest known word (or notes that `range` stands in `for` and in `[… for …]`); check the spelling or define it.
 
 ## print-type
 `print` accepts one `Int`, `String`, `Bool`, `Bytes`, or `Set` value, or an inline named record whose fields are all printable. If it received a `Result`, add postfix `try` to unwrap it; convert other values to text first, such as `buffer.to-text(b) try` for a buffer (strict UTF-8) or `buffer.to-text-lossy(b)` for bytes. To look at a value of any other type, show it with `value.show`, as in `print(value.show(xs))` for a list.

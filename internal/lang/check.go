@@ -2619,7 +2619,11 @@ func (c *checker) expressionKind(x *expression, env *scope) (valueType, error) {
 			typ = boolType
 		case "+":
 			if left != intType && left != stringType {
-				return "", valueError(x.pos, x, CodeAdditionType, "addition requires type Int or String", tryHint(left), x.left, x.right)
+				hint := tryHint(left)
+				if hint == "" && strings.HasPrefix(string(left), "List<") {
+					hint = "lists are joined with list.concat([a, b])"
+				}
+				return "", valueError(x.pos, x, CodeAdditionType, "addition requires type Int or String", hint, x.left, x.right)
 			}
 		default:
 			if left != intType {
@@ -3180,15 +3184,18 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 			params, result = args, boolType
 		case "list.concat":
 			if len(args) != 1 {
-				return "", errorAt(x.pos, CodeArgumentCount, "list.concat requires 1 argument, found %d", len(args))
+				return "", withHint(errorAt(x.pos, CodeArgumentCount, "list.concat requires 1 argument, found %d", len(args)),
+					"list.concat takes one list of lists, as in list.concat([a, b])")
 			}
 			kind, outer, ok := collectionInner(args[0])
 			if !ok || kind != "List" {
-				return "", errorAt(x.pos, CodeArgumentType, "list.concat requires a List of Lists")
+				return "", withHint(errorAt(x.pos, CodeArgumentType, "list.concat requires a List of Lists"),
+					"list.concat takes one list of lists, as in list.concat([a, b])")
 			}
 			innerKind, element, ok := collectionInner(outer)
 			if !ok || innerKind != "List" {
-				return "", errorAt(x.pos, CodeArgumentType, "list.concat requires a List of Lists")
+				return "", withHint(errorAt(x.pos, CodeArgumentType, "list.concat requires a List of Lists"),
+					"list.concat takes one list of lists, as in list.concat([a, b])")
 			}
 			params, result = args, valueType("Result<List<"+string(element)+">, Error>")
 		case "list.append-all":

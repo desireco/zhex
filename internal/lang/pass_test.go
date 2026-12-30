@@ -83,9 +83,9 @@ func TestPassMisuse(t *testing.T) {
 		{"expression", "let x = pass\n", `expected an expression, found "pass"`, "`pass` is a statement and gives no value; write a value here"},
 		{"argument", "print(pass)\n", `expected an expression, found "pass"`, "`pass` is a statement and gives no value; write a value here"},
 		{"collect", "let xs: List<Int> = collect\n    pass\n", "collect entries must be expressions, not statements", "leave the entry out; an `if` without `else` adds nothing when its condition is false"},
-		{"name", "let pass = 1\n", `expected a name, found keyword "pass"`, ""},
-		{"word-name", "word pass()\n    1\n", `expected a name, found keyword "pass"`, ""},
-		{"flow-step", "[1] |> pass\n", `expected a name, found keyword "pass"`, ""},
+		{"name", "let pass = 1\n", `expected a name, found keyword "pass"`, `"pass" is a keyword; take another name`},
+		{"word-name", "word pass()\n    1\n", `expected a name, found keyword "pass"`, `"pass" is a keyword; take another name`},
+		{"flow-step", "[1] |> pass\n", `expected a name, found keyword "pass"`, `"pass" is a keyword; take another name`},
 		{"ok-missing", "word f() -> Result<Int, Error>\n    ok()\n\nprint(f() try)\n", `ok() has no value; word "f" returns Result<Int, Error>`, "pass the success value, as in ok(value) with a value of type Int"},
 		{"ok-pure", "word f() -> Unit\n    ok()\n", "ok requires a Result-returning word", ""},
 	} {

@@ -136,6 +136,9 @@ func shippedModuleHint(name string) string {
 // program that is close, then the closest of all, else the import a shipped
 // module's name is missing.
 func (c *checker) unknownWordHint(name string, local func(string) bool) string {
+	if name == "range" {
+		return "range stands in for and in [… for …], as in for n in range(0, 3) or [n for n in range(0, 3)]"
+	}
 	own := make([]string, 0, len(c.words))
 	for word, w := range c.words {
 		if w.field == "" {

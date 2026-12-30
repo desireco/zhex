@@ -247,7 +247,8 @@ func Reserved(name string) bool {
 func (p *parser) name() token {
 	t := p.require("name")
 	if Reserved(t.text) {
-		panic(errorAt(t.pos, CodeExpectedName, "expected a name, found keyword %q", t.text))
+		panic(withHint(errorAt(t.pos, CodeExpectedName, "expected a name, found keyword %q", t.text),
+			fmt.Sprintf("%q is a keyword; take another name", t.text)))
 	}
 	return t
 }
@@ -1507,6 +1508,11 @@ func (p *parser) parseComprehension(start position, first *expression, splice bo
 		}
 	}
 	x := &expression{kind: "collect", pos: start, comprehension: true}
+	if p.at("catch") || p.at("try") {
+		tok := p.current()
+		panic(withHint(errorAt(tok.pos, CodeExpectedToken, "expected ], found %s", foundText(tok)),
+			"bind the value on a line before, or use map.get(m, key, fallback)"))
+	}
 	x.end = p.require("]").end
 	kind := "expression"
 	if splice {
@@ -1993,6 +1999,11 @@ func (p *parser) primary() *expression {
 		if p.at("for") {
 			return p.parseComprehension(t.pos, first, splice)
 		}
+		if p.at("catch") || p.at("try") {
+			tok := p.current()
+			panic(withHint(errorAt(tok.pos, CodeExpectedToken, "expected ], found %s", foundText(tok)),
+				"bind the value on a line before, or use map.get(m, key, fallback)"))
+		}
 		x := &expression{kind: "list", pos: t.pos, args: []*expression{first}}
 		for p.accept(",") {
 			// A trailing comma before the closer is allowed. #311
@@ -2000,6 +2011,11 @@ func (p *parser) primary() *expression {
 				break
 			}
 			x.args = append(x.args, p.expression(0))
+		}
+		if p.at("catch") || p.at("try") {
+			tok := p.current()
+			panic(withHint(errorAt(tok.pos, CodeExpectedToken, "expected ], found %s", foundText(tok)),
+				"bind the value on a line before, or use map.get(m, key, fallback)"))
 		}
 		x.end = p.require("]").end
 		return x
