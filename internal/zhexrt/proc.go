@@ -508,14 +508,14 @@ func procWrite(pos Pos, p *Proc, data []byte, operation string) Result[Unit] {
 
 // ProcCloseStdin closes the stdin write end, signaling EOF to the child.
 // Idempotent; a second call and a call after kill are no-ops.
-func ProcCloseStdin(p *Proc) {
+func ProcCloseStdin(p *Proc) Unit {
 	if p == nil {
-		return
+		return Unit{}
 	}
 	p.mu.Lock()
 	if p.stdinClosed {
 		p.mu.Unlock()
-		return
+		return Unit{}
 	}
 	p.stdinClosed = true
 	stdin := p.stdin
@@ -523,6 +523,7 @@ func ProcCloseStdin(p *Proc) {
 	if stdin != nil {
 		stdin.Close()
 	}
+	return Unit{}
 }
 
 // ProcReadLine is proc.read-line: strict LF framing (never U+2028/U+2029),
@@ -700,11 +701,12 @@ func ProcEnded(p *Proc) Option[Int] {
 // ProcKill kills the child's whole process group and releases the pipes.
 // Idempotent; the recorded exit code (or -1 for a signal kill) stays
 // readable through proc.wait.
-func ProcKill(p *Proc) {
+func ProcKill(p *Proc) Unit {
 	if p == nil {
-		return
+		return Unit{}
 	}
 	p.terminate()
+	return Unit{}
 }
 
 // ProcWaitDone reports whether the child has already been reaped; the

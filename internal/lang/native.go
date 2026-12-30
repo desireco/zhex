@@ -1296,7 +1296,6 @@ func (e *nativeEmitter) emitExprStatement(x *expression, target string) {
 	}
 	e.fn.pre = &strings.Builder{}
 	v := e.expr(x)
-	hoisted := e.fn.pre.Len() != 0
 	e.flushPre()
 	// err(...) standing in an inferred Unit word's tail is that word's
 	// result, not a dropped value.
@@ -1313,7 +1312,7 @@ func (e *nativeEmitter) emitExprStatement(x *expression, target string) {
 	}
 	if target != "" && x.typ != unitType {
 		e.linef("%s = %s", target, v)
-	} else if isCallShaped(x) && !hoisted && isGoCall(v) {
+	} else if isCallShaped(x) && isGoCall(v) {
 		e.linef("%s", v)
 	} else {
 		e.linef("_ = %s", v)

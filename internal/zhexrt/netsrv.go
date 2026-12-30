@@ -250,11 +250,11 @@ func NetPort(l *NetListener) Int {
 
 // NetCloseListener is net.close-listener: idempotent; unblocks a blocked
 // accept with the closed reason and drops the connections not yet accepted.
-func NetCloseListener(l *NetListener) {
+func NetCloseListener(l *NetListener) Unit {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
-		return
+		return Unit{}
 	}
 	l.closed = true
 	close(l.done)
@@ -262,6 +262,7 @@ func NetCloseListener(l *NetListener) {
 	for conn := range l.pending {
 		_ = conn.Close()
 	}
+	return Unit{}
 }
 
 func (l *NetListener) isClosed() bool {
@@ -576,16 +577,17 @@ func NetWriterState(w *NetResponseWriter) string {
 
 // NetCloseRequest is net.close-request: idempotent; closes the
 // connection without responding, discarding any unread body.
-func NetCloseRequest(r *NetRequest) {
+func NetCloseRequest(r *NetRequest) Unit {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		return
+		return Unit{}
 	}
 	r.closed = true
 	// No response is owed, so close first: nothing is left to drain for.
 	_ = r.conn.Close()
 	r.stream.Close()
+	return Unit{}
 }
 
 // respondable reports whether the request still accepts a response.
