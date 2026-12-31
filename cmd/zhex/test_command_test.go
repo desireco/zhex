@@ -776,3 +776,46 @@ func TestTestCommandStdModule(t *testing.T) {
 		t.Fatalf("gaps: code %d stdout %q stderr %q", code, out, diagnostics)
 	}
 }
+
+func TestWatchAdaptiveBackoffAndDiffSnapshots(t *testing.T) {
+	base := 150 * time.Millisecond
+	max := watchMaxInterval(base)
+	if max != 750*time.Millisecond {
+		t.Fatalf("watchMaxInterval(150ms) = %v, want 750ms", max)
+	}
+	if got := watchMaxInterval(500 * time.Millisecond); got != time.Second {
+		t.Fatalf("watchMaxInterval(500ms) = %v, want 1s cap", got)
+	}
+	// Before threshold, interval stays at base.
+	if got := nextWatchInterval(base, base, max, watchIdleBackoffThreshold-1); got != base {
+		t.Fatalf("before threshold = %v, want %v", got, base)
+	}
+	// At threshold, doubles up to max.
+	d1 := nextWatchInterval(base, base, max, watchIdleBackoffThreshold)
+	if d1 != 300*time.Millisecond {
+		t.Fatalf("d1 = %v, want 300ms", d1)
+	}
+	d2 := nextWatchInterval(d1, base, max, watchIdleBackoffThreshold+1)
+	if d2 != 600*time.Millisecond {
+		t.Fatalf("d2 = %v, want 600ms", d2)
+	}
+	d3 := nextWatchInterval(d2, base, max, watchIdleBackoffThreshold+2)
+	if d3 != max {
+		t.Fatalf("d3 = %v, want %v", d3, max)
+	}
+
+	t0 := time.Unix(100, 0)
+	prev := map[string]fileStamp{"a.zhex": {modTime: t0, size: 10}}
+	currSame := map[string]fileStamp{"a.zhex": {modTime: t0, size: 10}}
+	if changed := diffSnapshots(prev, currSame); len(changed) != 0 {
+		t.Fatalf("expected no changes, got %v", changed)
+	}
+	currMod := map[string]fileStamp{"a.zhex": {modTime: t0.Add(time.Second), size: 10}, "b.zhex": {modTime: t0, size: 5}}
+	if changed := diffSnapshots(prev, currMod); strings.Join(changed, ",") != "a.zhex,b.zhex" {
+		t.Fatalf("changed = %v, want [a.zhex b.zhex]", changed)
+	}
+	currDel := map[string]fileStamp{}
+	if changed := diffSnapshots(prev, currDel); strings.Join(changed, ",") != "a.zhex" {
+		t.Fatalf("deleted = %v, want [a.zhex]", changed)
+	}
+}

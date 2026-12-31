@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"zhex/internal/lang"
 	"zhex/internal/laws"
@@ -100,7 +101,9 @@ func lspCmd(args []string, input io.Reader, output, diagnostics io.Writer) int {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
-	exitWithoutShutdown, err := lsp.NewServer(input, output).Serve()
+	srv := lsp.NewServer(input, output)
+	srv.SetDebounceDelay(40 * time.Millisecond)
+	exitWithoutShutdown, err := srv.Serve()
 	if err != nil {
 		fmt.Fprintln(diagnostics, err)
 		return 1

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"zhex/internal/lang"
+	"zhex/internal/pkgmod"
 )
 
 // testBinary supplies the executable the runner re-executes for legacy
@@ -372,6 +373,8 @@ func runTestsOnce(ctx context.Context, root string, recursive bool, report, filt
 	if !ok {
 		reader = bufio.NewReader(input)
 	}
+	session := pkgmod.NewSession()
+	session.EnableFileCache()
 	lowerFilter := strings.ToLower(filter)
 	rep := newTestReporter(report, output, diagnostics)
 	startAll := time.Now()
@@ -387,7 +390,7 @@ func runTestsOnce(ctx context.Context, root string, recursive bool, report, filt
 			// no longer matter to the caller, which ignores them.
 			return 1
 		}
-		if testDoctests(file, reader, rep) {
+		if testDoctests(file, reader, rep, session) {
 			passedFiles++
 		} else {
 			failedFiles++
@@ -397,7 +400,7 @@ func runTestsOnce(ctx context.Context, root string, recursive bool, report, filt
 		if ctx.Err() != nil {
 			return 1
 		}
-		pf, ff, pt, ft := testFile(ctx, file, reader, lowerFilter, trace, rep)
+		pf, ff, pt, ft := testFile(ctx, file, reader, lowerFilter, trace, rep, session)
 		passedFiles += pf
 		failedFiles += ff
 		passedTests += pt
@@ -472,29 +475,79 @@ func watchTests(root string, isDir, recursive bool, report, filter string, trace
 		}
 	}
 
-	prev := snapshotWatchedFiles(root, isDir, recursive)
+	prev := make(map[string]fileStamp)
+	curr := make(map[string]fileStamp)
+	snapshotWatchedFilesInto(prev, root, isDir, recursive)
 	printHeader(nil)
 	runTestsOnce(ctx, root, recursive, report, filter, trace, input, output, diagnostics)
 
-	ticker := time.NewTicker(watchPollInterval)
-	defer ticker.Stop()
+	baseInterval := watchPollInterval
+	maxInterval := watchMaxInterval(baseInterval)
+	interval := baseInterval
+	idlePolls := 0
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return 0
-		case <-ticker.C:
-			curr := snapshotWatchedFiles(root, isDir, recursive)
+		case <-timer.C:
+			snapshotWatchedFilesInto(curr, root, isDir, recursive)
 			if changed := diffSnapshots(prev, curr); len(changed) > 0 {
-				prev = curr
+				prev, curr = curr, prev
+				clear(curr)
+				interval = baseInterval
+				idlePolls = 0
 				printHeader(changed)
 				runTestsOnce(ctx, root, recursive, report, filter, trace, input, output, diagnostics)
+			} else {
+				clear(curr)
+				idlePolls++
+				interval = nextWatchInterval(interval, baseInterval, maxInterval, idlePolls)
 			}
+			timer.Reset(interval)
 		}
 	}
 }
 
+const watchIdleBackoffThreshold = 5
+
+func watchMaxInterval(base time.Duration) time.Duration {
+	if base <= 0 {
+		return time.Second
+	}
+	max := base * 5
+	if max > time.Second {
+		max = time.Second
+	}
+	if max < base {
+		return base
+	}
+	return max
+}
+
+func nextWatchInterval(curr, base, max time.Duration, idlePolls int) time.Duration {
+	if idlePolls < watchIdleBackoffThreshold || curr >= max {
+		return curr
+	}
+	next := curr * 2
+	if next > max {
+		return max
+	}
+	if next < base {
+		return base
+	}
+	return next
+}
+
 func snapshotWatchedFiles(root string, isDir, recursive bool) map[string]fileStamp {
 	snaps := map[string]fileStamp{}
+	snapshotWatchedFilesInto(snaps, root, isDir, recursive)
+	return snaps
+}
+
+func snapshotWatchedFilesInto(snaps map[string]fileStamp, root string, isDir, recursive bool) {
+	clear(snaps)
 	watchRoot := root
 	watchRecursive := recursive
 	if !isDir {
@@ -521,7 +574,6 @@ func snapshotWatchedFiles(root string, isDir, recursive bool) map[string]fileSta
 		}
 		return nil
 	})
-	return snaps
 }
 
 func diffSnapshots(prev, curr map[string]fileStamp) []string {
@@ -531,10 +583,15 @@ func diffSnapshots(prev, curr map[string]fileStamp) []string {
 			changed = append(changed, path)
 		}
 	}
-	for path := range prev {
-		if _, ok := curr[path]; !ok {
-			changed = append(changed, path)
+	if len(prev) != len(curr) || len(changed) > 0 {
+		for path := range prev {
+			if _, ok := curr[path]; !ok {
+				changed = append(changed, path)
+			}
 		}
+	}
+	if len(changed) == 0 {
+		return nil
 	}
 	sort.Strings(changed)
 	return changed
@@ -590,16 +647,16 @@ func discoverTestFiles(root string, recursive bool) (testFiles, doctestFiles []s
 
 // testDoctests runs one file's ## > doctests; a file with none passes the
 // same way a passing one does, and failures keep their full diagnostics.
-func testDoctests(file string, input io.Reader, rep *testReporter) bool {
+func testDoctests(file string, input io.Reader, rep *testReporter, session *pkgmod.Session) bool {
 	start := time.Now()
-	source, err := os.ReadFile(file)
+	source, err := session.ReadFile(file)
 	if err != nil {
 		rep.pathFailure(file, err)
 		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return false
 	}
 	failures, program := guardedDoctestsChecked(file, func() ([]error, *lang.Program) {
-		return lang.RunDoctestsChecked(file, string(source), input, io.Discard, newModuleResolver(filepath.Dir(file)))
+		return lang.RunDoctestsChecked(file, string(source), input, io.Discard, session.Resolver(filepath.Dir(file)))
 	})
 	if program != nil {
 		rep.addWarnings(lang.UnreadWarnings(program))
@@ -644,15 +701,15 @@ func guardedDoctestsChecked(file string, run func() ([]error, *lang.Program)) (f
 // testFile compiles one .test.zhex file: if it declares word test-*() words,
 // each matching test runs in isolation; otherwise it falls back to running the
 // script-style file as its own process.
-func testFile(ctx context.Context, file string, input io.Reader, lowerFilter string, trace bool, rep *testReporter) (passedFiles, failedFiles, passedTests, failedTests int) {
+func testFile(ctx context.Context, file string, input io.Reader, lowerFilter string, trace bool, rep *testReporter, session *pkgmod.Session) (passedFiles, failedFiles, passedTests, failedTests int) {
 	start := time.Now()
-	source, err := os.ReadFile(file)
+	source, err := session.ReadFile(file)
 	if err != nil {
 		rep.pathFailure(file, err)
 		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return 0, 1, 0, 0
 	}
-	suite, err := lang.CompileTestFile(file, string(source), newModuleResolver(filepath.Dir(file)))
+	suite, err := lang.CompileTestFile(file, string(source), session.Resolver(filepath.Dir(file)))
 	if err != nil {
 		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
 			return 0, 0, 0, 0
@@ -831,16 +888,18 @@ func testGaps(doctestFiles, testFiles []string, output, diagnostics io.Writer) i
 		}
 		references.Write(source)
 	}
+	session := pkgmod.NewSession()
+	session.EnableFileCache()
 	refs := collectWordReferences(references.String())
 	failed := 0
 	for _, file := range doctestFiles {
-		source, err := os.ReadFile(file)
+		source, err := session.ReadFile(file)
 		if err != nil {
 			fmt.Fprintln(diagnostics, err)
 			failed++
 			continue
 		}
-		words, err := lang.PublicWords(file, string(source), newModuleResolver(filepath.Dir(file)))
+		words, err := lang.PublicWords(file, string(source), session.Resolver(filepath.Dir(file)))
 		if err != nil {
 			fmt.Fprintln(diagnostics, err)
 			failed++

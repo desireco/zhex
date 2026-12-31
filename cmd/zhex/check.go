@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"zhex/internal/lang"
+	"zhex/internal/pkgmod"
 )
 
 // checkCommand implements `zhex check <path>... [-r|--recursive]
@@ -87,16 +88,18 @@ func checkCommand(args []string, diagnostics io.Writer) int {
 	}
 	sort.Strings(files)
 
+	session := pkgmod.NewSession()
+	session.EnableFileCache()
 	printed := map[string]bool{}
 	for _, file := range files {
-		source, err := os.ReadFile(file)
+		source, err := session.ReadFile(file)
 		if err != nil {
 			if reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err) != 0 {
 				status = 1
 			}
 			continue
 		}
-		p, err := lang.CompileModules(file, string(source), newModuleResolver(filepath.Dir(file)))
+		p, err := lang.CompileModules(file, string(source), session.Resolver(filepath.Dir(file)))
 		if err == nil && allowed != nil {
 			err = lang.WithinNeeds(p, allowed)
 		}

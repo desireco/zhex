@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"zhex/internal/pkgmod"
 )
 
 // writeProgram writes one .zhex file into a temp dir and returns its path.
@@ -154,5 +156,53 @@ func TestTestCommandWarnings(t *testing.T) {
 	}
 	if report["code"] != "unread-name" || report["severity"] != "warning" {
 		t.Fatalf("unexpected report: %v", report)
+	}
+}
+
+func TestCheckSharesSessionAndPreservesNeedsIsolation(t *testing.T) {
+	root := t.TempDir()
+	cache := filepath.Join(root, "cache")
+	t.Setenv("ZHEX_MOD_CACHE", cache)
+
+	pkgDir := pkgmod.PackageDir(cache, "github.com/test/zhex-cfg", "v0.1.0")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "cfg.zhex"), []byte("word mode() -> String\n    env.get(\"APP_MODE\") catch \"dev\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := pkgmod.HashDir(pkgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := pkgmod.Save(appDir, &pkgmod.Manifest{
+		Module: "github.com/test/app",
+		Uses:   []pkgmod.Dependency{{Name: "cfg", Source: "github.com/test/zhex-cfg", Version: "v0.1.0", Hash: hash}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	allowed := filepath.Join(appDir, "a_allowed.zhex")
+	blocked := filepath.Join(appDir, "b_blocked.zhex")
+	if err := os.WriteFile(allowed, []byte("use cfg needs env\nprint(cfg.mode())\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocked, []byte("use cfg\nprint(cfg.mode())\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Allowed alone passes cleanly.
+	if code, _, diagnostics := runZhexTest(t, []string{"check", allowed}); code != 0 || diagnostics != "" {
+		t.Fatalf("allowed alone: code=%d stderr=%q", code, diagnostics)
+	}
+	// Checking allowed then blocked shares the session and still isolates needs per file.
+	code, _, diagnostics := runZhexTest(t, []string{"check", allowed, blocked})
+	if code != 1 {
+		t.Fatalf("expected exit 1 because b_blocked lacks `needs env`, got %d (stderr=%q)", code, diagnostics)
+	}
+	if strings.Count(diagnostics, "allows nothing by default") != 1 || !strings.Contains(diagnostics, "env.get needs env") {
+		t.Fatalf("expected single needs-limit error for b_blocked, got %q", diagnostics)
 	}
 }
