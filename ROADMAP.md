@@ -227,7 +227,7 @@ Build a readable language from small, composable words. The Go interpreter lets 
 
 Grow the language's reach: funding. This is the proposed order; each step needs working examples and tests.
 
-- Standard library: the researched inventory ships — 246 registered host words (the `hostWords` list in `internal/lang/check.go`); what remains is small and triaged.
+- Standard library: the researched inventory ships — 272 registered host words (the `hostWords` list in `internal/lang/check.go`); what remains is small and triaged.
   - The proposals and dependency order live in `docs/standard-library-plan.md` (#30).
   - Open gap ticket: #232 (map keys decision), awaiting the owner design call; #231's bitwise words and #236's stack words shipped (the stack words retired in #316).
 - WebAssembly: the A3 WASI runner runs a compiled module under a standalone wasm runtime.
@@ -247,4 +247,4 @@ These are directions to explore. Their order and implementation remain open, and
 - Application libraries: grow through small CLI, HTML-processing, web-server, game, and database experiments.
 - Development tools: published editor packages as the syntax settles (#9) — the manual, owner-dispatched publish workflow and the `just editors-version` bump helper are in place; the stores go live when the owner first runs it.
 - Development insight: record-and-replay runs, debug-adapter support, and agent tools, so people and AI agents can see and debug what a program is doing (see docs/diagnostics-plan.md).
-- Module growth: exposure lists, import renames, subfolder paths, and computed module constants calling words, composing on the simple use-and-underscore design when each earns its place.
+- Module growth: exposure lists and computed module constants calling words, composing on the simple use-and-underscore design when each earns its place.

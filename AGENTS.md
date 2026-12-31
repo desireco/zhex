@@ -23,7 +23,7 @@ A test keeps this file under 20,000 bytes and every line at 600 characters or fe
 ## Repository map
 
 - `internal/lang` — lexer, parser, checker, evaluator and tests. Embedded standard modules are in `internal/lang/std`.
-- `cmd/zhex` — the CLI: `run`, `compile`, `test`, `doctests`, `fmt`, `doc`, `errors`, `bench`, `repl`, `lsp`.
+- `cmd/zhex` — CLI: `run`, `check`, `compile`, `test`, `doctests`, `fmt`, `doc`, `errors`, `bench`, `repl`, `lsp`, `mod`, `get`, `laws`.
 - `internal/zhexrt`, `internal/native`, `internal/wasm` — the shared runtime and the compiled targets.
 - `examples/` — validated programs. The website runs each registered one at build time.
 - `docs/` — contract, guides and plans. `site/` with `tools/site-data` — the website.
@@ -37,12 +37,12 @@ Review and claim a story from that plan before building it.
 
 ## Language rules that are easy to get wrong
 
-Blocks use four spaces. Tabs outside strings and comments are rejected. `#` starts a comment; `##` above a `word` or `const` is its doc.
+Blocks use four spaces. Tabs outside strings and comments are rejected. `#` starts comments; `##` documents a `word` or `const`.
 
 ### Names, values and types
 
-A hyphen is part of a name, so write `a - b` with spaces. Types take angle brackets. `let` is immutable, `var` is not; `count += 1` and `count -= 1` update a `var` or a place in a list.
-There are no implicit conversions, except that `+` and `print` accept an `Int` beside or as a `String`. `print` stays strict; to look at any other value, write `print(value.show(x))`.
+Hyphens are part of names (`a - b` needs spaces). Types use angle brackets. `let` is immutable, `var` is mutable; `+=`/`-=` update a `var` or list/array slot.
+No implicit conversions, except `+` and `print` accept `Int` beside/as `String`. For anything else, use `print(value.show(x))`.
 
 ```zhex
 const limit = 0x10
@@ -55,21 +55,19 @@ let (cols, rows) = point
 print(names[-1] + " " + cols * rows + days[0])
 ```
 
-`Int` is signed 128-bit; overflow and division by zero are errors. `Bool` never converts. Records and choices are nominal; inline records are structural.
+`Int` is signed 128-bit; overflow and div-by-zero fail. `Bool` never converts. Records and choices are nominal; inline records are structural.
 Negative indexes count from the end. User words are not generic.
-A `const` can hold a list or map. Every use gives a copy, so it never changes; `list.append(days, x)` on the constant itself is refused, so write `let mine = days` first.
-Arguments without a name come first; named arguments follow in any order, for words, built-ins, and record constructors alike.
-A defaulted parameter may be skipped by naming a later one, every parameter can be named, and the same rules cover flows and partials. A word held in a name takes no names, the bare form takes none, and `zhex fmt` keeps names as written.
-`record.with(field: value, ...)` gives a new record with those fields changed; the old one stays as it is. `==` and `!=` compare values of one type structurally, as `check.equal` does; a type with a part that cannot be compared (a word, file, process, lock, net handle, `Buffer`, or `Error`) is refused.
-An empty list or map and a bare `Option.None` need a type from context. See [values](site/src/content/docs/values.md) and [records](site/src/content/docs/records.md).
-A `"""` text block is one `String` of several lines: nothing inside is escaped, and the spaces before the closing marks come off every line. `""">` joins paragraph lines with spaces. `$"Hello {name}, {n + 1} left"` puts `String` and `Int` values in, a `$"""` block too; `{{` is a brace. See [syntax](site/src/content/docs/syntax.md).
+A `const` list/map yields a copy on each use; mutating the constant directly (`list.append(days, x)`) is refused, so bind `let mine = days` first.
+Positional arguments come first, then named arguments in any order (words, built-ins, record constructors, flows, partials). Defaulted parameters may be skipped by naming later ones; word values and bare names take no named arguments; `zhex fmt` preserves names.
+`record.with(field: value, ...)` returns an updated copy. `==`/`!=` compare structurally like `check.equal`; uncomparable parts (word, file, process, lock, net handle, `Buffer`, `Error`) are refused.
+Empty lists/maps and bare `Option.None` need type context ([values](site/src/content/docs/values.md), [records](site/src/content/docs/records.md)).
+`"""` blocks strip closing-mark indentation with no escapes; `""">` joins paragraph lines with spaces; `$"Hello {name}, {n + 1} left"` and `$"""` interpolate `String`/`Int` (`{{` is a literal brace; [syntax](site/src/content/docs/syntax.md)).
 
 ### Words and results
 
-The last line is the word's value; `return` leaves early. A word that returns nothing says `-> Unit` when its last `if` or `match` arms differ.
-An ordinary line whose value nothing uses must be a call or a `Unit` value; a computed value nobody uses fails `unused-value` (`this value is not used`), hinting `return …` in a word that answers that type and `let` elsewhere. Calls stay allowed, also with `try` or `catch` behind them. `if`/`match` arms, loop bodies, and a `catch` handler that gives no value look at their last line arm by arm.
-Every fallible call returns `Result<T, Error>` and must be handled where it is bound with `try` or `catch`. A binding cannot hold a Result. `catch` also gives an `Option` its fallback: `ages["Bob"] catch 0`.
-`try` passes the failure to the caller, so the word becomes fallible and its callers handle it too. Parameters are never `Result`.
+The last line is the word's value; `return` leaves early. Void words need `-> Unit` when trailing `if`/`match` arms differ.
+Unused computed values fail `unused-value` (hinting `return …` or `let`); calls (including with `try`/`catch`) and `Unit` values are allowed. Arms, loops, and value-free `catch` handlers check their last line arm by arm.
+Fallible calls return `Result<T, Error>` and must be handled immediately with `try` or `catch`; bindings cannot hold a `Result`, and parameters are never `Result`. `catch` also gives `Option` a fallback (`ages["Bob"] catch 0`). `try` propagates failure, making the enclosing word fallible.
 
 ```zhex
 word parse(text: String) -> Int
@@ -96,16 +94,14 @@ See [results](site/src/content/docs/results.md).
 
 ### Branches, loops and flows
 
-Conditions must be `Bool`. A value-producing `if` or `match` needs arms of one type; `match` covers every alternative or ends with `case _`. Cases take literals (texts, whole numbers, `true`/`false`) and payload-free alternatives, several per case with a comma; patterns that bind a name, and `case _`, stand alone. `String` and `Int` matches need a final `case _`; `true` and `false` cover `Bool`. A payload pattern may hold a literal or a variant with patterns per field; the checker names a missing form and refuses an unreachable case.
-`if load(p) is Option.Some(v) and v > 1` tests one form; its names hold after `and` and in the body. `match` is for all forms.
-Write another `if` branch as `elif`. When `and` or `or` continues a condition on the next line, put the whole condition in parentheses.
-`if condition then value else value` is an expression and stands wherever one may: an argument, an element, a field, a default, a `$` text, a binding, a last line. `else` is required, both values have one type, and only the chosen one is worked out. Beside an operator or inside another one it needs parentheses: `1 + (if a then b else c)`. Only the block form ends a value in `try` or leaves the word (`return`, `fail`); `then` is a keyword that may still name a record field.
-`for line in console.lines()` reads all input; `read-line(prompt)` asks for one value and fails at end of input. `range(start, end, step)` (the step optional, the end exclusive) stands in loop headers and in `collect`/comprehension clauses; `file.stream` exists only in loop headers. A zero step fails `range-step`.
-`flow` and `|>` pass the value as the first argument. `with` gives every step the same seed. There is no currying; `_` makes a partial, as in `add(_, 1)`. `_.name` is a function that reads a field, as in `list.sort-by(people, _.age)`; it stands alone, so `_.age + 1` needs a word.
-A name alone is the word itself: `let f = double`, `list.map(names, text.upper)`, `run-twice(hello)`, `[double]`. With arguments or `()` it is called: `double(4)`, `double 4`, `hello()`; only a flow step calls by name alone. A line that is only a name is an error. Call a word out of a value in place: `op.run(2)`, `pick()(2)`, also after an index. Constructors go the same ways (`Point(_, 0)`, `Shape.Square`), and a `const` can hold a word whose types are written.
-Writing a list by index while a loop is reading it is an error.
-`collect` is only a whole right-hand side, a word's last line or a REPL entry. A comprehension `[x for x in xs if p]` may appear anywhere.
-`while` and `for` are statements; `break` and `continue` work only inside them.
+Conditions must be `Bool`. Value-producing `if`/`match` arms share one type; `match` must be exhaustive or end with `case _`. Cases allow comma-separated literals/payload-free variants; binding patterns and `case _` stand alone. `String`/`Int` matches need `case _`; `true`/`false` cover `Bool`. Payload patterns accept nested literals/variants; unreachable cases are refused.
+`if load(p) is Option.Some(v) and v > 1` binds `v` after `and` and in the body; use `match` for all forms.
+Use `elif` for extra `if` branches. Wrap multiline `and`/`or` conditions in parentheses.
+`if cond then a else b` is an expression (lazy, single type, `else` required); parenthesize beside/inside operators (`1 + (if a then b else c)`). Only block `if` ends in `try` or uses `return`/`fail`; `then` may still name a field.
+`for line in console.lines()` reads stdin; `read-line(prompt)` reads one line (fails at EOF). `range(start, end, step)` (step optional, end exclusive, zero fails `range-step`) works in loops and `collect`/comprehensions; `file.stream` works only in loop headers.
+`flow` and `|>` pass the first argument; `with` repeats one seed. No currying: `_` makes partials (`add(_, 1)`), and `_.name` is a standalone field reader (`list.sort-by(people, _.age)`).
+A bare word name is a value (`let f = double`, `list.map(names, text.upper)`, `[double]`), except as a flow step (which calls it). Call with args or `()` (`double(4)`, `double 4`, `hello()`, `op.run(2)`, `pick()(2)`). A bare name alone on a line is an error. Constructors work the same (`Point(_, 0)`, `Shape.Square`), and `const` accepts typed word values.
+Mutating a list while iterating it fails. `collect` is only a whole RHS, word tail, or REPL entry; comprehensions `[x for x in xs if p]` work anywhere. `while`/`for` are statements; `break`/`continue` work only inside them.
 
 ```zhex
 type Shape = choice
@@ -227,18 +223,18 @@ See the [diagnostics plan](docs/diagnostics-plan.md).
 
 ## Ticket workflow
 
-File every new ticket into the board's **Inbox**. From there the owner moves it: to **Ready** when it may be built, to Backlog or Future when it has to wait. **Ready means go, and no agent moves a card there.** Take work from Ready, or what the owner asks for in words, in this order:
+File new tickets in **Inbox**. The owner moves them to **Ready** (go — no agent moves a card there), Backlog, or Future. Work Ready or owner-requested items in order:
 
-1. **Analyze first.** Read the ticket and study the relevant code or docs. If it is unclear or incomplete, update its title and description so it states the goal, scope and acceptance criteria accurately.
-2. **Claim before working.** Post your plan as a comment, then move the card to In Progress. A ticket must be In Progress while anyone works on it, so nobody else starts the same work. Finish and merge what is In Progress before starting the next ticket.
-3. **Follow the plan** until every part is done; keep scope to what the ticket describes.
-4. **Return unfinished tickets.** If you cannot finish, stop, comment with what is done and what remains, and move the card to Backlog. Never leave a ticket In Progress unattended.
-5. **Verify and record.** Make it work (tests, build, deploy checks), then update everything that records truth: website docs, repository docs, AGENTS.md, ROADMAP.md and the board. A new word, signature change, rename or removal follows the [vocabulary checklist](docs/vocabulary-checklist.md), tests first.
-6. **Close last, after the merge.** A ticket stays open and In Progress until its work is on `main`; a green branch, a passing review or a local commit is not enough. Then close it (`Closes #NNN` or by hand) and move the card to Done with a short ship note naming the commit or pull request. If the work is finished but not merged, push the branch and name it in a comment.
-7. **Clean up.** Once a ticket is closed and its work is on `main`, delete its worktree and its branch, also on GitHub.
+1. **Analyze first.** Read the ticket and code/docs; clarify title/description/acceptance criteria if needed.
+2. **Claim before working.** Comment your plan and move to In Progress. Finish and merge before starting another.
+3. **Follow the plan** and stay in scope.
+4. **Return unfinished tickets.** Comment progress/remaining work and move to Backlog — never leave In Progress unattended.
+5. **Verify and record.** Verify tests/build, then update site/repo docs, AGENTS.md, ROADMAP.md, and the board. Vocabulary changes follow the [vocabulary checklist](docs/vocabulary-checklist.md), tests first.
+6. **Close last, after merge.** Close only once on `main` (`Closes #NNN` or by hand) and move to Done with a ship note naming the commit/PR. If unmerged, push the branch and comment its name.
+7. **Clean up.** After close + merge to `main`, delete the worktree and branch (including on GitHub).
 
-**Done is the owner's review queue.** After their review a card moves to **Archive**, where finished work is kept for the record.
-Whenever you touch the board, also archive every card whose issue was closed more than a week ago (owner's rule).
+**Done is the owner's review queue**; reviewed cards move to **Archive**.
+Whenever touching the board, archive any card whose issue closed over a week ago (owner's rule).
 
 ## Verifying work
 

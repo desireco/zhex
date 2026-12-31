@@ -6,7 +6,7 @@ Approved implementation contract for [#23](https://github.com/desireco/zhex/issu
 
 ### Fallible words and explicit propagation
 
-Words that can return a recoverable failure declare `Result<T, E>`. T is one supported value type; E is Error, Error, Error, Error, or the common Error family. This is a dedicated Result return annotation, not general user-defined generics, error unions, or custom records. Ordinary words keep ordinary return types. Error is a supported parameter/value type for inspection and reporting; Result parameters are not part of this slice.
+Words that can return a recoverable failure declare `Result<T, E>`. T is one supported value type; historically E was `InputError`, `ParseError`, `FileError`, `BufferError`, or the common `Error` family (#310 later collapsed all concrete families into the single `Error` family). This is a dedicated Result return annotation, not general user-defined generics, error unions, or custom records. Ordinary words keep ordinary return types. Error is a supported parameter/value type for inspection and reporting; Result parameters are not part of this slice.
 
 `ok(value)` and `err(problem)` construct the two alternatives, checked against the enclosing fallible word's declared result. They require that context rather than inventing an unconstrained error type. A Result carries a value or an error, never both. A fallible word's final expression must construct the declared Result; there is no silent lifting of T into Result. `return` permits an explicit early Result return from a fallible word, including from a recovery block.
 
@@ -55,8 +55,8 @@ The nine existing Result-producing built-ins and four concrete error families re
 | `error.code(problem)`, `error.message(problem)`, `error.operation(problem)`, `error.file(problem)` | String |
 | `error.line(problem)`, `error.column(problem)` | Int |
 | `error.detail(problem, key)` | String; empty when the documented detail is absent |
-| `error.has-cause(problem)` | Bool |
-| `error.cause(problem)` | `Result<Error, Error>`; absent cause fails with stable code `error-no-cause` |
+| `error.has-cause(problem)` | Bool *(historical: removed in #321 when `error.cause` returned `Option<Error>`)* |
+| `error.cause(problem)` | `Result<Error, Error>`; absent cause fails with stable code `error-no-cause` *(historical: now `Option<Error>` since #321; `error-no-cause` removed)* |
 | `error.new(code, message)` | Error; originate a cause-less application failure at this Zhex call site |
 | `error.wrap(code, message, cause)` | Error; explicit common-family conversion retaining cause and original origin |
 
@@ -64,7 +64,7 @@ These words accept the common Error view. Error is not a printable, comparable, 
 
 Error bindings are immutable in this slice. Aliasing a caught error preserves its concrete family; putting it through an Error-valued return, success payload, or fallback must not erase that family implicitly. Ordinary inspection helpers returning String or Unit can accept a concrete caught error. Use explicit wrapping before a helper returns it as common Error. Error-valued Result constructors use direct calls rather than flow steps; Error-returning flow steps are conservatively excluded. The `error` module prefix is reserved for these standard operations.
 
-A catch converting Error to a word's declared `Result<Int, Error>` uses `return err(error.wrap("settings-read", "Could not read settings.", problem))`. Result-family conversion is explicit. New domain error types and richer structured values remain separate #5 work. The origin denotes the failing Zhex operation's call site, never a Go implementation location. Cause information is preserved as data rather than repeated inside every outer message. Existing text/JSON diagnostic contracts remain stable.
+A catch converting `FileError` (historical; now `Error` since #310) to a word's declared `Result<Int, Error>` uses `return err(error.wrap("settings-read", "Could not read settings.", problem))`. Result-family conversion is explicit. New domain error types and richer structured values remain separate #5 work. The origin denotes the failing Zhex operation's call site, never a Go implementation location. Cause information is preserved as data rather than repeated inside every outer message. Existing text/JSON diagnostic contracts remain stable.
 
 `error.new` enables validation failures that have no earlier cause, such as `return err(error.new("invalid-count", "Count must be positive."))` from a `Result<Int, Error>` word. This creates a value of the built-in common Error family; it does not declare a new error type. Its origin is the Zhex `error.new` call. Application-provided codes and messages are application data; built-in code/catalog stability remains a separate guarantee.
 
@@ -113,7 +113,7 @@ The following records the earlier conversation and alternatives. Its hypothetica
 
 The [language contract](initial-language.md) and executable tests remain authoritative:
 
-- Nine operations produce fixed Result families: `read-line`, `text.to-int`, `console.arg`, `file.read-all`, `file.read-lines`, `file.open`, `file.read-line`, `buffer.line`, and `buffer.set-line`. Their error families are Error, Error, Error, and Error.
+- Nine operations produce fixed Result families: `read-line`, `text.to-int`, `console.arg`, `file.read-all`, `file.read-lines`, `file.open`, `file.read-line`, `buffer.line`, and `buffer.set-line`. Historically their error families were `InputError`, `ParseError`, `FileError`, and `BufferError` (#310 later collapsed all concrete families into `Error`).
 - A Result can be bound to a name. Postfix `try` unwraps success; failure unwinds the current run to the runner, even inside a word. The REPL reports the error and survives the entry.
 - Word signatures accept Int, Bool, String, Unit, Buffer, and File. Programs cannot declare Result-returning words, construct success/error variants, branch on a Result, or inspect its error.
 - The checker rejects a Result used as an ordinary value. It does not currently enforce the proposed rule that every Result must be handled or propagated: a standalone Result-producing expression can be discarded.
