@@ -379,55 +379,58 @@ var watFullPrelude = sync.OnceValue(func() string {
 
 func (e *watEmitter) emit() string {
 	e.collect()
-	var out strings.Builder
-	// Imports precede every definition (wasm-tools rule); the prelude trio is
-	// byte-identical for both skins with the browser-seam defs stripped, and
-	// only the host layer differs (DESIGN-M3 §1, watnames_m3's emit recipe).
-	out.WriteString(watHostImports(e.skin))
-	out.WriteString(watFullPrelude())
-	out.WriteString(watHostFuncs(e.skin))
-	out.WriteString("\n;; program types\n")
-	e.emitProgramTypesTopo(&out)
+	var user strings.Builder
+	user.WriteString("\n;; program types\n")
+	e.emitProgramTypesTopo(&user)
 	if len(e.showOrder) > 0 {
-		out.WriteString("\n;; value.show helpers\n")
-		e.emitShowHelpers(&out)
+		user.WriteString("\n;; value.show helpers\n")
+		e.emitShowHelpers(&user)
 	}
 	if len(e.inlineEqOrder) > 0 || len(e.inlinePrintOrd) > 0 {
-		out.WriteString("\n;; equality and inline record print helpers\n")
+		user.WriteString("\n;; equality and inline record print helpers\n")
 		for _, t := range e.inlineEqOrder {
-			e.emitEqHelper(&out, t)
+			e.emitEqHelper(&user, t)
 		}
 		for _, t := range e.inlinePrintOrd {
-			e.emitInlinePrintHelper(&out, t)
+			e.emitInlinePrintHelper(&user, t)
 		}
 	}
-	out.WriteString("\n;; words\n")
+	user.WriteString("\n;; words\n")
 	for _, w := range e.words {
-		out.WriteString(e.wordFunction(w))
+		user.WriteString(e.wordFunction(w))
 	}
-	out.WriteString(e.mainFunction())
+	user.WriteString(e.mainFunction())
 	if len(e.thunks) > 0 {
-		out.WriteString("\n;; closure thunks\n")
+		user.WriteString("\n;; closure thunks\n")
 		for _, t := range e.thunks {
-			out.WriteString(t)
+			user.WriteString(t)
 		}
-		fmt.Fprintf(&out, "(elem declare func %s)\n", strings.Join(e.thunkNames, " "))
+		fmt.Fprintf(&user, "(elem declare func %s)\n", strings.Join(e.thunkNames, " "))
 	}
-	e.emitCloTypes(&out)
+	e.emitCloTypes(&user)
 	if len(e.sharedDecls) > 0 {
-		out.WriteString("\n;; constants that are only read\n" + strings.Join(e.sharedDecls, "\n") + "\n")
+		user.WriteString("\n;; constants that are only read\n" + strings.Join(e.sharedDecls, "\n") + "\n")
 	}
 	if len(e.bytesData) > 0 {
-		out.WriteString("\n;; const bytes data\n")
+		user.WriteString("\n;; const bytes data\n")
 		for _, seg := range e.bytesData {
-			fmt.Fprintf(&out, "(data %s %s)\n", seg.name, watQuoteBytes(seg.data))
+			fmt.Fprintf(&user, "(data %s %s)\n", seg.name, watQuoteBytes(seg.data))
 		}
 	}
-	out.WriteString(`
+	user.WriteString(`
 	(export "memory" (memory $zhex_mem))
 (export "zhex_main" (func $zhex_main))
 (export "zhex_last_error" (func $zhex_last_error))
 `)
+	userWat := user.String()
+
+	var out strings.Builder
+	// Imports precede every definition (wasm-tools rule); only the prelude
+	// and host definitions reachable from userWat and pinned exports are
+	// emitted, preserving their original declaration order.
+	out.WriteString(watHostImports(e.skin))
+	watPreludeIndexFor(e.skin).shake(&out, userWat)
+	out.WriteString(userWat)
 	return out.String()
 }
 
