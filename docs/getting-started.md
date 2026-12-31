@@ -299,10 +299,10 @@ When a run prints a coded diagnostic, its meaning is cataloged on the [Errors pa
 
 ## Where next
 
-- [Control flow](https://desireco.github.io/zhex/control-flow.html): `break` and `continue`, `defer` cleanup, and `while` loops.
-- [Bytes](https://desireco.github.io/zhex/bytes.html): the immutable binary value type and its `bytes.*` words.
-- [Processes](https://desireco.github.io/zhex/process.html): running child programs with `proc.run` and streaming them with `proc.spawn`.
-- [Modules](https://desireco.github.io/zhex/modules.html): sibling files and `use std/<name>` standard modules.
+- [Control flow](https://desireco.github.io/zhex/docs/control-flow.html): `break` and `continue`, `defer` cleanup, and `while` loops.
+- [Bytes](https://desireco.github.io/zhex/docs/bytes.html): the immutable binary value type and its `bytes.*` words.
+- [Processes](https://desireco.github.io/zhex/docs/process.html): running child programs with `proc.run` and streaming them with `proc.spawn`.
+- [Modules](https://desireco.github.io/zhex/docs/modules.html): sibling files and `use std/<name>` standard modules.
 
 ## Explore and validate
 

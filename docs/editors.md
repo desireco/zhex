@@ -63,7 +63,7 @@ In Neovim 0.11+, enable the built-in LSP client for `zhex lsp`:
 vim.lsp.config('zhex', {
   cmd = { 'zhex', 'lsp' },
   filetypes = { 'zhex' },
-  root_markers = { '.git' },
+  root_markers = { 'zhex.mod', '.git' },
 })
 vim.lsp.enable('zhex')
 ```

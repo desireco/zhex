@@ -84,7 +84,7 @@ The `zhex` CLI also provides `zhex lsp` over stdio. In Neovim 0.11 or newer:
 vim.lsp.config('zhex', {
   cmd = { 'zhex', 'lsp' },
   filetypes = { 'zhex' },
-  root_markers = { '.git' },
+  root_markers = { 'zhex.mod', '.git' },
 })
 vim.lsp.enable('zhex')
 ```
