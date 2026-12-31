@@ -42,7 +42,7 @@ func I64(n int64) Int { return Int{Lo: uint64(n), Hi: n >> 63} }
 // Fits64 reports whether the value shares int64 range; AsInt64 extracts
 // it. Construction sites that measure lengths or indexes check this before
 // narrowing.
-func (v Int) Fits64() bool { return v.Hi == int64(v.Lo)>>63 }
+func (v Int) Fits64() bool   { return v.Hi == int64(v.Lo)>>63 }
 func (v Int) AsInt64() int64 { return int64(v.Lo) }
 func (v Int) Negative() bool { return v.Hi < 0 }
 func (v Int) IsZero() bool   { return v.Lo == 0 && v.Hi == 0 }

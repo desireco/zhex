@@ -182,17 +182,17 @@ func TestIntAddSubMulBoundaries(t *testing.T) {
 		I64(math.MaxInt64 - 1),
 		I64(math.MinInt64),
 		I64(math.MinInt64 + 1),
-		{Lo: 1 << 63, Hi: 0},                   // +2^63
-		{Lo: (1 << 63) + 1, Hi: 0},             // 2^63 + 1
-		{Lo: math.MaxUint64, Hi: 0},            // 2^64 - 1
-		{Lo: 0, Hi: 1},                         // 2^64
-		{Lo: 0, Hi: -1},                        // -2^64
-		{Lo: math.MaxUint64, Hi: -2},           // -2^64 - 1
+		{Lo: 1 << 63, Hi: 0},         // +2^63
+		{Lo: (1 << 63) + 1, Hi: 0},   // 2^63 + 1
+		{Lo: math.MaxUint64, Hi: 0},  // 2^64 - 1
+		{Lo: 0, Hi: 1},               // 2^64
+		{Lo: 0, Hi: -1},              // -2^64
+		{Lo: math.MaxUint64, Hi: -2}, // -2^64 - 1
 		{Lo: math.MaxUint64 - 1, Hi: math.MaxInt64}, // Max - 1
 		Max,
 		Min,
-		{Lo: 1, Hi: math.MinInt64},             // Min + 1
-		{Lo: math.MaxUint64, Hi: 1},            // 2^65 - 1
+		{Lo: 1, Hi: math.MinInt64},  // Min + 1
+		{Lo: math.MaxUint64, Hi: 1}, // 2^65 - 1
 	}
 	for _, k := range []uint{31, 32, 62, 63, 64, 65, 125, 126} {
 		var p Int

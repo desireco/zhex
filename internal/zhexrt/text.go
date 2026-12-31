@@ -109,9 +109,9 @@ func TextWordCount(s string) Int {
 	}
 	return I64(count)
 }
-func TextUpper(s string) string  { return strings.ToUpper(s) }
-func TextLower(s string) string  { return strings.ToLower(s) }
-func TextTrim(s string) string   { return strings.TrimSpace(s) }
+func TextUpper(s string) string { return strings.ToUpper(s) }
+func TextLower(s string) string { return strings.ToLower(s) }
+func TextTrim(s string) string  { return strings.TrimSpace(s) }
 func TextContains(s, sub string) bool {
 	return strings.Contains(s, sub)
 }
