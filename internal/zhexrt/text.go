@@ -80,7 +80,35 @@ func TextLines(pos Pos, s string) *List[string] {
 	return &List[string]{Items: lines}
 }
 
-func TextWordCount(s string) Int { return I64(int64(len(strings.Fields(s)))) }
+// TextWordCount counts whitespace-separated fields with strings.Fields
+// semantics in a single allocation-free pass (ASCII fast path with
+// unicode.IsSpace fallback for multi-byte UTF-8).
+func TextWordCount(s string) Int {
+	var count int64
+	inWord := false
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if b == ' ' || (b >= '\t' && b <= '\r') {
+				inWord = false
+			} else if !inWord {
+				inWord = true
+				count++
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			inWord = false
+		} else if !inWord {
+			inWord = true
+			count++
+		}
+		i += size
+	}
+	return I64(count)
+}
 func TextUpper(s string) string  { return strings.ToUpper(s) }
 func TextLower(s string) string  { return strings.ToLower(s) }
 func TextTrim(s string) string   { return strings.TrimSpace(s) }

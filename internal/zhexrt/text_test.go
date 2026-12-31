@@ -162,3 +162,87 @@ func TestTextWrapEdgeCasesAndLinear(t *testing.T) {
 		t.Fatalf("wide wrap produced %d line(s) of len %d", len(got), len(got[0]))
 	}
 }
+
+func TestTextWordCountMatchesStringsFields(t *testing.T) {
+	cases := []string{
+		"",
+		" ",
+		"\t\n\v\f\r ",
+		"hello",
+		"  hello  ",
+		"a b c",
+		"a\tb\nc\vd\fe\rf",
+		"  one   two\t\tthree\n\nfour  ",
+		"\u0085",
+		"\u00a0",
+		"\u1680",
+		"\u2000",
+		"\u200a",
+		"\u2028",
+		"\u2029",
+		"\u202f",
+		"\u205f",
+		"\u3000",
+		"a\u00a0b\u3000c",
+		"café\u2000naïve\u0085日本語\u3000🌍",
+		"aé",
+		"éa",
+		"\xff",
+		"a\xffb",
+		"a \xff b",
+		"\xff\xfe\xfd",
+		"  \u3000 leading\tand\u00a0trailing \u2028 ",
+	}
+	for _, s := range cases {
+		want := I64(int64(len(strings.Fields(s))))
+		if got := TextWordCount(s); got != want {
+			t.Errorf("TextWordCount(%q) = %s, want %s", s, Str(got), Str(want))
+		}
+	}
+	// Exhaustive parity with strings.Fields across every valid Unicode code point.
+	for r := rune(0); r <= 0x10FFFF; r++ {
+		if r >= 0xD800 && r <= 0xDFFF {
+			continue
+		}
+		s := "a" + string(r) + "b"
+		want := I64(int64(len(strings.Fields(s))))
+		if got := TextWordCount(s); got != want {
+			t.Fatalf("TextWordCount(%q) (U+%04X) = %s, want %s", s, r, Str(got), Str(want))
+		}
+	}
+	// Zero allocations on both ASCII and Unicode inputs.
+	ascii := "  the quick brown fox\tjumps over\nthe lazy dog  "
+	if allocs := testing.AllocsPerRun(100, func() {
+		if TextWordCount(ascii) != I64(9) {
+			t.Fatal("mismatch")
+		}
+	}); allocs != 0 {
+		t.Fatalf("TextWordCount(ASCII) allocated %v times, want 0", allocs)
+	}
+	uni := "café\u00a0naïve\u3000日本語 🌍\u2000zhex"
+	if allocs := testing.AllocsPerRun(100, func() {
+		if TextWordCount(uni) != I64(5) {
+			t.Fatal("mismatch")
+		}
+	}); allocs != 0 {
+		t.Fatalf("TextWordCount(Unicode) allocated %v times, want 0", allocs)
+	}
+}
+
+var textWordCountSink Int
+
+func BenchmarkTextWordCountASCII(b *testing.B) {
+	s := strings.Repeat("the quick brown fox jumps over the lazy dog\n", 100)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		textWordCountSink = TextWordCount(s)
+	}
+}
+
+func BenchmarkTextWordCountUnicode(b *testing.B) {
+	s := strings.Repeat("café\u00a0naïve\u3000日本語 🌍\u2000zhex ", 100)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		textWordCountSink = TextWordCount(s)
+	}
+}
