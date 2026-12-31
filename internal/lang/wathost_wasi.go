@@ -27,12 +27,12 @@ import (
 // Linear-memory layout the adapters own (the module's staging slot at
 // offset 0 is reserved for the §1a scratch protocol):
 //
-//	0..4095        caller scratch + module-staged strings
-//	4096..8191     adapter path copies (two slots, 2KB each)
-//	8192..8255     fd_filestat_get buffer
-//	8256..8271     iovec {ptr,len} + nwritten/nread
-//	8448..8479     misc state (fd out, rd_len, dirent bytes, readdir cookie)
-//	65536..0x100000  transient bulk (stdout flush, read_file relay, environ, readdir)
+//	0..8191          caller scratch + module-staged strings
+//	8192..8255       fd_filestat_get buffer
+//	8256..8271       iovec {ptr,len} + nwritten/nread
+//	8448..8479       misc state (fd out, rd_len, dirent bytes, readdir cookie)
+//	8480..65535      adapter path staging (57,056 bytes; ENAMETOOLONG=37 past cap)
+//	65536..          transient bulk (stdout flush, read_file relay, environ, readdir)
 //
 // Persistent file handles, pending input, and stdout live in GC objects;
 // linear memory is reusable staging for synchronous host calls only.
@@ -75,9 +75,30 @@ const watWasiCore = `
     (then (drop (memory.grow (i32.sub (local.get $pages) (memory.size)))))))
 
 (func $wasi_write (param $fd i32) (param $ptr i32) (param $len i32) (result i32)
-  (i32.store (i32.const 8256) (local.get $ptr))
-  (i32.store (i32.const 8260) (local.get $len))
-  (call $wasi.fd_write (local.get $fd) (i32.const 8256) (i32.const 1) (i32.const 8264)))
+  (local $e i32) (local $n i32)
+  (block $done
+    (loop $again
+      (br_if $done (i32.eqz (local.get $len)))
+      (i32.store (i32.const 8256) (local.get $ptr))
+      (i32.store (i32.const 8260) (local.get $len))
+      (local.set $e (call $wasi.fd_write (local.get $fd) (i32.const 8256) (i32.const 1) (i32.const 8264)))
+      (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+      (local.set $n (i32.load (i32.const 8264)))
+      (if (i32.eqz (local.get $n)) (then (return (i32.const 29))))
+      (local.set $ptr (i32.add (local.get $ptr) (local.get $n)))
+      (local.set $len (i32.sub (local.get $len) (local.get $n)))
+      (br $again)))
+  (i32.const 0))
+
+;; $wasi_stage_path copies one guest path into 8480..65535 (disjoint from
+;; 0..8479 metadata/scratch and 65536.. bulk), returning ENAMETOOLONG (37)
+;; when the path exceeds the 57,056-byte staging window.
+(func $wasi_stage_path (param $ptr i32) (param $len i32) (result i32)
+  (if (i32.gt_u (local.get $len) (i32.const 57056))
+    (then (return (i32.const 37))))
+  (call $wasi_ensure (i32.add (i32.const 8480) (local.get $len)))
+  (memory.copy (i32.const 8480) (local.get $ptr) (local.get $len))
+  (i32.const 0))
 
 (type $wasi_file_slot (struct (field $fd i32)
   (field $buf (mut (ref null $zhex_arr_i32)))
@@ -98,18 +119,8 @@ const watWasiCore = `
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $stage))))
 
-;; $wasi_bytes_eq compares len bytes; $wasi_name_lt is byte-wise unsigned
-;; lexicographic with the shorter prefix first (fs_list's sorted order).
-(func $wasi_bytes_eq (param $a i32) (param $b i32) (param $len i32) (result i32)
-  (local $i i32)
-  (block $diff
-    (loop $cmp
-      (br_if $diff (i32.ne (i32.load8_u (i32.add (local.get $a) (local.get $i)))
-                           (i32.load8_u (i32.add (local.get $b) (local.get $i)))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br_if $cmp (i32.lt_u (local.get $i) (local.get $len)))))
-  (i32.eq (local.get $i) (local.get $len)))
-
+;; $wasi_name_lt is byte-wise unsigned lexicographic with the shorter prefix
+;; first (fs_list's sorted order).
 (func $wasi_name_lt (param $a i32) (param $alen i32) (param $b i32) (param $blen i32) (result i32)
   (local $i i32) (local $n i32) (local $ca i32) (local $cb i32)
   (local.set $n (select (local.get $alen) (local.get $blen) (i32.lt_u (local.get $alen) (local.get $blen))))
@@ -154,15 +165,16 @@ const watWasiCore = `
 ;; byte length lands at 8456. Returns errno.
 (func $wasi_read_dirents (param $fd i32) (result i32)
   (local $e i32) (local $cap i32) (local $space i32) (local $used i32)
-  (local $off i32) (local $last i32) (local $nl i32)
+  (local $base i32) (local $off i32) (local $last i32) (local $nl i32)
   (i64.store (i32.const 8460) (i64.const 0))
   (i32.store (i32.const 8456) (i32.const 0))
   (local.set $cap (i32.const 65536))
   (block $done
     (loop $again
       (call $wasi_ensure (i32.add (i32.const 65536) (local.get $cap)))
+      (local.set $base (i32.add (i32.const 65536) (i32.load (i32.const 8456))))
       (local.set $space (i32.sub (local.get $cap) (i32.load (i32.const 8456))))
-      (local.set $e (call $wasi.fd_readdir (local.get $fd) (i32.add (i32.const 65536) (i32.load (i32.const 8456)))
+      (local.set $e (call $wasi.fd_readdir (local.get $fd) (local.get $base)
         (local.get $space) (i64.load (i32.const 8460)) (i32.const 8452)))
       (if (i32.eq (local.get $e) (i32.const 28))
         (then (local.set $cap (i32.mul (local.get $cap) (i32.const 2))) (br $again)))
@@ -173,13 +185,13 @@ const watWasiCore = `
         (then
           (i32.store (i32.const 8456) (i32.add (i32.load (i32.const 8456)) (local.get $used)))
           (return (i32.const 0))))
-      ;; walk the complete dirents; drop any partial tail
+      ;; walk the complete dirents in this chunk ($base..$base+$used); drop any partial tail
       (local.set $off (i32.const 0))
       (local.set $last (i32.const -1))
       (block $walked
         (loop $walk
-          (br_if $walked (i32.ge_u (local.get $off) (local.get $used)))
-          (local.set $nl (i32.load (i32.add (i32.const 65552) (local.get $off))))
+          (br_if $walked (i32.gt_u (i32.add (local.get $off) (i32.const 24)) (local.get $used)))
+          (local.set $nl (i32.load (i32.add (local.get $base) (i32.add (local.get $off) (i32.const 16)))))
           (if (i32.gt_u (i32.add (local.get $off) (i32.add (i32.const 24) (local.get $nl))) (local.get $used))
             (then (br $walked)))
           (local.set $last (local.get $off))
@@ -189,7 +201,7 @@ const watWasiCore = `
         (then ;; not even one entry fit; grow and retry the same cookie
           (local.set $cap (i32.mul (local.get $cap) (i32.const 2))) (br $again)))
       ;; resume after the last complete entry
-      (i64.store (i32.const 8460) (i64.load (i32.add (i32.const 65536) (local.get $last))))
+      (i64.store (i32.const 8460) (i64.load (i32.add (local.get $base) (local.get $last))))
       (i32.store (i32.const 8456) (i32.add (i32.load (i32.const 8456)) (local.get $off)))
       (local.set $cap (i32.mul (local.get $cap) (i32.const 2)))
       (br $again)))
@@ -197,19 +209,20 @@ const watWasiCore = `
 
 ;; $wasi_rmrf removes a tree best-effort, first failure reported (§2): list
 ;; the folder, recurse into directories, unlink files, then remove the
-;; folder itself. Child paths are built in the second work slot; shortcut:
-;; 2KB path cap per level (upgrade: dynamic buffers). Every level shares
-;; one listing buffer, so after removing a subfolder the folder is listed
-;; again from the start. A folder is opened with lookupflags 0, so a link is
-;; never followed: unlink can refuse a link (EPERM in a shared folder), and
-;; what it points to is not this tree.
+;; folder itself. Paths grow in-place inside 8480..65535 (57 KiB cap;
+;; ENAMETOOLONG past it), so parent prefixes stay intact across recursive
+;; calls and never touch 8192..8479 or 65536... Every level shares one
+;; listing buffer, so after removing a subfolder the folder is listed again
+;; from the start. A folder is opened with lookupflags 0 and oflags 2
+;; (O_DIRECTORY), so a link is never followed: unlink can refuse a link
+;; (EPERM in a shared folder), and what it points to is not this tree.
 (func $wasi_rmrf (param $ptr i32) (param $len i32) (result i32)
   (local $e i32) (local $fd i32) (local $off i32) (local $nl i32)
   (local $child i32) (local $type i32)
   (loop $restart
   (local.set $off (i32.const 0))
   (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 0) (local.get $ptr) (local.get $len)
-    (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
+    (i32.const 2) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
   (local.set $e (call $wasi_read_dirents (local.get $fd)))
@@ -228,19 +241,21 @@ const watWasiCore = `
                             (i32.eq (i32.load8_u (i32.add (i32.const 65560) (local.get $off))) (i32.const 46)))
                    (i32.eq (i32.load8_u (i32.add (i32.const 65561) (local.get $off))) (i32.const 46)))
         (then (local.set $off (i32.add (local.get $off) (i32.add (i32.const 24) (local.get $nl)))) (br $entry)))
-      ;; child = <ptr>/<name> in work slot 2
-      (memory.copy (i32.const 6144) (local.get $ptr) (local.get $len))
-      (i32.store8 (i32.add (i32.const 6144) (local.get $len)) (i32.const 47))
-      (memory.copy (i32.add (i32.const 6145) (local.get $len))
-        (i32.add (i32.const 65560) (local.get $off)) (local.get $nl))
+      ;; child = <ptr>/<name> appended in place at $ptr + $len
+      (if (i32.gt_u (i32.add (i32.const 1) (local.get $nl)) (i32.sub (i32.const 57056) (local.get $len)))
+        (then (return (i32.const 37))))
       (local.set $child (i32.add (local.get $len) (i32.add (i32.const 1) (local.get $nl))))
+      (call $wasi_ensure (i32.add (local.get $ptr) (local.get $child)))
+      (i32.store8 (i32.add (local.get $ptr) (local.get $len)) (i32.const 47))
+      (memory.copy (i32.add (local.get $ptr) (i32.add (local.get $len) (i32.const 1)))
+        (i32.add (i32.const 65560) (local.get $off)) (local.get $nl))
       ;; preview 1 filetype 3 is a directory
       (if (i32.eq (local.get $type) (i32.const 3))
         (then
-          (local.set $e (call $wasi_rmrf (i32.const 6144) (local.get $child)))
+          (local.set $e (call $wasi_rmrf (local.get $ptr) (local.get $child)))
           (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
           (br $restart))
-        (else (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 6144) (local.get $child)))))
+        (else (local.set $e (call $wasi.path_unlink_file (i32.const 3) (local.get $ptr) (local.get $child)))))
       (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
       (local.set $off (i32.add (local.get $off) (i32.add (i32.const 24) (local.get $nl))))
       (br $entry))))
@@ -337,13 +352,14 @@ const watWasiCore = `
 
 (func $zhex_host_fs_read_file (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32) (local $fd i32) (local $total i32) (local $n i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   ;; wasmtime grants the open on files and directories alike (oflags and
   ;; rights are enforced at use), so: open dir-capable, let the filestat
   ;; decide — a directory fails at Go's read stage with EISDIR (Surprises 3)
   ;; — and a regular file reopens with read rights below
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
-    (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen)
+    (i32.const 0) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
   (local.set $e (call $wasi.fd_filestat_get (local.get $fd) (i32.const 8192)))
@@ -352,7 +368,7 @@ const watWasiCore = `
   (if (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 3))
     (then (drop (call $wasi.fd_close (local.get $fd))) (return (i32.const 31))))
   (drop (call $wasi.fd_close (local.get $fd)))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen)
     (i32.const 0) (i64.const 0x40006) (i64.const 0x40006) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
@@ -374,17 +390,16 @@ const watWasiCore = `
 
 (func $zhex_host_fs_write_file (param $pptr i32) (param $plen i32) (param $dptr i32) (param $dlen i32) (param $append i32) (result i32)
   (local $e i32) (local $fd i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen)
     (select (i32.const 9) (i32.const 1) (i32.eqz (local.get $append)))
     (i64.const 0x40084) (i64.const 0x40084)
     (select (i32.const 1) (i32.const 0) (local.get $append))
     (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
-  (i32.store (i32.const 8256) (local.get $dptr))
-  (i32.store (i32.const 8260) (local.get $dlen))
-  (local.set $e (call $wasi.fd_write (local.get $fd) (i32.const 8256) (i32.const 1) (i32.const 8264)))
+  (local.set $e (call $wasi_write (local.get $fd) (local.get $dptr) (local.get $dlen)))
   (if (i32.ne (local.get $e) (i32.const 0))
     (then (drop (call $wasi.fd_close (local.get $fd))) (return (local.get $e))))
   (call $wasi.fd_close (local.get $fd)))
@@ -392,6 +407,8 @@ const watWasiCore = `
 (func $zhex_host_fs_open_read (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32) (local $slot i32)
   (local $old (ref null $wasi_file_slots)) (local $oldlen i32)
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (i32.sub (i32.const 0) (local.get $e)))))
   (if (ref.is_null (global.get $wasi_files))
     (then (global.set $wasi_files (array.new_default $wasi_file_slots (i32.const 8)))))
   (block $found
@@ -411,8 +428,7 @@ const watWasiCore = `
         (ref.as_non_null (global.get $wasi_files)) (i32.const 0)
         (ref.as_non_null (local.get $old)) (i32.const 0) (local.get $oldlen))
       (local.set $slot (local.get $oldlen))))
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen)
     (i32.const 0) (i64.const 0x40006) (i64.const 0x40006) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (i32.sub (i32.const 0) (local.get $e)))))
   (array.set $wasi_file_slots (ref.as_non_null (global.get $wasi_files)) (local.get $slot)
@@ -427,11 +443,11 @@ const watWasiCore = `
   (local $buf (ref null $zhex_arr_i32)) (local $fresh (ref null $zhex_arr_i32))
   (local $fd i32) (local $buflen i32) (local $bufpos i32)
   (local $k i32) (local $e i32) (local $n i32) (local $cap i32) (local $i i32)
-  (if (ref.is_null (global.get $wasi_files)) (then (return (i32.const -9))))
+  (if (ref.is_null (global.get $wasi_files)) (then (return (i32.const -8))))
   (if (i32.ge_u (local.get $handle) (array.len (ref.as_non_null (global.get $wasi_files))))
-    (then (return (i32.const -9))))
+    (then (return (i32.const -8))))
   (local.set $slot (array.get $wasi_file_slots (ref.as_non_null (global.get $wasi_files)) (local.get $handle)))
-  (if (ref.is_null (local.get $slot)) (then (return (i32.const -9))))
+  (if (ref.is_null (local.get $slot)) (then (return (i32.const -8))))
   (local.set $fd (struct.get $wasi_file_slot $fd (ref.as_non_null (local.get $slot))))
   (local.set $buf (struct.get $wasi_file_slot $buf (ref.as_non_null (local.get $slot))))
   (local.set $buflen (struct.get $wasi_file_slot $len (ref.as_non_null (local.get $slot))))
@@ -516,8 +532,9 @@ const watWasiCore = `
 ;; links as Go's os.Stat does.
 (func $zhex_host_fs_stat (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen) (i32.const 8192)))
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+  (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen) (i32.const 8192)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (if (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 3))
     (then
@@ -533,10 +550,11 @@ const watWasiCore = `
 (func $zhex_host_fs_list (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32) (local $fd i32) (local $off i32) (local $nl i32)
   (local $count i32) (local $tbase i32) (local $cursor i32) (local $i i32) (local $j i32)
-  (local $total i32) (local $tmp i32) (local $src i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen)
-    (i32.const 4) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
+  (local $total i32) (local $tmp i32) (local $src i32) (local $dlen i32) (local $outbase i32)
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+  (local.set $e (call $wasi.path_open (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen)
+    (i32.const 2) (i64.const 0x40800) (i64.const 0x40800) (i32.const 0) (i32.const 8448)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (local.set $fd (i32.load (i32.const 8448)))
   (local.set $e (call $wasi_read_dirents (local.get $fd)))
@@ -545,14 +563,17 @@ const watWasiCore = `
   ;; the same call with ENOTDIR at the open stage
   (if (i32.eq (local.get $e) (i32.const 8)) (then (local.set $e (i32.const 54))))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+  (local.set $dlen (i32.load (i32.const 8456)))
   ;; pass 1: a table of {u32 namlen, u32 name source offset} slots past the
-  ;; dirent bytes; "." and ".." are skipped. Names are compared in place and
-  ;; only copied after sorting, so table and names never overlap.
-  (local.set $tbase (i32.and (i32.add (i32.add (i32.const 65536) (i32.load (i32.const 8456))) (i32.const 7)) (i32.const -8)))
+  ;; dirent bytes; "." and ".." are skipped. Each dirent is >= 24 bytes so
+  ;; count*8 <= dlen + 8. Names are compared in place and only copied after
+  ;; sorting, so table and names never overlap.
+  (local.set $tbase (i32.and (i32.add (i32.add (i32.const 65536) (local.get $dlen)) (i32.const 7)) (i32.const -8)))
+  (call $wasi_ensure (i32.add (local.get $tbase) (i32.add (local.get $dlen) (i32.const 8))))
   (local.set $off (i32.const 0))
   (block $p1done
     (loop $p1
-      (br_if $p1done (i32.ge_u (local.get $off) (i32.load (i32.const 8456))))
+      (br_if $p1done (i32.ge_u (local.get $off) (local.get $dlen)))
       (local.set $nl (i32.load (i32.add (i32.const 65552) (local.get $off))))
       (if (i32.and (i32.eq (local.get $nl) (i32.const 1))
                    (i32.eq (i32.load8_u (i32.add (i32.const 65560) (local.get $off))) (i32.const 46)))
@@ -596,6 +617,7 @@ const watWasiCore = `
       (br $sort)))
   ;; pass 3: copy the sorted names after the table, slots now {len, dst}
   (local.set $cursor (i32.add (local.get $tbase) (i32.mul (local.get $count) (i32.const 8))))
+  (call $wasi_ensure (i32.add (local.get $cursor) (local.get $dlen)))
   (local.set $i (i32.const 0))
   (block $copied
     (loop $cp
@@ -607,8 +629,9 @@ const watWasiCore = `
       (local.set $cursor (i32.add (local.get $cursor) (local.get $nl)))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $cp)))
-  ;; emit [u32 len][u32 count]{[u32 len][bytes]} at offset 0; the payload
-  ;; starts at the count word, each entry adds its own length word
+  ;; pass 4: serialize [u32 count]{[u32 len][bytes]} strictly past the
+  ;; sorted names so payloads > 64 KiB never overwrite $tbase or $src,
+  ;; then copy the finished payload into offset 4 with its length at 0.
   (local.set $total (i32.const 4))
   (local.set $i (i32.const 0))
   (block $summed
@@ -618,10 +641,10 @@ const watWasiCore = `
         (i32.add (i32.const 4) (i32.load (i32.add (local.get $tbase) (i32.mul (local.get $i) (i32.const 8)))))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $sum)))
-  (call $wasi_ensure (i32.add (i32.const 8) (local.get $total)))
-  (i32.store (i32.const 0) (local.get $total))
-  (i32.store (i32.const 4) (local.get $count))
-  (local.set $cursor (i32.const 8))
+  (local.set $outbase (i32.and (i32.add (local.get $cursor) (i32.const 3)) (i32.const -4)))
+  (call $wasi_ensure (i32.add (local.get $outbase) (local.get $total)))
+  (i32.store (local.get $outbase) (local.get $count))
+  (local.set $cursor (i32.add (local.get $outbase) (i32.const 4)))
   (local.set $i (i32.const 0))
   (block $emitted
     (loop $emit
@@ -633,6 +656,8 @@ const watWasiCore = `
       (local.set $cursor (i32.add (local.get $cursor) (i32.add (i32.const 4) (local.get $nl))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $emit)))
+  (i32.store (i32.const 0) (local.get $total))
+  (memory.copy (i32.const 4) (local.get $outbase) (local.get $total))
   (i32.const 0))
 
 ;; fs_make_folder returns 0 or an errno. In parents mode a prefix that is
@@ -640,22 +665,23 @@ const watWasiCore = `
 ;; the upper bits, so the message names it as os.MkdirAll does.
 (func $zhex_host_fs_make_folder (param $pptr i32) (param $plen i32) (param $parents i32) (result i32)
   (local $e i32) (local $i i32) (local $c i32) (local $points i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (if (i32.eqz (local.get $parents))
-    (then (return (call $wasi.path_create_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
+    (then (return (call $wasi.path_create_directory (i32.const 3) (i32.const 8480) (local.get $plen)))))
   ;; parents mode: create every prefix; any failure on a prefix that is
   ;; already a folder is skipped
   (block $walked
     (loop $walk
       (br_if $walked (i32.ge_u (local.get $i) (local.get $plen)))
-      (local.set $c (i32.load8_u (i32.add (i32.const 4096) (local.get $i))))
+      (local.set $c (i32.load8_u (i32.add (i32.const 8480) (local.get $i))))
       (if (i32.and (i32.gt_u (local.get $i) (i32.const 0))
                    (i32.eq (local.get $c) (i32.const 47)))
         (then
-          (local.set $e (call $wasi.path_create_directory (i32.const 3) (i32.const 4096) (local.get $i)))
+          (local.set $e (call $wasi.path_create_directory (i32.const 3) (i32.const 8480) (local.get $i)))
           (if (i32.ne (local.get $e) (i32.const 0))
             (then
-              (if (i32.eqz (call $wasi_is_dir (i32.const 4096) (local.get $i)))
+              (if (i32.eqz (call $wasi_is_dir (i32.const 8480) (local.get $i)))
                 (then
                   (if (i32.or (i32.eq (local.get $e) (i32.const 20)) (i32.eq (local.get $e) (i32.const 54)))
                     (then (return (i32.or (i32.const 54) (i32.shl (local.get $points) (i32.const 8))))))
@@ -665,9 +691,9 @@ const watWasiCore = `
         (then (local.set $points (i32.add (local.get $points) (i32.const 1)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $walk)))
-  (local.set $e (call $wasi.path_create_directory (i32.const 3) (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi.path_create_directory (i32.const 3) (i32.const 8480) (local.get $plen)))
   (if (i32.eqz (local.get $e)) (then (return (i32.const 0))))
-  (if (call $wasi_is_dir (i32.const 4096) (local.get $plen)) (then (return (i32.const 0))))
+  (if (call $wasi_is_dir (i32.const 8480) (local.get $plen)) (then (return (i32.const 0))))
   (if (i32.eq (local.get $e) (i32.const 20)) (then (return (i32.const 54))))
   (local.get $e))
 
@@ -698,12 +724,13 @@ const watWasiCore = `
 
 (func $zhex_host_fs_delete (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
-  (local.set $e (call $wasi_delete_root (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
-  (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi_delete_root (i32.const 8480) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+  (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 8480) (local.get $plen)))
   (if (i32.eq (local.get $e) (i32.const 31))
-    (then (return (call $wasi.path_remove_directory (i32.const 3) (i32.const 4096) (local.get $plen)))))
+    (then (return (call $wasi.path_remove_directory (i32.const 3) (i32.const 8480) (local.get $plen)))))
   (local.get $e))
 
 ;; delete-tree is os.RemoveAll: an empty path and a missing one are nothing
@@ -714,14 +741,15 @@ const watWasiCore = `
 ;; ENOTDIR (open with oflags DIRECTORY fails that way), as file.delete says.
 (func $zhex_host_fs_delete_tree (param $pptr i32) (param $plen i32) (result i32)
   (local $e i32) (local $trimmed i32)
-  (memory.copy (i32.const 4096) (local.get $pptr) (local.get $plen))
   (if (i32.eqz (local.get $plen)) (then (return (i32.const 0))))
-  (local.set $e (call $wasi_delete_root (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi_stage_path (local.get $pptr) (local.get $plen)))
+  (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
+  (local.set $e (call $wasi_delete_root (i32.const 8480) (local.get $plen)))
   (if (i32.ne (local.get $e) (i32.const 0)) (then (return (local.get $e))))
   (block $trimmed
     (loop $trim
       (br_if $trimmed (i32.le_u (local.get $plen) (i32.const 1)))
-      (br_if $trimmed (i32.ne (i32.load8_u (i32.add (i32.const 4095) (local.get $plen))) (i32.const 47)))
+      (br_if $trimmed (i32.ne (i32.load8_u (i32.add (i32.const 8479) (local.get $plen))) (i32.const 47)))
       (local.set $plen (i32.sub (local.get $plen) (i32.const 1)))
       (local.set $trimmed (i32.const 1))
       (br $trim)))
@@ -733,15 +761,15 @@ const watWasiCore = `
   ;; removed or is nothing to remove.
   (if (local.get $trimmed)
     (then
-      (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (i32.const 4096) (local.get $plen) (i32.const 8192)))
+      (local.set $e (call $wasi.path_filestat_get (i32.const 3) (i32.const 1) (i32.const 8480) (local.get $plen) (i32.const 8192)))
       (if (i32.and (i32.eqz (local.get $e)) (i32.eq (i32.load8_u (i32.const 8208)) (i32.const 4)))
         (then (return (i32.const 54))))))
-  (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi.path_unlink_file (i32.const 3) (i32.const 8480) (local.get $plen)))
   (if (i32.or (i32.eqz (local.get $e)) (i32.eq (local.get $e) (i32.const 44)))
     (then (return (i32.const 0))))
   (if (i32.eqz (i32.or (i32.eq (local.get $e) (i32.const 31)) (i32.eq (local.get $e) (i32.const 63))))
     (then (return (local.get $e))))
-  (local.set $e (call $wasi_rmrf (i32.const 4096) (local.get $plen)))
+  (local.set $e (call $wasi_rmrf (i32.const 8480) (local.get $plen)))
   (if (i32.eq (local.get $e) (i32.const 44)) (then (return (i32.const 0))))
   (local.get $e))
 
@@ -750,44 +778,28 @@ const watWasiCore = `
 ;; the documented check-then-act window stays open exactly as the
 ;; interpreter's does (files.go movePath).
 (func $zhex_host_fs_move (param $sptr i32) (param $slen i32) (param $dptr i32) (param $dlen i32) (param $overwrite i32) (result i32)
-  (memory.copy (i32.const 4096) (local.get $sptr) (local.get $slen))
-  (memory.copy (i32.const 6144) (local.get $dptr) (local.get $dlen))
-  (call $wasi.path_rename (i32.const 3) (i32.const 4096) (local.get $slen) (i32.const 3) (i32.const 6144) (local.get $dlen)))
+  (if (i32.or (i32.gt_u (local.get $slen) (i32.const 57056))
+              (i32.gt_u (local.get $dlen) (i32.sub (i32.const 57056) (local.get $slen))))
+    (then (return (i32.const 37))))
+  (call $wasi_ensure (i32.add (i32.const 8480) (i32.add (local.get $slen) (local.get $dlen))))
+  (memory.copy (i32.const 8480) (local.get $sptr) (local.get $slen))
+  (memory.copy (i32.add (i32.const 8480) (local.get $slen)) (local.get $dptr) (local.get $dlen))
+  (call $wasi.path_rename (i32.const 3) (i32.const 8480) (local.get $slen)
+    (i32.const 3) (i32.add (i32.const 8480) (local.get $slen)) (local.get $dlen)))
 
+;; env_get is kept as a stub for host-surface parity with the browser skin;
+;; the prelude maintains module-side env state seeded from env_environ.
 (func $zhex_host_env_get (param $kptr i32) (param $klen i32) (result i32)
-  (local $n i32) (local $i i32) (local $p i32) (local $q i32)
-  (memory.copy (i32.const 4096) (local.get $kptr) (local.get $klen))
-  (local.set $n (call $wasi_load_environ))
-  (if (i32.lt_s (local.get $n) (i32.const 0)) (then (return (local.get $n))))
-  (block $miss
-    (loop $entry
-      (br_if $miss (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $p (i32.load (i32.add (i32.const 65536) (i32.mul (local.get $i) (i32.const 4)))))
-      ;; shortcut: prelude never calls env_get (module-side env); unreachable as shipped, delete when the host env surface ever goes live
-      (if (i32.eq (i32.load8_u (i32.add (local.get $p) (local.get $klen))) (i32.const 61))
-        (then
-          (if (call $wasi_bytes_eq (local.get $p) (i32.const 4096) (local.get $klen))
-            (then
-              (local.set $q (i32.add (local.get $p) (i32.add (local.get $klen) (i32.const 1))))
-              (block $end
-                (loop $scan
-                  (br_if $end (i32.eqz (i32.load8_u (local.get $q))))
-                  (local.set $q (i32.add (local.get $q) (i32.const 1)))
-                  (br $scan)))
-              (i32.store (i32.const 0) (i32.sub (local.get $q) (i32.add (local.get $p) (i32.add (local.get $klen) (i32.const 1)))))
-              (memory.copy (i32.const 4) (i32.add (local.get $p) (i32.add (local.get $klen) (i32.const 1)))
-                (i32.sub (local.get $q) (i32.add (local.get $p) (i32.add (local.get $klen) (i32.const 1)))))
-              (return (i32.const 1))))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $entry)))
   (i32.const 0))
 
 (func $zhex_host_env_environ (result i32)
   (local $n i32) (local $i i32) (local $p i32) (local $eq i32) (local $end i32)
-  (local $total i32) (local $cursor i32) (local $count i32) (local $klen i32)
+  (local $total i32) (local $cursor i32) (local $count i32) (local $klen i32) (local $outbase i32)
   (local.set $n (call $wasi_load_environ))
   (if (i32.lt_s (local.get $n) (i32.const 0)) (then (return (i32.sub (i32.const 0) (local.get $n)))))
-  ;; pass 1: measure (entries without '=' are skipped entirely)
+  ;; pass 1: measure (entries without '=' are skipped entirely); total
+  ;; includes the 4-byte count header to match the scratch protocol.
+  (local.set $total (i32.const 4))
   (block $m1
     (loop $measure
       (br_if $m1 (i32.ge_u (local.get $i) (local.get $n)))
@@ -799,7 +811,7 @@ const watWasiCore = `
           (br_if $ke (i32.eq (i32.load8_u (local.get $eq)) (i32.const 61)))
           (local.set $eq (i32.add (local.get $eq) (i32.const 1)))
           (br $ks)))
-      (if (i32.and (i32.ne (i32.load8_u (local.get $eq)) (i32.const 61)) (i32.eqz (i32.load8_u (local.get $eq))))
+      (if (i32.eqz (i32.load8_u (local.get $eq)))
         (then (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $measure)))
       (local.set $end (local.get $eq))
       (block $ve
@@ -812,11 +824,17 @@ const watWasiCore = `
       (local.set $count (i32.add (local.get $count) (i32.const 1)))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $measure)))
-  (call $wasi_ensure (i32.add (i32.const 8) (local.get $total)))
-  (i32.store (i32.const 0) (local.get $total))
-  (i32.store (i32.const 4) (local.get $count))
+  ;; pass 2: serialize strictly past the loaded environ pointers+strings so
+  ;; environments > 64 KiB never overwrite their own input, then copy to 4.
+  (local.set $outbase (i32.and
+    (i32.add (i32.const 65536)
+      (i32.add (i32.mul (local.get $n) (i32.const 4))
+        (i32.add (i32.load (i32.const 8452)) (i32.const 3))))
+    (i32.const -4)))
+  (call $wasi_ensure (i32.add (local.get $outbase) (local.get $total)))
+  (i32.store (local.get $outbase) (local.get $count))
   (local.set $i (i32.const 0))
-  (local.set $cursor (i32.const 8))
+  (local.set $cursor (i32.add (local.get $outbase) (i32.const 4)))
   (block $done
     (loop $emit
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
@@ -828,7 +846,7 @@ const watWasiCore = `
           (br_if $ke (i32.eq (i32.load8_u (local.get $eq)) (i32.const 61)))
           (local.set $eq (i32.add (local.get $eq) (i32.const 1)))
           (br $ks)))
-      (if (i32.and (i32.ne (i32.load8_u (local.get $eq)) (i32.const 61)) (i32.eqz (i32.load8_u (local.get $eq))))
+      (if (i32.eqz (i32.load8_u (local.get $eq)))
         (then (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $emit)))
       (local.set $klen (i32.sub (local.get $eq) (local.get $p)))
       (local.set $end (local.get $eq))
@@ -847,6 +865,8 @@ const watWasiCore = `
         (i32.add (i32.const 4) (i32.sub (local.get $end) (i32.add (local.get $eq) (i32.const 1))))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $emit)))
+  (i32.store (i32.const 0) (local.get $total))
+  (memory.copy (i32.const 4) (local.get $outbase) (local.get $total))
   (i32.const 0))
 
 ;; ---- fail path (Surprises 8) and _start ----
