@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -62,27 +63,86 @@ func ConsoleErrWrite(text string) Unit {
 	return Unit{}
 }
 
+const maxConsoleScratch = 64 * 1024
+
+var (
+	consoleOutMu  sync.Mutex
+	consoleOutBuf []byte
+	consoleErrMu  sync.Mutex
+	consoleErrBuf []byte
+)
+
 // Print writes one line of text; PrintInt renders an Int the way
 // int.to-string does; PrintBool renders true/false. All three return
 // Unit so generated call sites can use the call's value.
 func Print(pos Pos, text string) Unit {
-	write(pos, text+"\n")
+	consoleOutMu.Lock()
+	buf := append(consoleOutBuf[:0], text...)
+	buf = append(buf, '\n')
+	want := len(buf)
+	n, err := os.Stdout.Write(buf)
+	if cap(buf) <= maxConsoleScratch {
+		consoleOutBuf = buf[:0]
+	} else {
+		consoleOutBuf = nil
+	}
+	consoleOutMu.Unlock()
+	if err == nil && n != want {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		FailOp(pos, "console-output", "print", "console output failed: %v", err)
+	}
 	return Unit{}
 }
 
 func PrintInt(pos Pos, n Int) Unit {
-	write(pos, Str(n)+"\n")
+	consoleOutMu.Lock()
+	buf := consoleOutBuf[:0]
+	if n.Fits64() {
+		buf = strconv.AppendInt(buf, n.AsInt64(), 10)
+	} else {
+		buf = append(buf, Str(n)...)
+	}
+	buf = append(buf, '\n')
+	want := len(buf)
+	written, err := os.Stdout.Write(buf)
+	if cap(buf) <= maxConsoleScratch {
+		consoleOutBuf = buf[:0]
+	} else {
+		consoleOutBuf = nil
+	}
+	consoleOutMu.Unlock()
+	if err == nil && written != want {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		FailOp(pos, "console-output", "print", "console output failed: %v", err)
+	}
 	return Unit{}
 }
 
 // ConsoleErr writes one line of text to stderr without exiting.
 func ConsoleErr(text string) Unit {
-	_, _ = io.WriteString(os.Stderr, text+"\n")
+	consoleErrMu.Lock()
+	buf := append(consoleErrBuf[:0], text...)
+	buf = append(buf, '\n')
+	_, _ = os.Stderr.Write(buf)
+	if cap(buf) <= maxConsoleScratch {
+		consoleErrBuf = buf[:0]
+	} else {
+		consoleErrBuf = nil
+	}
+	consoleErrMu.Unlock()
 	return Unit{}
 }
 
 func PrintBool(pos Pos, value bool) Unit {
-	write(pos, strconv.FormatBool(value)+"\n")
+	if value {
+		write(pos, "true\n")
+	} else {
+		write(pos, "false\n")
+	}
 	return Unit{}
 }
 

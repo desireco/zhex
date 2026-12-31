@@ -1,7 +1,8 @@
 package zhexrt
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -631,13 +632,13 @@ func ListContains[T comparable](l *List[T], item T) bool {
 
 func ListSortInts(l *List[Int]) *List[Int] {
 	sorted := append([]Int(nil), l.Items...)
-	sort.SliceStable(sorted, func(i, j int) bool { return Cmp(sorted[i], sorted[j]) < 0 })
+	slices.SortStableFunc(sorted, Cmp)
 	return &List[Int]{Items: sorted}
 }
 
 func ListSortStrings(l *List[string]) *List[string] {
 	sorted := append([]string(nil), l.Items...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	slices.SortStableFunc(sorted, cmp.Compare)
 	return &List[string]{Items: sorted}
 }
 
@@ -650,7 +651,7 @@ func ListSortByInt[T any](l *List[T], key func(T) Int) *List[T] {
 	for i, item := range l.Items {
 		keys[i] = key(item)
 	}
-	return sortBy(l.Items, keys, func(a, b Int) bool { return Cmp(a, b) < 0 })
+	return sortBy(l.Items, keys, Cmp)
 }
 
 func ListSortByString[T any](l *List[T], key func(T) string) *List[T] {
@@ -660,15 +661,15 @@ func ListSortByString[T any](l *List[T], key func(T) string) *List[T] {
 	for i, item := range l.Items {
 		keys[i] = key(item)
 	}
-	return sortBy(l.Items, keys, func(a, b string) bool { return a < b })
+	return sortBy(l.Items, keys, cmp.Compare[string])
 }
 
-func sortBy[T, K any](items []T, keys []K, less func(a, b K) bool) *List[T] {
+func sortBy[T, K any](items []T, keys []K, compare func(a, b K) int) *List[T] {
 	order := make([]int, len(items))
 	for i := range order {
 		order[i] = i
 	}
-	sort.SliceStable(order, func(a, b int) bool { return less(keys[order[a]], keys[order[b]]) })
+	slices.SortStableFunc(order, func(a, b int) int { return compare(keys[a], keys[b]) })
 	sorted := make([]T, len(items))
 	for i, at := range order {
 		sorted[i] = items[at]
@@ -810,8 +811,8 @@ func ListSortWith[T any](l *List[T], compare func(T, T) Int) *List[T] {
 	for i := range order {
 		order[i] = i
 	}
-	sort.SliceStable(order, func(a, b int) bool {
-		return Cmp(compare(l.Items[order[a]], l.Items[order[b]]), I64(0)) < 0
+	slices.SortStableFunc(order, func(a, b int) int {
+		return Cmp(compare(l.Items[a], l.Items[b]), I64(0))
 	})
 	items := make([]T, len(l.Items))
 	for i, at := range order {

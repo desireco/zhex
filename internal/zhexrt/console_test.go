@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -174,5 +175,119 @@ func TestConsoleWritePromptHandshakeWithReadLine(t *testing.T) {
 	}
 	if res.Value != "Ada" {
 		t.Fatalf("read-line = %q, want Ada", res.Value)
+	}
+}
+
+func TestConsolePrintZeroAllocAndConcurrent(t *testing.T) {
+	pos := At("f.zhex", 1, 1)
+	readOut := captureFile(t, "stdout")
+	readErr := captureFile(t, "stderr")
+
+	Print(pos, "hello")
+	PrintInt(pos, I64(-42))
+	PrintInt(pos, Max)
+	PrintBool(pos, true)
+	PrintBool(pos, false)
+	ConsoleErr("warn")
+
+	wantOut := "hello\n-42\n170141183460469231731687303715884105727\ntrue\nfalse\n"
+	if got := readOut(); got != wantOut {
+		t.Fatalf("stdout = %q, want %q", got, wantOut)
+	}
+	if got := readErr(); got != "warn\n" {
+		t.Fatalf("stderr = %q, want %q", got, "warn\n")
+	}
+
+	// Steady-state Print, PrintInt (int64), PrintBool, ConsoleErr allocate 0 times.
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = devNull, devNull
+	t.Cleanup(func() {
+		os.Stdout, os.Stderr = oldOut, oldErr
+		_ = devNull.Close()
+	})
+
+	// Warm up scratch buffer once.
+	Print(pos, "warmup line")
+	PrintInt(pos, I64(123456789))
+	PrintBool(pos, true)
+	ConsoleErr("warmup err")
+
+	if allocs := testing.AllocsPerRun(100, func() {
+		Print(pos, "hello world")
+	}); allocs != 0 {
+		t.Fatalf("Print allocated %v times, want 0", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		PrintInt(pos, I64(123456789))
+	}); allocs != 0 {
+		t.Fatalf("PrintInt(64-bit) allocated %v times, want 0", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		PrintBool(pos, true)
+	}); allocs != 0 {
+		t.Fatalf("PrintBool allocated %v times, want 0", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		ConsoleErr("stderr line")
+	}); allocs != 0 {
+		t.Fatalf("ConsoleErr allocated %v times, want 0", allocs)
+	}
+
+	// Concurrent Print / PrintInt / ConsoleErr must be data-race-free.
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				Print(pos, "concurrent line")
+				PrintInt(pos, I64(int64(id*1000+i)))
+				ConsoleErr("concurrent err")
+			}
+		}(g)
+	}
+	wg.Wait()
+}
+
+func BenchmarkConsolePrint(b *testing.B) {
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	oldOut := os.Stdout
+	os.Stdout = devNull
+	b.Cleanup(func() {
+		os.Stdout = oldOut
+		_ = devNull.Close()
+	})
+	pos := At("bench.zhex", 1, 1)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Print(pos, "hello world from zhex benchmark")
+	}
+}
+
+func BenchmarkConsolePrintInt(b *testing.B) {
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	oldOut := os.Stdout
+	os.Stdout = devNull
+	b.Cleanup(func() {
+		os.Stdout = oldOut
+		_ = devNull.Close()
+	})
+	pos := At("bench.zhex", 1, 1)
+	v := I64(123456789)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		PrintInt(pos, v)
 	}
 }
