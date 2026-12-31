@@ -91,6 +91,7 @@ type nativeEmitter struct {
 
 	tempCount         int
 	loopCount         int
+	rangeFastDepth    int
 	loopLabels        []nativeLoopLabel   // Go labels of the enclosing Zhex loops, innermost last
 	deferCaptures     map[*binding]string // binding -> defer-time temp, active inside a defer's handler
 	flowFirst         string
@@ -150,10 +151,18 @@ type nativeLoopLabel struct {
 	cleanupMark int
 }
 
+const nativeIndentTabs = "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t"
+
 // line writes one Go line at the current depth. text is written verbatim:
 // it is never a format, so the "%" of a remainder needs no escaping.
 func (e *nativeEmitter) line(text string) {
-	e.b.WriteString(strings.Repeat("\t", e.depth))
+	if e.depth > 0 {
+		if e.depth <= len(nativeIndentTabs) {
+			e.b.WriteString(nativeIndentTabs[:e.depth])
+		} else {
+			e.b.WriteString(strings.Repeat("\t", e.depth))
+		}
+	}
 	e.b.WriteString(text)
 	e.b.WriteByte('\n')
 }
@@ -663,8 +672,10 @@ func (e *nativeEmitter) emitWord(w *word) {
 	name := e.packageName(wordKey(w), wordGoName(w))
 	resultType := e.wordHeader(w, name)
 	e.depth++
-	e.linef("zhexrt.EnterWord(__site, %q)", wordProfileName(w))
-	e.line("defer zhexrt.LeaveWord()")
+	if !wordIsLeaf(w) {
+		e.linef("zhexrt.EnterWord(__site, %q)", wordProfileName(w))
+		e.line("defer zhexrt.LeaveWord()")
+	}
 	e.emitDeferFrame()
 	e.linef("var __result %s", resultType)
 	e.declareIsNames(e.isFound)
@@ -707,6 +718,128 @@ func (e *nativeEmitter) wordHeader(w *word, name string) string {
 		e.linef("func %s(%s) %s {", name, strings.Join(params, ", "), resultType)
 	}
 	return resultType
+}
+
+// wordIsLeaf reports whether w's body is proven never to invoke any user
+// word (directly, indirectly through a function value, via a callback
+// built-in, through a record field default, or through json.decode default
+// thunks). Such words cannot recurse and omit zhexrt.EnterWord/defer
+// zhexrt.LeaveWord() so Go can inline them without weakening recursion-depth
+// protection on recursive words.
+func wordIsLeaf(w *word) bool {
+	return statementsAreLeaf(w.body, nil)
+}
+
+func statementsAreLeaf(stmts []*statement, seen map[*recordType]bool) bool {
+	for _, s := range stmts {
+		if !statementIsLeaf(s, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+func statementIsLeaf(s *statement, seen map[*recordType]bool) bool {
+	if s == nil {
+		return true
+	}
+	if !exprIsLeaf(s.expr, seen) || !exprIsLeaf(s.end, seen) || !exprIsLeaf(s.step, seen) {
+		return false
+	}
+	if !statementsAreLeaf(s.body, seen) || !statementsAreLeaf(s.otherwise, seen) {
+		return false
+	}
+	for _, step := range s.steps {
+		if !exprIsLeaf(step, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+func exprIsLeaf(x *expression, seen map[*recordType]bool) bool {
+	if x == nil {
+		return true
+	}
+	if x.kind == "call" && !x.partial {
+		if x.word != nil || x.binding != nil || x.left != nil {
+			return false
+		}
+		if x.record != nil {
+			if !x.record.choice {
+				if seen == nil {
+					seen = map[*recordType]bool{}
+				}
+				if !seen[x.record] {
+					seen[x.record] = true
+					for _, f := range x.record.fields {
+						if f.defaultExpr != nil && !exprIsLeaf(f.defaultExpr, seen) {
+							return false
+						}
+					}
+				}
+			}
+		} else {
+			if x.text == "json.decode" {
+				return false
+			}
+			for _, arg := range x.args {
+				if _, _, isFn := functionTypeParts(arg.typ); isFn {
+					return false
+				}
+			}
+		}
+	}
+	if !exprIsLeaf(x.left, seen) || !exprIsLeaf(x.right, seen) {
+		return false
+	}
+	for _, arg := range x.args {
+		if !exprIsLeaf(arg, seen) {
+			return false
+		}
+	}
+	for _, arg := range x.sourceArgs {
+		if !exprIsLeaf(arg, seen) {
+			return false
+		}
+	}
+	if !statementsAreLeaf(x.handler, seen) {
+		return false
+	}
+	if x.statement != nil && !statementIsLeaf(x.statement, seen) {
+		return false
+	}
+	for i := range x.arms {
+		if !statementsAreLeaf(x.arms[i].body, seen) {
+			return false
+		}
+	}
+	for _, entry := range x.entries {
+		if !collectEntryIsLeaf(entry, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+func collectEntryIsLeaf(entry *collectEntry, seen map[*recordType]bool) bool {
+	if entry == nil {
+		return true
+	}
+	if !exprIsLeaf(entry.expr, seen) || !exprIsLeaf(entry.rangeEnd, seen) || !exprIsLeaf(entry.rangeStep, seen) {
+		return false
+	}
+	for _, inner := range entry.body {
+		if !collectEntryIsLeaf(inner, seen) {
+			return false
+		}
+	}
+	for _, inner := range entry.otherwise {
+		if !collectEntryIsLeaf(inner, seen) {
+			return false
+		}
+	}
+	return true
 }
 
 // wordAt names the Go function a call at pos uses: the word's own, or, for a

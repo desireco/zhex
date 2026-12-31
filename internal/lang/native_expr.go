@@ -2,8 +2,6 @@ package lang
 
 import (
 	"fmt"
-	"go/ast"
-	goparser "go/parser"
 	"strconv"
 	"strings"
 )
@@ -100,13 +98,9 @@ func (e *nativeEmitter) collectEntries(entries []*collectEntry, out string, inne
 			e.line("}")
 		case "for":
 			if entry.rangeEnd != nil {
-				start, end, step := e.rangeTemps(entry.expr, entry.rangeEnd, entry.rangeStep)
-				name := e.localName(entry.name)
-				e.linef("for %s := %s; %s; %s = zhexrt.RangeNext(%s, %s, %s) {", name, start, rangeCondition(name, end, step), name, name, step, end)
-				e.depth++
-				e.collectEntries(entry.body, out, inner)
-				e.depth--
-				e.line("}")
+				e.emitRangeLoop(entry.expr, entry.rangeEnd, entry.rangeStep, entry.name, entry.binding, false, true, func() {
+					e.collectEntries(entry.body, out, inner)
+				})
 				continue
 			}
 			e.emitCollectionLoop(entry.expr, entry.name, entry.secondName, entry.binding, entry.secondBinding, "", true, func() {
@@ -148,9 +142,87 @@ func isCallShaped(x *expression) bool {
 // expression Go accepts as a statement. A record or choice constructor is a
 // Zhex call too, but it emits a composite literal (#430).
 func isGoCall(text string) bool {
-	x, err := goparser.ParseExpr(text)
-	_, call := x.(*ast.CallExpr)
-	return err == nil && call
+	n := len(text)
+	if n < 3 || text[n-1] != ')' {
+		return false
+	}
+	isFuncLit := strings.HasPrefix(text, "func(")
+	depth := 0
+	lastOpen := -1
+	lastBraceClose := -1
+	invalidPrefix := false
+	for i := 0; i < n; i++ {
+		c := text[i]
+		switch c {
+		case '"':
+			i++
+			for i < n && text[i] != '"' {
+				if text[i] == '\\' {
+					i++
+				}
+				i++
+			}
+			if i >= n {
+				return false
+			}
+			if depth == 0 {
+				invalidPrefix = true
+			}
+		case '`':
+			i++
+			for i < n && text[i] != '`' {
+				i++
+			}
+			if i >= n {
+				return false
+			}
+			if depth == 0 {
+				invalidPrefix = true
+			}
+		case '\'':
+			i++
+			for i < n && text[i] != '\'' {
+				if text[i] == '\\' {
+					i++
+				}
+				i++
+			}
+			if i >= n {
+				return false
+			}
+			if depth == 0 {
+				invalidPrefix = true
+			}
+		case '(', '[', '{':
+			if depth == 0 && c == '(' {
+				lastOpen = i
+			} else if depth == 0 && c == '{' && !isFuncLit {
+				invalidPrefix = true
+			}
+			depth++
+		case ')', ']', '}':
+			depth--
+			if depth < 0 {
+				return false
+			}
+			if depth == 0 && c == '}' {
+				lastBraceClose = i
+			}
+		default:
+			if depth == 0 && !isFuncLit {
+				if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.') {
+					invalidPrefix = true
+				}
+			}
+		}
+	}
+	if depth != 0 || lastOpen <= 0 {
+		return false
+	}
+	if isFuncLit {
+		return lastBraceClose > 0 && lastOpen == lastBraceClose+1
+	}
+	return !invalidPrefix
 }
 
 // ---------------------------------------------------------------- expressions

@@ -17,13 +17,14 @@ func compileNative(t *testing.T, source string) (string, error) {
 // operations, and the entry runs through zhexrt.Run — the readable-output
 // acceptance criterion of #185.
 func TestNativeEmitsReadableGo(t *testing.T) {
-	source := "word double(n: Int) -> Int\n    n * 2\n\nprint(int.to-string(double(21)))\n"
+	source := "word double(n: Int) -> Int\n    n * 2\n\nword quad(n: Int) -> Int\n    double(double(n))\n\nprint(int.to-string(quad(21)))\n"
 	goSource, err := compileNative(t, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"func double(n zhexrt.Int, __site zhexrt.Pos) zhexrt.Int {",
+		"func quad(n zhexrt.Int, __site zhexrt.Pos) zhexrt.Int {",
 		"zhexrt.Mul(_",
 		"zhexrt.Print(_",
 		"func main() {\n\tzhexrt.Run(zhexMain)\n}",
@@ -663,5 +664,182 @@ run()
 	}
 	if !strings.Contains(goSource, "zhexrt.I64(99)") {
 		t.Fatalf("missing skipped-default defer argument:\n%s", goSource)
+	}
+}
+
+// extractGoFunc returns the source of a top-level Go function from gofmt'd output.
+func extractGoFunc(t *testing.T, src, name string) string {
+	t.Helper()
+	sig := "func " + name + "("
+	start := strings.Index(src, sig)
+	if start < 0 {
+		t.Fatalf("missing function %q in:\n%s", name, src)
+	}
+	end := strings.Index(src[start:], "\n}\n")
+	if end < 0 {
+		return src[start:]
+	}
+	return src[start : start+end+3]
+}
+
+// TestNativeRangePlusOneFastPath verifies that omitted-step range loops emit
+// the specialized +1 condition and int64 fast loop without RangeStep, while
+// explicit-step loops retain RangeStep and break/continue labels stay valid.
+func TestNativeRangePlusOneFastPath(t *testing.T) {
+	dynamic := `word sum(a: Int, b: Int) -> Int
+    var total = 0
+    for n in range(a, b)
+        if n == 2
+            continue
+        if n == 5
+            break
+        total += n
+    total
+
+print(sum(0, 10))
+`
+	goSource, err := compileNative(t, dynamic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := extractGoFunc(t, goSource, "sum")
+	if strings.Contains(fn, "zhexrt.RangeStep(") {
+		t.Fatalf("omitted-step range should not emit RangeStep:\n%s", fn)
+	}
+	for _, want := range []string{".Fits64()", ".AsInt64()", "zhexrt.Cmp(n, ", ") < 0", "break __zhexLoop", "continue __zhexLoop"} {
+		if !strings.Contains(fn, want) {
+			t.Fatalf("omitted-step range missing %q:\n%s", want, fn)
+		}
+	}
+
+	literal := `var total = 0
+for n in range(0, 10)
+    total += n
+print(total)
+`
+	litGo, err := compileNative(t, literal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainFn := extractGoFunc(t, litGo, "zhexMain")
+	if strings.Contains(mainFn, "zhexrt.RangeStep(") || strings.Contains(mainFn, "zhexrt.RangeNext(") {
+		t.Fatalf("literal int64 range should emit direct int64 loop:\n%s", mainFn)
+	}
+	if !strings.Contains(mainFn, ".AsInt64()") && !strings.Contains(mainFn, "< int64(10)") && !strings.Contains(mainFn, "int64(0)") {
+		t.Fatalf("literal int64 range missing int64 loop:\n%s", mainFn)
+	}
+
+	stepped := `for n in range(0, 10, 2)
+    print(n)
+`
+	stepGo, err := compileNative(t, stepped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stepGo, "zhexrt.RangeStep(") {
+		t.Fatalf("explicit-step range must keep RangeStep:\n%s", stepGo)
+	}
+
+	wide := `for n in range(170141183460469231731687303715884105725, 170141183460469231731687303715884105727)
+    print(n)
+`
+	wideGo, err := compileNative(t, wide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(wideGo, "zhexrt.RangeNext(") || strings.Contains(wideGo, "zhexrt.RangeStep(") {
+		t.Fatalf("128-bit omitted-step range must use 128-bit fallback without RangeStep:\n%s", wideGo)
+	}
+}
+
+// TestNativeLeafWordOmitsDepthGuard verifies that proven-non-recursive leaf
+// words omit EnterWord/defer LeaveWord, while words that can call user code
+// (direct, recursive, indirect, callback built-in, record default, json.decode)
+// keep the depth guard intact.
+func TestNativeLeafWordOmitsDepthGuard(t *testing.T) {
+	source := `type Box = record
+    v: Int = leaf(1)
+
+word leaf(n: Int) -> Int
+    let x = n * 2 + 1
+    if x > 10
+        return x
+    x
+
+word caller(n: Int) -> Int
+    leaf(n)
+
+word recur(n: Int) -> Int
+    if n <= 0
+        return 0
+    recur(n - 1)
+
+word apply-fn(f: (Int) -> Int, x: Int) -> Int
+    f(x)
+
+word mapped(xs: List<Int>) -> List<Int>
+    list.map(xs, leaf)
+
+word make-box() -> Box
+    Box()
+
+word decode-box(raw: String) -> Box
+    json.decode(raw, Box(0)) try
+
+print(caller(3))
+print(recur(2))
+print(apply-fn(leaf, 4))
+print(list.length(mapped([1, 2])))
+print(make-box().v)
+print((decode-box("{}") catch Box(0)).v)
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafFn := extractGoFunc(t, goSource, "leaf")
+	if strings.Contains(leafFn, "zhexrt.EnterWord(") || strings.Contains(leafFn, "zhexrt.LeaveWord()") {
+		t.Fatalf("leaf word must omit depth guard:\n%s", leafFn)
+	}
+	for _, name := range []string{"caller", "recur", "apply_fn", "mapped", "make_box", "decode_box"} {
+		fn := extractGoFunc(t, goSource, name)
+		if !strings.Contains(fn, "zhexrt.EnterWord(") || !strings.Contains(fn, "defer zhexrt.LeaveWord()") {
+			t.Fatalf("non-leaf word %q must keep depth guard:\n%s", name, fn)
+		}
+	}
+}
+
+// TestNativeIsGoCall verifies the syntactic replacement for go/parser.ParseExpr
+// accepts every valid Go call expression and rejects non-call expressions.
+func TestNativeIsGoCall(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{`zhexrt.Print(_p1_1, "hi")`, true},
+		{`zhexrt.Print(_p1_1, "a)b(c\"d\\")`, true},
+		{"zhexrt.Print(_p1_1, `raw)string(`)", true},
+		{`double(zhexrt.I64(2), _p1_1)`, true},
+		{`pick(_p1_1)(zhexrt.I64(2))`, true},
+		{`zhexrt.None[zhexrt.Int]()`, true},
+		{`zhexrt.MapOf[string, zhexrt.Int](k, v)`, true},
+		{"func() zhexrt.Unit {\n\treturn zhexrt.Unit{}\n}()", true},
+		{`a.b.c()`, true},
+		{`(zhexrt.ListLength(x) == zhexrt.I64(0))`, false},
+		{`&Point{x: zhexrt.I64(1)}`, false},
+		{`zhexrt.Result[zhexrt.Int]{Value: __t1, Err: __t2}`, false},
+		{"func(__a0 zhexrt.Int) zhexrt.Int {\n\treturn __a0\n}", false},
+		{`__t1.Value`, false},
+		{`!(zhexrt.BytesEqual(a, b))`, false},
+		{`a + f(b)`, false},
+		{`"hello()"`, false},
+		{``, false},
+		{`()`, false},
+		{`f(a`, false},
+	}
+	for _, tc := range cases {
+		if got := isGoCall(tc.text); got != tc.want {
+			t.Errorf("isGoCall(%q) = %v, want %v", tc.text, got, tc.want)
+		}
 	}
 }

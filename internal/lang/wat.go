@@ -136,10 +136,18 @@ type watEmitter struct {
 	showPos   map[string]position
 }
 
+const watIndentSpaces = "                                                                "
+
 // line writes one WAT line at the current depth. text is written verbatim:
 // it is never a format, so a "%" in emitted code needs no escaping.
 func (e *watEmitter) line(text string) {
-	e.b.WriteString(strings.Repeat("  ", e.depth))
+	if e.depth > 0 {
+		if n := e.depth * 2; n <= len(watIndentSpaces) {
+			e.b.WriteString(watIndentSpaces[:n])
+		} else {
+			e.b.WriteString(strings.Repeat("  ", e.depth))
+		}
+	}
 	e.b.WriteString(text)
 	e.b.WriteByte('\n')
 }

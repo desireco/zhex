@@ -461,10 +461,24 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 	e.line("}")
 }
 
-// rangeTemps evaluates a range's start, end, and step once, in source
-// order, into temporaries and checks the step is not zero. An omitted step
-// is the literal 1.
-func (e *nativeEmitter) rangeTemps(startExpr, endExpr, stepExpr *expression) (string, string, string) {
+// exprFits64 reports whether an Int expression is statically known to fit
+// within signed int64 without runtime inspection.
+func exprFits64(x *expression) bool {
+	if x == nil {
+		return false
+	}
+	if x.kind == "int" {
+		return x.number.Fits64()
+	}
+	if x.kind == "name" && x.constDecl != nil && x.constDecl.typ == intType && len(x.fields) == 0 {
+		return x.constDecl.val.number.Fits64()
+	}
+	return false
+}
+
+// rangeBounds evaluates a range's start and end once in source order into
+// temporaries.
+func (e *nativeEmitter) rangeBounds(startExpr, endExpr *expression) (string, string) {
 	start := e.expr(startExpr)
 	e.flushPre()
 	startTemp := e.temp()
@@ -473,16 +487,18 @@ func (e *nativeEmitter) rangeTemps(startExpr, endExpr, stepExpr *expression) (st
 	e.flushPre()
 	endTemp := e.temp()
 	e.linef("%s := %s", endTemp, end)
-	stepTemp := "zhexrt.I64(1)"
-	stepPos := endExpr.pos
-	if stepExpr != nil {
-		step := e.expr(stepExpr)
-		e.flushPre()
-		stepTemp = e.temp()
-		e.linef("%s := %s", stepTemp, step)
-		stepPos = stepExpr.pos
-	}
-	e.linef("zhexrt.RangeStep(%s, %s)", e.posVar(stepPos), stepTemp)
+	return startTemp, endTemp
+}
+
+// rangeTemps evaluates a range's start, end, and step once, in source
+// order, into temporaries and checks the step is not zero.
+func (e *nativeEmitter) rangeTemps(startExpr, endExpr, stepExpr *expression) (string, string, string) {
+	startTemp, endTemp := e.rangeBounds(startExpr, endExpr)
+	step := e.expr(stepExpr)
+	e.flushPre()
+	stepTemp := e.temp()
+	e.linef("%s := %s", stepTemp, step)
+	e.linef("zhexrt.RangeStep(%s, %s)", e.posVar(stepExpr.pos), stepTemp)
 	return startTemp, endTemp, stepTemp
 }
 
@@ -494,17 +510,85 @@ func rangeCondition(name, end, step string) string {
 // emitForRange writes `for n in range(start, end[, step])` — exclusive end.
 func (e *nativeEmitter) emitForRange(s *statement) {
 	e.fn.pre = &strings.Builder{}
-	start, end, step := e.rangeTemps(s.expr, s.end, s.step)
-	name := e.localName(s.name)
-	label := e.newLoopLabel(loopNeedsControl(s.body))
-	e.emitLoopLabel(label)
-	e.linef("for %s := %s; %s; %s = zhexrt.RangeNext(%s, %s, %s) {", name, start, rangeCondition(name, end, step), name, name, step, end)
-	e.depth++
-	e.pushLoopLabel(label)
-	e.statements(s.body, "")
-	e.popLoopLabel()
-	e.depth--
-	e.line("}")
+	e.emitRangeLoop(s.expr, s.end, s.step, s.name, s.binding, loopNeedsControl(s.body), false, func() {
+		e.statements(s.body, "")
+	})
+}
+
+// emitRangeLoop emits a range loop for both `for n in range(...)` statements
+// and `collect` range entries. When stepExpr is nil (constant +1), it skips
+// RangeStep and uses a tight int64 induction loop whenever start and end fit
+// in int64 (safe from overflow because i < end <= MaxInt64 implies i+1 <= MaxInt64),
+// falling back seamlessly to 128-bit with `zhexrt.Cmp(n, end) < 0`.
+func (e *nativeEmitter) emitRangeLoop(startExpr, endExpr, stepExpr *expression, name string, b *binding, needsControl, transparent bool, body func()) {
+	local := e.localName(name)
+	emitBody := func(label string) {
+		if !transparent {
+			e.pushLoopLabel(label)
+		}
+		body()
+		if !transparent {
+			e.popLoopLabel()
+		}
+	}
+	if stepExpr != nil {
+		start, end, step := e.rangeTemps(startExpr, endExpr, stepExpr)
+		label := e.newLoopLabel(needsControl)
+		e.emitLoopLabel(label)
+		e.linef("for %s := %s; %s; %s = zhexrt.RangeNext(%s, %s, %s) {", local, start, rangeCondition(local, end, step), local, local, step, end)
+		e.depth++
+		emitBody(label)
+		e.depth--
+		e.line("}")
+		return
+	}
+	start, end := e.rangeBounds(startExpr, endExpr)
+	emitFast64 := func() {
+		idx := e.temp()
+		end64 := e.temp()
+		e.linef("%s := %s.AsInt64()", end64, end)
+		label := e.newLoopLabel(needsControl)
+		e.emitLoopLabel(label)
+		e.linef("for %s := %s.AsInt64(); %s < %s; %s++ {", idx, start, idx, end64, idx)
+		e.depth++
+		if b == nil || e.fn.refs[b] {
+			e.linef("%s := zhexrt.I64(%s)", local, idx)
+		}
+		emitBody(label)
+		e.depth--
+		e.line("}")
+	}
+	emitWide := func() {
+		label := e.newLoopLabel(needsControl)
+		e.emitLoopLabel(label)
+		e.linef("for %s := %s; zhexrt.Cmp(%s, %s) < 0; %s = zhexrt.RangeNext(%s, zhexrt.I64(1), %s) {", local, start, local, end, local, local, end)
+		e.depth++
+		emitBody(label)
+		e.depth--
+		e.line("}")
+	}
+	if exprFits64(startExpr) && exprFits64(endExpr) {
+		emitFast64()
+		return
+	}
+	// Cap split nesting at 2 levels so deeply nested dynamic range loops
+	// cannot grow emitted Go exponentially; deeper loops still use the
+	// specialized +1 condition without RangeStep.
+	if e.rangeFastDepth < 2 {
+		e.rangeFastDepth++
+		e.linef("if %s.Fits64() && %s.Fits64() {", start, end)
+		e.depth++
+		emitFast64()
+		e.depth--
+		e.line("} else {")
+		e.depth++
+		emitWide()
+		e.depth--
+		e.line("}")
+		e.rangeFastDepth--
+		return
+	}
+	emitWide()
 }
 
 // emitForCollection writes `for v in list|array|map` and the dual-binding
