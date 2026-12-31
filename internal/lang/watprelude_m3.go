@@ -1380,7 +1380,7 @@ const watM3File = `
             (call $zhex_str_concat
               (call $zhex_str_concat (call $zhex_str_concat (call $m3_v_rename) (call $zhex_space)) (local.get $src))
               (call $zhex_str_concat (call $zhex_space) (local.get $dst)))
-            (call $zhex_str_concat (call $m3_colon_sp) (call $zhex_errno_text (local.get $e2)))))) (local.get $src) (local.get $dst) (call $zhex_os_reason (local.get $e)))))
+            (call $zhex_str_concat (call $m3_colon_sp) (call $zhex_errno_text (local.get $e2)))))) (local.get $src) (local.get $dst) (call $zhex_os_reason (local.get $e2)))))
 
 ;; ---- file.stream (§3): open/read/UTF-8 failures are hard code-17 errors --
 

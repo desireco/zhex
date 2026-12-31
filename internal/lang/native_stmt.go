@@ -896,22 +896,27 @@ func (e *nativeEmitter) emitDefer(s *statement) {
 	if call.binding != nil && call.left != nil {
 		calleeTemp = e.calleeRef(call)
 	}
-	// Eager arguments in source order, including omitted word defaults.
-	arguments := append([]*expression(nil), call.args...)
-	if call.word != nil {
-		for i := len(arguments); i < len(call.word.params); i++ {
-			if call.word.params[i].defaultExpr == nil {
-				nativeFence(call.pos, "word parameter defaults")
+	// Eager arguments in source order, including omitted word/built-in defaults.
+	var argTemps []string
+	if len(call.sourceArgs) > 0 {
+		argTemps = e.nativeCallArgs(call)
+	} else {
+		arguments := append([]*expression(nil), call.args...)
+		if call.word != nil {
+			for i := len(arguments); i < len(call.word.params); i++ {
+				if call.word.params[i].defaultExpr == nil {
+					nativeFence(call.pos, "word parameter defaults")
+				}
+				arguments = append(arguments, call.word.params[i].defaultExpr)
 			}
-			arguments = append(arguments, call.word.params[i].defaultExpr)
 		}
-	}
-	values := e.exprs(arguments)
-	argTemps := make([]string, len(values))
-	for i, v := range values {
-		temp := e.temp()
-		e.pre("%s := %s", temp, v)
-		argTemps[i] = temp
+		values := e.exprs(arguments)
+		argTemps = make([]string, len(values))
+		for i, v := range values {
+			temp := e.temp()
+			e.pre("%s := %s", temp, v)
+			argTemps[i] = temp
+		}
 	}
 	if call.binding != nil && call.left == nil {
 		calleeTemp = e.temp()

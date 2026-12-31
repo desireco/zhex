@@ -891,11 +891,25 @@ func (e *watEmitter) emitDeferStatement(s *statement) {
 		catch = call
 		call = call.left
 	}
-	if call.word != nil && len(call.args) < len(call.word.params) {
-		watFence(call.pos, "word parameter defaults")
-	}
 	if call.binding == nil && call.word == nil && !watDeferableBuiltin(call.text) {
 		watFence(call.pos, call.text)
+	}
+	if call.normalized && len(call.sourceArgs) > 0 {
+		// Evaluate supplied arguments in source order, then omitted defaults
+		// in parameter order, into parameter-order locals before boxing into
+		// the defer closure env (matching eval and normal calls).
+		placed := call.args
+		defer func() { call.args = placed }()
+		e.prepareNormalizedCall(call)
+	}
+	var extraDefaults []*expression
+	if call.word != nil {
+		for i := len(call.args); i < len(call.word.params); i++ {
+			if call.word.params[i].defaultExpr == nil {
+				watFence(call.pos, "word parameter defaults")
+			}
+			extraDefaults = append(extraDefaults, call.word.params[i].defaultExpr)
+		}
 	}
 	id := e.nextID()
 	env := e.temp("denv"+id, nullableRef("(ref "+watTypeArrRef+")"))
@@ -906,6 +920,11 @@ func (e *watEmitter) emitDeferStatement(s *statement) {
 	for _, arg := range call.args {
 		e.expr(arg)
 		e.boxEnv(arg.typ)
+		slots++
+	}
+	for _, def := range extraDefaults {
+		e.expr(def)
+		e.boxEnv(def.typ)
 		slots++
 	}
 	calleeSlot := -1
@@ -981,6 +1000,9 @@ func (e *watEmitter) appendDeferThunk(name string, s *statement, call *expressio
 
 	params := []string{"(param $clo (ref " + watTypeClosure + "))"}
 	envBase := len(call.args)
+	if call.word != nil && len(call.word.params) > envBase {
+		envBase = len(call.word.params)
+	}
 	if calleeSlot >= 0 {
 		envBase++
 	}

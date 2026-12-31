@@ -99,3 +99,34 @@ print(env.get("KEY_TWO") catch "missing")
 		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, want)
 	}
 }
+
+// TestWasiDeferNamedAndDefaultArgs verifies defer evaluates out-of-order named
+// arguments in source order and handles skipped and omitted trailing defaults
+// identically to the interpreter.
+func TestWasiDeferNamedAndDefaultArgs(t *testing.T) {
+	t.Parallel()
+	source := `word show-pair(a: Int = 1, b: Int = 2) -> Unit
+    print(a)
+    print(b)
+
+word step(label: String, v: Int) -> Int
+    print(label)
+    v
+
+word run() -> Unit
+    defer show-pair(b: step("first", 20), a: step("second", 10))
+    defer show-pair(b: 99)
+    defer show-pair(7)
+    print("body")
+
+run()
+`
+	var interp bytes.Buffer
+	if err := Run("defer-named.zhex", source, bytes.NewReader(nil), &interp); err != nil {
+		t.Fatalf("interp: %v", err)
+	}
+	stdout, stderr, code := compileAndRunWasi(t, source, t.TempDir(), nil)
+	if code != 0 || stderr != "" || stdout != interp.String() {
+		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, interp.String())
+	}
+}

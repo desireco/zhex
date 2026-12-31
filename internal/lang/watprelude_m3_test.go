@@ -349,6 +349,14 @@ const watPreludeM3TestExports = `
           (struct.get $zhex_result $payload
             (call $zhex_file_move (call $t_in (i32.const 0) (local.get $slen)) (call $t_in (i32.const 4096) (local.get $dlen)) (local.get $ow))))))
     (i32.const 0)))
+(func (export "t_move_reason") (param $slen i32) (param $dlen i32) (param $ow i32) (result i32)
+  (call $zhex_stage_utf8_at
+    (call $zhex_error_detail
+      (ref.cast (ref $zhex_err)
+        (struct.get $zhex_result $payload
+          (call $zhex_file_move (call $t_in (i32.const 0) (local.get $slen)) (call $t_in (i32.const 4096) (local.get $dlen)) (local.get $ow))))
+      (call $ek_reason))
+    (i32.const 0)))
 (func (export "t_move_tag") (param $slen i32) (param $dlen i32) (param $ow i32) (result i32)
   (struct.get $zhex_result $tag
     (call $zhex_file_move (call $t_in (i32.const 0) (local.get $slen)) (call $t_in (i32.const 4096) (local.get $dlen)) (local.get $ow))))
@@ -811,6 +819,7 @@ function fresh() {
       fs_move(sptr, slen, dptr, dlen, overwrite) {
         const source = readText(sptr, slen);
         const target = readText(dptr, dlen);
+        if (source === 'denied.txt') return ERRNO.ACCES;
         const srcSpot = parentOf(source);
         const src = srcSpot === null ? null : (srcSpot.dir.entries.get(srcSpot.name) ?? null);
         if (src === null) return ERRNO.NOENT;
@@ -1133,6 +1142,8 @@ t('file move refusal messages', () => {
   eq(call2Msg('t_move_msg', 'src.txt', 'dst.txt', 0), 'cannot move "src.txt" to "dst.txt": the target exists', 'msg');
   eq(call2Msg('t_move_msg', 'src.txt', 'adir', 1), 'cannot move "src.txt" to "adir": the target is a folder', 'folder target');
   eq(call2Msg('t_move_msg', 'gone', 'x', 0), 'cannot move "gone" to "x": rename gone x: no such file or directory', 'missing source');
+  eq(call2Msg('t_move_reason', 'gone', 'dst.txt', 1), 'not-found', 'missing source with overwrite=true uses rename errno');
+  eq(call2Msg('t_move_reason', 'denied.txt', 'new-target', 0), 'permission-denied', 'permission error to missing target uses rename errno');
 });
 t('file move and move overwrite succeed', () => {
   fresh();

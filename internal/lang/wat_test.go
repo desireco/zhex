@@ -3111,7 +3111,6 @@ print(int.to-string(n))
 func TestWatDeferBuiltinFence(t *testing.T) {
 	for _, tc := range []struct{ name, source, construct string }{
 		{"builtin-outside-subset", "word stop() -> Unit\n    defer console.exit(3)\n    print(\"x\")\n", "console.exit"},
-		{"word-parameter-default", "word note(s: String, prefix: String = \"> \") -> Unit\n    print(prefix + s)\n\nword work() -> Unit\n    defer note(\"bye\")\n\nwork()\n", "word parameter defaults"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := CompileWat("repl", tc.source, nil, WatSkinBrowser)

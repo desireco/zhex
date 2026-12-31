@@ -176,6 +176,7 @@ func watM4XmlLiterals() string {
 		"$mx_outer_text":   "character data outside root element",
 		"$mx_not_utf8":     "XML is not valid UTF-8",
 		"$mx_mixed":        "mixed content is not supported",
+		"$mx_dup_attr":     "duplicate attribute ",
 		"$mx_dup_key":      "duplicate map key",
 		"$mx_unknown_attr": "unknown attribute ",
 		"$mx_unknown_elem": "unknown element ",
@@ -900,6 +901,7 @@ const watM4XmlParse = `
   (local $q i32)
   (local $cut i32)
   (local $ac i32)
+  (local $seen_attrs (ref null $zhex_map_str_i32))
   ;; The nesting limit bounds the stack, so push/pop only change its slots.
   (local.set $stack (array.new_default $zhex_arr_ref (i32.const 256)))
   (global.set $zxml_i (i32.const 0))
@@ -1096,7 +1098,10 @@ const watM4XmlParse = `
         (then (return (call $zxml_range (call $mx_doc_limit) (call $zxml_stack_path (local.get $stack) (local.get $depth)) (call $ev_element_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
       (if (i32.ge_u (local.get $depth) (i32.const 256))
         (then (return (call $zxml_depth (call $mx_nest_limit) (call $zxml_stack_path (local.get $stack) (local.get $depth))))))
-      ;; 5. prefixed attributes, left to right
+      ;; 5. prefixed and duplicate attributes, left to right
+      (local.set $seen_attrs (ref.null $zhex_map_str_i32))
+      (if (i32.gt_u (local.get $ac) (i32.const 16))
+        (then (local.set $seen_attrs (call $zhex_map_new_str_i32))))
       (local.set $j (i32.const 0))
       (block $yd
         (loop $yl
@@ -1108,6 +1113,25 @@ const watM4XmlParse = `
               (local.set $loc (call $zhex_str_sub (ref.as_non_null (local.get $an)) (i32.add (local.get $cut) (i32.const 1)) (array.len (ref.as_non_null (local.get $an)))))
               (return (call $zxml_ns_fail (ref.as_non_null (local.get $loc))
                 (call $zxml_field_path (call $zxml_stack_path (local.get $stack) (local.get $depth)) (ref.as_non_null (local.get $loc)))))))
+          (if (ref.is_null (local.get $seen_attrs))
+            (then
+              (local.set $k (i32.const 0))
+              (block $dd
+                (loop $dl
+                  (br_if $dd (i32.ge_u (local.get $k) (local.get $j)))
+                  (if (call $zhex_str_eq (ref.as_non_null (local.get $an))
+                        (call $zxml_attr_name (array.get $zhex_arr_ref (ref.as_non_null (local.get $attrs)) (local.get $k))))
+                    (then (return (call $zxml_syn
+                      (call $zhex_str_concat (call $mx_dup_attr) (call $zhex_quote (ref.as_non_null (local.get $an))))
+                      (array.new_fixed $zhex_string 0)))))
+                  (local.set $k (i32.add (local.get $k) (i32.const 1)))
+                  (br $dl))))
+            (else
+              (if (call $zhex_map_contains_str_i32 (ref.as_non_null (local.get $seen_attrs)) (ref.as_non_null (local.get $an)))
+                (then (return (call $zxml_syn
+                  (call $zhex_str_concat (call $mx_dup_attr) (call $zhex_quote (ref.as_non_null (local.get $an))))
+                  (array.new_fixed $zhex_string 0)))))
+              (drop (call $zhex_map_put_str_i32 (ref.as_non_null (local.get $seen_attrs)) (ref.as_non_null (local.get $an)) (i32.const 1)))))
           (local.set $j (i32.add (local.get $j) (i32.const 1)))
           (br $yl)))
       (local.set $elm (struct.new $zxml_elem (ref.as_non_null (local.get $name))

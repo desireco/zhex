@@ -631,3 +631,37 @@ net.close-response(r2)
 		t.Fatalf("net program fenced:\n%s", goSource)
 	}
 }
+
+// TestNativeDeferNamedAndDefaultArgs verifies defer with out-of-order named
+// arguments and skipped/omitted defaults compiles cleanly without fencing and
+// evaluates supplied arguments in source order.
+func TestNativeDeferNamedAndDefaultArgs(t *testing.T) {
+	source := `word show-pair(a: Int = 1, b: Int = 2) -> Unit
+    print(a)
+    print(b)
+
+word step(label: String, v: Int) -> Int
+    print(label)
+    v
+
+word run() -> Unit
+    defer show-pair(b: step("first", 20), a: step("second", 10))
+    defer show-pair(b: 99)
+    defer show-pair(7)
+    print("body")
+
+run()
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatalf("compileNative failed: %v", err)
+	}
+	firstAt := strings.Index(goSource, `"first"`)
+	secondAt := strings.Index(goSource, `"second"`)
+	if firstAt < 0 || secondAt < 0 || firstAt > secondAt {
+		t.Fatalf("defer named args not evaluated in source order (first=%d, second=%d):\n%s", firstAt, secondAt, goSource)
+	}
+	if !strings.Contains(goSource, "zhexrt.I64(99)") {
+		t.Fatalf("missing skipped-default defer argument:\n%s", goSource)
+	}
+}
