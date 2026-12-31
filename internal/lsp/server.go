@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"zhex/internal/lang"
+	"zhex/internal/pkgmod"
 )
+
+// maxMessageSize caps incoming JSON-RPC Content-Length frames so a malformed
+// header cannot trigger an unbounded allocation.
+const maxMessageSize = 64 << 20 // 64 MiB
 
 // Server implements a Language Server Protocol (LSP) server for Zhex over a
 // JSON-RPC 2.0 Content-Length framed byte stream (typically stdin/stdout).
@@ -65,37 +69,6 @@ func (s *Server) Serve() (exitWithoutShutdown bool, err error) {
 	}
 }
 
-type rpcMessage struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-}
-
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
-
-type rpcNullResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result"`
-}
-
-type rpcNotification struct {
-	JSONRPC string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
 func (s *Server) readMessage() ([]byte, error) {
 	contentLength := -1
 	for {
@@ -113,7 +86,7 @@ func (s *Server) readMessage() ([]byte, error) {
 		if name, val, ok := strings.Cut(line, ":"); ok {
 			if strings.EqualFold(strings.TrimSpace(name), "Content-Length") {
 				n, err := strconv.Atoi(strings.TrimSpace(val))
-				if err != nil || n < 0 {
+				if err != nil || n < 0 || n > maxMessageSize {
 					return nil, fmt.Errorf("invalid Content-Length %q", val)
 				}
 				contentLength = n
@@ -203,7 +176,10 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		if len(p.ContentChanges) > 0 {
 			s.docs[p.TextDocument.URI] = p.ContentChanges[len(p.ContentChanges)-1].Text
 		}
-		return false, s.analyzeAndPublish(p.TextDocument.URI)
+		if err := s.analyzeAndPublish(p.TextDocument.URI); err != nil {
+			return false, err
+		}
+		return false, s.republishImporters(p.TextDocument.URI)
 
 	case "textDocument/didSave":
 		var p didSaveParams
@@ -213,7 +189,10 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		if p.Text != nil {
 			s.docs[p.TextDocument.URI] = *p.Text
 		}
-		return false, s.analyzeAndPublish(p.TextDocument.URI)
+		if err := s.analyzeAndPublish(p.TextDocument.URI); err != nil {
+			return false, err
+		}
+		return false, s.republishImporters(p.TextDocument.URI)
 
 	case "textDocument/didClose":
 		var p didCloseParams
@@ -222,10 +201,13 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		}
 		delete(s.docs, p.TextDocument.URI)
 		delete(s.infos, p.TextDocument.URI)
-		return false, s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
+		if err := s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
 			URI:         p.TextDocument.URI,
 			Diagnostics: []lspDiagnostic{},
-		})
+		}); err != nil {
+			return false, err
+		}
+		return false, s.republishImporters(p.TextDocument.URI)
 
 	case "textDocument/hover":
 		var p textDocumentPositionParams
@@ -270,22 +252,62 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 	}
 }
 
+func (s *Server) openDoc(path string) (string, bool) {
+	cleanTarget := filepath.Clean(path)
+	for uri, text := range s.docs {
+		if filepath.Clean(uriToPath(uri)) == cleanTarget {
+			return text, true
+		}
+	}
+	return "", false
+}
+
+// resolverFor wraps pkgmod.Resolver with an in-memory overlay from open LSP
+// documents so unsaved edits, subfolder transitive imports, project-root/src
+// modules, and zhex.mod packages all resolve consistently.
 func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, bool) {
 	dir := filepath.Dir(entryPath)
+	modRoot, _ := pkgmod.FindRoot(dir)
+	base := pkgmod.Resolver(dir)
+	return s.overlayResolver(base, dir, modRoot)
+}
+
+func (s *Server) overlayResolver(base func(string) (lang.ModuleSource, bool), curDir, modRoot string) func(string) (lang.ModuleSource, bool) {
 	return func(name string) (lang.ModuleSource, bool) {
-		modPath := filepath.Join(dir, name+".zhex")
-		cleanTarget := filepath.Clean(modPath)
-		// Prefer open in-memory documents over disk.
-		for uri, text := range s.docs {
-			if filepath.Clean(uriToPath(uri)) == cleanTarget {
-				return lang.ModuleSource{Path: modPath, Source: text}, true
+		src, ok := base(name)
+		if !ok {
+			if src.Err != nil {
+				return src, false
 			}
-		}
-		data, err := os.ReadFile(modPath)
-		if err != nil {
+			// Check open unsaved documents for sibling, project-root, or src/ modules.
+			relFile := filepath.FromSlash(name) + ".zhex"
+			candidates := []string{filepath.Join(curDir, relFile)}
+			if modRoot != "" {
+				candidates = append(candidates,
+					filepath.Join(modRoot, relFile),
+					filepath.Join(modRoot, "src", relFile),
+				)
+			}
+			for _, candidate := range candidates {
+				if text, found := s.openDoc(candidate); found {
+					return lang.ModuleSource{
+						Path:    candidate,
+						Source:  text,
+						Resolve: s.overlayResolver(pkgmod.Resolver(filepath.Dir(candidate)), filepath.Dir(candidate), modRoot),
+					}, true
+				}
+			}
 			return lang.ModuleSource{}, false
 		}
-		return lang.ModuleSource{Path: modPath, Source: string(data)}, true
+		if src.Path != "" && !src.External {
+			if text, found := s.openDoc(src.Path); found {
+				src.Source = text
+			}
+		}
+		if src.Resolve != nil && !src.External {
+			src.Resolve = s.overlayResolver(src.Resolve, filepath.Dir(src.Path), modRoot)
+		}
+		return src, true
 	}
 }
 
@@ -295,11 +317,8 @@ func (s *Server) textForPath(path string) string {
 	if source, ok := lang.StdSourceByPath(path); ok {
 		return source
 	}
-	clean := filepath.Clean(path)
-	for uri, text := range s.docs {
-		if filepath.Clean(uriToPath(uri)) == clean {
-			return text
-		}
+	if text, ok := s.openDoc(path); ok {
+		return text
 	}
 	if data, err := os.ReadFile(path); err == nil {
 		return string(data)
@@ -344,6 +363,86 @@ func (s *Server) analyzeAndPublish(uri string) error {
 	})
 }
 
+// republishImporters re-analyzes other open documents that directly or
+// transitively import changedURI, so edits or closes in a dependency refresh
+// its importers without spamming unrelated open documents.
+func (s *Server) republishImporters(changedURI string) error {
+	changed := map[string]bool{changedURI: true}
+	changedPaths := map[string]string{changedURI: filepath.Clean(uriToPath(changedURI))}
+	for progress := true; progress; {
+		progress = false
+		for uri, text := range s.docs {
+			if changed[uri] {
+				continue
+			}
+			entryPath := uriToPath(uri)
+			if importsAny(entryPath, text, changedPaths) {
+				changed[uri] = true
+				changedPaths[uri] = filepath.Clean(entryPath)
+				progress = true
+			}
+		}
+	}
+	var uris []string
+	for uri := range changed {
+		if uri != changedURI {
+			uris = append(uris, uri)
+		}
+	}
+	sort.Strings(uris)
+	for _, uri := range uris {
+		if err := s.analyzeAndPublish(uri); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func importsAny(entryPath, source string, targets map[string]string) bool {
+	if !hasUseLine(source) {
+		return false
+	}
+	entryDir := filepath.Dir(entryPath)
+	modRoot, hasRoot := pkgmod.FindRoot(entryDir)
+	for _, raw := range strings.Split(source, "\n") {
+		modName := parseUseTarget(strings.TrimSuffix(raw, "\r"))
+		if modName == "" || strings.HasPrefix(modName, "std/") {
+			continue
+		}
+		rel := filepath.FromSlash(modName) + ".zhex"
+		candidates := []string{filepath.Clean(filepath.Join(entryDir, rel))}
+		if hasRoot {
+			candidates = append(candidates,
+				filepath.Clean(filepath.Join(modRoot, rel)),
+				filepath.Clean(filepath.Join(modRoot, "src", rel)),
+			)
+		}
+		for _, cand := range candidates {
+			for _, target := range targets {
+				if cand == target {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func parseUseTarget(line string) string {
+	trimmed := strings.TrimSpace(line)
+	rest, ok := strings.CutPrefix(trimmed, "use")
+	if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
+		return ""
+	}
+	rest, _, _ = strings.Cut(strings.TrimSpace(rest), "#")
+	rest = strings.NewReplacer(" / ", "/", " /", "/", "/ ", "/").Replace(strings.TrimSpace(rest))
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+
 func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic {
 	info, ok := lang.UnwrapDiagnostic(err)
 	if !ok {
@@ -376,7 +475,6 @@ func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticI
 
 	sameFile := info.File == "" || filepath.Clean(info.File) == filepath.Clean(entryPath)
 	if !sameFile {
-		modName := useModuleName(info.File)
 		diag := lspDiagnostic{
 			Severity:        severity,
 			Tags:            tags,
@@ -385,13 +483,9 @@ func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticI
 			Source:          "zhex",
 			Message:         fmt.Sprintf("%s:%d:%d: %s", filepath.Base(info.File), info.Line, info.Column, msg),
 		}
-		if line := findUseLine(entrySource, modName); line >= 0 {
-			endChar := 0
-			lines := strings.Split(entrySource, "\n")
-			if line < len(lines) {
-				useLine := strings.TrimSuffix(lines[line], "\r")
-				endChar = charForCol(useLine, utf8.RuneCountInString(useLine)+1)
-			}
+		if line := findCrossFileUseLine(entryPath, entrySource, info.File); line >= 0 {
+			useLine := sourceLine(entrySource, line+1)
+			endChar := charForCol(useLine, utf8.RuneCountInString(useLine)+1)
 			diag.Range = lspRange{
 				Start: lspPosition{Line: line, Character: 0},
 				End:   lspPosition{Line: line, Character: endChar},
@@ -423,6 +517,36 @@ func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticI
 		Source:          "zhex",
 		Message:         msg,
 	}
+}
+
+// findCrossFileUseLine locates the 0-based `use` line in entrySource that
+// imports modFile, checking relative subfolder paths, zhex.mod project paths,
+// and finally the base/std module name.
+func findCrossFileUseLine(entryPath, entrySource, modFile string) int {
+	if _, ok := lang.StdSourceByPath(filepath.ToSlash(modFile)); ok {
+		return findUseLine(entrySource, useModuleName(modFile))
+	}
+	entryDir := filepath.Dir(entryPath)
+	candidates := []string{}
+	if rel, err := filepath.Rel(entryDir, modFile); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		candidates = append(candidates, strings.TrimSuffix(filepath.ToSlash(rel), ".zhex"))
+	}
+	if modRoot, ok := pkgmod.FindRoot(entryDir); ok {
+		if rel, err := filepath.Rel(modRoot, modFile); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			slash := strings.TrimSuffix(filepath.ToSlash(rel), ".zhex")
+			candidates = append(candidates, slash)
+			if trimmed, ok := strings.CutPrefix(slash, "src/"); ok {
+				candidates = append(candidates, trimmed)
+			}
+		}
+	}
+	candidates = append(candidates, useModuleName(modFile))
+	for _, cand := range candidates {
+		if line := findUseLine(entrySource, cand); line >= 0 {
+			return line
+		}
+	}
+	return -1
 }
 
 // useModuleName is the spelling a module file takes in an entry's use
@@ -511,8 +635,8 @@ func (s *Server) handleDefinition(id json.RawMessage, p textDocumentPositionPara
 }
 
 // stdDefinitionPath materializes an embedded std/<name>.zhex file into a cache
-// directory so LSP clients can open the returned file:// URI directly instead
-// of resolving a nonexistent workspace-relative path.
+// directory atomically so LSP clients can open the returned file:// URI directly
+// instead of resolving a nonexistent workspace-relative path.
 func stdDefinitionPath(virtualPath, source string) string {
 	var bases []string
 	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
@@ -524,10 +648,27 @@ func stdDefinitionPath(virtualPath, source string) string {
 		if existing, err := os.ReadFile(target); err == nil && string(existing) == source {
 			return target
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		dir := filepath.Dir(target)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			continue
 		}
-		if err := os.WriteFile(target, []byte(source), 0o644); err != nil {
+		tmp, err := os.CreateTemp(dir, ".std-*.tmp")
+		if err != nil {
+			continue
+		}
+		tmpName := tmp.Name()
+		if _, err := tmp.WriteString(source); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+			continue
+		}
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpName)
+			continue
+		}
+		_ = os.Chmod(tmpName, 0o644)
+		if err := os.Rename(tmpName, target); err != nil {
+			_ = os.Remove(tmpName)
 			continue
 		}
 		return target
@@ -647,336 +788,4 @@ func (s *Server) handleFormatting(id json.RawMessage, p documentFormattingParams
 			NewText: formatted,
 		},
 	})
-}
-
-func isUseLine(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return trimmed == "use" || strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "use\t")
-}
-
-func utf16Len(s string) int {
-	units := 0
-	for _, r := range s {
-		if r > 0xFFFF {
-			units += 2
-		} else {
-			units++
-		}
-	}
-	return units
-}
-
-func completionPrefix(source string, line, character int) string {
-	lines := strings.Split(source, "\n")
-	if line < 0 || line >= len(lines) {
-		return ""
-	}
-	text := strings.TrimSuffix(lines[line], "\r")
-	allowSlash := isUseLine(text)
-	end := runeColFor(text, character) - 1
-	if end <= 0 {
-		return ""
-	}
-	runes := []rune(text)
-	start := end
-	for start > 0 {
-		r := runes[start-1]
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || (allowSlash && r == '/') {
-			start--
-			continue
-		}
-		break
-	}
-	return string(runes[start:end])
-}
-
-// sourceLine returns lineNo (1-based) of source, or "" when out of range. It
-// scans to the line instead of splitting the document: every converted
-// position calls it, and a symbol list four times per symbol.
-func sourceLine(source string, lineNo int) string {
-	if lineNo < 1 {
-		return ""
-	}
-	start := 0
-	for ; lineNo > 1; lineNo-- {
-		next := strings.IndexByte(source[start:], '\n')
-		if next < 0 {
-			return ""
-		}
-		start += next + 1
-	}
-	line := source[start:]
-	if next := strings.IndexByte(line, '\n'); next >= 0 {
-		line = line[:next]
-	}
-	return strings.TrimSuffix(line, "\r")
-}
-
-// runeColFor converts a 0-based UTF-16 character offset in line to the
-// language's 1-based rune column: LSP positions count UTF-16 code units while
-// the language counts runes, so an astral character occupies two units. An
-// offset inside a surrogate pair resolves to the astral rune containing it,
-// and offsets past the line's end clamp to one past its last rune.
-func runeColFor(line string, character int) int {
-	if character <= 0 {
-		return 1
-	}
-	units := 0
-	col := 1
-	for _, r := range line {
-		w := 1
-		if r > 0xFFFF {
-			w = 2
-		}
-		if units+w > character {
-			break
-		}
-		units += w
-		col++
-	}
-	return col
-}
-
-// charForCol converts a 1-based rune column on line to a 0-based UTF-16
-// character offset, the mirror of runeColFor. An unavailable line keeps the
-// plain rune arithmetic (an empty line can only host column 1), and columns
-// past the line's end clamp to its UTF-16 length.
-func charForCol(line string, col int) int {
-	if col <= 1 {
-		return 0
-	}
-	if line == "" {
-		return max0(col - 1)
-	}
-	units := 0
-	seen := 0
-	for _, r := range line {
-		if seen == col-1 {
-			break
-		}
-		seen++
-		if r > 0xFFFF {
-			units += 2
-		} else {
-			units++
-		}
-	}
-	return units
-}
-
-func uriToPath(uri string) string {
-	u, err := url.Parse(uri)
-	if err != nil || u.Scheme != "file" {
-		return uri
-	}
-	p := u.Path
-	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
-		p = p[1:]
-	}
-	return filepath.Clean(filepath.FromSlash(p))
-}
-
-func pathToURI(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	slash := filepath.ToSlash(path)
-	if !strings.HasPrefix(slash, "/") {
-		slash = "/" + slash
-	}
-	return (&url.URL{Scheme: "file", Path: slash}).String()
-}
-
-func max0(n int) int {
-	if n < 0 {
-		return 0
-	}
-	return n
-}
-
-func lspSymbolKind(kind string) int {
-	switch kind {
-	case "function":
-		return 12
-	case "constant":
-		return 14
-	case "struct":
-		return 23
-	case "enum":
-		return 10
-	case "field":
-		return 8
-	case "enum-member":
-		return 22
-	case "type":
-		return 26
-	default:
-		return 13 // Variable
-	}
-}
-
-func lspCompletionKind(kind string) int {
-	switch kind {
-	case "function":
-		return 3
-	case "constant":
-		return 21
-	case "struct":
-		return 22
-	case "enum":
-		return 13
-	case "type":
-		return 25
-	case "module":
-		return 9
-	case "keyword":
-		return 14
-	case "variable":
-		return 6
-	case "field":
-		return 5
-	default:
-		return 1 // Text
-	}
-}
-
-// LSP protocol types (subset used by zhex lsp).
-
-type initializeResult struct {
-	Capabilities serverCapabilities `json:"capabilities"`
-	ServerInfo   *serverInfo        `json:"serverInfo,omitempty"`
-}
-
-type serverInfo struct {
-	Name string `json:"name"`
-}
-
-type serverCapabilities struct {
-	TextDocumentSync           int                `json:"textDocumentSync"`
-	HoverProvider              bool               `json:"hoverProvider"`
-	DefinitionProvider         bool               `json:"definitionProvider"`
-	DocumentSymbolProvider     bool               `json:"documentSymbolProvider"`
-	CompletionProvider         *completionOptions `json:"completionProvider,omitempty"`
-	DocumentFormattingProvider bool               `json:"documentFormattingProvider"`
-}
-
-type completionOptions struct {
-	TriggerCharacters []string `json:"triggerCharacters,omitempty"`
-}
-
-type textDocumentIdentifier struct {
-	URI string `json:"uri"`
-}
-
-type textDocumentItem struct {
-	URI        string `json:"uri"`
-	LanguageID string `json:"languageId"`
-	Version    int    `json:"version"`
-	Text       string `json:"text"`
-}
-
-type didOpenParams struct {
-	TextDocument textDocumentItem `json:"textDocument"`
-}
-
-type contentChangeEvent struct {
-	Text string `json:"text"`
-}
-
-type didChangeParams struct {
-	TextDocument   textDocumentIdentifier `json:"textDocument"`
-	ContentChanges []contentChangeEvent   `json:"contentChanges"`
-}
-
-type didSaveParams struct {
-	TextDocument textDocumentIdentifier `json:"textDocument"`
-	Text         *string                `json:"text,omitempty"`
-}
-
-type didCloseParams struct {
-	TextDocument textDocumentIdentifier `json:"textDocument"`
-}
-
-type lspPosition struct {
-	Line      int `json:"line"`
-	Character int `json:"character"`
-}
-
-type lspRange struct {
-	Start lspPosition `json:"start"`
-	End   lspPosition `json:"end"`
-}
-
-type textDocumentPositionParams struct {
-	TextDocument textDocumentIdentifier `json:"textDocument"`
-	Position     lspPosition            `json:"position"`
-}
-
-type completionParams struct {
-	TextDocument textDocumentIdentifier `json:"textDocument"`
-	Position     lspPosition            `json:"position"`
-}
-
-type documentSymbolParams struct {
-	TextDocument textDocumentIdentifier `json:"textDocument"`
-}
-
-type documentFormattingParams struct {
-	TextDocument textDocumentIdentifier `json:"textDocument"`
-}
-
-type markupContent struct {
-	Kind  string `json:"kind"`
-	Value string `json:"value"`
-}
-
-type lspHover struct {
-	Contents markupContent `json:"contents"`
-	Range    *lspRange     `json:"range,omitempty"`
-}
-
-type lspLocation struct {
-	URI   string   `json:"uri"`
-	Range lspRange `json:"range"`
-}
-
-type lspDocumentSymbol struct {
-	Name           string              `json:"name"`
-	Detail         string              `json:"detail,omitempty"`
-	Kind           int                 `json:"kind"`
-	Range          lspRange            `json:"range"`
-	SelectionRange lspRange            `json:"selectionRange"`
-	Children       []lspDocumentSymbol `json:"children,omitempty"`
-}
-
-type lspCompletionItem struct {
-	Label         string         `json:"label"`
-	Kind          int            `json:"kind,omitempty"`
-	Detail        string         `json:"detail,omitempty"`
-	Documentation *markupContent `json:"documentation,omitempty"`
-	TextEdit      *lspTextEdit   `json:"textEdit,omitempty"`
-}
-
-type lspTextEdit struct {
-	Range   lspRange `json:"range"`
-	NewText string   `json:"newText"`
-}
-
-type codeDescription struct {
-	Href string `json:"href"`
-}
-
-type lspDiagnostic struct {
-	Range           lspRange         `json:"range"`
-	Severity        int              `json:"severity"`
-	Tags            []int            `json:"tags,omitempty"`
-	Code            string           `json:"code,omitempty"`
-	CodeDescription *codeDescription `json:"codeDescription,omitempty"`
-	Source          string           `json:"source"`
-	Message         string           `json:"message"`
-}
-
-type publishDiagnosticsParams struct {
-	URI         string          `json:"uri"`
-	Diagnostics []lspDiagnostic `json:"diagnostics"`
 }
