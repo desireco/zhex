@@ -71,11 +71,14 @@ func FileLockCancel(pos Pos, path string, shared, blocking bool, cancel *Cancel)
 			return Result[*Lock]{Err: fileLockErr(pos, path, "busy", "cannot lock %q: the file is locked", path)}
 		}
 		if cancel != nil {
+			timer := time.NewTimer(lockPollInterval)
 			select {
 			case <-cancel.Wait():
-				cancel.Consume()
-				return CancelledResult[*Lock](pos, "file.lock")
-			case <-time.After(lockPollInterval):
+				timer.Stop()
+				if cancel.Consume() {
+					return CancelledResult[*Lock](pos, "file.lock")
+				}
+			case <-timer.C:
 			}
 		} else {
 			time.Sleep(lockPollInterval)

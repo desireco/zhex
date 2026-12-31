@@ -386,7 +386,11 @@ func (p *Proc) takeLine(pos Pos, limit int64) (Result[Option[string]], bool) {
 	if i := bytes.IndexByte(p.pending[p.scan:], '\n'); i >= 0 {
 		end := p.scan + i
 		line := procChomp(p.pending[:end])
-		p.pending = p.pending[end+1:]
+		if end+1 == len(p.pending) {
+			p.pending = nil
+		} else {
+			p.pending = p.pending[end+1:]
+		}
 		p.scan = 0
 		if int64(len(line)) > limit {
 			return tooLarge()
@@ -413,6 +417,9 @@ func (p *Proc) takeLine(pos Pos, limit int64) (Result[Option[string]], bool) {
 		return procIOResult[Option[string]](pos, "proc.read-line", "read-failed", "proc.read-line failed: %v", err), true
 	}
 	if len(rest) > 0 {
+		if int64(len(rest)) > limit {
+			return tooLarge()
+		}
 		// An unterminated final line is delivered once, verbatim (including
 		// any trailing CR), then the sticky EOF.
 		return Ok(Some(UTF8DecodeLossy(rest))), true

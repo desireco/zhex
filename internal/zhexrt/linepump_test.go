@@ -62,3 +62,25 @@ func TestLinePumpSearchRestartsWhenTheFrontMoves(t *testing.T) {
 		t.Fatalf("after a put-back: %+v", res)
 	}
 }
+
+func TestLinePumpBlockingReaderPrependsBufferedPrefix(t *testing.T) {
+	p := newLinePump(strings.NewReader("world\nnext\n"), -1)
+	defer p.Close()
+	p.buf = []byte("hello ")
+	line, err, cancelled := p.ReadLine(nil)
+	if err != nil || cancelled || line != "hello world\n" {
+		t.Fatalf("first line = %q err=%v cancelled=%v, want %q", line, err, cancelled, "hello world\n")
+	}
+	line, err, cancelled = p.ReadLine(nil)
+	if err != nil || cancelled || line != "next\n" {
+		t.Fatalf("second line = %q err=%v cancelled=%v, want %q", line, err, cancelled, "next\n")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.buf != nil {
+		t.Fatalf("expected nil p.buf after drain, cap=%d", cap(p.buf))
+	}
+	if p.queue != nil {
+		t.Fatalf("expected nil p.queue after drain, cap=%d", cap(p.queue))
+	}
+}

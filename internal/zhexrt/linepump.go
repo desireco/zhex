@@ -264,11 +264,15 @@ func (p *LinePump) run() {
 			var req *pumpRequest
 			for len(p.queue) > 0 {
 				cand := p.queue[0]
+				p.queue[0] = nil
 				p.queue = p.queue[1:]
 				if !cand.abandoned {
 					req = cand
 					break
 				}
+			}
+			if len(p.queue) == 0 {
+				p.queue = nil
 			}
 			p.mu.Unlock()
 			if req == nil {
@@ -312,8 +316,14 @@ func (p *LinePump) serve(req *pumpRequest) {
 				p.deliver(req, pumpResult{data: append(prefix, rest...), err: err})
 				return
 			}
+			prefix := append([]byte(nil), p.buf...)
+			p.buf = nil
+			p.scanned = 0
 			p.mu.Unlock()
 			line, err := p.reader.ReadString('\n')
+			if len(prefix) > 0 {
+				line = string(prefix) + line
+			}
 			p.deliver(req, pumpResult{line: line, err: err})
 			return
 		}
@@ -352,7 +362,11 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 	if req.isByte {
 		if len(p.buf) > 0 {
 			b := p.buf[0]
-			p.buf = p.buf[1:]
+			if len(p.buf) == 1 {
+				p.buf = nil
+			} else {
+				p.buf = p.buf[1:]
+			}
 			p.scanned = 0
 			return pumpResult{b: b, ok: true}, true
 		}
@@ -367,7 +381,11 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 	if i := bytes.IndexByte(p.buf[p.scanned:], '\n'); i >= 0 {
 		end := p.scanned + i + 1
 		line := string(p.buf[:end])
-		p.buf = p.buf[end:]
+		if end == len(p.buf) {
+			p.buf = nil
+		} else {
+			p.buf = p.buf[end:]
+		}
 		p.scanned = 0
 		return pumpResult{line: line}, true
 	}

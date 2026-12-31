@@ -294,19 +294,28 @@ func ProcRun(pos Pos, argv *List[string], workdir string, timeoutMS Int, stdin s
 		}
 	}
 	if cancel != nil {
-		select {
-		case waitErr = <-waitDone:
-		case <-cancel.Wait():
+		wait := cancel.Wait()
+	waitLoop:
+		for {
 			select {
 			case waitErr = <-waitDone:
-			default:
-				killProcessGroup(cmd)
-				waitErr = <-waitDone
-				cancel.Consume()
-				return CancelledResult[*Json](pos, "proc.run")
+				break waitLoop
+			case <-wait:
+				select {
+				case waitErr = <-waitDone:
+					break waitLoop
+				default:
+				}
+				if cancel.Consume() {
+					killProcessGroup(cmd)
+					waitErr = <-waitDone
+					return CancelledResult[*Json](pos, "proc.run")
+				}
+				wait = cancel.Wait()
+			case <-timer.C:
+				timeoutCase()
+				break waitLoop
 			}
-		case <-timer.C:
-			timeoutCase()
 		}
 	} else {
 		select {

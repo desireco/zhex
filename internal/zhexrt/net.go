@@ -882,7 +882,11 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 				return netReadFail[Option[string]](pos, op, "too-large",
 					fmt.Sprintf("%s: line exceeds max-bytes %s", op, Str(maxBytes)))
 			}
-			s.buf, s.scan = s.buf[i+1:], 0
+			if i+1 == len(s.buf) {
+				s.buf, s.scan = nil, 0
+			} else {
+				s.buf, s.scan = s.buf[i+1:], 0
+			}
 			s.mu.Unlock()
 			return Ok(Some(UTF8DecodeLossy(line)))
 		}
@@ -898,13 +902,14 @@ func NetReadLine(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel)
 		eof := s.eof
 		perr := s.pumpErr
 		closedNow := s.closed
+		bufEmpty := len(s.buf) == 0
 		s.mu.Unlock()
 		switch {
 		case closedNow:
 			return netReadFail[Option[string]](pos, op, "closed", op+": stream is closed")
 		case perr != nil:
 			return netReadFail[Option[string]](pos, op, "other", op+": body read failed")
-		case eof && len(s.buf) == 0:
+		case eof && bufEmpty:
 			s.mu.Lock()
 			s.used = true
 			s.mu.Unlock()

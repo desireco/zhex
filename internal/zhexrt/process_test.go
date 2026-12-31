@@ -1035,3 +1035,25 @@ func TestEnvAllSnapshotSortedFresh(t *testing.T) {
 		t.Fatal("EnvAll did not see a key set after the previous snapshot")
 	}
 }
+
+func TestProcRunRearmsAfterRacedConsume(t *testing.T) {
+	dir := t.TempDir()
+	cancel := NewCancel()
+	done := make(chan Result[*Json], 1)
+	go func() {
+		done <- ProcRun(At("p.zhex", 1, 1), procHelperArgv(), dir, I64(5000), "", I64(1000), false, false, procEnv("sleep", "ZHEX_HELPER_SLEEP_MS=150"), cancel)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	// Signal and immediately consume before ProcRun can consume it;
+	// ProcRun must re-arm and let the child finish cleanly.
+	cancel.Signal()
+	cancel.Consume()
+	select {
+	case res := <-done:
+		if res.Err != nil {
+			t.Fatalf("ProcRun failed after raced cancel consume: %v", res.Err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ProcRun did not finish after raced cancel consume")
+	}
+}

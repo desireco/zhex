@@ -601,7 +601,10 @@ func netWrite(conn net.Conn, data []byte, cancel *Cancel) (cancelled bool, err e
 	close(stop)
 	<-watched
 	if err != nil {
-		return cancel != nil && cancel.Consume(), err
+		mu.Lock()
+		wasInterrupted := interrupted
+		mu.Unlock()
+		return wasInterrupted && cancel != nil && cancel.Consume(), err
 	}
 	// A signal that lost the race stays pending for the next call.
 	_ = conn.SetWriteDeadline(time.Time{})
@@ -664,6 +667,9 @@ func netWriteHead(conn net.Conn, status Int, statusText string, headers *Map[str
 	head.WriteString("HTTP/1.1 " + strconv.FormatInt(status.AsInt64(), 10) + " " + statusText + "\r\n")
 	if headers != nil {
 		for _, entry := range headers.Rows() {
+			if entry.Value == nil {
+				continue
+			}
 			name := textproto.CanonicalMIMEHeaderKey(entry.Key)
 			for _, v := range entry.Value.Items {
 				head.WriteString(name + ": " + v + "\r\n")

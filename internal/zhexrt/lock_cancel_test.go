@@ -30,3 +30,30 @@ func TestFileLockCancellationIsConsumed(t *testing.T) {
 		t.Fatal("cancellation must be consumed")
 	}
 }
+
+func TestFileLockRearmsAfterRacedConsume(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	held := FileLock(Pos{}, path, false, false)
+	if held.Err != nil {
+		t.Fatal(held.Err)
+	}
+	cancel := NewCancel()
+	done := make(chan Result[*Lock], 1)
+	go func() {
+		done <- FileLockCancel(Pos{}, path, false, true, cancel)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancel.Signal()
+	cancel.Consume()
+	time.Sleep(30 * time.Millisecond)
+	LockUnlock(held.Value)
+	select {
+	case res := <-done:
+		if res.Err != nil {
+			t.Fatalf("FileLockCancel failed after raced cancel consume: %v", res.Err)
+		}
+		LockUnlock(res.Value)
+	case <-time.After(3 * time.Second):
+		t.Fatal("FileLockCancel did not finish after raced cancel consume")
+	}
+}

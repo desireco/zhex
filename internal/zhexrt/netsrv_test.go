@@ -3,6 +3,7 @@ package zhexrt
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -970,5 +971,61 @@ func TestNetRespondHeaderLimitCountsPerValue(t *testing.T) {
 	rr := NetRespond(At("t.zhex", 1, 1), r, I64(200), "OK", headers, BytesEmpty(), nil)
 	if rr.Err == nil || rr.Err.Code != "net-respond" || rr.Err.Details["reason"] != "invalid-header" {
 		t.Fatalf("oversized repeated header = %+v, want net-respond/invalid-header", rr.Err)
+	}
+}
+
+func TestNetWriteHeadNilHeaderListSkipped(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	got := make(chan string, 1)
+	go func() {
+		data, _ := io.ReadAll(c2)
+		got <- string(data)
+	}()
+	headers := NewMap[string, *List[string]]()
+	headers.put("X-Nil", nil)
+	headers.put("X-Ok", &List[string]{Items: []string{"1"}})
+	cancelled, err := netWriteHead(c1, I64(200), "OK", headers, []byte("Content-Length: 0\r\nConnection: close\r\n"), nil)
+	_ = c1.Close()
+	if cancelled || err != nil {
+		t.Fatalf("netWriteHead = cancelled:%v err:%v", cancelled, err)
+	}
+	wire := <-got
+	if !strings.Contains(wire, "X-Ok: 1\r\n") || strings.Contains(wire, "X-Nil") {
+		t.Fatalf("unexpected head wire: %q", wire)
+	}
+}
+
+type failingWriteConn struct {
+	net.Conn
+	onWrite func()
+}
+
+func (c *failingWriteConn) Write(p []byte) (int, error) {
+	if c.onWrite != nil {
+		c.onWrite()
+	}
+	return 0, io.ErrClosedPipe
+}
+
+func (c *failingWriteConn) SetWriteDeadline(time.Time) error { return nil }
+
+func TestNetWriteErrorDoesNotMisreportLateCancel(t *testing.T) {
+	cancel := NewCancel()
+	conn := &failingWriteConn{}
+	cancelled, err := netWrite(conn, []byte("hello"), cancel)
+	if cancelled || !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("netWrite = cancelled:%v err:%v, want false / ErrClosedPipe", cancelled, err)
+	}
+	// A write error without watcher interruption must leave a pending signal unconsumed.
+	c1, c2 := net.Pipe()
+	_ = c2.Close()
+	defer c1.Close()
+	cancel2 := NewCancel()
+	// Close stops watcher before any signal; ensure write error reports !cancelled.
+	cancelled, err = netWrite(c1, []byte("hello"), cancel2)
+	if cancelled || err == nil {
+		t.Fatalf("closed-pipe netWrite = cancelled:%v err:%v, want false / error", cancelled, err)
 	}
 }

@@ -976,9 +976,10 @@ func ArraySelect[T any](pos Pos, a *Array[T], f func(*List[T]) bool) *Array[T] {
 	kept := make([]T, 0, len(a.Items))
 	rows := 0
 	for row := int64(0); row < a.Shape[0]; row++ {
-		items := append([]T(nil), a.Items[row*width:(row+1)*width]...)
+		rowSlice := a.Items[row*width : (row+1)*width]
+		items := append([]T(nil), rowSlice...)
 		if f(&List[T]{Items: items}) {
-			kept = append(kept, items...)
+			kept = append(kept, rowSlice...)
 			rows++
 		}
 	}

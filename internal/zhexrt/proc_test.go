@@ -913,3 +913,20 @@ func TestProcWaitRearmsAfterRacedConsume(t *testing.T) {
 		t.Fatal("ProcWait did not finish after raced cancel consume")
 	}
 }
+
+func TestProcTakeLineUnterminatedCRExceedsMaxBytes(t *testing.T) {
+	p := &Proc{pending: []byte("abcd\r"), eof: true}
+	res, done := p.takeLine(Pos{}, 4)
+	if !done || res.Err == nil || res.Err.Code != CodeProcessIO || res.Err.Details["reason"] != "too-large" {
+		t.Fatalf("takeLine(abcd\\r, max=4) = done:%v val:%+v err:%+v, want too-large", done, res.Value, res.Err)
+	}
+	// Draining a terminated line releases the pending buffer.
+	p2 := &Proc{pending: []byte("ok\n")}
+	res2, done2 := p2.takeLine(Pos{}, 10)
+	if !done2 || res2.Err != nil || !res2.Value.Some || res2.Value.Value != "ok" {
+		t.Fatalf("takeLine(ok\\n) = %+v", res2)
+	}
+	if p2.pending != nil {
+		t.Fatalf("expected nil pending after full drain, cap=%d", cap(p2.pending))
+	}
+}
