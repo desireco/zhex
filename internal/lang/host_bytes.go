@@ -30,14 +30,6 @@ func (r *runtime) bytesBufferBuiltin(x *expression, args []value) (value, error)
 			items[i] = value{number: n}
 		}
 		return value{list: &listValue{items: items}}, nil
-	case "bytes.length":
-		return value{number: zhexrt.BytesLength(zhexrt.BytesFromBytes(args[0].data))}, nil
-	case "bytes.at":
-		res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].data), args[1].number)
-		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
-		}
-		return value{result: &inputResult{value: value{number: res.Value}}}, nil
 	case "bytes.slice":
 		sliced := zhexrt.BytesSlice(zhexrt.BytesFromBytes(args[0].data), args[1].number, args[2].number)
 		return value{data: zhexrt.BytesData(sliced)}, nil
@@ -105,16 +97,6 @@ func (r *runtime) bytesBufferBuiltin(x *expression, args []value) (value, error)
 
 	// buffer words (#342): one byte-backed zhexrt.Buffer shared with the
 	// native target; the receiver comes back from every mutation word.
-	case "buffer.new":
-		return value{buffer: &bufferValue{}}, nil
-	case "buffer.add-line":
-		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
-			return zhexrt.BufferAddLine(rtPos(x.pos), b, args[1].text)
-		})
-	case "buffer.append":
-		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
-			return zhexrt.BufferAppend(rtPos(x.pos), b, args[1].text)
-		})
 	case "buffer.append-bytes":
 		data := zhexrt.BytesFromBytes(args[1].data)
 		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
@@ -148,12 +130,6 @@ func (r *runtime) bytesBufferBuiltin(x *expression, args []value) (value, error)
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
 		return value{result: &inputResult{value: args[0]}}, nil
-	case "buffer.to-text":
-		res := zhexrt.BufferToText(rtPos(x.pos), &args[0].buffer.Buffer)
-		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
-		}
-		return value{result: &inputResult{value: value{text: res.Value}}}, nil
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
 }

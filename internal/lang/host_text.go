@@ -1,15 +1,12 @@
 package lang
 
 import (
-	"math"
 	"strings"
 	"zhex/internal/zhexrt"
 )
 
 func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 	switch x.text {
-	case "int.to-string":
-		return value{text: zhexrt.Str(args[0].number)}, nil
 	case "int.mod-floor":
 		n, modulus := args[0].number, args[1].number
 		if modulus.IsZero() {
@@ -56,40 +53,6 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		return value{number: number}, nil
-	case "text.reverse":
-		return value{text: zhexrt.TextReverse(args[0].text)}, nil
-	case "text.to-int":
-		number, ok := zhexrt.Parse(args[0].text)
-		if !ok {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeTextToInt, "%q is not a signed 128-bit decimal integer", args[0].text)}}, nil
-		}
-		return value{result: &inputResult{value: value{number: number}}}, nil
-	case "text.length":
-		return value{number: zhexrt.TextLength(args[0].text)}, nil
-	case "text.line-count":
-		return value{number: zhexrt.TextLineCount(args[0].text)}, nil
-
-	case "text.word-count":
-		return value{number: zhexrt.TextWordCount(args[0].text)}, nil
-	case "text.upper":
-		return value{text: zhexrt.TextUpper(args[0].text)}, nil
-	case "text.lower":
-		return value{text: zhexrt.TextLower(args[0].text)}, nil
-	case "text.trim":
-		return value{text: zhexrt.TextTrim(args[0].text)}, nil
-	case "text.contains":
-		return value{boolean: zhexrt.TextContains(args[0].text, args[1].text)}, nil
-	case "text.index-of":
-		return value{number: zhexrt.TextIndexOf(args[0].text, args[1].text)}, nil
-	case "text.code-at":
-		return value{number: zhexrt.TextCodeAt(args[0].text, args[1].number)}, nil
-	case "text.slice":
-		// An omitted end means the end of the text; the slice clamps.
-		end := zhexrt.I64(math.MaxInt64)
-		if len(args) == 3 {
-			end = args[2].number
-		}
-		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, end)}, nil
 	case "text.replace":
 		replaced, err := rtFail(func() string { return zhexrt.TextReplace(rtPos(x.pos), args[0].text, args[1].text, args[2].text) })
 		if err != nil {
@@ -156,10 +119,6 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		return value{text: text}, nil
-	case "text.starts-with":
-		return value{boolean: zhexrt.TextStartsWith(args[0].text, args[1].text)}, nil
-	case "text.ends-with":
-		return value{boolean: zhexrt.TextEndsWith(args[0].text, args[1].text)}, nil
 	case "text.repeat":
 		text, err := rtFail(func() string { return zhexrt.TextRepeat(rtPos(x.pos), args[0].text, args[1].number) })
 		if err != nil {

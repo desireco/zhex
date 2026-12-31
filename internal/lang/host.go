@@ -2,15 +2,196 @@ package lang
 
 import (
 	"io"
+	"math"
 	"os"
 	"strings"
 	"unicode/utf8"
 	"zhex/internal/zhexrt"
 )
 
+type builtinID uint16
+
+const (
+	builtinUnresolved builtinID = iota
+	// Direct hot-path builtins (integer jump table, zero string comparison at runtime).
+	builtinPrint
+	builtinValueShow
+	builtinTextUpper
+	builtinTextLower
+	builtinTextTrim
+	builtinTextLength
+	builtinTextLineCount
+	builtinTextWordCount
+	builtinTextContains
+	builtinTextIndexOf
+	builtinTextCodeAt
+	builtinTextSlice
+	builtinTextReverse
+	builtinTextToInt
+	builtinTextStartsWith
+	builtinTextEndsWith
+	builtinIntToString
+	builtinListLength
+	builtinListIsEmpty
+	builtinListAppend
+	builtinListFirst
+	builtinListLast
+	builtinListNew
+	builtinMapLength
+	builtinMapContains
+	builtinMapGet
+	builtinMapPut
+	builtinSetContains
+	builtinSetAdd
+	builtinSetLength
+	builtinBufferNew
+	builtinBufferAppend
+	builtinBufferAddLine
+	builtinBufferToText
+	builtinBytesLength
+	builtinBytesAt
+	builtinConsoleArg
+	builtinConsoleArgsCount
+	builtinConsoleWrite
+	builtinOk
+	builtinErr
+	builtinFail
+	// Namespace-group dispatchers (skip strings.Cut and namespace switch).
+	builtinGroupCollection
+	builtinGroupTextInt
+	builtinGroupBytesBuffer
+	builtinGroupFile
+	builtinGroupNet
+	builtinGroupTerminal
+	builtinGroupProcess
+	builtinGroupTemporal
+	builtinGroupHost
+)
+
+var builtinIDMap = func() map[string]builtinID {
+	m := map[string]builtinID{
+		"print":              builtinPrint,
+		"value.show":         builtinValueShow,
+		"text.upper":         builtinTextUpper,
+		"text.lower":         builtinTextLower,
+		"text.trim":          builtinTextTrim,
+		"text.length":        builtinTextLength,
+		"text.line-count":    builtinTextLineCount,
+		"text.word-count":    builtinTextWordCount,
+		"text.contains":      builtinTextContains,
+		"text.index-of":      builtinTextIndexOf,
+		"text.code-at":       builtinTextCodeAt,
+		"text.slice":         builtinTextSlice,
+		"text.reverse":       builtinTextReverse,
+		"text.to-int":        builtinTextToInt,
+		"text.starts-with":   builtinTextStartsWith,
+		"text.ends-with":     builtinTextEndsWith,
+		"int.to-string":      builtinIntToString,
+		"list.length":        builtinListLength,
+		"list.is-empty":      builtinListIsEmpty,
+		"list.append":        builtinListAppend,
+		"list.first":         builtinListFirst,
+		"list.last":          builtinListLast,
+		"list.new":           builtinListNew,
+		"map.length":         builtinMapLength,
+		"map.contains":       builtinMapContains,
+		"map.get":            builtinMapGet,
+		"map.put":            builtinMapPut,
+		"set.contains":       builtinSetContains,
+		"set.add":            builtinSetAdd,
+		"set.length":         builtinSetLength,
+		"buffer.new":         builtinBufferNew,
+		"buffer.append":      builtinBufferAppend,
+		"buffer.add-line":    builtinBufferAddLine,
+		"buffer.to-text":     builtinBufferToText,
+		"bytes.length":       builtinBytesLength,
+		"bytes.at":           builtinBytesAt,
+		"console.arg":        builtinConsoleArg,
+		"console.args-count": builtinConsoleArgsCount,
+		"console.write":      builtinConsoleWrite,
+		"ok":                 builtinOk,
+		"err":                builtinErr,
+		"fail":               builtinFail,
+		"env.all":            builtinGroupProcess,
+		"duration.sleep":     builtinGroupHost,
+	}
+	for _, name := range hostWords {
+		if _, exists := m[name]; exists {
+			continue
+		}
+		switch name {
+		case "range", "file.stream", "console.lines":
+			continue
+		}
+		ns, _, ok := strings.Cut(name, ".")
+		if !ok {
+			m[name] = builtinGroupHost
+			continue
+		}
+		switch ns {
+		case "map", "set", "array", "list":
+			m[name] = builtinGroupCollection
+		case "int", "text":
+			m[name] = builtinGroupTextInt
+		case "bytes", "encoding", "hash", "random", "buffer":
+			m[name] = builtinGroupBytesBuffer
+		case "file":
+			m[name] = builtinGroupFile
+		case "net":
+			m[name] = builtinGroupNet
+		case "terminal":
+			m[name] = builtinGroupTerminal
+		case "proc":
+			m[name] = builtinGroupProcess
+		case "date", "time", "duration", "instant", "timezone", "zoned":
+			m[name] = builtinGroupTemporal
+		default:
+			m[name] = builtinGroupHost
+		}
+	}
+	return m
+}()
+
+func lookupBuiltinID(name string) builtinID {
+	return builtinIDMap[name]
+}
+
+func resolveBuiltinExpr(x *expression) {
+	x.builtinOp = lookupBuiltinID(x.text)
+	if d, ok := builtinTrailingDefaults[x.text]; ok && len(d.values) > 0 {
+		x.builtinHasDefaults = true
+	}
+	x.builtinUnwrapChecked = isCheckedCollectionOperation(x.text) && !x.checkedCollection
+}
+
 func (r *runtime) write(pos position, text string) error {
 	n, err := io.WriteString(r.output, text)
 	if err == nil && n != len(text) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return errorAt(pos, CodeConsoleOutput, "console output failed: %v", err)
+	}
+	if flusher, ok := r.output.(interface{ Flush() error }); ok {
+		if err := flusher.Flush(); err != nil {
+			return errorAt(pos, CodeConsoleOutput, "console output failed: %v", err)
+		}
+	}
+	return nil
+}
+
+const maxRetainedPrintBuf = 64 * 1024
+
+func (r *runtime) writeLine(pos position, text string) error {
+	buf := append(r.printBuf[:0], text...)
+	buf = append(buf, '\n')
+	n, err := r.output.Write(buf)
+	if cap(buf) <= maxRetainedPrintBuf {
+		r.printBuf = buf[:0]
+	} else {
+		r.printBuf = nil
+	}
+	if err == nil && n != len(buf) {
 		err = io.ErrShortWrite
 	}
 	if err != nil {
@@ -78,36 +259,191 @@ func (r *runtime) expressionDefault(x *expression) (value, error) {
 	return r.expression(x, make(frame))
 }
 
-// builtin dispatches the built-in words. The pure text/int words call the
-// zhexrt implementations the native target shares (the M3 extraction);
-// operations over dynamic values (collections, buffers, files) or with
-// injectable failure seams stay here, byte-equal by the differential
-// gates.
+// builtin dispatches the built-in words using the check-time pre-resolved
+// builtinID. The pure text/int words call the zhexrt implementations the
+// native target shares (the M3 extraction); operations over dynamic values
+// (collections, buffers, files) or with injectable failure seams stay here,
+// byte-equal by the differential gates.
 func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	if err := wordBoundary(x); err != nil {
 		return boundaryError(x, err)
 	}
-	if ns, _, ok := strings.Cut(x.text, "."); ok {
-		switch ns {
-		case "map", "set", "array", "list":
-			return r.collectionBuiltin(x, args)
-		case "int", "text":
-			return r.textIntBuiltin(x, args)
-		case "bytes", "encoding", "hash", "random", "buffer":
-			return r.bytesBufferBuiltin(x, args)
-		case "file":
-			return r.fileBuiltin(x, args)
-		case "net":
-			return r.netBuiltin(x, args)
-		case "terminal":
-			return r.terminalBuiltin(x, args)
-		case "proc":
-			return r.processBuiltin(x, args)
-		}
+	op := x.builtinOp
+	if op == builtinUnresolved {
+		op = lookupBuiltinID(x.text)
 	}
-	switch x.text {
-	case "date.new", "date.parse", "date.to-string", "date.add-days", "date.today", "time.new", "time.parse", "time.to-string", "duration.new", "duration.parse", "duration.to-string", "duration.between", "duration.to-milliseconds", "duration.from-milliseconds":
+	switch op {
+	case builtinPrint:
+		text := formatValue(args[0], x.inputType)
+		if args[0].set != nil {
+			text = renderSet(x.inputType, args[0].set)
+		}
+		return value{}, r.writeLine(x.pos, text)
+	case builtinValueShow:
+		return value{text: renderShowValue(args[0], x.inputType, r.records)}, nil
+	case builtinTextUpper:
+		return value{text: zhexrt.TextUpper(args[0].text)}, nil
+	case builtinTextLower:
+		return value{text: zhexrt.TextLower(args[0].text)}, nil
+	case builtinTextTrim:
+		return value{text: zhexrt.TextTrim(args[0].text)}, nil
+	case builtinTextLength:
+		return value{number: zhexrt.TextLength(args[0].text)}, nil
+	case builtinTextLineCount:
+		return value{number: zhexrt.TextLineCount(args[0].text)}, nil
+	case builtinTextWordCount:
+		return value{number: zhexrt.TextWordCount(args[0].text)}, nil
+	case builtinTextContains:
+		return value{boolean: zhexrt.TextContains(args[0].text, args[1].text)}, nil
+	case builtinTextIndexOf:
+		return value{number: zhexrt.TextIndexOf(args[0].text, args[1].text)}, nil
+	case builtinTextCodeAt:
+		return value{number: zhexrt.TextCodeAt(args[0].text, args[1].number)}, nil
+	case builtinTextSlice:
+		end := zhexrt.I64(math.MaxInt64)
+		if len(args) == 3 {
+			end = args[2].number
+		}
+		return value{text: zhexrt.TextSlice(rtPos(x.pos), args[0].text, args[1].number, end)}, nil
+	case builtinTextReverse:
+		return value{text: zhexrt.TextReverse(args[0].text)}, nil
+	case builtinTextToInt:
+		number, ok := zhexrt.Parse(args[0].text)
+		if !ok {
+			return value{result: &inputResult{err: errorAt(x.pos, CodeTextToInt, "%q is not a signed 128-bit decimal integer", args[0].text)}}, nil
+		}
+		return value{result: &inputResult{value: value{number: number}}}, nil
+	case builtinTextStartsWith:
+		return value{boolean: zhexrt.TextStartsWith(args[0].text, args[1].text)}, nil
+	case builtinTextEndsWith:
+		return value{boolean: zhexrt.TextEndsWith(args[0].text, args[1].text)}, nil
+	case builtinIntToString:
+		return value{text: zhexrt.Str(args[0].number)}, nil
+	case builtinListLength:
+		return value{number: zhexrt.I64(int64(len(args[0].list.items)))}, nil
+	case builtinListIsEmpty:
+		return value{boolean: len(args[0].list.items) == 0}, nil
+	case builtinListAppend:
+		if args[0].list.active > 0 {
+			return failedCollection(x.pos, CodeCollectionIterating, "list.append", "collection is being iterated", nil), nil
+		}
+		if len(args[0].list.items) >= maxCollectionElements {
+			return failedCollection(x.pos, CodeCollectionLimit, "list.append", "list exceeds element limit", nil), nil
+		}
+		args[0].list.items = append(args[0].list.items, args[1])
+		return value{result: &inputResult{value: args[0]}}, nil
+	case builtinListFirst:
+		if len(args[0].list.items) == 0 {
+			return failedCollection(x.pos, CodeListRange, "list.first", "list index is out of range", map[string]string{"index": "0", "length": "0"}), nil
+		}
+		return value{result: &inputResult{value: args[0].list.items[0]}}, nil
+	case builtinListLast:
+		if len(args[0].list.items) == 0 {
+			return failedCollection(x.pos, CodeListRange, "list.last", "list index is out of range", map[string]string{"index": "-1", "length": "0"}), nil
+		}
+		return value{result: &inputResult{value: args[0].list.items[len(args[0].list.items)-1]}}, nil
+	case builtinListNew:
+		return value{list: &listValue{}}, nil
+	case builtinMapLength:
+		return value{number: zhexrt.I64(int64(len(args[0].mapping.index)))}, nil
+	case builtinMapContains:
+		_, ok := args[0].mapping.index[args[0].mapping.key(args[1])]
+		return value{boolean: ok}, nil
+	case builtinMapGet:
+		m := args[0].mapping
+		if i, ok := m.index[m.key(args[1])]; ok {
+			return m.entries[i].value, nil
+		}
+		return args[2], nil
+	case builtinMapPut:
+		if err := args[0].mapping.guard(x.pos, "map.put"); err != nil {
+			return value{}, err
+		}
+		args[0].mapping.put(args[1], args[2])
+		return args[0], nil
+	case builtinSetContains:
+		return value{boolean: args[0].set.has(args[1])}, nil
+	case builtinSetAdd:
+		if err := args[0].set.guard(x.pos, "set.add"); err != nil {
+			return value{}, err
+		}
+		args[0].set.add(args[1])
+		return args[0], nil
+	case builtinSetLength:
+		return value{number: zhexrt.I64(int64(len(args[0].set.index)))}, nil
+	case builtinBufferNew:
+		return value{buffer: &bufferValue{}}, nil
+	case builtinBufferAppend:
+		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
+			return zhexrt.BufferAppend(rtPos(x.pos), b, args[1].text)
+		})
+	case builtinBufferAddLine:
+		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
+			return zhexrt.BufferAddLine(rtPos(x.pos), b, args[1].text)
+		})
+	case builtinBufferToText:
+		res := zhexrt.BufferToText(rtPos(x.pos), &args[0].buffer.Buffer)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{text: res.Value}}}, nil
+	case builtinBytesLength:
+		return value{number: zhexrt.BytesLength(zhexrt.BytesFromBytes(args[0].data))}, nil
+	case builtinBytesAt:
+		res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].data), args[1].number)
+		if res.Err != nil {
+			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		}
+		return value{result: &inputResult{value: value{number: res.Value}}}, nil
+	case builtinConsoleArg:
+		i := args[0].number
+		if !i.Fits64() || i.AsInt64() < 0 || i.AsInt64() >= int64(len(r.args)) {
+			return value{result: &inputResult{err: errorAt(x.pos, CodeArgumentMissing, "argument index %s is out of range; the program received %d", zhexrt.Str(i), len(r.args))}}, nil
+		}
+		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
+	case builtinConsoleArgsCount:
+		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
+	case builtinConsoleWrite:
+		return value{}, r.write(x.pos, args[0].text)
+	case builtinOk:
+		success := value{} // ok() succeeds with Unit
+		if len(args) > 0 {
+			success = args[0]
+		}
+		return value{result: &inputResult{value: success}}, nil
+	case builtinErr:
+		return value{result: &inputResult{err: args[0].fault}}, nil
+	case builtinFail:
+		// fail(code, message) is return err(error.new(code, message)):
+		// the propagation it raises becomes this word's err Result at the
+		// word boundary, or the unhandled diagnostic at the top level.
+		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
+		d.operation = "error.new"
+		return value{}, &propagation{cause: d, boundary: x.pos}
+	case builtinGroupCollection:
+		return r.collectionBuiltin(x, args)
+	case builtinGroupTextInt:
+		return r.textIntBuiltin(x, args)
+	case builtinGroupBytesBuffer:
+		return r.bytesBufferBuiltin(x, args)
+	case builtinGroupFile:
+		return r.fileBuiltin(x, args)
+	case builtinGroupNet:
+		return r.netBuiltin(x, args)
+	case builtinGroupTerminal:
+		return r.terminalBuiltin(x, args)
+	case builtinGroupProcess:
+		return r.processBuiltin(x, args)
+	case builtinGroupTemporal:
 		return r.temporalBuiltin(x, args)
+	case builtinGroupHost:
+		return r.hostBuiltin(x, args)
+	}
+	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
+}
+
+func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
+	switch x.text {
 	case "check.clock":
 		now := args[0].moment
 		r.clock = &now
@@ -142,8 +478,6 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
 		return value{result: &inputResult{value: value{}}}, nil
-	case "instant.now", "instant.parse", "instant.to-string", "instant.add-duration", "timezone.load", "timezone.system", "timezone.name", "zoned.new", "zoned.to-string", "zoned.instant", "zoned.in-zone", "zoned.add-days", "zoned.add-duration":
-		return r.temporalBuiltin(x, args)
 	case "json.decode":
 		v, err := decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema, r.expressionDefault)
 		if err != nil {
@@ -169,21 +503,6 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		return v, nil
-	case "ok":
-		success := value{} // ok() succeeds with Unit
-		if len(args) > 0 {
-			success = args[0]
-		}
-		return value{result: &inputResult{value: success}}, nil
-	case "err":
-		return value{result: &inputResult{err: args[0].fault}}, nil
-	case "fail":
-		// fail(code, message) is return err(error.new(code, message)):
-		// the propagation it raises becomes this word's err Result at the
-		// word boundary, or the unhandled diagnostic at the top level.
-		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
-		d.operation = "error.new"
-		return value{}, &propagation{cause: d, boundary: x.pos}
 	case "error.new":
 		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
 		d.operation = "error.new"
@@ -215,14 +534,6 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		return value{number: zhexrt.I64(int64(args[0].fault.(*diagnostic).pos.column))}, nil
 	case "error.detail":
 		return value{text: args[0].fault.(*diagnostic).details[args[1].text]}, nil
-	case "print":
-		text := formatValue(args[0], x.inputType)
-		if args[0].set != nil {
-			text = renderSet(x.inputType, args[0].set)
-		}
-		return value{}, r.write(x.pos, text+"\n")
-	case "value.show":
-		return value{text: renderShowValue(args[0], x.inputType, r.records)}, nil
 	case "read-line":
 		if r.cancel != nil && r.cancel.Pending() {
 			return r.cancelledResult(x), nil
@@ -255,8 +566,6 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case "console.err":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
 		return value{}, nil
-	case "console.write":
-		return value{}, r.write(x.pos, args[0].text)
 	case "console.err-write":
 		_, _ = io.WriteString(r.diagnostics, args[0].text)
 		if flusher, ok := r.diagnostics.(interface{ Flush() error }); ok {
@@ -286,22 +595,12 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return value{result: &inputResult{err: errorAt(x.pos, CodeConsoleUTF8, "console input is not valid UTF-8")}}, nil
 		}
 		return value{result: &inputResult{value: value{text: string(data)}}}, nil
-	case "console.arg":
-		i := args[0].number
-		if !i.Fits64() || i.AsInt64() < 0 || i.AsInt64() >= int64(len(r.args)) {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeArgumentMissing, "argument index %s is out of range; the program received %d", zhexrt.Str(i), len(r.args))}}, nil
-		}
-		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
 	case "console.args":
 		return textList(r.args), nil
 	case "console.options":
 		return readOptions(x, listTexts(args[0].list), args[1]), nil
 	case "console.usage":
 		return optionsUsage(x, args[0].text, args[1]), nil
-	case "console.args-count":
-		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
-	case "env.all":
-		return r.processBuiltin(x, args)
 	case "env.get":
 		if text, ok := os.LookupEnv(args[0].text); ok {
 			return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: text}}}}, nil

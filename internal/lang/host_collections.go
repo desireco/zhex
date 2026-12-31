@@ -8,23 +8,6 @@ import (
 
 func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) {
 	switch x.text {
-	case "map.length":
-		return value{number: zhexrt.I64(int64(len(args[0].mapping.index)))}, nil
-	case "map.contains":
-		_, ok := args[0].mapping.index[args[0].mapping.key(args[1])]
-		return value{boolean: ok}, nil
-	case "map.get":
-		m := args[0].mapping
-		if i, ok := m.index[m.key(args[1])]; ok {
-			return m.entries[i].value, nil
-		}
-		return args[2], nil
-	case "map.put":
-		if err := args[0].mapping.guard(x.pos, "map.put"); err != nil {
-			return value{}, err
-		}
-		args[0].mapping.put(args[1], args[2])
-		return args[0], nil
 	case "map.remove":
 		if err := args[0].mapping.guard(x.pos, "map.remove"); err != nil {
 			return value{}, err
@@ -57,22 +40,12 @@ func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) 
 	case "set.new":
 		elem, _ := setTypes(x.typ)
 		return value{set: &setValue{elemType: elem, index: make(map[mapKey]int)}}, nil
-	case "set.add":
-		if err := args[0].set.guard(x.pos, "set.add"); err != nil {
-			return value{}, err
-		}
-		args[0].set.add(args[1])
-		return args[0], nil
 	case "set.remove":
 		if err := args[0].set.guard(x.pos, "set.remove"); err != nil {
 			return value{}, err
 		}
 		args[0].set.remove(args[1])
 		return args[0], nil
-	case "set.contains":
-		return value{boolean: args[0].set.has(args[1])}, nil
-	case "set.length":
-		return value{number: zhexrt.I64(int64(len(args[0].set.index)))}, nil
 	case "set.values":
 		// A read, so the traversal guard does not apply, the map.keys shape.
 		s := args[0].set
@@ -123,17 +96,6 @@ func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) 
 			}
 		}
 		return value{array: &arrayValue{shape: []int64{int64(rows), width}, items: kept}}, nil
-	case "list.new":
-		return value{list: &listValue{}}, nil
-	case "list.append":
-		if args[0].list.active > 0 {
-			return failedCollection(x.pos, CodeCollectionIterating, "list.append", "collection is being iterated", nil), nil
-		}
-		if len(args[0].list.items) >= maxCollectionElements {
-			return failedCollection(x.pos, CodeCollectionLimit, "list.append", "list exceeds element limit", nil), nil
-		}
-		args[0].list.items = append(args[0].list.items, args[1])
-		return value{result: &inputResult{value: args[0]}}, nil
 	case "list.insert":
 		if args[0].list.active > 0 {
 			return failedCollection(x.pos, CodeCollectionIterating, "list.insert", "collection is being iterated", nil), nil
@@ -225,25 +187,11 @@ func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) 
 			}
 		}
 		return value{list: &listValue{items: items}}, nil
-	case "list.first":
-		if len(args[0].list.items) == 0 {
-			return failedCollection(x.pos, CodeListRange, "list.first", "list index is out of range", map[string]string{"index": "0", "length": "0"}), nil
-		}
-		return value{result: &inputResult{value: args[0].list.items[0]}}, nil
-	case "list.last":
-		if len(args[0].list.items) == 0 {
-			return failedCollection(x.pos, CodeListRange, "list.last", "list index is out of range", map[string]string{"index": "-1", "length": "0"}), nil
-		}
-		return value{result: &inputResult{value: args[0].list.items[len(args[0].list.items)-1]}}, nil
 	case "list.slice":
 		if len(args) == 3 {
 			return listSlice(args[0].list, args[1].number, args[2].number, true), nil
 		}
 		return listSlice(args[0].list, args[1].number, i128{}, false), nil
-	case "list.length":
-		return value{number: zhexrt.I64(int64(len(args[0].list.items)))}, nil
-	case "list.is-empty":
-		return value{boolean: len(args[0].list.items) == 0}, nil
 	case "list.map":
 		source := args[0].list
 		source.active++

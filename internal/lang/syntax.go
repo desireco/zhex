@@ -604,52 +604,55 @@ type collectEntry struct {
 }
 
 type expression struct {
-	kind              string
-	pos               position
-	end               position // exclusive, one past the last rune
-	namePos           position // a catch binding's name token
-	text              string
-	number            i128
-	depth             int
-	textValue         position // where a value inside a $ text begins; unset elsewhere
-	left, right       *expression
-	args              []*expression
-	argNames          []string
-	argNamePos        []position // call argument name positions
-	argFields         []int
-	sourceArgs        []*expression // normalized named call: supplied arguments in source order
-	sourceParams      []int         // parameter index filled by each sourceArgs entry
-	sourceNames       []string      // original source argument names ("" when positional)
-	sourceNamePos     []position    // original source argument name positions
-	fieldWord         bool          // a `_.name` the parser turned into a partial (#536)
-	normalized        bool          // call arguments already ordered into parameters
-	defaultIndex      int           // built-in parameter index of a default placeholder
-	typ               valueType
-	inputType         valueType
-	binding           *binding
-	constDecl         *constDecl
-	shared            bool // a use of a constant that only reads its list or map (#545)
-	word              *word
-	record            *recordType
-	fields            []int
-	arms              []matchArm
-	entries           []*collectEntry
-	comprehension     bool // source form was [expr for ...], lowered to collect
-	variant           int
-	typeArg           valueType
-	handler           []*statement
-	propagate         bool
-	checkedIndex      bool
-	checkedCollection bool
-	grouped           bool
-	update            bool // the sum or difference of a += or -= (#544)
-	partial           bool
-	passed            bool // a word's bare name, turned into a partial (#538, #539)
-	inferredPartial   valueType
-	holes             []int
-	jsonSchema        *jsonSchema
-	optionFields      []zhexrt.OptionField // console.options and console.usage
-	statement         *statement
+	kind                 string
+	pos                  position
+	end                  position // exclusive, one past the last rune
+	namePos              position // a catch binding's name token
+	text                 string
+	number               i128
+	depth                int
+	textValue            position // where a value inside a $ text begins; unset elsewhere
+	left, right          *expression
+	args                 []*expression
+	argNames             []string
+	argNamePos           []position // call argument name positions
+	argFields            []int
+	sourceArgs           []*expression // normalized named call: supplied arguments in source order
+	sourceParams         []int         // parameter index filled by each sourceArgs entry
+	sourceNames          []string      // original source argument names ("" when positional)
+	sourceNamePos        []position    // original source argument name positions
+	fieldWord            bool          // a `_.name` the parser turned into a partial (#536)
+	normalized           bool          // call arguments already ordered into parameters
+	defaultIndex         int           // built-in parameter index of a default placeholder
+	typ                  valueType
+	inputType            valueType
+	binding              *binding
+	constDecl            *constDecl
+	shared               bool // a use of a constant that only reads its list or map (#545)
+	word                 *word
+	record               *recordType
+	fields               []int
+	arms                 []matchArm
+	entries              []*collectEntry
+	comprehension        bool // source form was [expr for ...], lowered to collect
+	variant              int
+	typeArg              valueType
+	handler              []*statement
+	propagate            bool
+	checkedIndex         bool
+	checkedCollection    bool
+	builtinOp            builtinID // pre-resolved builtin dispatch ID (0 = unresolved)
+	builtinHasDefaults   bool      // builtin has trailing defaults in builtinTrailingDefaults
+	builtinUnwrapChecked bool      // isCheckedCollectionOperation(text) && !checkedCollection
+	grouped              bool
+	update               bool // the sum or difference of a += or -= (#544)
+	partial              bool
+	passed               bool // a word's bare name, turned into a partial (#538, #539)
+	inferredPartial      valueType
+	holes                []int
+	jsonSchema           *jsonSchema
+	optionFields         []zhexrt.OptionField // console.options and console.usage
+	statement            *statement
 }
 
 type patternField struct {

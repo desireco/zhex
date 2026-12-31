@@ -175,6 +175,8 @@ type runtime struct {
 	pump            *pumpSlot
 	inputIsStdin    bool          // r.input wraps the process's standard input
 	rawInput        *bufio.Reader // optional underlying raw stream for terminal.read-key (interactive REPL)
+	argStack        []value       // reusable operand stack for call arguments
+	printBuf        []byte        // reusable scratch buffer for print lines
 }
 
 // Run checks a file before executing it against the supplied console streams.
@@ -557,38 +559,42 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			if s.with != "" {
 				first = seed
 			}
-			var args []value
-			if step.normalized && len(step.args) > 0 && step.args[0].kind == "flow-value" {
-				args = make([]value, len(step.args))
-				args[0] = first
+			n := len(step.args)
+			base := r.pushArgs(n)
+			if step.normalized && n > 0 && step.args[0].kind == "flow-value" {
+				r.argStack[base] = first
 				for k, src := range step.sourceArgs {
 					if src.kind == "flow-value" || src.kind == "hole" {
 						continue
 					}
 					item, err := r.expression(src, env)
 					if err != nil {
+						r.popArgs(base)
 						return value{}, err
 					}
-					args[step.sourceParams[k]] = item
+					r.argStack[base+step.sourceParams[k]] = item
 				}
-				if err := r.fillCallDefaults(step, args); err != nil {
+				if err := r.fillCallDefaultsAt(step, base); err != nil {
+					r.popArgs(base)
 					return value{}, err
 				}
 			} else {
-				args = []value{first}
-				for _, arg := range step.args[1:] {
+				r.argStack[base] = first
+				for i, arg := range step.args[1:] {
 					if arg.kind == "hole" {
-						args = append(args, value{})
 						continue
 					}
 					item, err := r.expression(arg, env)
 					if err != nil {
+						r.popArgs(base)
 						return value{}, err
 					}
-					args = append(args, item)
+					r.argStack[base+1+i] = item
 				}
 			}
+			args := r.argStack[base : base+n : base+n]
 			v, err = r.invoke(step, args, callable)
+			r.popArgs(base)
 			if err != nil {
 				return value{}, err
 			}
@@ -623,10 +629,16 @@ func (r *runtime) pushDefer(s *statement, env frame) error {
 	if err := r.callee(call, env); err != nil {
 		return err
 	}
-	args, err := r.evalCallArgs(call, env)
+	stackArgs, base, err := r.evalCallArgs(call, env)
 	if err != nil {
 		return err
 	}
+	var args []value
+	if len(stackArgs) > 0 {
+		args = make([]value, len(stackArgs))
+		copy(args, stackArgs)
+	}
+	r.popArgs(base)
 	if call.word != nil {
 		// Omitted word defaults evaluate eagerly with the supplied
 		// arguments, in the same declaring-module environment r.call uses,
@@ -1228,11 +1240,13 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			}
 			return r.invoke(x, args, callable)
 		}
-		args, err := r.evalCallArgs(x, env)
+		args, base, err := r.evalCallArgs(x, env)
 		if err != nil {
 			return value{}, err
 		}
-		return r.invoke(x, args, callable)
+		res, err := r.invoke(x, args, callable)
+		r.popArgs(base)
+		return res, err
 	case "try":
 		v, err := r.expression(x.left, env)
 		if err != nil {
@@ -1346,10 +1360,45 @@ func (r *runtime) callFunction(fn *partialValue, pos position, args ...value) (v
 	return r.call(&target, values)
 }
 
+func (r *runtime) pushArgs(n int) int {
+	base := len(r.argStack)
+	if n == 0 {
+		return base
+	}
+	need := base + n
+	if cap(r.argStack) >= need {
+		r.argStack = r.argStack[:need]
+	} else {
+		newCap := cap(r.argStack) * 2
+		if newCap < need {
+			newCap = need
+		}
+		if newCap < 16 {
+			newCap = 16
+		}
+		grown := make([]value, need, newCap)
+		copy(grown, r.argStack)
+		r.argStack = grown
+	}
+	return base
+}
+
+func (r *runtime) popArgs(base int) {
+	if len(r.argStack) > base {
+		clear(r.argStack[base:])
+		r.argStack = r.argStack[:base]
+	}
+}
+
 // evalCallArgs evaluates a call's supplied arguments in source order, places
-// them in parameter order, then evaluates omitted defaults in parameter order.
-func (r *runtime) evalCallArgs(x *expression, env frame) ([]value, error) {
-	args := make([]value, len(x.args))
+// them in parameter order on r.argStack, then evaluates omitted defaults in
+// parameter order. Callers must restore the stack with r.popArgs(base).
+func (r *runtime) evalCallArgs(x *expression, env frame) ([]value, int, error) {
+	n := len(x.args)
+	if n == 0 {
+		return nil, len(r.argStack), nil
+	}
+	base := r.pushArgs(n)
 	if len(x.sourceArgs) > 0 {
 		for k, src := range x.sourceArgs {
 			if src.kind == "hole" || src.kind == "flow-value" {
@@ -1357,9 +1406,10 @@ func (r *runtime) evalCallArgs(x *expression, env frame) ([]value, error) {
 			}
 			v, err := r.expression(src, env)
 			if err != nil {
-				return nil, err
+				r.popArgs(base)
+				return nil, base, err
 			}
-			args[x.sourceParams[k]] = v
+			r.argStack[base+x.sourceParams[k]] = v
 		}
 	} else {
 		for i, arg := range x.args {
@@ -1368,15 +1418,36 @@ func (r *runtime) evalCallArgs(x *expression, env frame) ([]value, error) {
 			}
 			v, err := r.expression(arg, env)
 			if err != nil {
-				return nil, err
+				r.popArgs(base)
+				return nil, base, err
 			}
-			args[i] = v
+			r.argStack[base+i] = v
 		}
 	}
-	if err := r.fillCallDefaults(x, args); err != nil {
-		return nil, err
+	if err := r.fillCallDefaultsAt(x, base); err != nil {
+		r.popArgs(base)
+		return nil, base, err
 	}
-	return args, nil
+	return r.argStack[base : base+n : base+n], base, nil
+}
+
+func (r *runtime) fillCallDefaultsAt(x *expression, base int) error {
+	for i, arg := range x.args {
+		if arg.kind != "default" {
+			continue
+		}
+		if r.defaultDepth >= 256 {
+			return errorAt(x.pos, CodeDepthLimit, "default depth limit of 256 exceeded")
+		}
+		r.defaultDepth++
+		v, err := r.defaultValue(arg)
+		r.defaultDepth--
+		if err != nil {
+			return err
+		}
+		r.argStack[base+i] = v
+	}
+	return nil
 }
 
 func (r *runtime) fillCallDefaults(x *expression, args []value) error {
@@ -1428,7 +1499,12 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			if r.prof != nil {
 				r.prof.alloc(1, int64(len(args))*16)
 			}
-			return value{choice: &choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: args}}, nil
+			var fields []value
+			if len(args) > 0 {
+				fields = make([]value, len(args))
+				copy(fields, args)
+			}
+			return value{choice: &choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: fields}}, nil
 		}
 		fields := make([]value, len(x.record.fields))
 		if r.prof != nil {
@@ -1470,14 +1546,19 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		return value{record: &recordValue{name: x.record.sourceName(), fields: fields}}, nil
 	}
 	if x.word == nil {
-		if d := builtinTrailingDefaults[x.text]; len(d.values) > 0 && len(args) < d.arity {
-			first := len(args) - (d.arity - len(d.values))
-			if first < 0 {
-				// The checker and the default table disagree; degrade to a
-				// diagnostic instead of slicing from a negative index.
-				return value{}, errorAt(x.pos, CodeUnsupportedCode, "%s default table expects %d to %d arguments, found %d", x.text, d.arity-len(d.values), d.arity, len(args))
+		if x.builtinOp == builtinUnresolved {
+			resolveBuiltinExpr(x)
+		}
+		if x.builtinHasDefaults {
+			if d := builtinTrailingDefaults[x.text]; len(d.values) > 0 && len(args) < d.arity {
+				first := len(args) - (d.arity - len(d.values))
+				if first < 0 {
+					// The checker and the default table disagree; degrade to a
+					// diagnostic instead of slicing from a negative index.
+					return value{}, errorAt(x.pos, CodeUnsupportedCode, "%s default table expects %d to %d arguments, found %d", x.text, d.arity-len(d.values), d.arity, len(args))
+				}
+				args = append(args, d.values[first:]...)
 			}
-			args = append(args, d.values[first:]...)
 		}
 		if r.trace != nil {
 			r.traceBuiltinCall(x, args)
@@ -1512,7 +1593,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 				}
 			}
 		}
-		if err == nil && isCheckedCollectionOperation(x.text) && !x.checkedCollection {
+		if err == nil && x.builtinUnwrapChecked {
 			result, err = plainReadResult(result)
 		}
 		if err == nil && r.trace != nil {

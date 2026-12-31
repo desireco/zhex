@@ -1207,5 +1207,8 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 	if len(args) > 0 {
 		x.inputType = args[0]
 	}
+	if x.word == nil && x.record == nil {
+		resolveBuiltinExpr(x)
+	}
 	return result, nil
 }
