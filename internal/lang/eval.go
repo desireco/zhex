@@ -379,13 +379,17 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 		return value{}, &r.retVal
 	case "let", "var", "assign":
 		env.set(s.binding, v)
-		r.traceBinding(s.pos, s.binding, v)
+		if r.trace != nil {
+			r.traceBinding(s.pos, s.binding, v)
+		}
 	case "let-pattern":
 		for i := range s.pattern {
 			entry := &s.pattern[i]
 			fieldVal := v.asRecord().fields[entry.index]
 			env.set(entry.binding, fieldVal)
-			r.traceBinding(entry.bindingPos, entry.binding, fieldVal)
+			if r.trace != nil {
+				r.traceBinding(entry.bindingPos, entry.binding, fieldVal)
+			}
 		}
 	case "if":
 		if v.boolean {
@@ -402,7 +406,9 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 				return value{}, errReplayStopped
 			}
 			env.set(s.binding, value{number: n})
-			r.traceBinding(s.pos, s.binding, value{number: n})
+			if r.trace != nil {
+				r.traceBinding(s.pos, s.binding, value{number: n})
+			}
 			if _, err := r.block(s.body, env); err != nil {
 				if _, ok := err.(*breakSignal); ok {
 					break
@@ -418,120 +424,9 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 			n = next
 		}
 	case "for-collection":
-		if v.asMap() != nil {
-			m := v.asMap()
-			m.active++
-			defer func() { m.active-- }()
-			for _, entry := range m.rows() {
-				if r.stop != nil && r.stop.Load() {
-					return value{}, errReplayStopped
-				}
-				first := entry.value
-				if s.secondBinding != nil {
-					first = m.keyValue(entry.key)
-					env.set(s.secondBinding, entry.value)
-					r.traceBinding(s.pos, s.secondBinding, entry.value)
-				}
-				env.set(s.binding, first)
-				r.traceBinding(s.pos, s.binding, first)
-				if _, err := r.block(s.body, env); err != nil {
-					if _, ok := err.(*breakSignal); ok {
-						break
-					}
-					if _, ok := err.(*continueSignal); ok {
-						continue
-					}
-					return value{}, err
-				}
-			}
-			break
-		}
-		var items []value
-		if v.asList() != nil {
-			v.asList().active++
-			defer func() { v.asList().active-- }()
-			items = v.asList().items
-		} else {
-			v.asArray().active++
-			defer func() { v.asArray().active-- }()
-			items = v.asArray().items
-		}
-		for index, item := range items {
-			if r.stop != nil && r.stop.Load() {
-				return value{}, errReplayStopped
-			}
-			first := item
-			if s.secondBinding != nil {
-				if v.asList() != nil {
-					first = value{number: zhexrt.I64(int64(index))}
-				} else {
-					coords := make([]value, len(v.asArray().shape))
-					n := int64(index)
-					for i := len(coords) - 1; i >= 0; i-- {
-						coords[i] = value{number: zhexrt.I64(n % v.asArray().shape[i])}
-						n /= v.asArray().shape[i]
-					}
-					first = listVal(&listValue{items: coords})
-				}
-				env.set(s.secondBinding, item)
-				r.traceBinding(s.pos, s.secondBinding, item)
-			}
-			env.set(s.binding, first)
-			r.traceBinding(s.pos, s.binding, first)
-			if _, err := r.block(s.body, env); err != nil {
-				if _, ok := err.(*breakSignal); ok {
-					break
-				}
-				if _, ok := err.(*continueSignal); ok {
-					continue
-				}
-				return value{}, err
-			}
-		}
+		return r.forCollection(s, v, env)
 	case "for-lines":
-		if err := streamBoundary(s.pos); err != nil {
-			return value{}, err
-		}
-		var f *fileValue
-		var err error
-		if r.memfs != nil {
-			f, err = r.memfs.openFile(s.pos, v.text, fileModeLine)
-		} else {
-			f, err = openFile(s.pos, v.text)
-		}
-		if err != nil {
-			if d, ok := err.(*diagnostic); ok {
-				d.operation = "file.stream"
-			}
-			return value{}, err
-		}
-		defer f.close()
-		for {
-			if r.stop != nil && r.stop.Load() {
-				return value{}, errReplayStopped
-			}
-			line, ok, err := f.nextLine(s.pos)
-			if err != nil {
-				if d, ok := err.(*diagnostic); ok {
-					d.operation = "file.stream"
-				}
-				return value{}, err
-			}
-			if !ok {
-				return value{}, nil
-			}
-			env.set(s.binding, value{text: line})
-			r.traceBinding(s.pos, s.binding, value{text: line})
-			if _, err := r.block(s.body, env); err != nil {
-				if _, ok := err.(*breakSignal); ok {
-					return value{}, nil
-				}
-				if _, ok := err.(*continueSignal); ok {
-					continue
-				}
-				return value{}, err
-			}
-		}
+		return r.forLines(s, v.text, env)
 	case "while":
 		for v.boolean {
 			if r.stop != nil && r.stop.Load() {
@@ -559,10 +454,12 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 	case "flow":
 		seed := v
 		for _, step := range s.steps {
-			if s.with != "" {
-				r.traceWithStep(step, seed)
-			} else {
-				r.traceFlowStep(step, v)
+			if r.trace != nil {
+				if s.with != "" {
+					r.traceWithStep(step, seed)
+				} else {
+					r.traceFlowStep(step, v)
+				}
 			}
 			if err := r.callee(step, env); err != nil {
 				return value{}, err
@@ -630,6 +527,142 @@ func collectLimitError(pos position) error {
 	return errorAt(pos, CodeCollectionLimit, "collect exceeds element limit")
 }
 
+// forCollection runs a collection for-in loop in its own frame so statement()
+// carries no defer overhead on the hot path.
+func (r *runtime) forCollection(s *statement, v value, env *frame) (value, error) {
+	if m := v.asMap(); m != nil {
+		m.active++
+		defer func() { m.active-- }()
+		for _, entry := range m.rows() {
+			if r.stop != nil && r.stop.Load() {
+				return value{}, errReplayStopped
+			}
+			first := entry.value
+			if s.secondBinding != nil {
+				first = m.keyValue(entry.key)
+				env.set(s.secondBinding, entry.value)
+				if r.trace != nil {
+					r.traceBinding(s.pos, s.secondBinding, entry.value)
+				}
+			}
+			env.set(s.binding, first)
+			if r.trace != nil {
+				r.traceBinding(s.pos, s.binding, first)
+			}
+			if _, err := r.block(s.body, env); err != nil {
+				if _, ok := err.(*breakSignal); ok {
+					break
+				}
+				if _, ok := err.(*continueSignal); ok {
+					continue
+				}
+				return value{}, err
+			}
+		}
+		return value{}, nil
+	}
+	var items []value
+	l := v.asList()
+	var arr *arrayValue
+	if l != nil {
+		l.active++
+		defer func() { l.active-- }()
+		items = l.items
+	} else {
+		arr = v.asArray()
+		arr.active++
+		defer func() { arr.active-- }()
+		items = arr.items
+	}
+	for index, item := range items {
+		if r.stop != nil && r.stop.Load() {
+			return value{}, errReplayStopped
+		}
+		first := item
+		if s.secondBinding != nil {
+			if l != nil {
+				first = value{number: zhexrt.I64(int64(index))}
+			} else {
+				coords := make([]value, len(arr.shape))
+				n := int64(index)
+				for i := len(coords) - 1; i >= 0; i-- {
+					coords[i] = value{number: zhexrt.I64(n % arr.shape[i])}
+					n /= arr.shape[i]
+				}
+				first = listVal(&listValue{items: coords})
+			}
+			env.set(s.secondBinding, item)
+			if r.trace != nil {
+				r.traceBinding(s.pos, s.secondBinding, item)
+			}
+		}
+		env.set(s.binding, first)
+		if r.trace != nil {
+			r.traceBinding(s.pos, s.binding, first)
+		}
+		if _, err := r.block(s.body, env); err != nil {
+			if _, ok := err.(*breakSignal); ok {
+				break
+			}
+			if _, ok := err.(*continueSignal); ok {
+				continue
+			}
+			return value{}, err
+		}
+	}
+	return value{}, nil
+}
+
+// forLines runs a file.stream loop in its own frame so statement() carries no
+// defer overhead on the hot path.
+func (r *runtime) forLines(s *statement, path string, env *frame) (value, error) {
+	if err := streamBoundary(s.pos); err != nil {
+		return value{}, err
+	}
+	var f *fileValue
+	var err error
+	if r.memfs != nil {
+		f, err = r.memfs.openFile(s.pos, path, fileModeLine)
+	} else {
+		f, err = openFile(s.pos, path)
+	}
+	if err != nil {
+		if d, ok := err.(*diagnostic); ok {
+			d.operation = "file.stream"
+		}
+		return value{}, err
+	}
+	defer f.close()
+	for {
+		if r.stop != nil && r.stop.Load() {
+			return value{}, errReplayStopped
+		}
+		line, ok, err := f.nextLine(s.pos)
+		if err != nil {
+			if d, ok := err.(*diagnostic); ok {
+				d.operation = "file.stream"
+			}
+			return value{}, err
+		}
+		if !ok {
+			return value{}, nil
+		}
+		env.set(s.binding, value{text: line})
+		if r.trace != nil {
+			r.traceBinding(s.pos, s.binding, value{text: line})
+		}
+		if _, err := r.block(s.body, env); err != nil {
+			if _, ok := err.(*breakSignal); ok {
+				return value{}, nil
+			}
+			if _, ok := err.(*continueSignal); ok {
+				continue
+			}
+			return value{}, err
+		}
+	}
+}
+
 // pushDefer registers one executed defer statement: supplied arguments and
 // omitted word defaults evaluate eagerly in source order, the callee closure
 // value (when the call invokes a binding) and the catch handler's enclosing
@@ -676,7 +709,9 @@ func (r *runtime) pushDefer(s *statement, env *frame) error {
 		d.captures = append(d.captures, deferredCapture{binding: b, value: env.get(b)})
 	}
 	r.defers = append(r.defers, d)
-	r.traceDefer("defer-push", s.pos, qualifiedName(call))
+	if r.trace != nil {
+		r.traceDefer("defer-push", s.pos, qualifiedName(call))
+	}
 	return nil
 }
 
@@ -684,7 +719,9 @@ func (r *runtime) pushDefer(s *statement, env *frame) error {
 // failing Result runs the catch handler with the snapshotted bindings and
 // the error binding, if the defer carries one.
 func (r *runtime) runDeferred(d deferredCall) error {
-	r.traceDefer("defer-run", d.pos, qualifiedName(d.call))
+	if r.trace != nil {
+		r.traceDefer("defer-run", d.pos, qualifiedName(d.call))
+	}
 	var v value
 	var err error
 	if d.call.binding != nil {
@@ -743,7 +780,9 @@ func (r *runtime) forConsole(s *statement, env *frame) (value, error) {
 			return value{}, nil
 		}
 		env.set(s.binding, value{text: line})
-		r.traceBinding(s.pos, s.binding, value{text: line})
+		if r.trace != nil {
+			r.traceBinding(s.pos, s.binding, value{text: line})
+		}
 		if _, err := r.block(s.body, env); err != nil {
 			if _, ok := err.(*breakSignal); ok {
 				return value{}, nil
@@ -878,7 +917,9 @@ func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) er
 				return errReplayStopped
 			}
 			env.set(e.binding, value{number: n})
-			r.traceBinding(e.pos, e.binding, value{number: n})
+			if r.trace != nil {
+				r.traceBinding(e.pos, e.binding, value{number: n})
+			}
 			if err := r.evalCollectEntries(e.body, env, items); err != nil {
 				return err
 			}
@@ -902,10 +943,14 @@ func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) er
 			if e.secondBinding != nil {
 				first = m.keyValue(entry.key)
 				env.set(e.secondBinding, entry.value)
-				r.traceBinding(e.pos, e.secondBinding, entry.value)
+				if r.trace != nil {
+					r.traceBinding(e.pos, e.secondBinding, entry.value)
+				}
 			}
 			env.set(e.binding, first)
-			r.traceBinding(e.pos, e.binding, first)
+			if r.trace != nil {
+				r.traceBinding(e.pos, e.binding, first)
+			}
 			if err := r.evalCollectEntries(e.body, env, items); err != nil {
 				return err
 			}
@@ -942,10 +987,14 @@ func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) er
 				first = listVal(&listValue{items: coords})
 			}
 			env.set(e.secondBinding, item)
-			r.traceBinding(e.pos, e.secondBinding, item)
+			if r.trace != nil {
+				r.traceBinding(e.pos, e.secondBinding, item)
+			}
 		}
 		env.set(e.binding, first)
-		r.traceBinding(e.pos, e.binding, first)
+		if r.trace != nil {
+			r.traceBinding(e.pos, e.binding, first)
+		}
 		if err := r.evalCollectEntries(e.body, env, items); err != nil {
 			return err
 		}
@@ -1196,7 +1245,9 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		}
 		for _, pair := range pairs {
 			env.set(pair.b, pair.v)
-			r.traceBinding(x.arms[0].pos, pair.b, pair.v)
+			if r.trace != nil {
+				r.traceBinding(x.arms[0].pos, pair.b, pair.v)
+			}
 		}
 		return value{boolean: true}, nil
 	case "match":
@@ -1217,7 +1268,9 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 			if matched {
 				for _, pair := range pairs {
 					env.set(pair.b, pair.v)
-					r.traceBinding(arm.pos, pair.b, pair.v)
+					if r.trace != nil {
+						r.traceBinding(arm.pos, pair.b, pair.v)
+					}
 				}
 				return r.block(arm.body, env)
 			}
@@ -1568,30 +1621,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			}
 			return recordVal(&recordValue{name: x.record.sourceName(), fields: fields}), nil
 		}
-		present := make([]bool, len(fields))
-		for i, arg := range args {
-			index := i
-			if len(x.argNames) != 0 {
-				index = x.argFields[i]
-			}
-			fields[index], present[index] = arg, true
-		}
-		if r.defaultDepth >= 256 {
-			return value{}, errorAt(x.pos, CodeDepthLimit, "record default depth limit of 256 exceeded")
-		}
-		r.defaultDepth++
-		defer func() { r.defaultDepth-- }()
-		for i, field := range x.record.fields {
-			if present[i] {
-				continue
-			}
-			v, err := r.expression(field.defaultExpr, &frame{})
-			if err != nil {
-				return value{}, err
-			}
-			fields[i] = v
-		}
-		return recordVal(&recordValue{name: x.record.sourceName(), fields: fields}), nil
+		return r.callRecordWithDefaults(x, args, fields)
 	}
 	if x.word == nil {
 		if x.builtinOp == builtinUnresolved {
@@ -1691,7 +1721,9 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 	if r.prof != nil {
 		r.prof.push(wordProfileName(x.word), x.word.pos.file, x.word.pos.line)
 	}
-	r.traceWordCall(x, args)
+	if r.trace != nil {
+		r.traceWordCall(x, args)
+	}
 	var mark int
 	if x.word.hasDefer {
 		mark = len(r.defers)
@@ -1745,8 +1777,39 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 	if x.word.std && result.asResult() != nil && result.asResult().err != nil {
 		result = resultVal(&inputResult{err: called(x.pos, result.asResult().err)})
 	}
-	r.traceWordReturn(x.word, result)
+	if r.trace != nil {
+		r.traceWordReturn(x.word, result)
+	}
 	return result, nil
+}
+
+// callRecordWithDefaults evaluates omitted record field defaults in its own
+// frame so call() carries no defer overhead on the hot path.
+func (r *runtime) callRecordWithDefaults(x *expression, args []value, fields []value) (value, error) {
+	present := make([]bool, len(fields))
+	for i, arg := range args {
+		index := i
+		if len(x.argNames) != 0 {
+			index = x.argFields[i]
+		}
+		fields[index], present[index] = arg, true
+	}
+	if r.defaultDepth >= 256 {
+		return value{}, errorAt(x.pos, CodeDepthLimit, "record default depth limit of 256 exceeded")
+	}
+	r.defaultDepth++
+	defer func() { r.defaultDepth-- }()
+	for i, field := range x.record.fields {
+		if present[i] {
+			continue
+		}
+		v, err := r.expression(field.defaultExpr, &frame{})
+		if err != nil {
+			return value{}, err
+		}
+		fields[i] = v
+	}
+	return recordVal(&recordValue{name: x.record.sourceName(), fields: fields}), nil
 }
 
 // equalTypedValue implements == for the equality-capable types: Int, Bool,
