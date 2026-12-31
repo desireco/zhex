@@ -155,7 +155,7 @@ func TextLower(s string) string {
 	}
 	return unsafe.String(unsafe.SliceData(buf), len(buf))
 }
-func TextTrim(s string) string  { return strings.TrimSpace(s) }
+func TextTrim(s string) string { return strings.TrimSpace(s) }
 func TextContains(s, sub string) bool {
 	return strings.Contains(s, sub)
 }

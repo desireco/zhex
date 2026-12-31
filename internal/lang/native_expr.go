@@ -661,7 +661,8 @@ func (e *nativeEmitter) indexWrite(x *expression) string {
 	idx := x.left
 	operands := append([]*expression{idx.left}, idx.args...)
 	var values []string
-	if x.right.kind == "statement-value" || x.right.kind == "match" {
+	blockRHS := x.right.kind == "statement-value" || x.right.kind == "match"
+	if blockRHS {
 		// A block right side (#523) emits statements, not a plain expression:
 		// the receiver and indices are worked out first, their values held in
 		// temps, then the block's value lands in one the write reads.
@@ -694,16 +695,21 @@ func (e *nativeEmitter) indexWrite(x *expression) string {
 		return "zhexrt.Unit{}"
 	}
 	if kind, _, ok := collectionInner(idx.left.typ); ok && kind == "List" {
+		if blockRHS {
+			return e.hardUnwrap(fmt.Sprintf("zhexrt.ListSet(%s, %s, %s, %s)", pos, receiver, indices[0], value))
+		}
 		e.pre("zhexrt.ListSetHard(%s, %s, %s, %s)", pos, receiver, indices[0], value)
 		return "zhexrt.Unit{}"
 	}
-	switch len(indices) {
-	case 1:
-		e.pre("zhexrt.ArraySet1Hard(%s, %s, %s, %s)", pos, receiver, indices[0], value)
-		return "zhexrt.Unit{}"
-	case 2:
-		e.pre("zhexrt.ArraySet2Hard(%s, %s, %s, %s, %s)", pos, receiver, indices[0], indices[1], value)
-		return "zhexrt.Unit{}"
+	if !blockRHS {
+		switch len(indices) {
+		case 1:
+			e.pre("zhexrt.ArraySet1Hard(%s, %s, %s, %s)", pos, receiver, indices[0], value)
+			return "zhexrt.Unit{}"
+		case 2:
+			e.pre("zhexrt.ArraySet2Hard(%s, %s, %s, %s, %s)", pos, receiver, indices[0], indices[1], value)
+			return "zhexrt.Unit{}"
+		}
 	}
 	return e.hardUnwrap(fmt.Sprintf("zhexrt.ArraySet(%s, %s, []zhexrt.Int{%s}, %s)", pos, receiver, strings.Join(indices, ", "), value))
 }
