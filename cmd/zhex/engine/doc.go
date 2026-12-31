@@ -8,7 +8,7 @@
 //
 //	runSource(source, stdin) -> {output, diagnostics, report, trace, exit}
 //	runInteractive(source, onOutput, onDone) -> {deliver(line), close()}
-//	newSession(stdin) -> {enter, words, takeOutput, takeDiagnostics}
+//	newSession(stdin) -> {enter, words, takeOutput, takeDiagnostics, close}
 //	isIncomplete(source) -> boolean
 //	delimiterIndent(source) -> number | null
 //	lastStatementIndent(source) -> number | null

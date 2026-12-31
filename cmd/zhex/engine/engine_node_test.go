@@ -505,10 +505,13 @@ func TestEngineLoaderWorkerBranch(t *testing.T) {
 	wantExec := shipped(wasmExecJS, "zhex-engine-exec.js")
 	wantWasm := shipped(enginePath, "zhex-engine.wasm")
 	var result struct {
-		Imported []string `json:"imported"`
-		Fetched  []string `json:"fetched"`
-		Output   string   `json:"output"`
-		Missing  string   `json:"missing"`
+		Imported  []string `json:"imported"`
+		Fetched   []string `json:"fetched"`
+		Deduped   bool     `json:"deduped"`
+		Output    string   `json:"output"`
+		Missing   string   `json:"missing"`
+		HTTPErr   string   `json:"httpErr"`
+		RunReject string   `json:"runReject"`
 	}
 	if err := json.Unmarshal(runEngineRaw(t, "loader", dir), &result); err != nil {
 		t.Fatal(err)
@@ -516,11 +519,35 @@ func TestEngineLoaderWorkerBranch(t *testing.T) {
 	if !reflect.DeepEqual(result.Imported, []string{wantExec}) || !reflect.DeepEqual(result.Fetched, []string{wantWasm}) {
 		t.Fatalf("loader asked importScripts for %v and fetch for %v, want [%s] and [%s]", result.Imported, result.Fetched, wantExec, wantWasm)
 	}
+	if !result.Deduped {
+		t.Fatal("concurrent loadEngine calls did not deduplicate to one fetch/instance")
+	}
 	if result.Output != "loader\n" {
 		t.Fatalf("engine from the loader printed %q, want %q", result.Output, "loader\n")
 	}
 	if result.Missing == "" {
 		t.Fatal("a runtime file that cannot load resolved loadEngine instead of rejecting it")
+	}
+	if !strings.Contains(result.HTTPErr, "HTTP 404") {
+		t.Fatalf("HTTP 404 fetch error = %q, want HTTP 404", result.HTTPErr)
+	}
+	if !strings.Contains(result.RunReject, "boom") {
+		t.Fatalf("go.run rejection = %q, want boom", result.RunReject)
+	}
+}
+
+func TestEngineJSGuardsAndSessionClose(t *testing.T) {
+	t.Parallel()
+	var got struct {
+		Echo      string `json:"echo"`
+		Alive     string `json:"alive"`
+		HasHandle bool   `json:"hasHandle"`
+	}
+	if err := json.Unmarshal(runEngineRaw(t, "guards"), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Echo != "3" || got.Alive != "alive\n" || !got.HasHandle {
+		t.Fatalf("guards result = %+v, want echo=3 alive=alive\\n hasHandle=true", got)
 	}
 }
 

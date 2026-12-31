@@ -39,8 +39,10 @@ async function loaderMode(dir) {
   };
   const source = fs.readFileSync(path.join(__dirname, "..", "loader.js"), "utf8");
   const { loadEngine } = await import("data:text/javascript," + encodeURIComponent(source));
-  const zhex = await loadEngine(dir + "/");
-  const loaded = { imported, fetched, output: zhex.runSource('print("loader")', "").output };
+  // Concurrent calls for the same base deduplicate to one script load + fetch.
+  const [zhex, zhex2] = await Promise.all([loadEngine(dir + "/"), loadEngine(dir + "/")]);
+  const deduped = zhex === zhex2 && fetched.length === 1;
+  const loaded = { imported, fetched, deduped, output: zhex.runSource('print("loader")', "").output };
   // A runtime that cannot load rejects the loader, as a failed script tag
   // does on a page. The asking above is recorded; this asks afresh.
   delete globalThis.Go;
@@ -52,7 +54,35 @@ async function loaderMode(dir) {
   } catch (error) {
     missing = String(error);
   }
-  console.log(JSON.stringify({ ...loaded, missing }));
+  // HTTP error responses (ok: false) reject cleanly with status info.
+  let httpErr = "";
+  globalThis.Go = class { constructor() { this.importObject = {}; } run() {} };
+  globalThis.fetch = async () => ({ ok: false, status: 404, arrayBuffer: async () => new Uint8Array(0) });
+  try {
+    await loadEngine(path.join(dir, "http404") + "/");
+  } catch (error) {
+    httpErr = String(error);
+  }
+  // A Go runtime that rejects before setting globalThis.zhex rejects cleanly
+  // instead of spinning forever.
+  let runReject = "";
+  globalThis.Go = class {
+    constructor() { this.importObject = {}; }
+    run() { return Promise.reject(new Error("boom")); }
+  };
+  // Minimal valid 8-byte Wasm header so WebAssembly.instantiateStreaming
+  // succeeds and exercises go.run() rejecting before globalThis.zhex appears.
+  const emptyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+  globalThis.fetch = async () => new Response(emptyWasm, {
+    status: 200,
+    headers: { "content-type": "application/wasm" },
+  });
+  try {
+    await loadEngine(path.join(dir, "runfail") + "/");
+  } catch (error) {
+    runReject = String(error);
+  }
+  console.log(JSON.stringify({ ...loaded, missing, httpErr, runReject }));
 }
 
 async function main() {
@@ -96,7 +126,19 @@ async function main() {
       r.diagnostics = session.takeDiagnostics();
       results.push(r);
     }
+    session.close();
     console.log(JSON.stringify(results));
+  } else if (mode === "guards") {
+    // Verify missing arguments on setResolve / runInteractive do not panic
+    // the Go Wasm runtime, and session.close() releases cleanly.
+    zhex.setResolve();
+    const handle = zhex.runInteractive('print("ok")\n');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const s = zhex.newSession("");
+    const r = s.enter("1 + 2\n");
+    s.close();
+    const after = zhex.runSource('print("alive")\n', "");
+    console.log(JSON.stringify({ echo: r.echo, alive: after.output, hasHandle: typeof handle.close === "function" }));
   } else if (mode === "interactive") {
     // The async stdin seam (#122): runInteractive starts the program on its own
     // goroutine; lines are delivered (after a settle window by default, or

@@ -36,7 +36,11 @@ func main() {
 		return optionalInt(indent, ok)
 	}))
 	api.Set("setResolve", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		resolver = args[0]
+		if len(args) > 0 {
+			resolver = args[0]
+		} else {
+			resolver = js.Undefined()
+		}
 		return nil
 	}))
 	js.Global().Set("zhex", api)
@@ -162,7 +166,9 @@ type forwardedOutput struct {
 }
 
 func (w *forwardedOutput) Write(p []byte) (int, error) {
-	w.onOutput.Invoke(string(p))
+	if w.onOutput.Type() == js.TypeFunction {
+		w.onOutput.Invoke(string(p))
+	}
 	return w.buf.Write(p)
 }
 
@@ -179,7 +185,7 @@ func (w *forwardedOutput) Write(p []byte) (int, error) {
 // first) — otherwise the goroutine and the wrappers stay for the module's
 // lifetime.
 func runInteractive(_ js.Value, args []js.Value) any {
-	source, onOutput, onDone := text(args, 0), args[1], args[2]
+	source, onOutput, onDone := text(args, 0), argAt(args, 1), argAt(args, 2)
 	in := newInteractiveInput()
 	deliverFn := js.FuncOf(func(_ js.Value, callArgs []js.Value) any {
 		in.deliver(text(callArgs, 0))
@@ -210,19 +216,21 @@ func runInteractive(_ js.Value, args []js.Value) any {
 		out := &forwardedOutput{onOutput: onOutput}
 		var diagnostics bytes.Buffer
 		err := lang.RunWithModulesOptions("playground", source, in, out, lang.RunOptions{Diagnostics: &diagnostics}, resolveModule)
-		onDone.Invoke(finishResult(err, &out.buf, &diagnostics, &bytes.Buffer{}))
+		if onDone.Type() == js.TypeFunction {
+			onDone.Invoke(finishResult(err, &out.buf, &diagnostics, &bytes.Buffer{}))
+		}
 	}()
 	return handle
 }
 
 // newSession is the REPL seam: one session with its own stdin string and
-// buffered output and diagnostics channels the host drains.
+// buffered output and diagnostics channels the host drains. Calling close()
+// releases the session's JS callback wrappers.
 func newSession(_ js.Value, args []js.Value) any {
 	var out, diagnostics bytes.Buffer
 	session := lang.NewSession(strings.NewReader(text(args, 0)), &out, nil, resolveModule)
 	session.SetDiagnostics(&diagnostics)
-	obj := js.Global().Get("Object").New()
-	obj.Set("enter", js.FuncOf(func(_ js.Value, callArgs []js.Value) any {
+	enterFn := js.FuncOf(func(_ js.Value, callArgs []js.Value) any {
 		echo, err := session.Enter(text(callArgs, 0))
 		result := js.Global().Get("Object").New()
 		result.Set("echo", echo)
@@ -242,25 +250,51 @@ func newSession(_ js.Value, args []js.Value) any {
 			result.Set("report", encoded)
 		}
 		return result
-	}))
-	obj.Set("words", js.FuncOf(func(js.Value, []js.Value) any {
+	})
+	wordsFn := js.FuncOf(func(js.Value, []js.Value) any {
 		list := js.Global().Get("Array").New()
 		for _, signature := range session.Words() {
 			list.Call("push", signature)
 		}
 		return list
-	}))
-	obj.Set("takeOutput", js.FuncOf(func(js.Value, []js.Value) any {
+	})
+	takeOutputFn := js.FuncOf(func(js.Value, []js.Value) any {
 		drained := out.String()
 		out.Reset()
 		return drained
-	}))
-	obj.Set("takeDiagnostics", js.FuncOf(func(js.Value, []js.Value) any {
+	})
+	takeDiagnosticsFn := js.FuncOf(func(js.Value, []js.Value) any {
 		drained := diagnostics.String()
 		diagnostics.Reset()
 		return drained
-	}))
+	})
+	var closeFn js.Func
+	var released sync.Once
+	closeFn = js.FuncOf(func(js.Value, []js.Value) any {
+		released.Do(func() {
+			enterFn.Release()
+			wordsFn.Release()
+			takeOutputFn.Release()
+			takeDiagnosticsFn.Release()
+			closeFn.Release()
+		})
+		return nil
+	})
+	obj := js.Global().Get("Object").New()
+	obj.Set("enter", enterFn)
+	obj.Set("words", wordsFn)
+	obj.Set("takeOutput", takeOutputFn)
+	obj.Set("takeDiagnostics", takeDiagnosticsFn)
+	obj.Set("close", closeFn)
 	return obj
+}
+
+// argAt reads args[i], or js.Undefined() when omitted.
+func argAt(args []js.Value, i int) js.Value {
+	if i >= len(args) {
+		return js.Undefined()
+	}
+	return args[i]
 }
 
 // text reads args[i] as a string; a missing argument reads as "".

@@ -22,28 +22,80 @@
 // read-line), newSession (the REPL seam), the continuation probes, and
 // setResolve for `use` module sources.
 // Load the engine lazily behind a click — the module is megabytes.
-export async function loadEngine(base = "/") {
-  if (!globalThis.Go) {
-    if (typeof importScripts === "function") {
-      // A failed importScripts throws, so the loader rejects like the
-      // script tag's onerror does.
-      importScripts(base + "zhex-engine-exec.js");
-    } else {
-      await new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = base + "zhex-engine-exec.js";
-        script.onload = resolve;
-        script.onerror = () => reject(new Error("cannot load " + script.src));
-        document.head.appendChild(script);
-      });
+const loads = new Map();
+
+async function instantiateModule(url, importObject) {
+  const response = await fetch(url);
+  if (response.ok === false) {
+    throw new Error("cannot load " + url + ": HTTP " + response.status);
+  }
+  if (
+    typeof WebAssembly.instantiateStreaming === "function" &&
+    typeof Response === "function" &&
+    response instanceof Response
+  ) {
+    const fallback = typeof response.clone === "function" ? response.clone() : null;
+    try {
+      return await WebAssembly.instantiateStreaming(response, importObject);
+    } catch (err) {
+      if (!fallback) throw err;
+      const bytes = await fallback.arrayBuffer();
+      return WebAssembly.instantiate(bytes, importObject);
     }
   }
-  const go = new globalThis.Go();
-  const bytes = await (await fetch(base + "zhex-engine.wasm")).arrayBuffer();
-  const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
-  // Not awaited: the engine's main blocks forever serving the API, so go.run
-  // never resolves. Readiness is globalThis.zhex appearing.
-  go.run(instance);
-  while (!globalThis.zhex) await new Promise((resolve) => setTimeout(resolve, 0));
-  return globalThis.zhex;
+  const bytes = await response.arrayBuffer();
+  return WebAssembly.instantiate(bytes, importObject);
+}
+
+export function loadEngine(base = "/") {
+  const existing = loads.get(base);
+  if (existing && (!existing.done || (globalThis.Go && globalThis.zhex))) {
+    return existing.promise;
+  }
+  const entry = { done: false, promise: null };
+  const promise = (async () => {
+    if (!globalThis.Go) {
+      if (typeof importScripts === "function") {
+        // A failed importScripts throws, so the loader rejects like the
+        // script tag's onerror does.
+        importScripts(base + "zhex-engine-exec.js");
+      } else {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = base + "zhex-engine-exec.js";
+          script.onload = resolve;
+          script.onerror = () => reject(new Error("cannot load " + script.src));
+          document.head.appendChild(script);
+        });
+      }
+    }
+    const go = new globalThis.Go();
+    const { instance } = await instantiateModule(base + "zhex-engine.wasm", go.importObject);
+    // Clear any prior global so readiness reflects this instance, and catch
+    // early go.run failures instead of spinning forever waiting for zhex.
+    delete globalThis.zhex;
+    let runError = null;
+    Promise.resolve(go.run(instance)).then(
+      () => {
+        if (!globalThis.zhex) {
+          runError = new Error("zhex engine exited before becoming ready");
+        }
+      },
+      (err) => {
+        runError = err instanceof Error ? err : new Error(String(err));
+      },
+    );
+    while (!globalThis.zhex) {
+      if (runError) throw runError;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    entry.done = true;
+    return globalThis.zhex;
+  })().catch((err) => {
+    if (loads.get(base) === entry) loads.delete(base);
+    throw err;
+  });
+  entry.promise = promise;
+  loads.set(base, entry);
+  return promise;
 }
