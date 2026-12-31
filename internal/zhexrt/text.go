@@ -129,19 +129,53 @@ func TextCodeAt(s string, index Int) Int {
 	return I64(-1)
 }
 
-func TextSlice(pos Pos, s string, start, end Int) string {
-	runes := []rune(s)
-	length := I64(int64(len(runes)))
+// runeRangeByteOffsets maps clamped half-open code-point bounds [start, end)
+// onto UTF-8 byte offsets in s without allocating a []rune slice.
+func runeRangeByteOffsets(s string, start, end Int) (int, int) {
 	if start.Negative() {
 		start = I64(0)
 	}
-	if Cmp(end, length) > 0 {
-		end = length
+	if end.Negative() || Cmp(start, end) >= 0 {
+		return 0, 0
 	}
-	if Cmp(start, end) >= 0 {
-		return ""
+	if !start.Fits64() {
+		return 0, 0
 	}
-	return string(runes[start.AsInt64():end.AsInt64()])
+	sIdx := start.AsInt64()
+	if sIdx >= int64(len(s)) {
+		return 0, 0
+	}
+	eIdx := int64(len(s))
+	if end.Fits64() && end.AsInt64() < eIdx {
+		eIdx = end.AsInt64()
+	}
+	startByte, endByte := len(s), len(s)
+	var runeIdx int64
+	for i := 0; i < len(s); {
+		if runeIdx == sIdx {
+			startByte = i
+		}
+		if runeIdx == eIdx {
+			endByte = i
+			break
+		}
+		if s[i] < utf8.RuneSelf {
+			i++
+		} else {
+			_, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+		}
+		runeIdx++
+	}
+	if startByte >= endByte {
+		return 0, 0
+	}
+	return startByte, endByte
+}
+
+func TextSlice(pos Pos, s string, start, end Int) string {
+	sb, eb := runeRangeByteOffsets(s, start, end)
+	return s[sb:eb]
 }
 
 // TextSliceFrom is text.slice with the end omitted: the end of the text.
@@ -298,26 +332,46 @@ func TextWrap(pos Pos, s string, width Int) *List[string] {
 	if int64(strings.Count(s, " "))+1 > MaxElements {
 		Fail(pos, "collection-limit", "text.wrap exceeds element limit")
 	}
+	var maxW int64
+	wideLimit := false
+	if width.Negative() {
+		maxW = -1
+	} else if width.Fits64() {
+		maxW = width.AsInt64()
+	} else {
+		wideLimit = true
+	}
 	lines := []string{}
-	cur := ""
+	var cur strings.Builder
+	var curLen int64
 	any := false
-	for _, w := range strings.Split(s, " ") {
-		if w == "" {
-			continue
+	rest := s
+	for {
+		w, next, hasSpace := strings.Cut(rest, " ")
+		if w != "" {
+			wLen := int64(utf8.RuneCountInString(w))
+			if !any {
+				cur.WriteString(w)
+				curLen = wLen
+				any = true
+			} else if wideLimit || curLen+1+wLen <= maxW {
+				cur.WriteByte(' ')
+				cur.WriteString(w)
+				curLen += 1 + wLen
+			} else {
+				lines = append(lines, cur.String())
+				cur.Reset()
+				cur.WriteString(w)
+				curLen = wLen
+			}
 		}
-		if !any {
-			cur, any = w, true
-			continue
+		if !hasSpace {
+			break
 		}
-		if Cmp(I64(int64(utf8.RuneCountInString(cur)+1+utf8.RuneCountInString(w))), width) <= 0 {
-			cur = cur + " " + w
-		} else {
-			lines = append(lines, cur)
-			cur = w
-		}
+		rest = next
 	}
 	if any {
-		lines = append(lines, cur)
+		lines = append(lines, cur.String())
 	} else {
 		lines = append(lines, "")
 	}
@@ -328,30 +382,46 @@ func TextWrap(pos Pos, s string, width Int) *List[string] {
 // inclusive (the length appends); an index outside that range fails
 // text-range, the list.insert law: negatives do not count from the end.
 func TextInsert(pos Pos, s string, index Int, inserted string) string {
-	runes := []rune(s)
-	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() > int64(len(runes)) {
+	fail := func(length int) {
 		panic(&Error{Pos: pos, Code: "text-range", Operation: "text.insert", Message: "text insert index is out of range",
-			Details: map[string]string{"index": Str(index), "length": strconv.Itoa(len(runes))}})
+			Details: map[string]string{"index": Str(index), "length": strconv.Itoa(length)}})
 	}
-	at := index.AsInt64()
-	return string(runes[:at]) + inserted + string(runes[at:])
+	if index.Negative() || !index.Fits64() || index.AsInt64() > int64(len(s)) {
+		fail(utf8.RuneCountInString(s))
+	}
+	want := index.AsInt64()
+	var runeIdx int64
+	atByte := -1
+	for i := 0; i < len(s); {
+		if runeIdx == want {
+			atByte = i
+			break
+		}
+		if s[i] < utf8.RuneSelf {
+			i++
+		} else {
+			_, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+		}
+		runeIdx++
+	}
+	if atByte < 0 && runeIdx == want {
+		atByte = len(s)
+	}
+	if atByte < 0 {
+		fail(int(runeIdx))
+	}
+	return s[:atByte] + inserted + s[atByte:]
 }
 
 // TextRemove is TextSlice's mirror image: the same clamped half-open
 // range, removed instead of kept — an empty or inverted range is a no-op.
 func TextRemove(s string, start, end Int) string {
-	runes := []rune(s)
-	length := I64(int64(len(runes)))
-	if start.Negative() {
-		start = I64(0)
-	}
-	if Cmp(end, length) > 0 {
-		end = length
-	}
-	if Cmp(start, end) >= 0 {
+	sb, eb := runeRangeByteOffsets(s, start, end)
+	if sb == eb {
 		return s
 	}
-	return string(runes[:start.AsInt64()]) + string(runes[end.AsInt64():])
+	return s[:sb] + s[eb:]
 }
 
 // forEachSentence walks s's sentences in order under the #218 boundary

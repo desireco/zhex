@@ -299,7 +299,7 @@ func FileWrite(pos Pos, contents, path string, appendMode bool) Result[Unit] {
 	if err != nil {
 		return Result[Unit]{Err: writeErr(pos, path, "open", err)}
 	}
-	n, err := f.Write([]byte(contents))
+	n, err := f.WriteString(contents)
 	if err == nil && n != len(contents) {
 		err = io.ErrShortWrite
 	}

@@ -441,9 +441,11 @@ func ListInsert[T any](pos Pos, l *List[T], index Int, item T) Result[*List[T]] 
 	if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() >= int64(len(l.Items))+1 {
 		return collectionFailure[*List[T]](pos, "list-range", "list.insert", "list insert index is out of range", map[string]string{"index": Str(index), "length": strconv.Itoa(len(l.Items))})
 	}
-	at := index.AsInt64()
-	rest := append([]T{item}, l.Items[at:]...)
-	l.Items = append(l.Items[:at], rest...)
+	at := int(index.AsInt64())
+	var zero T
+	l.Items = append(l.Items, zero)
+	copy(l.Items[at+1:], l.Items[at:])
+	l.Items[at] = item
 	return Ok(l)
 }
 
@@ -700,8 +702,12 @@ func ListAppendAll[T any](pos Pos, l *List[T], items *List[T]) Result[*List[T]] 
 	if len(items.Items) > MaxElements-len(l.Items) {
 		return collectionFailure[*List[T]](pos, "collection-limit", "list.append-all", "list exceeds element limit", nil)
 	}
-	snapshot := append([]T(nil), items.Items...)
-	l.Items = append(l.Items, snapshot...)
+	if l == items {
+		snapshot := append([]T(nil), items.Items...)
+		l.Items = append(l.Items, snapshot...)
+	} else {
+		l.Items = append(l.Items, items.Items...)
+	}
 	return Ok(l)
 }
 

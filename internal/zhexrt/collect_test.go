@@ -46,3 +46,32 @@ func TestArraySelectIgnoresPredicateRowMutation(t *testing.T) {
 		}
 	}
 }
+
+func TestListInsertAndAppendAll(t *testing.T) {
+	l := &List[Int]{Items: []Int{I64(1), I64(3)}}
+	if res := ListInsert(Pos{}, l, I64(1), I64(2)); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if res := ListInsert(Pos{}, l, I64(0), I64(0)); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if res := ListInsert(Pos{}, l, I64(4), I64(4)); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	for i, want := range []int64{0, 1, 2, 3, 4} {
+		if l.Items[i] != I64(want) {
+			t.Fatalf("after insert l[%d] = %s, want %d", i, Str(l.Items[i]), want)
+		}
+	}
+	// Self-alias and distinct append-all both work cleanly.
+	other := &List[Int]{Items: []Int{I64(5), I64(6)}}
+	if res := ListAppendAll(Pos{}, l, other); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if res := ListAppendAll(Pos{}, other, other); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if len(l.Items) != 7 || len(other.Items) != 4 || other.Items[2] != I64(5) || other.Items[3] != I64(6) {
+		t.Fatalf("append-all mismatch: l=%v other=%v", l.Items, other.Items)
+	}
+}
