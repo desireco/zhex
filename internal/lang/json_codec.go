@@ -596,6 +596,41 @@ func parseJSONTree(pos position, raw string) value {
 	}
 	return value{result: &inputResult{value: v}}
 }
+
+// appendJSONString writes text as a JSON string byte-identical to json.Marshal
+// (including HTML escaping of <, >, &), avoiding reflection for plain ASCII.
+func appendJSONString(out *bytes.Buffer, text string) {
+	for i := 0; i < len(text); i++ {
+		b := text[i]
+		if b < 0x20 || b >= utf8.RuneSelf || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
+			encoded, _ := json.Marshal(text)
+			out.Write(encoded)
+			return
+		}
+	}
+	out.WriteByte('"')
+	out.WriteString(text)
+	out.WriteByte('"')
+}
+
+func appendJSONValidString(out *bytes.Buffer, text, path, label string) error {
+	for i := 0; i < len(text); i++ {
+		b := text[i]
+		if b < 0x20 || b >= utf8.RuneSelf || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
+			if !utf8.ValidString(text) {
+				return &jsonFailure{path: path, message: label + " is not valid UTF-8", code: CodeJSONType, expected: "String", actual: "invalid UTF-8"}
+			}
+			encoded, _ := json.Marshal(text)
+			out.Write(encoded)
+			return nil
+		}
+	}
+	out.WriteByte('"')
+	out.WriteString(text)
+	out.WriteByte('"')
+	return nil
+}
+
 func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth int) error {
 	if depth > 256 {
 		return &jsonFailure{path: path, message: "JSON nesting limit exceeded", code: CodeJSONDepth}
@@ -606,11 +641,7 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 	case "bool":
 		out.WriteString(strconv.FormatBool(v.boolean))
 	case "string":
-		if !utf8.ValidString(v.text) {
-			return &jsonFailure{path: path, message: "string is not valid UTF-8", code: CodeJSONType, expected: "String", actual: "invalid UTF-8"}
-		}
-		b, _ := json.Marshal(v.text)
-		out.Write(b)
+		return appendJSONValidString(out, v.text, path, "string")
 	case "option":
 		if v.choice.variant == 0 {
 			out.WriteString("null")
@@ -645,11 +676,9 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 			if i > 0 {
 				out.WriteByte(',')
 			}
-			if !utf8.ValidString(item.key.text) {
-				return &jsonFailure{path: path, message: "map key is not valid UTF-8", code: CodeJSONType, expected: "String", actual: "invalid UTF-8"}
+			if err := appendJSONValidString(out, item.key.text, path, "map key"); err != nil {
+				return err
 			}
-			key, _ := json.Marshal(item.key.text)
-			out.Write(key)
 			out.WriteByte(':')
 			if err := appendJSON(out, item.value, s.element, jsonPath(path, item.key.text), depth+1); err != nil {
 				return err
@@ -662,8 +691,7 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 			if i > 0 {
 				out.WriteByte(',')
 			}
-			key, _ := json.Marshal(f.name)
-			out.Write(key)
+			appendJSONString(out, f.name)
 			out.WriteByte(':')
 			if err := appendJSON(out, v.record.fields[i], f.schema, jsonPath(path, f.name), depth+1); err != nil {
 				return err
@@ -739,11 +767,7 @@ func appendJSONTree(out *bytes.Buffer, v value, path string, depth int) error {
 	case 1:
 		out.WriteString(strconv.FormatBool(choice.fields[0].boolean))
 	case 2:
-		if !utf8.ValidString(choice.fields[0].text) {
-			return &jsonFailure{path: path, message: "string is not valid UTF-8", code: CodeJSONType, expected: "String", actual: "invalid UTF-8"}
-		}
-		b, _ := json.Marshal(choice.fields[0].text)
-		out.Write(b)
+		return appendJSONValidString(out, choice.fields[0].text, path, "string")
 	case 3:
 		literal := choice.fields[0].text
 		if !jsonNumberLiteral(literal) {
@@ -767,11 +791,9 @@ func appendJSONTree(out *bytes.Buffer, v value, path string, depth int) error {
 			if i > 0 {
 				out.WriteByte(',')
 			}
-			if !utf8.ValidString(item.key.text) {
-				return &jsonFailure{path: path, message: "map key is not valid UTF-8", code: CodeJSONType, expected: "String", actual: "invalid UTF-8"}
+			if err := appendJSONValidString(out, item.key.text, path, "map key"); err != nil {
+				return err
 			}
-			key, _ := json.Marshal(item.key.text)
-			out.Write(key)
 			out.WriteByte(':')
 			if err := appendJSONTree(out, item.value, jsonPath(path, item.key.text), depth+1); err != nil {
 				return err

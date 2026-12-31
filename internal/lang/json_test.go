@@ -2,6 +2,7 @@ package lang
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -369,6 +370,42 @@ func TestJSONSyntaxCasesMatchScanner(t *testing.T) {
 				t.Fatalf("%s(%q): message=%q path=%q offset=%q; scanner message=%q path=%q offset=%d",
 					tc.name, raw, d.message, d.details["path"], d.details["offset"], scan.Message, scan.Path, scan.Offset)
 			}
+		}
+	}
+}
+
+func TestAppendJSONStringMatchesMarshal(t *testing.T) {
+	samples := []string{
+		"",
+		"plain ascii 123 !#$%()*+,-./:;=?@[]^_`{|}~",
+		`with "quotes" and \backslash`,
+		"html <tag> & </tag>",
+		"controls \x00 \x08 \t \n \r \x1f",
+		"unicode café 日本語 🚀",
+		"separators \u2028 and \u2029",
+	}
+	for _, s := range samples {
+		want, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		appendJSONString(&out, s)
+		if out.String() != string(want) {
+			t.Fatalf("appendJSONString(%q) = %q, want %q", s, out.String(), string(want))
+		}
+		out.Reset()
+		if err := appendJSONValidString(&out, s, "", "string"); err != nil {
+			t.Fatalf("appendJSONValidString(%q) failed: %v", s, err)
+		}
+		if out.String() != string(want) {
+			t.Fatalf("appendJSONValidString(%q) = %q, want %q", s, out.String(), string(want))
+		}
+	}
+	for _, bad := range []string{"\xff", "ok\x80", "\"escaped\"\xff"} {
+		var out bytes.Buffer
+		if err := appendJSONValidString(&out, bad, "/p", "string"); err == nil {
+			t.Fatalf("appendJSONValidString(%q) accepted invalid UTF-8", bad)
 		}
 	}
 }

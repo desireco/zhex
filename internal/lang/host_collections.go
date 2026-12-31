@@ -145,9 +145,11 @@ func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) 
 		if !index.Fits64() || index.AsInt64() < 0 || index.AsInt64() > int64(len(args[0].list.items)) {
 			return failedCollection(x.pos, CodeListRange, "list.insert", "list insert index is out of range", map[string]string{"index": zhexrt.Str(index), "length": strconv.Itoa(len(args[0].list.items))}), nil
 		}
-		at := index.AsInt64()
-		rest := append([]value{args[2]}, args[0].list.items[at:]...)
-		args[0].list.items = append(args[0].list.items[:at], rest...)
+		at := int(index.AsInt64())
+		items := append(args[0].list.items, value{})
+		copy(items[at+1:], items[at:])
+		items[at] = args[2]
+		args[0].list.items = items
 		return value{result: &inputResult{value: args[0]}}, nil
 	case "list.concat":
 		total := 0
@@ -170,11 +172,14 @@ func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) 
 		if receiver.active > 0 {
 			return failedCollection(x.pos, CodeCollectionIterating, "list.append-all", "collection is being iterated", nil), nil
 		}
-		snapshot := append([]value(nil), args[1].list.items...)
-		if len(snapshot) > maxCollectionElements-len(receiver.items) {
+		src := args[1].list.items
+		if len(src) > maxCollectionElements-len(receiver.items) {
 			return failedCollection(x.pos, CodeCollectionLimit, "list.append-all", "list exceeds element limit", nil), nil
 		}
-		receiver.items = append(receiver.items, snapshot...)
+		if receiver == args[1].list {
+			src = append([]value(nil), src...)
+		}
+		receiver.items = append(receiver.items, src...)
 		return value{result: &inputResult{value: args[0]}}, nil
 	case "list.reverse":
 		source := args[0].list
@@ -192,7 +197,9 @@ func (r *runtime) collectionBuiltin(x *expression, args []value) (value, error) 
 		if !ok {
 			return failedCollection(x.pos, CodeListRange, "list.remove-at", "list index is out of range", map[string]string{"index": zhexrt.Str(args[1].number), "length": strconv.Itoa(len(receiver.items))}), nil
 		}
-		receiver.items = append(receiver.items[:idx], receiver.items[idx+1:]...)
+		copy(receiver.items[idx:], receiver.items[idx+1:])
+		receiver.items[len(receiver.items)-1] = value{}
+		receiver.items = receiver.items[:len(receiver.items)-1]
 		return value{result: &inputResult{value: args[0]}}, nil
 	case "list.unique":
 		source := args[0].list

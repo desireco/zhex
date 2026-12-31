@@ -971,15 +971,25 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
-		indices := make([]i128, len(idx.args))
-		keys := make([]value, len(idx.args))
-		for i, arg := range idx.args {
-			v, err := r.expression(arg, env)
+		var firstKey value
+		var firstIndex i128
+		var indices []i128
+		if len(idx.args) == 1 {
+			v, err := r.expression(idx.args[0], env)
 			if err != nil {
 				return value{}, err
 			}
-			keys[i] = v
-			indices[i] = v.number
+			firstKey = v
+			firstIndex = v.number
+		} else {
+			indices = make([]i128, len(idx.args))
+			for i, arg := range idx.args {
+				v, err := r.expression(arg, env)
+				if err != nil {
+					return value{}, err
+				}
+				indices[i] = v.number
+			}
 		}
 		var item value
 		if x.kind == "index-write" {
@@ -992,15 +1002,18 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			if x.kind == "index-write" {
 				return value{}, withHint(errorAt(x.pos, CodeArgumentType, "Bytes is immutable and cannot be assigned by index"), "build a new Bytes with bytes.concat or bytes.slice")
 			}
-			res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(receiver.data), indices[0])
+			res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(receiver.data), firstIndex)
+			if !x.checkedIndex {
+				if res.Err != nil {
+					return value{}, fromRT(res.Err)
+				}
+				return value{number: res.Value}, nil
+			}
 			result := value{result: &inputResult{}}
 			if res.Err != nil {
 				result.result.err = fromRT(res.Err)
 			} else {
 				result.result.value = value{number: res.Value}
-			}
-			if !x.checkedIndex {
-				return plainReadResult(result)
 			}
 			return result, nil
 		}
@@ -1009,21 +1022,36 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 				if err := receiver.mapping.guard(x.pos, "map.set"); err != nil {
 					return value{}, err
 				}
-				receiver.mapping.put(keys[0], item)
+				receiver.mapping.put(firstKey, item)
 				return value{}, nil
 			}
-			return receiver.mapping.lookup(keys[0]), nil
+			return receiver.mapping.lookup(firstKey), nil
 		}
 		if receiver.list != nil {
 			if x.kind == "index-write" {
-				result := listWrite(x.pos, receiver.list, indices[0], item)
-				return plainWriteResult(result)
+				if receiver.list.active > 0 {
+					return plainWriteResult(failedCollection(x.pos, CodeCollectionIterating, "list.set", "collection is being iterated", nil))
+				}
+				pos, ok := resolveIndex(firstIndex, int64(len(receiver.list.items)))
+				if !ok {
+					return plainWriteResult(failedCollection(x.pos, CodeListRange, "list.set", "list index is out of range", map[string]string{"index": zhexrt.Str(firstIndex), "length": strconv.Itoa(len(receiver.list.items))}))
+				}
+				receiver.list.items[pos] = item
+				return value{}, nil
 			}
-			result := listRead(x.pos, receiver.list, indices[0])
 			if !x.checkedIndex {
-				return plainReadResult(result)
+				pos, ok := resolveIndex(firstIndex, int64(len(receiver.list.items)))
+				if !ok {
+					return plainReadResult(failedCollection(x.pos, CodeListRange, "list.index", "list index is out of range", map[string]string{"index": zhexrt.Str(firstIndex), "length": strconv.Itoa(len(receiver.list.items))}))
+				}
+				return receiver.list.items[pos], nil
 			}
-			return result, nil
+			return listRead(x.pos, receiver.list, firstIndex), nil
+		}
+		if indices == nil {
+			var one [1]i128
+			one[0] = firstIndex
+			indices = one[:]
 		}
 		result := arrayIndex(x.pos, receiver.array, indices, item, x.kind == "index-write")
 		if x.kind == "index-write" {
@@ -1173,8 +1201,8 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if x.binding != nil {
 			callable = env[x.binding].function
 		}
-		args := make([]value, len(x.args))
 		if x.partial {
+			args := make([]value, len(x.args))
 			if len(x.sourceArgs) > 0 {
 				for k, src := range x.sourceArgs {
 					if src.kind == "hole" || src.kind == "flow-value" {
@@ -1200,8 +1228,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			}
 			return r.invoke(x, args, callable)
 		}
-		var err error
-		args, err = r.evalCallArgs(x, env)
+		args, err := r.evalCallArgs(x, env)
 		if err != nil {
 			return value{}, err
 		}
@@ -1407,6 +1434,16 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		if r.prof != nil {
 			r.prof.alloc(1, int64(len(fields))*16)
 		}
+		if len(args) == len(x.record.fields) {
+			if len(x.argNames) == 0 {
+				copy(fields, args)
+			} else {
+				for i, arg := range args {
+					fields[x.argFields[i]] = arg
+				}
+			}
+			return value{record: &recordValue{name: x.record.sourceName(), fields: fields}}, nil
+		}
 		present := make([]bool, len(fields))
 		for i, arg := range args {
 			index := i
@@ -1415,13 +1452,11 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			}
 			fields[index], present[index] = arg, true
 		}
-		if len(args) < len(x.record.fields) {
-			if r.defaultDepth >= 256 {
-				return value{}, errorAt(x.pos, CodeDepthLimit, "record default depth limit of 256 exceeded")
-			}
-			r.defaultDepth++
-			defer func() { r.defaultDepth-- }()
+		if r.defaultDepth >= 256 {
+			return value{}, errorAt(x.pos, CodeDepthLimit, "record default depth limit of 256 exceeded")
 		}
+		r.defaultDepth++
+		defer func() { r.defaultDepth-- }()
 		for i, field := range x.record.fields {
 			if present[i] {
 				continue
