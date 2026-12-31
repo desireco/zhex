@@ -244,6 +244,26 @@ func TestNativeReviewDepthLimitCallSite(t *testing.T) {
 		"word ping(n: Int) -> Int\n    pong(n - 1)\nword pong(n: Int) -> Int\n    ping(n - 1)\nprint(\"before\")\nprint(ping(3))\n", "")
 }
 
+// TestNativeLeafWordDepthLimit verifies a proven leaf word invoked as frame
+// 256 succeeds and as frame 257 fails depth-limit at the leaf call site,
+// matching the interpreter byte-for-byte.
+func TestNativeLeafWordDepthLimit(t *testing.T) {
+	t.Parallel()
+	program := `word leaf(n: Int) -> Int
+    n + 1
+
+word dive(depth: Int, n: Int) -> Int
+    if depth == 0
+        return leaf(n)
+    dive(depth - 1, n)
+
+`
+	// dive(254, 6) enters 255 frames of dive, then leaf is frame 256 (allowed).
+	diffCase(t, "leaf-depth-256", program+"print(dive(254, 6))\n", "")
+	// dive(255, 6) enters 256 frames of dive, then leaf is frame 257 (depth-limit).
+	diffCase(t, "leaf-depth-257", program+"print(dive(255, 6))\n", "")
+}
+
 // TestNativeReviewFixtureGaps runs the differential shapes no fixture
 // covered before this review: the path words on the empty string, the
 // three until-then unexercised sort-by routines (Bool elements by Int and

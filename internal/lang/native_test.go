@@ -752,11 +752,11 @@ print(total)
 	}
 }
 
-// TestNativeLeafWordOmitsDepthGuard verifies that proven-non-recursive leaf
-// words omit EnterWord/defer LeaveWord, while words that can call user code
-// (direct, recursive, indirect, callback built-in, record default, json.decode)
-// keep the depth guard intact.
-func TestNativeLeafWordOmitsDepthGuard(t *testing.T) {
+// TestNativeLeafWordUsesCheckWordDepth verifies that proven-non-recursive leaf
+// words emit CheckWordDepth without EnterWord/defer LeaveWord, while words that
+// can call user code (direct, recursive, indirect, callback built-in, record
+// default, json.decode) keep EnterWord/defer LeaveWord intact.
+func TestNativeLeafWordUsesCheckWordDepth(t *testing.T) {
 	source := `type Box = record
     v: Int = leaf(1)
 
@@ -798,8 +798,11 @@ print((decode-box("{}") catch Box(0)).v)
 		t.Fatal(err)
 	}
 	leafFn := extractGoFunc(t, goSource, "leaf")
+	if !strings.Contains(leafFn, `zhexrt.CheckWordDepth(__site, "leaf")`) {
+		t.Fatalf("leaf word must enforce depth limit via CheckWordDepth:\n%s", leafFn)
+	}
 	if strings.Contains(leafFn, "zhexrt.EnterWord(") || strings.Contains(leafFn, "zhexrt.LeaveWord()") {
-		t.Fatalf("leaf word must omit depth guard:\n%s", leafFn)
+		t.Fatalf("leaf word must omit EnterWord/defer LeaveWord:\n%s", leafFn)
 	}
 	for _, name := range []string{"caller", "recur", "apply_fn", "mapped", "make_box", "decode_box"} {
 		fn := extractGoFunc(t, goSource, name)

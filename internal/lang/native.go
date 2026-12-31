@@ -672,7 +672,9 @@ func (e *nativeEmitter) emitWord(w *word) {
 	name := e.packageName(wordKey(w), wordGoName(w))
 	resultType := e.wordHeader(w, name)
 	e.depth++
-	if !wordIsLeaf(w) {
+	if wordIsLeaf(w) {
+		e.linef("zhexrt.CheckWordDepth(__site, %q)", wordProfileName(w))
+	} else {
 		e.linef("zhexrt.EnterWord(__site, %q)", wordProfileName(w))
 		e.line("defer zhexrt.LeaveWord()")
 	}
@@ -723,9 +725,9 @@ func (e *nativeEmitter) wordHeader(w *word, name string) string {
 // wordIsLeaf reports whether w's body is proven never to invoke any user
 // word (directly, indirectly through a function value, via a callback
 // built-in, through a record field default, or through json.decode default
-// thunks). Such words cannot recurse and omit zhexrt.EnterWord/defer
-// zhexrt.LeaveWord() so Go can inline them without weakening recursion-depth
-// protection on recursive words.
+// thunks). Such words cannot deepen the call stack, so they emit
+// zhexrt.CheckWordDepth instead of zhexrt.EnterWord/defer zhexrt.LeaveWord(),
+// avoiding defer overhead while preserving exact 256-frame depth-limit semantics.
 func wordIsLeaf(w *word) bool {
 	return statementsAreLeaf(w.body, nil)
 }

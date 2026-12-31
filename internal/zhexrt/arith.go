@@ -144,10 +144,16 @@ const MaxDepth = 256
 
 var depth int
 
-func EnterWord(pos Pos, name string) {
+// CheckWordDepth enforces the 256-frame call-depth limit for proven leaf
+// words without mutating depth or installing a defer LeaveWord frame.
+func CheckWordDepth(pos Pos, name string) {
 	if depth >= MaxDepth {
 		panic(&Error{Pos: pos, Code: "depth-limit", Operation: name, Message: "word call depth limit of 256 exceeded"})
 	}
+}
+
+func EnterWord(pos Pos, name string) {
+	CheckWordDepth(pos, name)
 	depth++
 }
 
