@@ -38,28 +38,15 @@ func Compile(path, source, outPath string, resolve func(string) (lang.ModuleSour
 	return assemble(wat, outPath)
 }
 
-// assemble writes wat to a temporary file and assembles it with
-// `wasm-tools parse <in.wat> -o <out.wasm>`, then validates the result —
-// parse assembles without checking types (DESIGN.md, Surprises 1), so the
-// validate step is what catches emitter bugs. wabt's wat2wasm cannot
-// assemble WasmGC instructions, so wasm-tools is the only supported
+// assemble pipes wat to `wasm-tools parse - -o <out.wasm>`, then validates
+// the result — parse assembles without checking types (DESIGN.md, Surprises
+// 1), so the validate step is what catches emitter bugs. wabt's wat2wasm
+// cannot assemble WasmGC instructions, so wasm-tools is the only supported
 // assembler.
 func assemble(wat, outPath string) error {
 	tool, err := exec.LookPath("wasm-tools")
 	if err != nil {
 		return &MissingToolError{}
-	}
-	tmp, err := os.CreateTemp("", "zhex-*.wat")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(wat); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
 	}
 	stage, err := os.CreateTemp(filepath.Dir(outPath), ".zhex-*.wasm")
 	if err != nil {
@@ -77,7 +64,8 @@ func assemble(wat, outPath string) error {
 		}
 	}()
 	var stderr bytes.Buffer
-	cmd := exec.Command(tool, "parse", tmp.Name(), "-o", stagePath)
+	cmd := exec.Command(tool, "parse", "-", "-o", stagePath)
+	cmd.Stdin = strings.NewReader(wat)
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return toolFailure(stderr.String())
