@@ -66,10 +66,11 @@ func newWasmCache(dir, manifest string) (*wasmCache, error) {
 	return c, nil
 }
 
-// compileArtifact runs wasm.Compile and turns a not-available-in-build
-// diagnostic into a fence note instead of a hard build error.
+// compileArtifact runs wasm.CompileWithOptions (stripping custom sections
+// including `name`) and turns a not-available-in-build diagnostic into a fence
+// note instead of a hard build error.
 func compileArtifact(dir, name, path, source, label string) (string, error) {
-	if err := wasm.Compile(path, source, filepath.Join(dir, name), resolveSibling(path), lang.WatSkinBrowser); err != nil {
+	if err := wasm.CompileWithOptions(path, source, filepath.Join(dir, name), resolveSibling(path), lang.WatSkinBrowser, wasm.CompileOptions{Strip: true}); err != nil {
 		reportJSON, ok := lang.Report(err)
 		var report struct{ Code, Message string }
 		if !ok || json.Unmarshal([]byte(reportJSON), &report) != nil || report.Code != string(lang.CodeNotAvailableInBuild) {

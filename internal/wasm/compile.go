@@ -25,25 +25,42 @@ type MissingToolError struct{}
 
 func (e *MissingToolError) Error() string { return missingToolMessage }
 
+// CompileOptions configures optional post-assembly transforms for CompileWithOptions.
+type CompileOptions struct {
+	// Strip removes custom sections including `name` (`wasm-tools strip -a`).
+	Strip bool
+}
+
 // Compile checks the source, emits WAT (lang.CompileWat), and assembles it
 // into outPath; a nil return means the artifact is written. The skin selects
 // the host layer (DESIGN-M3 §1c): browser by default, WASI for wasmtime.
 // Checker errors pass through unchanged so the CLI renders them exactly as
 // run does.
 func Compile(path, source, outPath string, resolve func(string) (lang.ModuleSource, bool), skin lang.WatSkin) error {
+	return CompileWithOptions(path, source, outPath, resolve, skin, CompileOptions{})
+}
+
+// CompileWithOptions checks the source, emits WAT (lang.CompileWat), assembles
+// it into outPath, applies opts, and validates the final binary.
+func CompileWithOptions(path, source, outPath string, resolve func(string) (lang.ModuleSource, bool), skin lang.WatSkin, opts CompileOptions) error {
 	wat, err := lang.CompileWat(path, source, resolve, skin)
 	if err != nil {
 		return err
 	}
-	return assemble(wat, outPath)
+	return assembleWithOptions(wat, outPath, opts.Strip)
 }
 
-// assemble pipes wat to `wasm-tools parse - -o <out.wasm>`, then validates
-// the result — parse assembles without checking types (DESIGN.md, Surprises
+func assemble(wat, outPath string) error {
+	return assembleWithOptions(wat, outPath, false)
+}
+
+// assembleWithOptions pipes wat to `wasm-tools parse - -o <out.wasm>`,
+// optionally strips custom sections (including `name`), then validates the
+// final result — parse assembles without checking types (DESIGN.md, Surprises
 // 1), so the validate step is what catches emitter bugs. wabt's wat2wasm
 // cannot assemble WasmGC instructions, so wasm-tools is the only supported
 // assembler.
-func assemble(wat, outPath string) error {
+func assembleWithOptions(wat, outPath string, strip bool) error {
 	tool, err := exec.LookPath("wasm-tools")
 	if err != nil {
 		return &MissingToolError{}
@@ -69,6 +86,26 @@ func assemble(wat, outPath string) error {
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return toolFailure(stderr.String())
+	}
+	if strip {
+		stripped, err := os.CreateTemp(filepath.Dir(outPath), ".zhex-strip-*.wasm")
+		if err != nil {
+			return err
+		}
+		strippedPath := stripped.Name()
+		if err := stripped.Close(); err != nil {
+			os.Remove(strippedPath)
+			return err
+		}
+		stderr.Reset()
+		stripCmd := exec.Command(tool, "strip", "-a", stagePath, "-o", strippedPath)
+		stripCmd.Stderr = &stderr
+		if err := stripCmd.Run(); err != nil {
+			os.Remove(strippedPath)
+			return toolFailure(stderr.String())
+		}
+		os.Remove(stagePath)
+		stagePath = strippedPath
 	}
 	stderr.Reset()
 	validate := exec.Command(tool, "validate", stagePath)
