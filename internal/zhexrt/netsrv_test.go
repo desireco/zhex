@@ -924,3 +924,51 @@ func TestNetServerMessageSafety(t *testing.T) {
 		t.Fatalf("client observed %d bytes, want zero", seen)
 	}
 }
+
+func TestNetListenIPv6Bracketed(t *testing.T) {
+	pos := At("t.zhex", 1, 1)
+	for _, valid := range []string{"[::1]", "[::]", "[2001:db8::1]"} {
+		if !validListenHost(valid) {
+			t.Fatalf("validListenHost(%q) = false, want true", valid)
+		}
+	}
+	for _, invalid := range []string{"[]", "[127.0.0.1]", "[not-an-ip]", "[::1", "::1]", "[::1]/64"} {
+		if validListenHost(invalid) {
+			t.Fatalf("validListenHost(%q) = true, want false", invalid)
+		}
+		lr := NetListen(pos, invalid, I64(0))
+		if lr.Err == nil || lr.Err.Details["reason"] != "invalid-argument" {
+			t.Fatalf("NetListen(%q) = %+v, want invalid-argument", invalid, lr.Err)
+		}
+	}
+	lr := NetListen(pos, "[::1]", I64(0))
+	if lr.Err != nil {
+		if lr.Err.Details["reason"] == "invalid-argument" {
+			t.Fatalf("NetListen([::1], 0) rejected as invalid-argument: %+v", lr.Err)
+		}
+		t.Skipf("IPv6 loopback unavailable in this environment: %v", lr.Err)
+	}
+	defer NetCloseListener(lr.Value)
+	if NetPort(lr.Value).AsInt64() <= 0 {
+		t.Fatalf("bound IPv6 port = %s, want > 0", NetPort(lr.Value))
+	}
+}
+
+func TestNetRespondHeaderLimitCountsPerValue(t *testing.T) {
+	l := mustListen(t)
+	dialListener(t, l, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+	r := acceptOne(t, l)
+	defer NetCloseRequest(r)
+
+	// One 500-byte key repeated 2500 times with empty values exceeds 1 MiB
+	// on the wire ("<key>: \r\n" per line) even though the value bytes are 0.
+	key := "X-" + strings.Repeat("a", 500)
+	vals := &List[string]{Items: make([]string, 2500)}
+	headers := NewMap[string, *List[string]]()
+	headers.put(key, vals)
+
+	rr := NetRespond(At("t.zhex", 1, 1), r, I64(200), "OK", headers, BytesEmpty(), nil)
+	if rr.Err == nil || rr.Err.Code != "net-respond" || rr.Err.Details["reason"] != "invalid-header" {
+		t.Fatalf("oversized repeated header = %+v, want net-respond/invalid-header", rr.Err)
+	}
+}

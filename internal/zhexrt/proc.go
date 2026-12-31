@@ -166,8 +166,12 @@ func ProcSpawn(pos Pos, argv *List[string], workdir string, inheritEnv bool, env
 	if f, ok := stderrSink.(*os.File); ok && f != os.Stderr {
 		defer f.Close()
 	}
-	if info, statErr := os.Stat(workdir); statErr != nil || !info.IsDir() {
+	info, statErr := os.Stat(workdir)
+	if statErr != nil {
 		return procSpawnResult[*Proc](pos, "workdir", "proc.spawn workdir %q is not a directory: %v", workdir, statErr)
+	}
+	if !info.IsDir() {
+		return procSpawnResult[*Proc](pos, "workdir", "proc.spawn workdir %q is not a directory", workdir)
 	}
 
 	cmd := exec.Command(argv.Items[0], argv.Items[1:]...)
@@ -676,6 +680,7 @@ func ProcWait(pos Pos, p *Proc, timeoutMs Int, cancel *Cancel) Result[Int] {
 				p.terminate()
 				return CancelledResult[Int](pos, "proc.wait")
 			}
+			wait = cancel.Wait()
 		}
 	}
 }

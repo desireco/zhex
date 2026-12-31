@@ -190,3 +190,28 @@ func TestDurationSleepTimerExpiryLeavesLateSignalPending(t *testing.T) {
 	// the next sleep consumes it, even for a non-positive duration
 	checkSleepCancelled(t, DurationSleep(pos, 0, cancel), pos)
 }
+
+func TestDurationSleepRearmsAfterRacedConsume(t *testing.T) {
+	pos := At("sleep.zhex", 3, 1)
+	cancel := NewCancel()
+	start := time.Now()
+	done := make(chan Result[Unit], 1)
+	go func() {
+		done <- DurationSleep(pos, Duration(80*time.Millisecond), cancel)
+	}()
+	time.Sleep(15 * time.Millisecond)
+	// Signal and immediately consume; if DurationSleep lost the consume race
+	// it must keep sleeping rather than returning early.
+	cancel.Signal()
+	consumedHere := cancel.Consume()
+	res := <-done
+	elapsed := time.Since(start)
+	if consumedHere {
+		if res.Err != nil {
+			t.Fatalf("expected Ok after cancel was consumed elsewhere, got %+v", res.Err)
+		}
+		if elapsed < 65*time.Millisecond {
+			t.Fatalf("sleep returned early after %v (want ~80ms)", elapsed)
+		}
+	}
+}

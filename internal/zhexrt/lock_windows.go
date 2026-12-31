@@ -9,13 +9,11 @@ import (
 	"unsafe"
 )
 
-// lockKernel32 is stdlib-only via NewLazyDLL, keeping the emitted go.mod
-// dependency-free.
-var lockKernel32 = syscall.NewLazyDLL("lockKernel32.dll")
-
+// kernel32 is the shared kernel32 handle terminal_windows.go opens; the
+// file-lock procs hang off it the same way the terminal and job procs do.
 var (
-	procLockFileEx   = lockKernel32.NewProc("LockFileEx")
-	procUnlockFileEx = lockKernel32.NewProc("UnlockFileEx")
+	procLockFileEx   = kernel32.NewProc("LockFileEx")
+	procUnlockFileEx = kernel32.NewProc("UnlockFileEx")
 )
 
 const (

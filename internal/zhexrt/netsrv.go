@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/textproto"
 	"strconv"
 	"strings"
@@ -163,11 +164,8 @@ func validListenHost(host string) bool {
 		if !strings.HasSuffix(host, "]") {
 			return false
 		}
-		inner := host[1 : len(host)-1]
-		if inner == "" || strings.ContainsAny(inner, "[]/") {
-			return false
-		}
-		return validRegName(inner)
+		addr, err := netip.ParseAddr(host[1 : len(host)-1])
+		return err == nil && addr.Is6()
 	}
 	if strings.ContainsAny(host, ":/ \t\r\n") {
 		return false
@@ -687,16 +685,18 @@ func netValidateResponseHead(pos Pos, operation string, r *NetRequest, status In
 			if normalized == "content-length" || normalized == "transfer-encoding" || normalized == "connection" {
 				return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: invalid header name", operation)
 			}
-			total += len(entry.Key) + len(normalized)
+			if entry.Value == nil {
+				continue
+			}
 			for _, v := range entry.Value.Items {
-				total += len(v)
 				if !validHTTPHeaderValue(v) {
 					return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: invalid header value", operation)
 				}
+				total += len(entry.Key) + len(v) + 4 // ": " + CRLF
+				if total > netMaxHeadBytes {
+					return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: header limit exceeded", operation)
+				}
 			}
-		}
-		if total > netMaxHeadBytes {
-			return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: header limit exceeded", operation)
 		}
 	}
 	return nil

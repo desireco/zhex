@@ -899,3 +899,23 @@ func TestNetReadDefaultsConstants(t *testing.T) {
 		t.Fatalf("MaxNetReadChunkBytes = %d", MaxNetReadChunkBytes)
 	}
 }
+
+func TestNetReadChunkCopiesSmallChunk(t *testing.T) {
+	payload := strings.Repeat("abcd", 1024) // 4 KiB
+	s := &NetStream{
+		body:     io.NopCloser(strings.NewReader(payload)),
+		closedCh: make(chan struct{}),
+	}
+	defer s.Close()
+	res := NetReadChunk(At("net.zhex", 1, 1), s, I64(5000), I64(4), nil)
+	if res.Err != nil || !res.Value.Some {
+		t.Fatalf("NetReadChunk = %+v", res)
+	}
+	got := BytesData(res.Value.Value)
+	if string(got) != "abcd" {
+		t.Fatalf("chunk = %q, want abcd", got)
+	}
+	if cap(got) != 4 {
+		t.Fatalf("cap(chunk) = %d, want 4 (must not pin backing buffer)", cap(got))
+	}
+}

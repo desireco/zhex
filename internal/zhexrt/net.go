@@ -312,42 +312,50 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 	// cancels a completed response and stays pending for the next
 	// interruptible call.
 	var netState struct {
-		mu       sync.Mutex
-		inFlight bool
+		mu         sync.Mutex
+		inFlight   bool
+		signalWoke bool
 	}
 	netState.inFlight = true
-	var signalWoke atomic.Bool
 	watcherDone := make(chan struct{})
+	watcherExited := make(chan struct{})
 	if cancel != nil {
 		wait := cancel.Wait()
 		done := watcherDone
 		go func() {
+			defer close(watcherExited)
 			select {
 			case <-wait:
 				netState.mu.Lock()
-				inFlight := netState.inFlight
-				netState.mu.Unlock()
-				if inFlight {
-					signalWoke.Store(true)
+				if netState.inFlight {
+					netState.signalWoke = true
 					cancelCtx()
 				}
+				netState.mu.Unlock()
 			case <-done:
 			}
 		}()
 	} else {
 		close(watcherDone)
+		close(watcherExited)
 		watcherDone = nil
 	}
 	stopWatcher := func() {
 		if watcherDone != nil {
 			close(watcherDone)
 			watcherDone = nil
+			<-watcherExited
 		}
 	}
 	headersArrived := func() {
 		netState.mu.Lock()
 		netState.inFlight = false
 		netState.mu.Unlock()
+	}
+	woke := func() bool {
+		netState.mu.Lock()
+		defer netState.mu.Unlock()
+		return netState.signalWoke
 	}
 
 	var bodyReader io.Reader
@@ -373,7 +381,7 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 	stopWatcher()
 	timer.Stop()
 	if err != nil {
-		if signalWoke.Load() && cancel.Consume() {
+		if woke() && cancel.Consume() {
 			cancelCtx()
 			return CancelledResult[*NetResponse](pos, "net.fetch")
 		}
@@ -390,7 +398,7 @@ func NetFetch(pos Pos, method, rawURL string, headers *Map[string, *List[string]
 	// signal processed after the headers arrived is post-headers — it never
 	// cancels the completed response, and because nothing consumes it, it
 	// stays pending for the next interruptible call.
-	if signalWoke.Load() && cancel.Consume() {
+	if woke() && cancel.Consume() {
 		_ = resp.Body.Close()
 		cancelCtx()
 		return CancelledResult[*NetResponse](pos, "net.fetch")
@@ -988,15 +996,23 @@ func NetReadChunk(pos Pos, s *NetStream, timeoutMS, maxBytes Int, cancel *Cancel
 			return netReadFail[Option[Bytes]](pos, op, "closed", op+": stream is closed")
 		case len(buf) > 0:
 			// Everything that has arrived returns now, up to max-bytes; the
-			// remainder stays buffered for the next call.
-			take := buf
-			if int64(len(take)) > max64 {
-				take = take[:max64]
+			// remainder stays buffered for the next call. Copy into an
+			// exact-sized slice so a small chunk never pins an oversized
+			// backing buffer.
+			n := len(buf)
+			if int64(n) > max64 {
+				n = int(max64)
 			}
+			out := make([]byte, n)
+			copy(out, buf[:n])
 			s.mu.Lock()
-			s.buf, s.scan = buf[len(take):], 0
+			if n == len(buf) {
+				s.buf, s.scan = nil, 0
+			} else {
+				s.buf, s.scan = buf[n:], 0
+			}
 			s.mu.Unlock()
-			return Ok(Some(BytesFromBytes(take)))
+			return Ok(Some(BytesFromBytes(out)))
 		case perr != nil:
 			return netReadFail[Option[Bytes]](pos, op, "other", op+": body read failed")
 		case eof:

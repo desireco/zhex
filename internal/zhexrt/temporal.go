@@ -243,17 +243,23 @@ func DurationSleep(pos Pos, d Duration, cancel *Cancel) Result[Unit] {
 		time.Sleep(time.Duration(d))
 		return Ok(Unit{})
 	}
-	wait := cancel.Wait()
+	deadline := time.Now().Add(time.Duration(d))
 	timer := time.NewTimer(time.Duration(d))
 	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return Ok(Unit{})
-	case <-wait:
-		if cancel.Consume() {
-			return CancelledResult[Unit](pos, "duration.sleep")
+	wait := cancel.Wait()
+	for {
+		select {
+		case <-timer.C:
+			return Ok(Unit{})
+		case <-wait:
+			if cancel.Consume() {
+				return CancelledResult[Unit](pos, "duration.sleep")
+			}
+			if !time.Now().Before(deadline) {
+				return Ok(Unit{})
+			}
+			wait = cancel.Wait()
 		}
-		return Ok(Unit{})
 	}
 }
 

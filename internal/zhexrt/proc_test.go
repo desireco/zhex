@@ -875,3 +875,42 @@ func TestProcSpawnInheritKeepsParentStderrOpen(t *testing.T) {
 		t.Fatalf("parent stderr after a failed inherit spawn: %v", err)
 	}
 }
+
+func TestProcSpawnWorkdirRegularFileMessage(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "regular.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := ProcSpawn(Pos{}, helperList("lines"), file, true, helperEnv("lines", nil), "discard", nil)
+	if res.Err == nil || res.Err.Details["reason"] != "workdir" {
+		t.Fatalf("got %+v, want workdir error", res.Err)
+	}
+	if strings.Contains(res.Err.Message, "<nil>") {
+		t.Fatalf("workdir error message contains <nil>: %q", res.Err.Message)
+	}
+}
+
+func TestProcWaitRearmsAfterRacedConsume(t *testing.T) {
+	p := spawnHelper(t, "cat", nil, "discard")
+	defer ProcKill(p)
+	cancel := NewCancel()
+	done := make(chan Result[Int], 1)
+	go func() {
+		done <- ProcWait(Pos{}, p, I64(2000), cancel)
+	}()
+	time.Sleep(25 * time.Millisecond)
+	// Signal and immediately consume before ProcWait can consume it;
+	// ProcWait must re-arm its wait channel rather than busy-spinning.
+	cancel.Signal()
+	cancel.Consume()
+	time.Sleep(25 * time.Millisecond)
+	ProcCloseStdin(p)
+	select {
+	case res := <-done:
+		if res.Err != nil || res.Value != I64(0) {
+			t.Fatalf("ProcWait = %+v, want Ok(0)", res)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("ProcWait did not finish after raced cancel consume")
+	}
+}
