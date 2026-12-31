@@ -98,6 +98,9 @@ func watMapKeys(k watMapKey, v watSpec) string {
 func watMapValues(k watMapKey, v watSpec) string {
 	return "$zhex_map_values_" + string(k) + "_" + string(v)
 }
+func watMapCompact(k watMapKey, v watSpec) string {
+	return "$zhex_map_compact_" + string(k) + "_" + string(v)
+}
 
 // setValues collects a set's members into a fresh List in insertion order
 // (DESIGN-M2 §3 degenerate-map shape: the keys array, no payload).

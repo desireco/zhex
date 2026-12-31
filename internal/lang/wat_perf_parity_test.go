@@ -130,3 +130,127 @@ run()
 		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, interp.String())
 	}
 }
+
+// TestWasiMapAndSetRemoveLinear verifies map.remove and set.remove use O(1)
+// amortized tombstones, preserve insertion order across all map/set readers
+// (keys, values, for-loops, equality, value.show, merge, json.encode), and
+// compact cleanly across heavy delete/re-insert churn.
+func TestWasiMapAndSetRemoveLinear(t *testing.T) {
+	t.Parallel()
+	source := `var ms: Map<String, Int> = {}
+var mi: Map<Int, Int> = {}
+var s: Set<Int> = set.new()
+for i in range(0, 12000)
+    map.put(ms, "k" + i, i)
+    map.put(mi, i, i * 2)
+    set.add(s, i)
+for i in range(0, 11995)
+    map.remove(ms, "k" + i)
+    map.remove(mi, i)
+    set.remove(s, i)
+# Re-insert some previously deleted keys to exercise tombstone compaction.
+for i in range(0, 50)
+    map.put(ms, "k" + i, i + 100000)
+    map.remove(ms, "k" + i)
+map.put(ms, "k1", 1)
+print(map.length(ms))
+print(map.length(mi))
+print(set.length(s))
+print(value.show(map.keys(ms)))
+print(value.show(map.values(ms)))
+print(value.show(set.values(s)))
+print(value.show(ms))
+print(value.show(s))
+print(json.encode(ms) try)
+var ms2: Map<String, Int> = {"k11995": 11995, "k11996": 11996, "k11997": 11997, "k11998": 11998, "k11999": 11999, "k1": 1}
+print(value.show(ms == ms2))
+var sum = 0
+for k, v in mi
+    sum += k + v
+print(sum)
+let merged = map.merge(ms, {"extra": 7})
+print(map.length(merged))
+print(value.show(map.keys(merged)))
+`
+	var interp bytes.Buffer
+	if err := Run("map-remove-linear.zhex", source, bytes.NewReader(nil), &interp); err != nil {
+		t.Fatalf("interp: %v", err)
+	}
+	start := time.Now()
+	stdout, stderr, code := compileAndRunWasi(t, source, t.TempDir(), nil)
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("map/set remove on 12k elements took %s (expected linear time)", elapsed)
+	}
+	if code != 0 || stderr != "" || stdout != interp.String() {
+		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, interp.String())
+	}
+}
+
+// TestWasiArraySelectMutationIsolation verifies array.select copies kept rows
+// from the source array rather than the mutable row list passed to the predicate.
+func TestWasiArraySelectMutationIsolation(t *testing.T) {
+	t.Parallel()
+	source := `word keep-and-clobber(row: List<Int>) -> Bool
+    let first = row[0]
+    row[0] = 999
+    list.append(row, 888)
+    first % 2 == 0
+
+let a = array.new([3, 2], 0)
+a[0, 0] = 2
+a[0, 1] = 3
+a[1, 0] = 5
+a[1, 1] = 6
+a[2, 0] = 8
+a[2, 1] = 9
+let kept = array.select(a, keep-and-clobber)
+print(value.show(kept))
+print(value.show(a))
+`
+	want := "array[2 2][2, 3, 8, 9]\narray[3 2][2, 3, 5, 6, 8, 9]\n"
+	stdout, stderr, code := compileAndRunWasi(t, source, t.TempDir(), nil)
+	if code != 0 || stderr != "" || stdout != want {
+		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, want)
+	}
+}
+
+// TestWasiListOpsParity verifies pre-allocated list ops (concat, reverse,
+// map-indexed, zip-with), self-alias append-all, and remove-at on both Int and
+// String lists match the interpreter.
+func TestWasiListOpsParity(t *testing.T) {
+	t.Parallel()
+	source := `word label(i: Int, s: String) -> String
+    int.to-string(i) + ":" + s
+
+word pair-sum(a: Int, b: Int) -> Int
+    a * 10 + b
+
+let a = [1, 2, 3]
+let b = [4, 5]
+print(value.show(list.concat([a, b])))
+print(value.show(list.concat([a, []])))
+print(value.show(list.reverse(a)))
+let empty: List<Int> = []
+print(value.show(list.reverse(empty)))
+var s: List<String> = ["x", "y"]
+list.append-all(s, s)
+print(value.show(s))
+list.append-all(s, ["z"])
+print(value.show(s))
+print(value.show(list.remove-at(s, 1)))
+print(value.show(s))
+var nums = [10, 20, 30]
+print(value.show(list.remove-at(nums, 0)))
+print(value.show(nums))
+print(value.show(list.map-indexed(s, label)))
+print(value.show(list.zip-with([1, 2, 3], [4, 5], pair-sum)))
+`
+	var interp bytes.Buffer
+	if err := Run("list-ops-parity.zhex", source, bytes.NewReader(nil), &interp); err != nil {
+		t.Fatalf("interp: %v", err)
+	}
+	stdout, stderr, code := compileAndRunWasi(t, source, t.TempDir(), nil)
+	if code != 0 || stderr != "" || stdout != interp.String() {
+		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, interp.String())
+	}
+}

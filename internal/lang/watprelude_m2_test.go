@@ -52,6 +52,7 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 				"(type "+watMapType(k, v)+"\n",
 				"(func "+watMapNew(k, v)+" ",
 				"(func "+watMapPut(k, v)+" ",
+				"(func "+watMapCompact(k, v)+" ",
 				"(func "+watMapLookup(k, v)+" ",
 				"(func "+watMapRemove(k, v)+" ",
 				"(func "+watMapContains(k, v)+" ",
@@ -479,10 +480,15 @@ const watPreludeM2TestExports = `
   (call $zhex_map_length_str_i64 (call $t_map_scenario)))
 (func (export "t_map_key_at") (param $i i64) (result i32)
   (call $zhex_stage_utf8
-    (array.get $zhex_arr_str (struct.get $zhex_map_str_i64 $keys (call $t_map_scenario))
-      (i32.wrap_i64 (local.get $i)))))
+    (ref.cast (ref $zhex_string)
+      (array.get $zhex_arr_ref
+        (struct.get $zhex_list_ref $items
+          (call $zhex_map_keys_str_i64 (call $t_map_scenario)))
+        (i32.wrap_i64 (local.get $i))))))
 (func (export "t_map_val_at") (param $i i64) (result i64)
-  (array.get $zhex_arr_i64 (struct.get $zhex_map_str_i64 $vals (call $t_map_scenario))
+  (array.get $zhex_arr_i64
+    (struct.get $zhex_list_i64 $items
+      (call $zhex_map_values_str_i64 (call $t_map_scenario)))
     (i32.wrap_i64 (local.get $i))))
 (func (export "t_map_contains_yes") (result i32)
   (call $zhex_map_contains_str_i64 (call $t_map_scenario) (call $t_mapB)))

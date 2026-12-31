@@ -65,7 +65,8 @@ func watMapTypes() string {
           (field $keys (mut (ref null %s)))
           (field $vals (mut (ref null %s)))
           (field $active (mut i32))
-          (field $len (mut i32))))
+          (field $len (mut i32))
+          (field $gaps (mut i32))))
 `, k.name, v.name, k.arr, v.arr)
 		}
 	}
@@ -1085,6 +1086,14 @@ func watMapFamilies() string {
 
 func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string {
 	suffix := key.name + "_" + val.name
+	tailBlank := ""
+	if key.name == "str" {
+		tailBlank += "\n      (array.set $zhex_arr_str (local.get $keys) (local.get $i) (global.get $zhex_empty_map_key))"
+	}
+	if val.blank != "" {
+		tailBlank += "\n      (array.set " + val.array + " (local.get $vals) (local.get $i) " + val.blank + ")"
+	}
+	tailBlank += "\n      (array.set $zhex_arr_i32 (local.get $next) (local.get $i) (i32.const 0))"
 	return strings.NewReplacer(
 		"MAP", mapType,
 		"SFX", suffix,
@@ -1095,6 +1104,7 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
 		"HASH", key.hash,
 		"EQUAL", key.equal,
 		"SOME", val.some,
+		"TAILBLANK", tailBlank,
 		"NEWKEYS0", key.newKeys("(i32.const 0)"),
 		"NEWKEYS4", key.newKeys("(i32.const 4)"),
 		"NEWKEYS2", key.newKeys("(i32.mul (array.len (local.get $keys)) (i32.const 2))"),
@@ -1106,9 +1116,51 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
     NEWKEYS0
     (array.new_default VALS (i32.const 0))
     (i32.const 0)
+    (i32.const 0)
     (i32.const 0)))
 (func $zhex_map_length_SFX (param $m (ref MAP)) (result i64)
-  (i64.extend_i32_u (struct.get MAP $len (local.get $m))))
+  (i64.extend_i32_u (i32.sub (struct.get MAP $len (local.get $m)) (struct.get MAP $gaps (local.get $m)))))
+(func $zhex_map_compact_SFX (param $m (ref MAP))
+  (local $len i32) (local $i i32) (local $w i32) (local $b i32) (local $mask i32)
+  (local $keys (ref null KEYS)) (local $vals (ref null VALS))
+  (local $next (ref null $zhex_arr_i32)) (local $buckets (ref null $zhex_arr_i32))
+  (if (i32.eqz (struct.get MAP $gaps (local.get $m))) (then (return)))
+  (local.set $len (struct.get MAP $len (local.get $m)))
+  (local.set $keys (struct.get MAP $keys (local.get $m)))
+  (local.set $vals (struct.get MAP $vals (local.get $m)))
+  (local.set $next (struct.get MAP $next (local.get $m)))
+  (local.set $buckets (struct.get MAP $buckets (local.get $m)))
+  (block $packed
+    (loop $pack
+      (br_if $packed (i32.ge_u (local.get $i) (local.get $len)))
+      (if (i32.ne (array.get $zhex_arr_i32 (local.get $next) (local.get $i)) (i32.const -2))
+        (then
+          (if (i32.ne (local.get $w) (local.get $i))
+            (then
+              (array.set KEYS (local.get $keys) (local.get $w) (array.get KEYS (local.get $keys) (local.get $i)))
+              (array.set VALS (local.get $vals) (local.get $w) (array.get VALS (local.get $vals) (local.get $i)))))
+          (local.set $w (i32.add (local.get $w) (i32.const 1)))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $pack)))
+  (local.set $i (local.get $w))
+  (block $cleared
+    (loop $clr
+      (br_if $cleared (i32.ge_u (local.get $i) (local.get $len)))TAILBLANK
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $clr)))
+  (struct.set MAP $len (local.get $m) (local.get $w))
+  (struct.set MAP $gaps (local.get $m) (i32.const 0))
+  (array.fill $zhex_arr_i32 (local.get $buckets) (i32.const 0) (i32.const -1) (array.len (local.get $buckets)))
+  (local.set $mask (i32.sub (array.len (local.get $buckets)) (i32.const 1)))
+  (local.set $i (i32.const 0))
+  (block $rebuilt
+    (loop $rb
+      (br_if $rebuilt (i32.ge_u (local.get $i) (local.get $w)))
+      (local.set $b (i32.and (call HASH (array.get KEYS (local.get $keys) (local.get $i))) (local.get $mask)))
+      (array.set $zhex_arr_i32 (local.get $next) (local.get $i) (array.get $zhex_arr_i32 (local.get $buckets) (local.get $b)))
+      (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $i))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $rb))))
 (func $zhex_map_contains_SFX (param $m (ref MAP)) (param $k KEYTYPE) (result i32)
   (local $b i32)
   (local $e i32)
@@ -1156,6 +1208,10 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
   (local $nb (ref null $zhex_arr_i32))
   (if (i32.ne (struct.get MAP $active (local.get $m)) (i32.const 0))
     (then (call $zhex_fail (i32.const 10))))
+  (if (i32.and
+        (i32.gt_u (struct.get MAP $gaps (local.get $m)) (i32.shr_u (struct.get MAP $len (local.get $m)) (i32.const 1)))
+        (i32.gt_u (struct.get MAP $len (local.get $m)) (i32.const 32)))
+    (then (call $zhex_map_compact_SFX (local.get $m))))
   (local.set $buckets (struct.get MAP $buckets (local.get $m)))
   (local.set $b (i32.and (call HASH (local.get $k))
     (i32.sub (array.len (local.get $buckets)) (i32.const 1))))
@@ -1196,6 +1252,7 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
       (struct.set MAP $next (local.get $m) (local.get $nn))))
   (array.set KEYS (struct.get MAP $keys (local.get $m)) (local.get $n) (local.get $k))
   (array.set VALS (struct.get MAP $vals (local.get $m)) (local.get $n) (local.get $v))
+  (array.set $zhex_arr_i32 (struct.get MAP $next (local.get $m)) (local.get $n) (i32.const -1))
   (struct.set MAP $len (local.get $m) (i32.add (local.get $n) (i32.const 1)))
   (if (i32.lt_u (array.len (local.get $buckets)) (i32.add (local.get $n) (i32.const 1)))
     (then
@@ -1205,11 +1262,13 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
       (block $rehashed
         (loop $rl
           (br_if $rehashed (i32.gt_u (local.get $i) (local.get $n)))
-          (local.set $b (i32.and (call HASH (array.get KEYS (struct.get MAP $keys (local.get $m)) (local.get $i)))
-            (i32.sub (array.len (local.get $nb)) (i32.const 1))))
-          (array.set $zhex_arr_i32 (struct.get MAP $next (local.get $m)) (local.get $i)
-            (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
-          (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $i))
+          (if (i32.ne (array.get $zhex_arr_i32 (struct.get MAP $next (local.get $m)) (local.get $i)) (i32.const -2))
+            (then
+              (local.set $b (i32.and (call HASH (array.get KEYS (struct.get MAP $keys (local.get $m)) (local.get $i)))
+                (i32.sub (array.len (local.get $nb)) (i32.const 1))))
+              (array.set $zhex_arr_i32 (struct.get MAP $next (local.get $m)) (local.get $i)
+                (array.get $zhex_arr_i32 (local.get $nb) (local.get $b)))
+              (array.set $zhex_arr_i32 (local.get $nb) (local.get $b) (local.get $i))))
           (local.set $i (i32.add (local.get $i) (i32.const 1)))
           (br $rl)))
       (struct.set MAP $buckets (local.get $m) (local.get $nb)))
@@ -1227,6 +1286,7 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
     (then (call $zhex_fail (i32.const 10))))
   (if (ref.eq (local.get $src) (local.get $tgt))
     (then (return (local.get $tgt))))
+  (call $zhex_map_compact_SFX (local.get $src))
   (local.set $skeys (struct.get MAP $keys (local.get $src)))
   (local.set $svals (struct.get MAP $vals (local.get $src)))
   (local.set $n (struct.get MAP $len (local.get $src)))
@@ -1251,6 +1311,7 @@ func watSetValuesWat(key watMapKeySpec) string {
   (local $n i32)
   (local $i i32)
   (local $arr (ref null %s))
+  (call $zhex_map_compact_%s_ref (local.get $m))
   (local.set $keys (struct.get %s $keys (local.get $m)))
   (local.set $n (struct.get %s $len (local.get $m)))
   (local.set $arr (array.new_default %s (local.get $n)))
@@ -1262,7 +1323,7 @@ func watSetValuesWat(key watMapKeySpec) string {
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $member)))
   (struct.new %s (local.get $arr) (local.get $n) (i32.const 0)))
-`, key.name, mapType, listType, key.array, key.listArray, mapType, mapType, key.listArray, key.listArray, key.array, listType)
+`, key.name, mapType, listType, key.array, key.listArray, key.name, mapType, mapType, key.listArray, key.listArray, key.array, listType)
 }
 
 func mapListRepr(repr string) string {
@@ -1280,6 +1341,7 @@ func watMapListExtract(kind, keyName, valueName, mapType, sourceArray, listArray
 	return fmt.Sprintf(`
 (func $zhex_map_%s_%s_%s (param $m (ref %s)) (result (ref %s))
   (local $source (ref null %s)) (local $out (ref null %s)) (local $n i32) (local $i i32)
+  (call $zhex_map_compact_%s_%s (local.get $m))
   (local.set $source (struct.get %s $%s (local.get $m)))
   (local.set $n (struct.get %s $len (local.get $m)))
   (local.set $out (array.new_default %s (local.get $n)))
@@ -1290,19 +1352,19 @@ func watMapListExtract(kind, keyName, valueName, mapType, sourceArray, listArray
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $copy)))
   (struct.new %s (local.get $out) (local.get $n) (i32.const 0)))
-`, kind, keyName, valueName, mapType, listType, sourceArray, listArray, mapType, field, mapType, listArray, listArray, sourceArray, listType)
+`, kind, keyName, valueName, mapType, listType, sourceArray, listArray, keyName, valueName, mapType, field, mapType, listArray, listArray, sourceArray, listType)
 }
 
-// watMapRemoveWat takes an entry out in place: it leaves its chain, what is
-// behind it moves one place down, and every number of a place above it
-// becomes one less. No key is hashed again and nothing is allocated.
+// watMapRemoveWat unlinks an entry from its hash chain in O(1) and marks its
+// slot as a tombstone ($next[e] = -2, $gaps++), clearing reference slots for
+// GC. Insertion order is preserved by lazy compaction in $zhex_map_compact_*.
 func watMapRemoveWat(keyName, keyType, hash, equal, keyArray, valueName, valueArray, blankValue string) string {
 	blank := ""
 	if keyName == "str" {
-		blank += "\n  (array.set $zhex_arr_str (local.get $keys) (local.get $last) (global.get $zhex_empty_map_key))"
+		blank += "\n  (array.set $zhex_arr_str (local.get $keys) (local.get $e) (global.get $zhex_empty_map_key))"
 	}
 	if blankValue != "" {
-		blank += "\n  (array.set " + valueArray + " (local.get $vals) (local.get $last) " + blankValue + ")"
+		blank += "\n  (array.set " + valueArray + " (local.get $vals) (local.get $e) " + blankValue + ")"
 	}
 	return strings.NewReplacer(
 		"MAP", "$zhex_map_"+keyName+"_"+valueName,
@@ -1311,7 +1373,7 @@ func watMapRemoveWat(keyName, keyType, hash, equal, keyArray, valueName, valueAr
 		"HASH", hash, "EQUAL", equal, "BLANK", blank,
 	).Replace(`
 (func NAME (param $m (ref MAP)) (param $k KEYTYPE) (result (ref MAP))
-  (local $b i32) (local $e i32) (local $prev i32) (local $last i32) (local $i i32) (local $x i32) (local $size i32)
+  (local $b i32) (local $e i32) (local $prev i32) (local $x i32) (local $size i32)
   (local $keys (ref null KEYS)) (local $vals (ref null VALS))
   (local $next (ref null $zhex_arr_i32)) (local $buckets (ref null $zhex_arr_i32))
   (if (i32.ne (struct.get MAP $active (local.get $m)) (i32.const 0)) (then (call $zhex_fail (i32.const 10))))
@@ -1334,29 +1396,8 @@ func watMapRemoveWat(keyName, keyType, hash, equal, keyArray, valueName, valueAr
   (if (i32.eq (local.get $prev) (i32.const -1))
     (then (array.set $zhex_arr_i32 (local.get $buckets) (local.get $b) (local.get $x)))
     (else (array.set $zhex_arr_i32 (local.get $next) (local.get $prev) (local.get $x))))
-  (local.set $last (i32.sub (struct.get MAP $len (local.get $m)) (i32.const 1)))
-  (array.copy KEYS KEYS (local.get $keys) (local.get $e) (local.get $keys) (i32.add (local.get $e) (i32.const 1)) (i32.sub (local.get $last) (local.get $e)))
-  (array.copy VALS VALS (local.get $vals) (local.get $e) (local.get $vals) (i32.add (local.get $e) (i32.const 1)) (i32.sub (local.get $last) (local.get $e)))BLANK
-  (struct.set MAP $len (local.get $m) (local.get $last))
-  ;; A link points to an entry that was put in earlier, so the links in front
-  ;; of $e stay as they are.
-  (local.set $i (local.get $e))
-  (block $shifted
-    (loop $shift
-      (br_if $shifted (i32.ge_u (local.get $i) (local.get $last)))
-      (local.set $x (array.get $zhex_arr_i32 (local.get $next) (i32.add (local.get $i) (i32.const 1))))
-      (array.set $zhex_arr_i32 (local.get $next) (local.get $i) (i32.sub (local.get $x) (i32.gt_s (local.get $x) (local.get $e))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $shift)))
-  (local.set $i (i32.const 0))
-  (block $corrected
-    (loop $correct
-      (br_if $corrected (i32.ge_u (local.get $i) (local.get $size)))
-      (local.set $x (array.get $zhex_arr_i32 (local.get $buckets) (local.get $i)))
-      (if (i32.gt_s (local.get $x) (local.get $e))
-        (then (array.set $zhex_arr_i32 (local.get $buckets) (local.get $i) (i32.sub (local.get $x) (i32.const 1)))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $correct)))
+  (array.set $zhex_arr_i32 (local.get $next) (local.get $e) (i32.const -2))BLANK
+  (struct.set MAP $gaps (local.get $m) (i32.add (struct.get MAP $gaps (local.get $m)) (i32.const 1)))
   (local.get $m))
 `)
 }
@@ -1903,16 +1944,13 @@ func watArraySelectWat(p watReprSpec) string {
   (local $rank i32)
   (local $rows i32)
   (local $width i32)
-  (local $rowlists (ref null $zhex_arr_ref))
   (local $keep (ref null $zhex_arr_i32))
   (local $kept i32)
   (local $i i32)
-  (local $j i32)
-  (local $total i32)
   (local $w i32)
   (local $row (ref null P_L))
   (local $ritems (ref null P_A))
-  (local $rlen i32)
+  (local $srcitems (ref null P_A))
   (local $items (ref null P_A))
   (local $shape (ref null $zhex_arr_i64))
   (local $out (ref null P_ARR))
@@ -1928,23 +1966,15 @@ func watArraySelectWat(p watReprSpec) string {
     (i32.add (struct.get P_ARR $active (local.get $src)) (i32.const 1)))
   (local.set $rows (i32.wrap_i64 (array.get $zhex_arr_i64 (local.get $dims) (i32.const 0))))
   (local.set $width (i32.wrap_i64 (array.get $zhex_arr_i64 (local.get $dims) (i32.const 1))))
-  (local.set $rowlists (array.new_default $zhex_arr_ref (local.get $rows)))
+  (local.set $srcitems (struct.get P_ARR $items (local.get $src)))
   (local.set $keep (array.new_default $zhex_arr_i32 (local.get $rows)))
   (block $tested
     (loop $test
       (br_if $tested (i32.ge_u (local.get $i) (local.get $rows)))
       (local.set $ritems (array.new_default P_A (local.get $width)))
-      (local.set $j (i32.const 0))
-      (block $rowcopied
-        (loop $rowcopy
-          (br_if $rowcopied (i32.ge_u (local.get $j) (local.get $width)))
-          (array.set P_A (local.get $ritems) (local.get $j)
-            (array.get P_A (struct.get P_ARR $items (local.get $src))
-              (i32.add (i32.mul (local.get $i) (local.get $width)) (local.get $j))))
-          (local.set $j (i32.add (local.get $j) (i32.const 1)))
-          (br $rowcopy)))
+      (array.copy P_A P_A (ref.as_non_null (local.get $ritems)) (i32.const 0)
+        (ref.as_non_null (local.get $srcitems)) (i32.mul (local.get $i) (local.get $width)) (local.get $width))
       (local.set $row (struct.new P_L (local.get $ritems) (local.get $width) (i32.const 0)))
-      (array.set $zhex_arr_ref (local.get $rowlists) (local.get $i) (local.get $row))
       (array.set $zhex_arr_i32 (local.get $keep) (local.get $i)
         (local.get $clo)
         (local.get $row)
@@ -1957,16 +1987,7 @@ func watArraySelectWat(p watReprSpec) string {
       (br $test)))
   (struct.set P_ARR $active (local.get $src)
     (i32.sub (struct.get P_ARR $active (local.get $src)) (i32.const 1)))
-  (local.set $i (i32.const 0))
-  (block $sized
-    (loop $size
-      (br_if $sized (i32.ge_u (local.get $i) (local.get $rows)))
-      (if (array.get $zhex_arr_i32 (local.get $keep) (local.get $i))
-        (then
-          (local.set $total (i32.add (local.get $total) (local.get $width)))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $size)))
-  (local.set $items (array.new_default P_A (local.get $total)))
+  (local.set $items (array.new_default P_A (i32.mul (local.get $kept) (local.get $width))))
   (local.set $i (i32.const 0))
   (local.set $w (i32.const 0))
   (block $filled
@@ -1974,17 +1995,9 @@ func watArraySelectWat(p watReprSpec) string {
       (br_if $filled (i32.ge_u (local.get $i) (local.get $rows)))
       (if (array.get $zhex_arr_i32 (local.get $keep) (local.get $i))
         (then
-          (local.set $row (ref.cast (ref P_L) (array.get $zhex_arr_ref (local.get $rowlists) (local.get $i))))
-          (local.set $ritems (struct.get P_L $items (local.get $row)))
-          (local.set $rlen (local.get $width))
-          (local.set $j (i32.const 0))
-          (block $cpdone
-            (loop $cp
-              (br_if $cpdone (i32.ge_u (local.get $j) (local.get $rlen)))
-              (array.set P_A (local.get $items) (local.get $w) (array.get P_A (local.get $ritems) (local.get $j)))
-              (local.set $w (i32.add (local.get $w) (i32.const 1)))
-              (local.set $j (i32.add (local.get $j) (i32.const 1)))
-              (br $cp)))))
+          (array.copy P_A P_A (ref.as_non_null (local.get $items)) (local.get $w)
+            (ref.as_non_null (local.get $srcitems)) (i32.mul (local.get $i) (local.get $width)) (local.get $width))
+          (local.set $w (i32.add (local.get $w) (local.get $width)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $fill)))
   (local.set $shape (array.new_fixed $zhex_arr_i64 2 (i64.extend_i32_u (local.get $kept)) (i64.extend_i32_u (local.get $width))))

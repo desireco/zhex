@@ -64,14 +64,14 @@ func watListConcatBody(s watSpec) string {
 	list, arr := watSpecList(s), watSpecArr(s)
 	return fmt.Sprintf(`
 ;; list.concat: flatten one level; sum lengths with the million-element
-;; check before allocating the result.
+;; check before allocating one exact-sized output array.
 (func $zhex_list_concat_%[1]s (param $outer (ref $zhex_list_ref)) (result (ref %[2]s))
   (local $total i32)
   (local $i i32)
   (local $n i32)
+  (local $w i32)
   (local $inner (ref null %[2]s))
-  (local $out (ref %[2]s))
-  (local $j i32)
+  (local $arr (ref null %[3]s))
   (local $m i32)
   (local.set $n (struct.get $zhex_list_ref $len (local.get $outer)))
   (block $counted
@@ -85,7 +85,7 @@ func watListConcatBody(s watSpec) string {
       (local.set $total (i32.add (local.get $total) (local.get $m)))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $count)))
-  (local.set $out (call $zhex_list_new_%[1]s))
+  (local.set $arr (array.new_default %[3]s (local.get $total)))
   (local.set $i (i32.const 0))
   (block $done
     (loop $copy
@@ -93,27 +93,24 @@ func watListConcatBody(s watSpec) string {
       (local.set $inner (ref.cast (ref %[2]s)
         (array.get $zhex_arr_ref (struct.get $zhex_list_ref $items (local.get $outer)) (local.get $i))))
       (local.set $m (struct.get %[2]s $len (ref.as_non_null (local.get $inner))))
-      (local.set $j (i32.const 0))
-      (block $inner-done
-        (loop $inner-copy
-          (br_if $inner-done (i32.ge_u (local.get $j) (local.get $m)))
-          (local.set $out (call $zhex_list_append_%[1]s (local.get $out)
-            (array.get %[3]s (struct.get %[2]s $items (ref.as_non_null (local.get $inner))) (local.get $j))))
-          (local.set $j (i32.add (local.get $j) (i32.const 1)))
-          (br $inner-copy)))
+      (if (i32.gt_u (local.get $m) (i32.const 0))
+        (then
+          (array.copy %[3]s %[3]s (ref.as_non_null (local.get $arr)) (local.get $w)
+            (struct.get %[2]s $items (ref.as_non_null (local.get $inner))) (i32.const 0) (local.get $m))
+          (local.set $w (i32.add (local.get $w) (local.get $m)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $copy)))
-  (local.get $out))
+  (struct.new %[2]s (local.get $arr) (local.get $total) (i32.const 0)))
 `, string(s), list, arr)
 }
 
 func watListAppendAllBody(s watSpec) string {
 	list, arr, _ := watSpecList(s), watSpecArr(s), watElemRepr(s)
 	return fmt.Sprintf(`
-;; list.append-all: guard and limit prechecks before mutation; snapshot
-;; handles self-alias.
+;; list.append-all: guard and limit prechecks before mutation; snapshots src
+;; only when dst and src alias the same list.
 (func $zhex_list_append_all_%[1]s (param $dst (ref %[2]s)) (param $src (ref %[2]s)) (result (ref %[2]s))
-  (local $snapshot (ref %[2]s))
+  (local $srcItems (ref null %[3]s))
   (local $i i32)
   (local $n i32)
   (if (i32.ne (struct.get %[2]s $active (local.get $dst)) (i32.const 0))
@@ -121,20 +118,20 @@ func watListAppendAllBody(s watSpec) string {
   (local.set $n (struct.get %[2]s $len (local.get $src)))
   (if (i32.gt_u (local.get $n) (i32.sub (i32.const 1000000) (struct.get %[2]s $len (local.get $dst))))
     (then (call $zhex_fail (i32.const 8))))
-  (local.set $snapshot (call $zhex_list_new_%[1]s))
-  (block $snapped
-    (loop $snap
-      (br_if $snapped (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $snapshot (call $zhex_list_append_%[1]s (local.get $snapshot)
-        (array.get %[3]s (struct.get %[2]s $items (local.get $src)) (local.get $i))))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $snap)))
-  (local.set $i (i32.const 0))
+  (if (i32.eqz (local.get $n))
+    (then (return (local.get $dst))))
+  (if (ref.eq (local.get $dst) (local.get $src))
+    (then
+      (local.set $srcItems (array.new_default %[3]s (local.get $n)))
+      (array.copy %[3]s %[3]s (ref.as_non_null (local.get $srcItems)) (i32.const 0)
+        (struct.get %[2]s $items (local.get $src)) (i32.const 0) (local.get $n)))
+    (else
+      (local.set $srcItems (struct.get %[2]s $items (local.get $src)))))
   (block $appended
     (loop $append
       (br_if $appended (i32.ge_u (local.get $i) (local.get $n)))
       (local.set $dst (call $zhex_list_append_%[1]s (local.get $dst)
-        (array.get %[3]s (struct.get %[2]s $items (local.get $snapshot)) (local.get $i))))
+        (array.get %[3]s (ref.as_non_null (local.get $srcItems)) (local.get $i))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $append)))
   (local.get $dst))
@@ -143,6 +140,10 @@ func watListAppendAllBody(s watSpec) string {
 
 func watListRemoveAtBody(s watSpec) string {
 	list, arr, _ := watSpecList(s), watSpecArr(s), watElemRepr(s)
+	clearTail := ""
+	if s == watSpecRef {
+		clearTail = "\n  (array.set $zhex_arr_ref (ref.as_non_null (local.get $items)) (i32.sub (i32.wrap_i64 (local.get $n)) (i32.const 1)) (ref.null eq))"
+	}
 	return fmt.Sprintf(`
 ;; list.remove-at: guard then range precheck; negative indexes count from
 ;; the end; failures leave the receiver unchanged.
@@ -165,31 +166,33 @@ func watListRemoveAtBody(s watSpec) string {
       (array.set %[3]s (ref.as_non_null (local.get $items)) (local.get $i)
         (array.get %[3]s (ref.as_non_null (local.get $items)) (i32.add (local.get $i) (i32.const 1))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $shift)))
+      (br $shift)))%[4]s
   (struct.set %[2]s $len (local.get $list) (i32.sub (struct.get %[2]s $len (local.get $list)) (i32.const 1)))
   (local.get $list))
-`, string(s), list, arr)
+`, string(s), list, arr, clearTail)
 }
 
 func watListReverseBody(s watSpec) string {
 	list, arr, _ := watSpecList(s), watSpecArr(s), watElemRepr(s)
 	return fmt.Sprintf(`
-;; list.reverse: fresh reversed copy sharing elements.
+;; list.reverse: fresh reversed copy sharing elements in one exact allocation.
 (func $zhex_list_reverse_%[1]s (param $src (ref %[2]s)) (result (ref %[2]s))
-  (local $out (ref %[2]s))
+  (local $srcItems (ref null %[3]s))
+  (local $arr (ref null %[3]s))
   (local $i i32)
   (local $n i32)
+  (local.set $srcItems (struct.get %[2]s $items (local.get $src)))
   (local.set $n (struct.get %[2]s $len (local.get $src)))
-  (local.set $out (call $zhex_list_new_%[1]s))
+  (local.set $arr (array.new_default %[3]s (local.get $n)))
   (block $done
     (loop $copy
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $out (call $zhex_list_append_%[1]s (local.get $out)
-        (array.get %[3]s (struct.get %[2]s $items (local.get $src))
-          (i32.sub (i32.sub (local.get $n) (i32.const 1)) (local.get $i)))))
+      (array.set %[3]s (ref.as_non_null (local.get $arr)) (local.get $i)
+        (array.get %[3]s (ref.as_non_null (local.get $srcItems))
+          (i32.sub (i32.sub (local.get $n) (i32.const 1)) (local.get $i))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $copy)))
-  (local.get $out))
+  (struct.new %[2]s (local.get $arr) (local.get $n) (i32.const 0)))
 `, string(s), list, arr)
 }
 
@@ -249,53 +252,60 @@ func watListUniqueRefBody() string {
 
 func watListMapIndexedBody(in, out watSpec) string {
 	inList, inArr := watSpecList(in), watSpecArr(in)
-	outList := watSpecList(out)
+	outList, outArr := watSpecList(out), watSpecArr(out)
 	clo := watCloType([]watSpec{watSpecI64, in}, out)
 	return fmt.Sprintf(`
 ;; list.map-indexed: calls transform(index, item) left to right, holding
-;; the source traversal guard.
+;; the source traversal guard, filling one exact-sized output array.
 (func $zhex_list_map_indexed_%[1]s_%[2]s (param $src (ref %[3]s)) (param $clo (ref $zhex_closure)) (result (ref %[4]s))
-  (local $out (ref %[4]s))
+  (local $items (ref null %[5]s))
+  (local $arr (ref null %[7]s))
   (local $i i32)
   (local $n i32)
+  (local.set $items (struct.get %[3]s $items (local.get $src)))
   (local.set $n (struct.get %[3]s $len (local.get $src)))
-  (local.set $out (call $zhex_list_new_%[2]s))
+  (local.set $arr (array.new_default %[7]s (local.get $n)))
   (struct.set %[3]s $active (local.get $src)
     (i32.add (struct.get %[3]s $active (local.get $src)) (i32.const 1)))
   (block $done
     (loop $map
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $out (call $zhex_list_append_%[2]s (local.get $out)
+      (array.set %[7]s (ref.as_non_null (local.get $arr)) (local.get $i)
         (local.get $clo)
         (i64.extend_i32_u (local.get $i))
-        (array.get %[5]s (struct.get %[3]s $items (local.get $src)) (local.get $i))
+        (array.get %[5]s (ref.as_non_null (local.get $items)) (local.get $i))
         (local.get $clo)
         (struct.get $zhex_closure $fn)
         (ref.cast (ref %[6]s))
-        (call_ref %[6]s)))
+        (call_ref %[6]s))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $map)))
   (struct.set %[3]s $active (local.get $src)
     (i32.sub (struct.get %[3]s $active (local.get $src)) (i32.const 1)))
-  (local.get $out))
-`, string(in), string(out), inList, outList, inArr, clo)
+  (struct.new %[4]s (local.get $arr) (local.get $n) (i32.const 0)))
+`, string(in), string(out), inList, outList, inArr, clo, outArr)
 }
 
 func watListZipWithBody(a, b, out watSpec) string {
 	aList, aArr := watSpecList(a), watSpecArr(a)
 	bList, bArr := watSpecList(b), watSpecArr(b)
-	outList := watSpecList(out)
+	outList, outArr := watSpecList(out), watSpecArr(out)
 	clo := watCloType([]watSpec{a, b}, out)
 	return fmt.Sprintf(`
-;; list.zip-with: pairs up to the shorter list, holding both guards.
+;; list.zip-with: pairs up to the shorter list, holding both guards,
+;; filling one exact-sized output array.
 (func $zhex_list_zip_with_%[1]s_%[2]s_%[3]s (param $a (ref %[4]s)) (param $b (ref %[5]s)) (param $clo (ref $zhex_closure)) (result (ref %[6]s))
-  (local $out (ref %[6]s))
+  (local $aitems (ref null %[7]s))
+  (local $bitems (ref null %[8]s))
+  (local $arr (ref null %[10]s))
   (local $i i32)
   (local $n i32)
+  (local.set $aitems (struct.get %[4]s $items (local.get $a)))
+  (local.set $bitems (struct.get %[5]s $items (local.get $b)))
   (local.set $n (struct.get %[4]s $len (local.get $a)))
   (if (i32.lt_u (struct.get %[5]s $len (local.get $b)) (local.get $n))
     (then (local.set $n (struct.get %[5]s $len (local.get $b)))))
-  (local.set $out (call $zhex_list_new_%[3]s))
+  (local.set $arr (array.new_default %[10]s (local.get $n)))
   (struct.set %[4]s $active (local.get $a)
     (i32.add (struct.get %[4]s $active (local.get $a)) (i32.const 1)))
   (struct.set %[5]s $active (local.get $b)
@@ -303,22 +313,22 @@ func watListZipWithBody(a, b, out watSpec) string {
   (block $done
     (loop $zip
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
-      (local.set $out (call $zhex_list_append_%[3]s (local.get $out)
+      (array.set %[10]s (ref.as_non_null (local.get $arr)) (local.get $i)
         (local.get $clo)
-        (array.get %[7]s (struct.get %[4]s $items (local.get $a)) (local.get $i))
-        (array.get %[8]s (struct.get %[5]s $items (local.get $b)) (local.get $i))
+        (array.get %[7]s (ref.as_non_null (local.get $aitems)) (local.get $i))
+        (array.get %[8]s (ref.as_non_null (local.get $bitems)) (local.get $i))
         (local.get $clo)
         (struct.get $zhex_closure $fn)
         (ref.cast (ref %[9]s))
-        (call_ref %[9]s)))
+        (call_ref %[9]s))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $zip)))
   (struct.set %[4]s $active (local.get $a)
     (i32.sub (struct.get %[4]s $active (local.get $a)) (i32.const 1)))
   (struct.set %[5]s $active (local.get $b)
     (i32.sub (struct.get %[5]s $active (local.get $b)) (i32.const 1)))
-  (local.get $out))
-`, string(a), string(b), string(out), aList, bList, outList, aArr, bArr, clo)
+  (struct.new %[6]s (local.get $arr) (local.get $n) (i32.const 0)))
+`, string(a), string(b), string(out), aList, bList, outList, aArr, bArr, clo, outArr)
 }
 
 func watListSortWithMsortBody(t watSpec) string {

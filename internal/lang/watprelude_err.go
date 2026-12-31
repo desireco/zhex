@@ -180,6 +180,7 @@ const watErrorRuntime = `
   (local $n i32) (local $i i32)
   (local $d (ref null $zhex_arr_str))
   (if (ref.is_null (local.get $m)) (then (return (ref.null $zhex_arr_str))))
+  (call $zhex_map_compact_str_ref (ref.as_non_null (local.get $m)))
   (local.set $n (struct.get $zhex_map_str_ref $len (local.get $m)))
   (if (i32.eqz (local.get $n)) (then (return (ref.null $zhex_arr_str))))
   (local.set $d (array.new $zhex_arr_str (array.new_fixed $zhex_string 0) (i32.mul (local.get $n) (i32.const 2))))

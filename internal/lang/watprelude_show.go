@@ -71,6 +71,7 @@ func buildWatShowPrelude() string {
   (if (i32.ge_s (i32.add (local.get $depth) (i32.const 1)) (i32.const %[1]d))
     (then (return (call $zhex_str_concat (call $zhex_str_concat %[13]s %[2]s) %[7]s))))
   (local.set $map (struct.get $zt_Json_Object $f0 (ref.cast (ref $zt_Json_Object) (local.get $v))))
+  (call $zhex_map_compact_str_ref (ref.as_non_null (local.get $map)))
   (local.set $keys (struct.get $zhex_map_str_ref $keys (local.get $map)))
   (local.set $vals (struct.get $zhex_map_str_ref $vals (local.get $map)))
   (local.set $n (struct.get $zhex_map_str_ref $len (local.get $map)))
