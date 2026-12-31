@@ -84,3 +84,78 @@ func TestLinePumpBlockingReaderPrependsBufferedPrefix(t *testing.T) {
 		t.Fatalf("expected nil p.queue after drain, cap=%d", cap(p.queue))
 	}
 }
+
+func TestLinePumpCallerFastPathAndCancellation(t *testing.T) {
+	// Buffered lines serve directly on the caller goroutine without starting
+	// the worker goroutine or allocating channels/requests (only 1 alloc for
+	// the returned string copy of a non-empty line, 0 when pre-buffered).
+	p := newLinePump(strings.NewReader(""), -1)
+	defer p.Close()
+	p.buf = []byte("first\nsecond\n")
+
+	line, err, cancelled := p.ReadLine(nil)
+	if err != nil || cancelled || line != "first\n" {
+		t.Fatalf("first = (%q, %v, %v)", line, err, cancelled)
+	}
+	// Cancellation pending still wins over buffered input.
+	cancel := NewCancel()
+	cancel.Signal()
+	line, err, cancelled = p.ReadLine(cancel)
+	if !cancelled || err != nil || line != "" {
+		t.Fatalf("pending cancel = (%q, %v, %v), want cancelled", line, err, cancelled)
+	}
+	cancel.Consume()
+	line, err, cancelled = p.ReadLine(cancel)
+	if err != nil || cancelled || line != "second\n" {
+		t.Fatalf("second = (%q, %v, %v)", line, err, cancelled)
+	}
+
+	// Verify blocking Ctrl-C cancellation still preserves stream order on a
+	// pollable pipe and reuses the persistent 32 KiB scratch buffer.
+	if !stdinPollSupported() {
+		return
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	pipePump := newLinePump(r, int(r.Fd()))
+	defer pipePump.Close()
+
+	c := NewCancel()
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		c.Signal()
+	}()
+	_, _, cancelled = pipePump.ReadLine(c)
+	if !cancelled {
+		t.Fatalf("expected cancellation while waiting on empty pipe")
+	}
+	c.Consume()
+
+	// Write many lines in one batch so the worker fills p.buf once and the
+	// caller drains the rest via the fast path.
+	var sb strings.Builder
+	for i := 0; i < 1000; i++ {
+		sb.WriteString("line-payload-for-fast-path\n")
+	}
+	go func() {
+		_, _ = w.WriteString(sb.String())
+		_ = w.Close()
+	}()
+	for i := 0; i < 1000; i++ {
+		got, err, cancelled := pipePump.ReadLine(c)
+		if err != nil || cancelled || got != "line-payload-for-fast-path\n" {
+			t.Fatalf("line %d = (%q, %v, %v)", i, got, err, cancelled)
+		}
+	}
+	got, err, cancelled := pipePump.ReadLine(c)
+	if cancelled || got != "" || err == nil {
+		t.Fatalf("eof = (%q, %v, %v), want io.EOF", got, err, cancelled)
+	}
+	if len(pipePump.scratch) != pumpReadChunk {
+		t.Fatalf("scratch len = %d, want %d", len(pipePump.scratch), pumpReadChunk)
+	}
+}

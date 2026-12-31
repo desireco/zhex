@@ -50,9 +50,11 @@ type LinePump struct {
 	fd        int // pollable descriptor, or -1 for blocking reads
 	mu        sync.Mutex
 	queue     []*pumpRequest
+	serving   *pumpRequest // request currently being served by worker, nil when idle
 	buf       []byte
 	scanned   int // prefix of buf known to hold no LF; reset when its front moves
 	readErr   error
+	scratch   []byte // worker-owned reusable read buffer
 	wake      chan struct{}
 	startOnce sync.Once
 	closeOnce sync.Once
@@ -107,6 +109,17 @@ func (p *LinePump) ReadLine(cancel *Cancel) (line string, err error, cancelled b
 	if cancel != nil && cancel.Pending() {
 		return "", nil, true
 	}
+	// Fast path: when no earlier live request is queued or in flight, serve a
+	// buffered line (or sticky terminal error) directly on the caller goroutine
+	// with zero channel/request allocations and zero goroutine switches.
+	p.mu.Lock()
+	if len(p.queue) == 0 && (p.serving == nil || p.serving.abandoned) {
+		if res, done := p.serveLineLocked(); done {
+			p.mu.Unlock()
+			return res.line, res.err, false
+		}
+	}
+	p.mu.Unlock()
 	p.startOnce.Do(func() { go p.run() })
 	req := &pumpRequest{ch: make(chan pumpResult, 1)}
 	p.enqueue(req)
@@ -274,11 +287,15 @@ func (p *LinePump) run() {
 			if len(p.queue) == 0 {
 				p.queue = nil
 			}
+			p.serving = req
 			p.mu.Unlock()
 			if req == nil {
 				break
 			}
 			p.serve(req)
+			p.mu.Lock()
+			p.serving = nil
+			p.mu.Unlock()
 		}
 	}
 }
@@ -378,6 +395,11 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 		}
 		return pumpResult{}, false
 	}
+	return p.serveLineLocked()
+}
+
+// serveLineLocked satisfies a line request from p.buf (or p.readErr) under p.mu.
+func (p *LinePump) serveLineLocked() (pumpResult, bool) {
 	if i := bytes.IndexByte(p.buf[p.scanned:], '\n'); i >= 0 {
 		end := p.scanned + i + 1
 		line := string(p.buf[:end])
@@ -399,13 +421,18 @@ func (p *LinePump) serveLocked(req *pumpRequest) (pumpResult, bool) {
 	return pumpResult{}, false
 }
 
-// readMore reads one chunk from the shared reader into the stream buffer.
+const pumpReadChunk = 32 * 1024
+
+// readMore reads one chunk from the shared reader into the stream buffer,
+// reusing the worker's persistent 32 KiB scratch buffer.
 func (p *LinePump) readMore() {
-	chunk := make([]byte, 4096)
-	n, err := p.reader.Read(chunk)
+	if p.scratch == nil {
+		p.scratch = make([]byte, pumpReadChunk)
+	}
+	n, err := p.reader.Read(p.scratch)
 	p.mu.Lock()
 	if n > 0 {
-		p.buf = append(p.buf, chunk[:n]...)
+		p.buf = append(p.buf, p.scratch[:n]...)
 	}
 	if err != nil {
 		p.readErr = err
