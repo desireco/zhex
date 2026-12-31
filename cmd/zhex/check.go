@@ -96,10 +96,7 @@ func checkCommand(args []string, diagnostics io.Writer) int {
 			}
 			continue
 		}
-		dir := filepath.Dir(file)
-		p, err := lang.CompileModules(file, string(source), func(name string) (lang.ModuleSource, bool) {
-			return readModule(dir, name)
-		})
+		p, err := lang.CompileModules(file, string(source), newModuleResolver(filepath.Dir(file)))
 		if err == nil && allowed != nil {
 			err = lang.WithinNeeds(p, allowed)
 		}

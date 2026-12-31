@@ -46,7 +46,9 @@ func getCmd(args []string, output, diagnostics io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(output, "installed %s %s (%s)\n", res.Dep.Name, res.Dep.Version, res.Dep.Hash[:12])
-	if len(res.Needs) == 0 {
+	if res.NeedsErr != nil {
+		fmt.Fprintf(output, "warning: could not inspect package needs: %v\n", res.NeedsErr)
+	} else if len(res.Needs) == 0 {
 		fmt.Fprintf(output, "needs: nothing (import with `use %s`)\n", res.Dep.Name)
 	} else {
 		fmt.Fprintf(output, "needs: %s (import with `use %s needs %s`)\n", strings.Join(res.Needs, ", "), res.Dep.Name, strings.Join(res.Needs, ", "))

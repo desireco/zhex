@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"zhex/internal/lang"
 )
 
 // buildZhexOnce builds the CLI a single time for the test-command tests;
@@ -674,7 +676,10 @@ word test-reads-second()
 // crash isolation: an internal panic in the in-process doctest pass becomes
 // one test-failed failure for that file, not the end of the whole run.
 func TestGuardedDoctestsReportsPanicAsFileFailure(t *testing.T) {
-	failures := guardedDoctests("demo.zhex", func() []error { panic("injected") })
+	failures, program := guardedDoctestsChecked("demo.zhex", func() ([]error, *lang.Program) { panic("injected") })
+	if program != nil {
+		t.Fatalf("program = %v, want nil after panic", program)
+	}
 	if len(failures) != 1 {
 		t.Fatalf("failures = %v, want one internal-panic failure", failures)
 	}
@@ -682,6 +687,25 @@ func TestGuardedDoctestsReportsPanicAsFileFailure(t *testing.T) {
 		if !strings.Contains(failures[0].Error(), want) {
 			t.Fatalf("panic failure %q misses %q", failures[0].Error(), want)
 		}
+	}
+}
+
+func TestTestCommandEmptyFilterJSONReport(t *testing.T) {
+	dir := t.TempDir()
+	writeZhex(t, dir, "sample.test.zhex", "word test-ok()\n    check.equal(1, 1)\n")
+	code, _, diagnostics := runZhexTest(t, []string{"test", dir, "-k", "does-not-exist", "--report=json"})
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	var env struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(diagnostics)), &env); err != nil {
+		t.Fatalf("expected JSON envelope on stderr, got %q: %v", diagnostics, err)
+	}
+	if env.Code != "test-failed" || !strings.Contains(env.Message, "no tests matched") {
+		t.Fatalf("unexpected envelope: %+v", env)
 	}
 }
 

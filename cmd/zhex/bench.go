@@ -105,10 +105,7 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 	if err != nil {
 		return reportPathFailure(report, diagnostics, lang.SourceUnreadable(file, err), err)
 	}
-	dir := filepath.Dir(file)
-	program, err := lang.CompileModules(file, string(source), func(name string) (lang.ModuleSource, bool) {
-		return readModule(dir, name)
-	})
+	program, err := lang.CompileModules(file, string(source), newModuleResolver(filepath.Dir(file)))
 	if err != nil {
 		return reportBenchError(err, report, diagnostics)
 	}
@@ -165,7 +162,11 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 			return reportBenchError(err, report, diagnostics)
 		}
 		var rows []benchProfileRow
-		_ = json.Unmarshal(profBuf.Bytes(), &rows)
+		if profBuf.Len() > 0 {
+			if err := json.Unmarshal(profBuf.Bytes(), &rows); err != nil {
+				return reportBenchError(fmt.Errorf("bench: parse profile output: %w", err), report, diagnostics)
+			}
+		}
 		var totalCalls int64
 		for _, row := range rows {
 			totalCalls += row.Calls
@@ -188,7 +189,10 @@ func benchCmd(args []string, output, diagnostics io.Writer) int {
 	}
 
 	if report == "json" {
-		data, _ := json.Marshal(results)
+		data, err := json.Marshal(results)
+		if err != nil {
+			return reportBenchError(err, report, diagnostics)
+		}
 		fmt.Fprintln(output, string(data))
 		return 0
 	}

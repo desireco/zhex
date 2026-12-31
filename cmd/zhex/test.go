@@ -404,7 +404,15 @@ func runTestsOnce(ctx context.Context, root string, recursive bool, report, filt
 		failedTests += ft
 	}
 	if lowerFilter != "" && passedFiles+failedFiles+passedTests+failedTests == 0 {
-		fmt.Fprintf(diagnostics, "no tests matched -k %q\n", filter)
+		msg := fmt.Sprintf("no tests matched -k %q", filter)
+		if report == "json" {
+			failure := lang.TestFailure(root, msg, "adjust or omit -k to run matching tests")
+			if jsonReport, ok := lang.Report(failure); ok {
+				fmt.Fprintln(diagnostics, jsonReport)
+				return 1
+			}
+		}
+		fmt.Fprintln(diagnostics, msg)
 		return 1
 	}
 	rep.printWarnings()
@@ -585,13 +593,8 @@ func testDoctests(file string, input io.Reader, rep *testReporter) bool {
 		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return false
 	}
-	dir := filepath.Dir(file)
-	var failures []error
-	var program *lang.Program
-	failures, program = guardedDoctestsChecked(file, func() ([]error, *lang.Program) {
-		return lang.RunDoctestsChecked(file, string(source), input, io.Discard, func(name string) (lang.ModuleSource, bool) {
-			return readModule(dir, name)
-		})
+	failures, program := guardedDoctestsChecked(file, func() ([]error, *lang.Program) {
+		return lang.RunDoctestsChecked(file, string(source), input, io.Discard, newModuleResolver(filepath.Dir(file)))
 	})
 	if program != nil {
 		rep.addWarnings(lang.UnreadWarnings(program))
@@ -619,20 +622,10 @@ func testDoctests(file string, input io.Reader, rep *testReporter) bool {
 	return false
 }
 
-// guardedDoctests runs one file's in-process doctest pass with a recover: an
-// internal panic in the interpreter fails that file instead of aborting the
-// whole `zhex test` run.
-func guardedDoctests(file string, run func() []error) (failures []error) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			failures = []error{lang.TestFailure(file, fmt.Sprintf("internal panic in doctests: %v", rec), "")}
-		}
-	}()
-	return run()
-}
-
-// guardedDoctestsChecked is guardedDoctests for RunDoctestsChecked: the
-// recovered program is nil, since the panic cut the pass short.
+// guardedDoctestsChecked runs one file's in-process doctest pass with a
+// recover: an internal panic in the interpreter fails that file instead of
+// aborting the whole `zhex test` run (the recovered program is nil, since the
+// panic cut the pass short).
 func guardedDoctestsChecked(file string, run func() ([]error, *lang.Program)) (failures []error, program *lang.Program) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -654,10 +647,7 @@ func testFile(ctx context.Context, file string, input io.Reader, lowerFilter str
 		rep.failFile(file, err.Error(), time.Since(start), err.Error())
 		return 0, 1, 0, 0
 	}
-	dir := filepath.Dir(file)
-	suite, err := lang.CompileTestFile(file, string(source), func(name string) (lang.ModuleSource, bool) {
-		return readModule(dir, name)
-	})
+	suite, err := lang.CompileTestFile(file, string(source), newModuleResolver(filepath.Dir(file)))
 	if err != nil {
 		if lowerFilter != "" && !strings.Contains(strings.ToLower(file), lowerFilter) {
 			return 0, 0, 0, 0
@@ -833,10 +823,7 @@ func testGaps(doctestFiles, testFiles []string, output, diagnostics io.Writer) i
 			failed++
 			continue
 		}
-		dir := filepath.Dir(file)
-		words, err := lang.PublicWords(file, string(source), func(name string) (lang.ModuleSource, bool) {
-			return readModule(dir, name)
-		})
+		words, err := lang.PublicWords(file, string(source), newModuleResolver(filepath.Dir(file)))
 		if err != nil {
 			fmt.Fprintln(diagnostics, err)
 			failed++
