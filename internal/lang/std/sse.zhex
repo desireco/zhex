@@ -52,6 +52,8 @@ type _Pending = record
 # The cap on one event's data and on one frame sent: 64 MiB, what a Buffer
 # or a Bytes value can hold.
 const _max-bytes = 67_108_864
+const _bom = "\ufeff"
+const _nul = "\x00"
 
 ## The next event from a streaming body, or Option.None at end of file,
 ## which stays None. Only Stream bodies stream; an in-memory body fails
@@ -96,9 +98,13 @@ word next(body: http.Body, timeout-ms: Int = 300_000, max-line-bytes: Int = 1_04
                             pending = _fresh()
                 else
                     let field = _split(line)
-                    if field.name == "data" and _longer-than(field.value, _max-bytes - 1 - buffer.byte-length(pending.data))
-                        http.body-close(body)
-                        fail("sse-too-large", "sse.next: event data exceeds 64 MiB")
+                    if field.name == "data"
+                        var room = _max-bytes - buffer.byte-length(pending.data)
+                        if buffer.line-count(pending.data) > 0
+                            room -= 1
+                        if _longer-than(field.value, room)
+                            http.body-close(body)
+                            fail("sse-too-large", "sse.next: event data exceeds 64 MiB")
                     pending = _apply(pending, field)
     ok(Option.None)
 
@@ -252,13 +258,7 @@ word _started(pending: _Pending) -> Bool
 
 # Drop the byte order mark a stream may open with.
 word _without-bom(line: String) -> String
-    if text.starts-with(line, _char([239, 187, 191])) then text.slice(line, 1) else line
-
-# The one-character string with these UTF-8 bytes: the source has no escape
-# for NUL, and the byte order mark would be invisible in it.
-word _char(utf8: List<Int>) -> String
-    let data = bytes.from-list(utf8) catch bytes.empty()
-    bytes.to-utf8-lossy(data)
+    if text.starts-with(line, _bom) then text.slice(line, 1) else line
 
 # One trailing carriage return, as net.read-line strips it.
 word _chomp(line: String) -> String
@@ -271,4 +271,4 @@ word _one-line(value: String) -> String
     text.replace(text.replace(value, "\r", ""), "\n", "")
 
 word _has-nul(value: String) -> Bool
-    text.contains(value, _char([0]))
+    text.contains(value, _nul)

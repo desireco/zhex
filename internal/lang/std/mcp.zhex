@@ -1177,13 +1177,27 @@ word _next-line(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: I
                     return err(_protocol-too-large("a message exceeds max-bytes"))
     ok(Option.None)
 
+word _utf8-length-capped(line: String, limit: Int) -> Int
+    let chars = text.length(line)
+    if chars > limit
+        return limit + 1
+    var total = 0
+    var start = 0
+    while start < chars
+        let piece = text.slice(line, start, start + 16_777_216)
+        total += bytes.length(bytes.from-utf8(piece))
+        if total > limit
+            return total
+        start += 16_777_216
+    total
+
 # The next JSON-RPC message of an event stream, or Option.None at its end.
 # The reader keeps the event in progress, so a timed-out read loses nothing.
-# Comments are skipped.
+# Comments are skipped, while still counting toward max-bytes.
 word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes: Int, waiting: String) -> Result<Option<jsonrpc.Message>, Error>
     var size = 0
     for line in reader.pending
-        size += text.length(line) + 1
+        size += _utf8-length-capped(line, max-bytes) + 1
     var ended = false
     while not ended
         let got = _next-line(reader, started, timeout-ms, max-bytes, waiting) try
@@ -1198,13 +1212,14 @@ word _sse-message(reader: _Reader, started: Instant, timeout-ms: Int, max-bytes:
                     line = text.slice(line, 0, text.length(line) - 1)
                 if line == ""
                     complete = true
-                elif not text.starts-with(line, ":")
-                    size += text.length(line) + 1
+                else
+                    size += _utf8-length-capped(line, max-bytes) + 1
                     if size > max-bytes
                         return err(_protocol-too-large("a message exceeds max-bytes"))
-                    if list.length(reader.pending) >= _max-lines
-                        return err(_protocol("a message has too many lines"))
-                    list.append(reader.pending, line)
+                    if not text.starts-with(line, ":")
+                        if list.length(reader.pending) >= _max-lines
+                            return err(_protocol("a message has too many lines"))
+                        list.append(reader.pending, line)
         if complete
             let events = sse.parse(reader.pending)
             _drop-lines(reader.pending)
@@ -2992,6 +3007,13 @@ word _start-stream(exchange: http.ServerExchange, writers: List<NetResponseWrite
 
 # ----------------------------------------------------------------- headers ---
 
+word _is-port(value: String) -> Bool
+    match _int-literal(value)
+        case Option.Some(n)
+            n >= 0 and n <= 65535
+        case Option.None
+            false
+
 word _url(url: String) -> Option<_Url>
     let mark = text.index-of(url, "://")
     let scheme = text.lower(text.slice(url, 0, mark))
@@ -3017,7 +3039,7 @@ word _url(url: String) -> Option<_Url>
     var well-formed = tail == ""
     if text.starts-with(tail, ":")
         port = text.slice(tail, 1)
-        well-formed = _is-int(port)
+        well-formed = _is-port(port)
     if (scheme == "http" and port == "80") or (scheme == "https" and port == "443")
         port = ""
     if mark < 1 or host == "" or host == "[" or text.contains(authority, "@") or not well-formed

@@ -173,9 +173,12 @@ word _protocol-error(message: String) -> Error
 word _agent-error(problem: jsonrpc.RpcError) -> Error
     error.new("acp-error", "agent error " + int.to-string(problem.code) + ": " + problem.message, {"rpc-code": int.to-string(problem.code)})
 
+# One counter, kept in the list's only element.
 word _next-id(ids: List<Int>) -> Int
-    let id = list.length(ids)
-    list.append(ids, id)
+    if list.is-empty(ids)
+        list.append(ids, 0)
+    let id = ids[0]
+    ids[0] = id + 1
     id
 
 word _state-put(state: Map<String, Json>, key: String, value: Json)
@@ -341,10 +344,11 @@ word _initialize-info(client: Client, caps: Json, raw: Json, fields: Map<String,
 ## are kept for `config-options`. cwd is passed through verbatim; ACP requires
 ## an absolute path.
 word new-session(client: Client, cwd: String, mcp-servers: List<Json> = []) -> Result<String, Error>
-    if _state-bool(client.state, "initialized")
-        ok(_new-session-request(client, cwd, mcp-servers) try)
-    else
-        err(error.new("acp-uninitialized", "call acp.initialize before acp.new-session"))
+    if not _state-bool(client.state, "initialized")
+        fail("acp-uninitialized", "call acp.initialize before acp.new-session")
+    if _state-bool(client.state, "turn")
+        fail("acp-invalid-state", "a turn is in flight; call acp.new-session between turns")
+    ok(_new-session-request(client, cwd, mcp-servers) try)
 
 word _new-session-request(client: Client, cwd: String, mcp-servers: List<Json>) -> Result<String, Error>
     let params = Json.Object({"cwd": Json.Text(cwd), "mcpServers": Json.List(mcp-servers)})
@@ -503,6 +507,8 @@ word _config-value-offered(option: ConfigOption, value: String) -> Bool
 word set-config-option(client: Client, session-id: String, option-id: String, value: String) -> Result<Unit, Error>
     if not _state-bool(client.state, "initialized")
         fail("acp-uninitialized", "call acp.initialize before acp.set-config-option")
+    if _state-bool(client.state, "turn")
+        fail("acp-invalid-state", "a turn is in flight; call acp.set-config-option between turns")
     let options = config-options(client, session-id)
     match _find-config-option(options, option-id)
         case Option.None
@@ -604,10 +610,11 @@ word _checked-request(client: Client, method: String, params: Json) -> Result<Js
 ## also routes to on-reverse (the module cannot call a permission callback it
 ## was not given). The result's `configOptions` replace the kept options.
 word load-session(client: Client, session-id: String, cwd: String, mcp-servers: List<Json>, on-update: (SessionUpdate) -> Unit, on-reverse: (ReverseRequest) -> Reply) -> Result<Unit, Error>
-    if _state-bool(client.state, "initialized")
-        ok(_load-session-request(client, session-id, cwd, mcp-servers, on-update, on-reverse) try)
-    else
-        err(error.new("acp-uninitialized", "call acp.initialize before acp.load-session"))
+    if not _state-bool(client.state, "initialized")
+        fail("acp-uninitialized", "call acp.initialize before acp.load-session")
+    if _state-bool(client.state, "turn")
+        fail("acp-invalid-state", "a turn is in flight; call acp.load-session between turns")
+    ok(_load-session-request(client, session-id, cwd, mcp-servers, on-update, on-reverse) try)
 
 word _load-session-request(client: Client, session-id: String, cwd: String, mcp-servers: List<Json>, on-update: (SessionUpdate) -> Unit, on-reverse: (ReverseRequest) -> Reply)
     let params = Json.Object({"sessionId": Json.Text(session-id), "cwd": Json.Text(cwd), "mcpServers": Json.List(mcp-servers)})
@@ -634,10 +641,11 @@ word _load-permission-reply(params: Option<Json>, on-reverse: (ReverseRequest) -
 ## a read, or an `acp.cancel` from a callback, the turn is cancelled: see the
 ## module doc for the drain and its bounds. The child is never killed here.
 word prompt(client: Client, session-id: String, content: List<Json>, on-update: (SessionUpdate) -> Unit, on-permission: (PermissionRequest) -> PermissionOutcome, on-reverse: (ReverseRequest) -> Reply) -> Result<PromptResult, Error>
-    if _state-bool(client.state, "initialized")
-        ok(_prompt-request(client, session-id, content, on-update, on-permission, on-reverse) try)
-    else
-        err(error.new("acp-uninitialized", "call acp.initialize before acp.prompt"))
+    if not _state-bool(client.state, "initialized")
+        fail("acp-uninitialized", "call acp.initialize before acp.prompt")
+    if _state-bool(client.state, "turn")
+        fail("acp-invalid-state", "a turn is in flight; call acp.prompt between turns")
+    ok(_prompt-request(client, session-id, content, on-update, on-permission, on-reverse) try)
 
 word _prompt-request(client: Client, session-id: String, content: List<Json>, on-update: (SessionUpdate) -> Unit, on-permission: (PermissionRequest) -> PermissionOutcome, on-reverse: (ReverseRequest) -> Reply)
     let params = Json.Object({"sessionId": Json.Text(session-id), "prompt": Json.List(content)})

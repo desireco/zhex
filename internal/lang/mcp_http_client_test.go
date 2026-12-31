@@ -73,11 +73,15 @@ func TestMCPHTTPTokenNeedsTLSOrLoopback(t *testing.T) {
 _try("http://example.com/mcp")
 _try("http://127.0.0.1.example.com/mcp")
 _try("ftp://localhost/mcp")
+_try("https://example.com:-1/mcp")
+_try("https://example.com:70000/mcp")
 _try("https://example.com/mcp")
 _try("http://[::1]:9/mcp")
 `)
 	wantOutput(t, out, "mcp-auth a bearer token needs https or a loopback host\n"+
 		"mcp-auth a bearer token needs https or a loopback host\n"+
+		"mcp-protocol the endpoint must be an http or https URL\n"+
+		"mcp-protocol the endpoint must be an http or https URL\n"+
 		"mcp-protocol the endpoint must be an http or https URL\n"+
 		"connected\nconnected\n")
 }
@@ -116,6 +120,15 @@ func TestMCPHTTPClientStatusAndBodyFailures(t *testing.T) {
 		{"oversized event", "max-bytes: 100", "mcp-protocol\na message exceeds max-bytes\nreason too-large\n", func(w http.ResponseWriter) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, strings.Repeat("data: xxxxxxxx\n", 40))
+		}},
+		{"oversized utf8 event", "max-bytes: 100", "mcp-protocol\na message exceeds max-bytes\nreason too-large\n", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			// 35 three-byte UTF-8 chars = 105 bytes (> 100), but only 42 chars with "data: " + "\n".
+			_, _ = io.WriteString(w, "data: "+strings.Repeat("€", 35)+"\n\n")
+		}},
+		{"oversized comment", "max-bytes: 100", "mcp-protocol\na message exceeds max-bytes\nreason too-large\n", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, ": "+strings.Repeat("x", 150)+"\n\ndata: "+mcpDiscovered+"\n\n")
 		}},
 		{"stream", "", "discovered 2026-07-28\n", func(w http.ResponseWriter) {
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")

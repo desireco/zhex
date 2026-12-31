@@ -302,3 +302,48 @@ acp.request(client, "quota/status", Json.Object({})) try
 `)
 	acpCode(t, err, "acp-agent-exit")
 }
+
+func TestACPReentrancyRefusedDuringTurnAndBoundedIDs(t *testing.T) {
+	dir := t.TempDir()
+	recv := filepath.Join(dir, "recv.log")
+	t.Setenv("ZHEX_ACP_RECV", recv)
+	out := runACPRequest(t, "during-turn", `word _ignore-update(update: acp.SessionUpdate) -> Unit
+    pass
+
+word _on-update(client: acp.Client, sid: String, update: acp.SessionUpdate) -> Unit
+    let r1 = acp.new-session(client, "/tmp") catch problem
+        print("new " + error.code(problem))
+        ""
+    let r2 = acp.set-config-option(client, sid, "model", "m1") catch problem
+        print("cfg " + error.code(problem))
+    let r3 = acp.load-session(client, sid, "/tmp", [], _ignore-update, _reject-reverse) catch problem
+        print("load " + error.code(problem))
+    let r4 = acp.prompt(client, sid, acp.text-prompt("nested"), _ignore-update, _always-cancel, _reject-reverse) catch problem
+        print("prompt " + error.code(problem))
+        acp.PromptResult("", Json.Object({}), Option.None)
+
+let client = acp.spawn(acp-argv, ".", "inherit") try
+defer acp.close(client)
+acp.initialize(client, acp.client-capabilities()) try
+let sid = acp.new-session(client, "/tmp") try
+let onupd = _on-update(client, sid, _)
+let result = acp.prompt(client, sid, acp.text-prompt("hi"), onupd, _always-cancel, _reject-reverse) try
+print("stop " + result.stop-reason)
+let q1 = acp.request(client, "quota/status", Json.Object({})) try
+let q2 = acp.request(client, "quota/status", Json.Object({})) try
+print("ids " + int.to-string(list.length(client.ids)))
+`)
+	want := "new acp-invalid-state\ncfg acp-invalid-state\nload acp-invalid-state\nprompt acp-invalid-state\nstop end_turn\nids 1\n"
+	if out != want {
+		t.Fatalf("output =\n%s\nwant:\n%s", out, want)
+	}
+	data, err := os.ReadFile(recv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	// initialize, session/new, session/prompt, quota/status, quota/status — none of the 4 refused calls wrote anything.
+	if len(lines) != 5 {
+		t.Fatalf("wire lines = %d, want 5:\n%s", len(lines), string(data))
+	}
+}

@@ -535,6 +535,41 @@ print(attempt(resp.body, 20000, 1024) try)
 	}
 }
 
+// A single data line of exactly 64 MiB fits (no separator newline is added);
+// one byte more fails sse-too-large.
+func TestSSENextExactSingleLineCap(t *testing.T) {
+	const limit = 67_108_864
+	payload := strings.Repeat("x", limit)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exact":
+			_, _ = io.WriteString(w, "data: ")
+			_, _ = io.WriteString(w, payload)
+			_, _ = io.WriteString(w, "\n\n")
+		case "/over":
+			_, _ = io.WriteString(w, "data: ")
+			_, _ = io.WriteString(w, payload)
+			_, _ = io.WriteString(w, "x\n\n")
+		}
+	}))
+	defer srv.Close()
+	got := runSSE(t, fmt.Sprintf(`let exact = http.fetch(http.Request("%[1]s/exact")) try
+match sse.next(exact.body, 60000, 67_108_900) try
+    case Option.Some(ev)
+        print(text.length(ev.data))
+    case Option.None
+        print("none")
+let over = http.fetch(http.Request("%[1]s/over")) try
+let _ = sse.next(over.body, 60000, 67_108_900) catch problem
+    print(error.code(problem))
+    Option.None
+`, srv.URL))
+	want := "67108864\nsse-too-large\n"
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // The client opens the gate only after it holds the first event, so both
 // events arriving proves delivery before the stream closed.
 func TestSSENextIncrementalFromGoServer(t *testing.T) {
