@@ -73,6 +73,15 @@ func TestPrepareLocalExtension(t *testing.T) {
 	}
 }
 
+func TestLocalFileURI(t *testing.T) {
+	if got := localFileURI("/tmp/zhex repo"); got != "file:///tmp/zhex%20repo" {
+		t.Fatalf("posix URI = %q", got)
+	}
+	if got := localFileURI("C:/Users/dev/zhex"); got != "file:///C:/Users/dev/zhex" {
+		t.Fatalf("windows-style URI = %q, want file:///C:/Users/dev/zhex", got)
+	}
+}
+
 func TestLocalManifestRejectsIncompleteGrammar(t *testing.T) {
 	for _, source := range []string{"", "[grammars.zhex]\nrepository = \"remote\"\n", "[grammars.zhex]\nrepository = \"remote\"\nrev = \"main\"\n"} {
 		if _, _, err := localManifest(source, "file:///checkout"); err == nil {

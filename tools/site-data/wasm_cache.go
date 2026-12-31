@@ -231,6 +231,9 @@ func artifactHash(path, source, fp string) (string, error) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
+		if n == path {
+			continue // entry source is already hashed above
+		}
 		b, err := os.ReadFile(n)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // the compile reports an absent module with its own diagnostic

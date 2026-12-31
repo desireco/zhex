@@ -84,13 +84,21 @@ func localManifest(source, uri string) (string, string, error) {
 	return strings.Join(lines, "\n"), revision, nil
 }
 
+func localFileURI(root string) string {
+	slash := filepath.ToSlash(root)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	return (&url.URL{Scheme: "file", Path: slash}).String()
+}
+
 func prepare(root, output string) error {
 	extension := filepath.Join(root, "editors/zed")
 	source, err := os.ReadFile(filepath.Join(extension, "extension.toml"))
 	if err != nil {
 		return fmt.Errorf("read Zed manifest (run from the repository root): %w", err)
 	}
-	uri := (&url.URL{Scheme: "file", Path: filepath.ToSlash(root)}).String()
+	uri := localFileURI(root)
 	manifest, revision, err := localManifest(string(source), uri)
 	if err != nil {
 		return err

@@ -76,6 +76,19 @@ func TestHighlightTextWithValues(t *testing.T) {
 // A text block is one string token, from its opening """ through its
 // closing line, so nothing inside — a #, a keyword, a quote — is
 // highlighted as program, and the text behind the closing marks is.
+func TestHighlightUnderscoreIdentifiers(t *testing.T) {
+	source := "word _helper_1(my_val: Int) -> Int\n    _helper_1(my_val)\n"
+	got := string(highlight(source))
+	for _, want := range []string{
+		`<span class="tok-function">_helper_1</span>`,
+		`<span class="tok-variable">my_val</span>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("highlight underscore identifiers misses %q; got %s", want, got)
+		}
+	}
+}
+
 func TestHighlightKeepsTextBlocksWhole(t *testing.T) {
 	source := "let old = \"\"\"\nword a() # not a comment\n    \"\"\"\nprint(old)\n"
 	got := string(highlight(source))

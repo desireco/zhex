@@ -21,11 +21,11 @@ func highlight(source string) template.HTML {
 		out.WriteString(`<span class="` + class + `">` + html.EscapeString(text) + `</span>`)
 	}
 	identAt := func(i int) (string, int, bool) {
-		if i >= len(runes) || !unicode.IsLetter(runes[i]) {
+		if i >= len(runes) || (runes[i] != '_' && !unicode.IsLetter(runes[i])) {
 			return "", i, false
 		}
 		j := i + 1
-		for j < len(runes) && (runes[j] == '-' || runes[j] == '.' || unicode.IsLetter(runes[j]) || unicode.IsDigit(runes[j])) {
+		for j < len(runes) && (runes[j] == '_' || runes[j] == '-' || runes[j] == '.' || unicode.IsLetter(runes[j]) || unicode.IsDigit(runes[j])) {
 			j++
 		}
 		return string(runes[i:j]), j, true
@@ -101,7 +101,7 @@ func highlight(source string) template.HTML {
 			}
 			writeToken("tok-number", string(runes[i:j]))
 			i = j
-		case unicode.IsLetter(r):
+		case unicode.IsLetter(r) || r == '_':
 			text, j, _ := identAt(i)
 			switch {
 			case text == "flow":
