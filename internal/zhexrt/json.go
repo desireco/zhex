@@ -1,7 +1,6 @@
 package zhexrt
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,7 +118,11 @@ func decodeJSONDocument[T any](raw string, parse func(*json.Decoder) (T, error))
 // JsonParse is json.parse: one JSON value as a Json tree.
 func JsonParse(pos Pos, raw string) Result[*Json] {
 	tree, err := decodeJSONDocument(raw, func(dec *json.Decoder) (*Json, error) {
-		return parseJSONTree(dec, raw, "", 0)
+		v, failed := parseJSONTree(dec, raw, 0)
+		if failed != nil {
+			return nil, failed
+		}
+		return v, nil
 	})
 	if err != nil {
 		return Result[*Json]{Err: jsonErr(pos, "json.parse", err)}
@@ -127,13 +130,13 @@ func JsonParse(pos Pos, raw string) Result[*Json] {
 	return Ok(tree)
 }
 
-func parseJSONTree(dec *json.Decoder, raw, path string, depth int) (*Json, error) {
-	if depth > 256 {
-		return nil, &jsonFailure{path: path, message: "JSON nesting limit exceeded", code: "json-depth"}
+func parseJSONTree(dec *json.Decoder, raw string, depth int) (*Json, *jsonFailure) {
+	if depth > jsonDepthLimit {
+		return nil, &jsonFailure{message: "JSON nesting limit exceeded", code: "json-depth"}
 	}
 	token, err := dec.Token()
 	if err != nil {
-		return nil, jsonSyntaxError(dec, raw, path, err)
+		return nil, jsonSyntaxError(dec, raw, "", err).(*jsonFailure)
 	}
 	switch v := token.(type) {
 	case nil:
@@ -149,52 +152,50 @@ func parseJSONTree(dec *json.Decoder, raw, path string, depth int) (*Json, error
 			n := &Json{Kind: 4, List: &List[*Json]{}}
 			for dec.More() {
 				if len(n.List.Items) >= MaxElements {
-					return nil, &jsonFailure{path: path, message: "list exceeds element limit", code: "json-range", reason: "list-limit"}
+					return nil, &jsonFailure{message: "list exceeds element limit", code: "json-range", reason: "list-limit"}
 				}
-				child, err := parseJSONTree(dec, raw, fmt.Sprintf("%s/%d", path, len(n.List.Items)), depth+1)
-				if err != nil {
-					return nil, err
+				child, failed := parseJSONTree(dec, raw, depth+1)
+				if failed != nil {
+					return nil, failed.under(jsonSegment{index: len(n.List.Items), indexed: true})
 				}
 				n.List.Items = append(n.List.Items, child)
 			}
 			if _, err := dec.Token(); err != nil {
-				return nil, jsonSyntaxError(dec, raw, path, err)
+				return nil, jsonSyntaxError(dec, raw, "", err).(*jsonFailure)
 			}
 			return n, nil
 		}
 		if v == '{' {
 			n := &Json{Kind: 5, Object: NewMap[string, *Json]()}
-			seen := map[string]bool{}
 			for dec.More() {
 				if len(n.Object.Entries) >= MaxElements {
-					return nil, &jsonFailure{path: path, message: "map exceeds element limit", code: "json-range", reason: "map-limit"}
+					return nil, &jsonFailure{message: "map exceeds element limit", code: "json-range", reason: "map-limit"}
 				}
 				key, err := dec.Token()
 				if err != nil {
-					return nil, jsonSyntaxError(dec, raw, path, err)
+					return nil, jsonSyntaxError(dec, raw, "", err).(*jsonFailure)
 				}
 				name, ok := key.(string)
 				if !ok {
-					return nil, jsonTokenFailure(dec, raw, path)
+					return nil, jsonTokenFailure(dec, raw, "")
 				}
-				p := jsonPath(path, name)
-				if seen[name] {
-					return nil, &jsonFailure{path: p, message: "duplicate object key", code: "json-field", reason: "duplicate"}
+				if _, dup := n.Object.index[name]; dup {
+					f := &jsonFailure{message: "duplicate object key", code: "json-field", reason: "duplicate"}
+					return nil, f.under(jsonSegment{key: name})
 				}
-				seen[name] = true
-				child, err := parseJSONTree(dec, raw, p, depth+1)
-				if err != nil {
-					return nil, err
+				child, failed := parseJSONTree(dec, raw, depth+1)
+				if failed != nil {
+					return nil, failed.under(jsonSegment{key: name})
 				}
 				n.Object.put(name, child)
 			}
 			if _, err := dec.Token(); err != nil {
-				return nil, jsonSyntaxError(dec, raw, path, err)
+				return nil, jsonSyntaxError(dec, raw, "", err).(*jsonFailure)
 			}
 			return n, nil
 		}
 	}
-	return nil, jsonTokenFailure(dec, raw, path)
+	return nil, jsonTokenFailure(dec, raw, "")
 }
 
 // JsonEncode is json.encode over a tree: compact, key order and number
@@ -225,32 +226,100 @@ func JsonEqual(a, b *Json) bool {
 }
 
 func JsonEncode(pos Pos, v *Json) Result[string] {
-	var out bytes.Buffer
-	if err := appendJSONTree(&out, v, "", 0); err != nil {
+	var out strings.Builder
+	if err := appendJSONTree(&out, v, 0); err != nil {
 		return Result[string]{Err: jsonErr(pos, "json.encode", err)}
 	}
 	return Ok(out.String())
 }
 
-func appendJSONTree(out *bytes.Buffer, v *Json, path string, depth int) error {
-	if depth > 256 {
-		return &jsonFailure{path: path, message: "JSON nesting limit exceeded", code: "json-depth"}
+const jsonHex = "0123456789abcdef"
+
+// writeJSONString writes s as a JSON string literal byte-identical to
+// encoding/json.Marshal (including HTML escaping of <, >, & and U+2028/U+2029).
+func writeJSONString(out *strings.Builder, s string) {
+	out.WriteByte('"')
+	start := 0
+	for i := 0; i < len(s); {
+		if b := s[i]; b < utf8.RuneSelf {
+			if b >= 0x20 && b != '"' && b != '\\' && b != '<' && b != '>' && b != '&' {
+				i++
+				continue
+			}
+			out.WriteString(s[start:i])
+			switch b {
+			case '\\', '"':
+				out.WriteByte('\\')
+				out.WriteByte(b)
+			case '\b':
+				out.WriteString(`\b`)
+			case '\f':
+				out.WriteString(`\f`)
+			case '\n':
+				out.WriteString(`\n`)
+			case '\r':
+				out.WriteString(`\r`)
+			case '\t':
+				out.WriteString(`\t`)
+			default:
+				out.WriteString(`\u00`)
+				out.WriteByte(jsonHex[b>>4])
+				out.WriteByte(jsonHex[b&0xF])
+			}
+			i++
+			start = i
+			continue
+		}
+		c, size := utf8.DecodeRuneInString(s[i:])
+		if c == utf8.RuneError && size == 1 {
+			out.WriteString(s[start:i])
+			out.WriteString(`\ufffd`)
+			i += size
+			start = i
+			continue
+		}
+		if c == '\u2028' {
+			out.WriteString(s[start:i])
+			out.WriteString(`\u2028`)
+			i += size
+			start = i
+			continue
+		}
+		if c == '\u2029' {
+			out.WriteString(s[start:i])
+			out.WriteString(`\u2029`)
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	out.WriteString(s[start:])
+	out.WriteByte('"')
+}
+
+func appendJSONTree(out *strings.Builder, v *Json, depth int) *jsonFailure {
+	if depth > jsonDepthLimit {
+		return &jsonFailure{message: "JSON nesting limit exceeded", code: "json-depth"}
 	}
 	switch v.Kind {
 	case 0:
 		out.WriteString("null")
 	case 1:
-		out.WriteString(strconv.FormatBool(v.Bool))
+		if v.Bool {
+			out.WriteString("true")
+		} else {
+			out.WriteString("false")
+		}
 	case 2:
 		if !utf8.ValidString(v.Text) {
-			return &jsonFailure{path: path, message: "string is not valid UTF-8", code: "json-type", expected: "String", actual: "invalid UTF-8"}
+			return &jsonFailure{message: "string is not valid UTF-8", code: "json-type", expected: "String", actual: "invalid UTF-8"}
 		}
-		b, _ := json.Marshal(v.Text)
-		out.Write(b)
+		writeJSONString(out, v.Text)
 	case 3:
 		literal := v.Text
 		if !jsonNumberLiteral(literal) {
-			return &jsonFailure{path: path, message: fmt.Sprintf("number literal %q is not valid JSON", literal), code: "json-type", expected: "number", actual: literal}
+			return &jsonFailure{message: fmt.Sprintf("number literal %q is not valid JSON", literal), code: "json-type", expected: "number", actual: literal}
 		}
 		out.WriteString(literal)
 	case 4:
@@ -259,8 +328,8 @@ func appendJSONTree(out *bytes.Buffer, v *Json, path string, depth int) error {
 			if i > 0 {
 				out.WriteByte(',')
 			}
-			if err := appendJSONTree(out, item, fmt.Sprintf("%s/%d", path, i), depth+1); err != nil {
-				return err
+			if err := appendJSONTree(out, item, depth+1); err != nil {
+				return err.under(jsonSegment{index: i, indexed: true})
 			}
 		}
 		out.WriteByte(']')
@@ -271,13 +340,12 @@ func appendJSONTree(out *bytes.Buffer, v *Json, path string, depth int) error {
 				out.WriteByte(',')
 			}
 			if !utf8.ValidString(item.Key) {
-				return &jsonFailure{path: path, message: "map key is not valid UTF-8", code: "json-type", expected: "String", actual: "invalid UTF-8"}
+				return &jsonFailure{message: "map key is not valid UTF-8", code: "json-type", expected: "String", actual: "invalid UTF-8"}
 			}
-			key, _ := json.Marshal(item.Key)
-			out.Write(key)
+			writeJSONString(out, item.Key)
 			out.WriteByte(':')
-			if err := appendJSONTree(out, item.Value, jsonPath(path, item.Key), depth+1); err != nil {
-				return err
+			if err := appendJSONTree(out, item.Value, depth+1); err != nil {
+				return err.under(jsonSegment{key: item.Key})
 			}
 		}
 		out.WriteByte('}')

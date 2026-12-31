@@ -311,3 +311,159 @@ func TestValidateJSONSurrogatesPairedAndUnpaired(t *testing.T) {
 		t.Fatal("unpaired low surrogate after valid pair must fail")
 	}
 }
+
+func TestJSONEncodeStringMatchesStdlib(t *testing.T) {
+	pos := At("f.zhex", 1, 1)
+	samples := []string{
+		"",
+		"plain ascii 123",
+		`"quotes" and \backslashes\`,
+		"html <script>&</script> tags",
+		"controls \x00 \x01 \b \f \n \r \t \x1f \x7f",
+		"line\u2028sep\u2029para\u2027ok\u202aok",
+		"unicode café 日本語 🌍🚀",
+		`<a href="x&y">hello\nworld` + "\u2028" + "🌍</a>",
+	}
+	var allASCII strings.Builder
+	for b := 0; b < 0x80; b++ {
+		samples = append(samples, string(byte(b)))
+		allASCII.WriteByte(byte(b))
+	}
+	samples = append(samples, allASCII.String())
+
+	for _, s := range samples {
+		wantBytes, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("json.Marshal(%q): %v", s, err)
+		}
+		want := string(wantBytes)
+
+		res := JsonEncode(pos, &Json{Kind: 2, Text: s})
+		if res.Err != nil {
+			t.Fatalf("JsonEncode(%q) err = %v", s, res.Err)
+		}
+		if res.Value != want {
+			t.Fatalf("JsonEncode(%q) = %s, want %s", s, res.Value, want)
+		}
+
+		// Also verify object key escaping matches json.Marshal.
+		obj := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+		obj.Object.put(s, &Json{Kind: 0})
+		resObj := JsonEncode(pos, obj)
+		if resObj.Err != nil {
+			t.Fatalf("JsonEncode(obj key %q) err = %v", s, resObj.Err)
+		}
+		wantObj := "{" + want + ":null}"
+		if resObj.Value != wantObj {
+			t.Fatalf("JsonEncode(obj key %q) = %s, want %s", s, resObj.Value, wantObj)
+		}
+	}
+}
+
+func TestJSONTreeLazyErrorPaths(t *testing.T) {
+	pos := At("f.zhex", 1, 1)
+
+	// Duplicate key at root and nested (including ~ and / RFC 6901 escaping).
+	for _, tc := range []struct {
+		name     string
+		raw      string
+		wantPath string
+	}{
+		{"root dup", `{"a":1,"a":2}`, "/a"},
+		{"nested dup", `{"items":[{"x":1},{"a/b~c":1,"a/b~c":2}]}`, "/items/1/a~1b~0c"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := JsonParse(pos, tc.raw)
+			if res.Err == nil || res.Err.Code != "json-field" || res.Err.Details["reason"] != "duplicate" || res.Err.Details["path"] != tc.wantPath {
+				t.Fatalf("JsonParse(%s) err = %+v, want duplicate at %q", tc.raw, res.Err, tc.wantPath)
+			}
+		})
+	}
+
+	// Nesting depth > 256 on parse and encode.
+	deepRaw := strings.Repeat("[", 258) + "1" + strings.Repeat("]", 258)
+	wantDeepPath := strings.Repeat("/0", 257)
+	if res := JsonParse(pos, deepRaw); res.Err == nil || res.Err.Code != "json-depth" || res.Err.Details["path"] != wantDeepPath {
+		t.Fatalf("deep JsonParse err = %+v, want json-depth at len=%d", res.Err, len(wantDeepPath))
+	}
+	deepNode := &Json{Kind: 0}
+	for i := 0; i < 257; i++ {
+		deepNode = &Json{Kind: 4, List: &List[*Json]{Items: []*Json{deepNode}}}
+	}
+	if res := JsonEncode(pos, deepNode); res.Err == nil || res.Err.Code != "json-depth" || res.Err.Details["path"] != wantDeepPath {
+		t.Fatalf("deep JsonEncode err = %+v, want json-depth at len=%d", res.Err, len(wantDeepPath))
+	}
+
+	// Invalid UTF-8 string value nested inside array + object with escaped key.
+	inner := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+	inner.Object.put("a/b~c", &Json{Kind: 2, Text: "bad\xff"})
+	root := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+	root.Object.put("items", &Json{Kind: 4, List: &List[*Json]{Items: []*Json{{Kind: 0}, inner}}})
+	if res := JsonEncode(pos, root); res.Err == nil || res.Err.Code != "json-type" || res.Err.Details["path"] != "/items/1/a~1b~0c" {
+		t.Fatalf("invalid UTF-8 value err = %+v", res.Err)
+	}
+
+	// Invalid UTF-8 map key reports the object's path.
+	badKeyObj := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+	badKeyObj.Object.put("k\xff", &Json{Kind: 0})
+	root2 := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+	root2.Object.put("items", &Json{Kind: 4, List: &List[*Json]{Items: []*Json{{Kind: 0}, badKeyObj}}})
+	if res := JsonEncode(pos, root2); res.Err == nil || res.Err.Code != "json-type" || res.Err.Details["path"] != "/items/1" {
+		t.Fatalf("invalid UTF-8 key err = %+v", res.Err)
+	}
+
+	// Invalid number literal reports exact nested path.
+	badNumObj := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+	badNumObj.Object.put("n", &Json{Kind: 3, Text: "01"})
+	root3 := &Json{Kind: 5, Object: NewMap[string, *Json]()}
+	root3.Object.put("items", &Json{Kind: 4, List: &List[*Json]{Items: []*Json{badNumObj}}})
+	if res := JsonEncode(pos, root3); res.Err == nil || res.Err.Code != "json-type" || res.Err.Details["path"] != "/items/0/n" {
+		t.Fatalf("invalid number err = %+v", res.Err)
+	}
+}
+
+var (
+	benchJSONRaw = func() string {
+		var b strings.Builder
+		b.WriteString(`{"users":[`)
+		for i := 0; i < 50; i++ {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `{"id":%d,"name":"User %d <dev&ops>","active":%t,"tags":["alpha","beta\ngamma","café"],"meta":null}`, i, i, i%2 == 0)
+		}
+		b.WriteString(`]}`)
+		return b.String()
+	}()
+	benchJSONParseSink  *Json
+	benchJSONEncodeSink string
+)
+
+func BenchmarkJSONParseTree(b *testing.B) {
+	pos := At("bench.zhex", 1, 1)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		res := JsonParse(pos, benchJSONRaw)
+		if res.Err != nil {
+			b.Fatal(res.Err)
+		}
+		benchJSONParseSink = res.Value
+	}
+}
+
+func BenchmarkJSONEncodeTree(b *testing.B) {
+	pos := At("bench.zhex", 1, 1)
+	parsed := JsonParse(pos, benchJSONRaw)
+	if parsed.Err != nil {
+		b.Fatal(parsed.Err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		res := JsonEncode(pos, parsed.Value)
+		if res.Err != nil {
+			b.Fatal(res.Err)
+		}
+		benchJSONEncodeSink = res.Value
+	}
+}
