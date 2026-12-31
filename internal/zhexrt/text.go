@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // The text words, moved from the interpreter's host functions: the same
@@ -80,37 +81,80 @@ func TextLines(pos Pos, s string) *List[string] {
 	return &List[string]{Items: lines}
 }
 
+var asciiSpace = [256]uint8{'\t': 1, '\n': 1, '\v': 1, '\f': 1, '\r': 1, ' ': 1}
+
 // TextWordCount counts whitespace-separated fields with strings.Fields
-// semantics in a single allocation-free pass (ASCII fast path with
-// unicode.IsSpace fallback for multi-byte UTF-8).
+// semantics in a single allocation-free pass (ASCII lookup table with
+// branchless transition and unicode.IsSpace fallback for multi-byte UTF-8).
 func TextWordCount(s string) Int {
 	var count int64
-	inWord := false
+	var inWord uint8
 	for i := 0; i < len(s); {
 		b := s[i]
 		if b < utf8.RuneSelf {
-			if b == ' ' || (b >= '\t' && b <= '\r') {
-				inWord = false
-			} else if !inWord {
-				inWord = true
-				count++
-			}
+			isWord := 1 - asciiSpace[b]
+			count += int64(isWord &^ inWord)
+			inWord = isWord
 			i++
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if unicode.IsSpace(r) {
-			inWord = false
-		} else if !inWord {
-			inWord = true
+			inWord = 0
+		} else if inWord == 0 {
+			inWord = 1
 			count++
 		}
 		i += size
 	}
 	return I64(count)
 }
-func TextUpper(s string) string { return strings.ToUpper(s) }
-func TextLower(s string) string { return strings.ToLower(s) }
+
+func TextUpper(s string) string {
+	hasLower := false
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b >= utf8.RuneSelf {
+			return strings.ToUpper(s)
+		}
+		hasLower = hasLower || ('a' <= b && b <= 'z')
+	}
+	if !hasLower {
+		return s
+	}
+	buf := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if 'a' <= b && b <= 'z' {
+			b -= 'a' - 'A'
+		}
+		buf[i] = b
+	}
+	return unsafe.String(unsafe.SliceData(buf), len(buf))
+}
+
+func TextLower(s string) string {
+	hasUpper := false
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b >= utf8.RuneSelf {
+			return strings.ToLower(s)
+		}
+		hasUpper = hasUpper || ('A' <= b && b <= 'Z')
+	}
+	if !hasUpper {
+		return s
+	}
+	buf := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if 'A' <= b && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		buf[i] = b
+	}
+	return unsafe.String(unsafe.SliceData(buf), len(buf))
+}
 func TextTrim(s string) string  { return strings.TrimSpace(s) }
 func TextContains(s, sub string) bool {
 	return strings.Contains(s, sub)
@@ -254,17 +298,65 @@ func TextReplaceOnce(pos Pos, raw, old, new string) Result[string] {
 }
 
 func TextSplit(pos Pos, s, sep string) *List[string] {
-	count := int64(1)
 	if sep == "" {
-		count = int64(utf8.RuneCountInString(s))
-	} else {
-		count = int64(strings.Count(s, sep)) + 1
+		if s == "" {
+			return &List[string]{Items: []string{}}
+		}
+		parts := make([]string, 0, min(len(s), MaxElements))
+		for i := 0; i < len(s); {
+			if len(parts) >= MaxElements {
+				Fail(pos, "collection-limit", "text.split exceeds element limit")
+			}
+			if s[i] < utf8.RuneSelf {
+				parts = append(parts, s[i:i+1])
+				i++
+			} else {
+				_, size := utf8.DecodeRuneInString(s[i:])
+				parts = append(parts, s[i:i+size])
+				i += size
+			}
+		}
+		return &List[string]{Items: parts}
 	}
-	if count > MaxElements {
-		Fail(pos, "collection-limit", "text.split exceeds element limit")
+	if len(sep) == 1 {
+		c := sep[0]
+		first := strings.IndexByte(s, c)
+		if first < 0 {
+			return &List[string]{Items: []string{s}}
+		}
+		parts := []string{s[:first]}
+		s = s[first+1:]
+		for {
+			if len(parts) >= MaxElements {
+				Fail(pos, "collection-limit", "text.split exceeds element limit")
+			}
+			i := strings.IndexByte(s, c)
+			if i < 0 {
+				parts = append(parts, s)
+				return &List[string]{Items: parts}
+			}
+			parts = append(parts, s[:i])
+			s = s[i+1:]
+		}
 	}
-	parts := strings.Split(s, sep)
-	return &List[string]{Items: parts}
+	first := strings.Index(s, sep)
+	if first < 0 {
+		return &List[string]{Items: []string{s}}
+	}
+	parts := []string{s[:first]}
+	s = s[first+len(sep):]
+	for {
+		if len(parts) >= MaxElements {
+			Fail(pos, "collection-limit", "text.split exceeds element limit")
+		}
+		i := strings.Index(s, sep)
+		if i < 0 {
+			parts = append(parts, s)
+			return &List[string]{Items: parts}
+		}
+		parts = append(parts, s[:i])
+		s = s[i+len(sep):]
+	}
 }
 
 func TextJoin(l *List[string], sep string) string {

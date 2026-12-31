@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // The file words, moved from the interpreter's host functions and
@@ -84,7 +85,7 @@ func FileRead(pos Pos, path string) Result[string] {
 	if !utf8.Valid(content) {
 		return Result[string]{Err: fileErr(pos, "file-utf8", path, "invalid-utf8", "file %q is not valid UTF-8", path)}
 	}
-	return Ok(string(content))
+	return Ok(unsafe.String(unsafe.SliceData(content), len(content)))
 }
 
 // FileReadLossy reads the whole file as text, replacing every invalid

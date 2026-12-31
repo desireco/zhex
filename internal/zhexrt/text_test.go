@@ -246,3 +246,73 @@ func BenchmarkTextWordCountUnicode(b *testing.B) {
 		textWordCountSink = TextWordCount(s)
 	}
 }
+
+func TestTextUpperLowerParityAndZeroAlloc(t *testing.T) {
+	cases := []string{
+		"",
+		"ABC123!@#",
+		"abc123!@#",
+		"Hello, World! 42",
+		"already UPPER",
+		"already lower",
+		"café naïve ß İ i",
+		"ASCII then é",
+		"é then ASCII",
+	}
+	for _, s := range cases {
+		if got, want := TextUpper(s), strings.ToUpper(s); got != want {
+			t.Errorf("TextUpper(%q) = %q, want %q", s, got, want)
+		}
+		if got, want := TextLower(s), strings.ToLower(s); got != want {
+			t.Errorf("TextLower(%q) = %q, want %q", s, got, want)
+		}
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if TextUpper("ALREADY_UPPER_123") != "ALREADY_UPPER_123" {
+			t.Fatal("mismatch")
+		}
+		if TextLower("already_lower_123") != "already_lower_123" {
+			t.Fatal("mismatch")
+		}
+	}); allocs != 0 {
+		t.Fatalf("unchanged ASCII TextUpper/TextLower allocated %v times, want 0", allocs)
+	}
+}
+
+func TestTextSplitParityAndLimit(t *testing.T) {
+	pos := At("split.zhex", 1, 1)
+	for _, tc := range []struct{ s, sep string }{
+		{"", ""},
+		{"abc", ""},
+		{"héllo🌍", ""},
+		{"", ","},
+		{",", ","},
+		{",,", ","},
+		{"a,b,c", ","},
+		{"a,b,", ","},
+		{"no-sep-here", ","},
+		{"ababa", "aba"},
+		{"a::b::::c", "::"},
+		{"héllo::🌍", "::"},
+	} {
+		got := TextSplit(pos, tc.s, tc.sep).Items
+		want := strings.Split(tc.s, tc.sep)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("TextSplit(%q, %q) = %#v, want %#v", tc.s, tc.sep, got, want)
+		}
+	}
+
+	// Exact MaxElements succeeds; MaxElements+1 fails collection-limit.
+	atLimit := strings.Repeat(",", MaxElements-1)
+	if got := len(TextSplit(pos, atLimit, ",").Items); got != MaxElements {
+		t.Fatalf("at limit len = %d, want %d", got, MaxElements)
+	}
+	overLimit := strings.Repeat(",", MaxElements)
+	if err := catchFail(t, "TextSplit over limit", func() { TextSplit(pos, overLimit, ",") }); err.Code != "collection-limit" {
+		t.Fatalf("over limit err = %+v", err)
+	}
+	overEmpty := strings.Repeat("a", MaxElements+1)
+	if err := catchFail(t, "TextSplit empty over limit", func() { TextSplit(pos, overEmpty, "") }); err.Code != "collection-limit" {
+		t.Fatalf("over empty limit err = %+v", err)
+	}
+}
