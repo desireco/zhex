@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -252,5 +253,133 @@ print(value.show(list.zip-with([1, 2, 3], [4, 5], pair-sum)))
 	stdout, stderr, code := compileAndRunWasi(t, source, t.TempDir(), nil)
 	if code != 0 || stderr != "" || stdout != interp.String() {
 		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, interp.String())
+	}
+}
+
+// extractWatFunc returns one top-level (func $name ...) form from WAT text.
+func extractWatFunc(t *testing.T, wat, name string) string {
+	t.Helper()
+	anchor := "(func " + name + " "
+	i := strings.Index(wat, anchor)
+	if i < 0 {
+		t.Fatalf("missing %q in WAT", anchor)
+	}
+	depth := 0
+	for j := i; j < len(wat); j++ {
+		switch wat[j] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return wat[i : j+1]
+			}
+		}
+	}
+	t.Fatalf("unbalanced parens for %q", anchor)
+	return ""
+}
+
+// TestWatPreludeHotLoopForms pins the structural WasmGC hot-loop optimizations
+// in the prelude: array.copy in concat/list-append/map-put, i32 fast path in
+// mul, ref.eq short-circuit in str_eq, and < 128 ASCII fast path in case ops.
+func TestWatPreludeHotLoopForms(t *testing.T) {
+	m1 := watPrelude
+	m2 := watPreludeM2()
+	if body := extractWatFunc(t, m1, "$zhex_str_concat"); !strings.Contains(body, "(array.copy $zhex_string $zhex_string") {
+		t.Errorf("$zhex_str_concat must use array.copy:\n%s", body)
+	}
+	for _, fn := range []string{"$zhex_list_append_i64", "$zhex_list_append_i32", "$zhex_list_append_ref"} {
+		if body := extractWatFunc(t, m1, fn); !strings.Contains(body, "(array.copy ") {
+			t.Errorf("%s must use array.copy:\n%s", fn, body)
+		}
+	}
+	if body := extractWatFunc(t, m2, "$zhex_map_put_str_i64"); !strings.Contains(body, "(array.copy ") {
+		t.Errorf("$zhex_map_put_str_i64 must use array.copy:\n%s", body)
+	}
+	if body := extractWatFunc(t, m1, "$zhex_mul"); !strings.Contains(body, "i64.extend32_s") {
+		t.Errorf("$zhex_mul must include signed i32 fast path:\n%s", body)
+	}
+	if body := extractWatFunc(t, m1, "$zhex_str_eq"); !strings.Contains(body, "(ref.eq (local.get $a) (local.get $b))") {
+		t.Errorf("$zhex_str_eq must include ref.eq short-circuit:\n%s", body)
+	}
+	for _, fn := range []string{"$zhex_case_apply", "$zhex_text_upper", "$zhex_text_lower"} {
+		if body := extractWatFunc(t, m2, fn); !strings.Contains(body, "(i32.const 128)") {
+			t.Errorf("%s must include < 128 ASCII fast path:\n%s", fn, body)
+		}
+	}
+}
+
+// TestWasiPreludeHotLoopParity checks runtime parity with the interpreter for
+// the prelude hot-loop micro-optimizations across boundary inputs.
+func TestWasiPreludeHotLoopParity(t *testing.T) {
+	t.Parallel()
+	source := `print(0 * 0)
+print(1 * -1)
+print(2147483647 * 2147483647)
+print(-2147483648 * -2147483648)
+print(-2147483648 * 2147483647)
+print(2147483648 * 2)
+print(-2147483649 * -2)
+print(0 * -9223372036854775808)
+print(-9223372036854775808 * 0)
+print(1 * -9223372036854775808)
+let s = "hello-world"
+let s2 = "hello-" + "world"
+print(s == s)
+print(s == s2)
+print("" + "")
+print("" + "abc")
+print("abc" + "")
+print("hé" + "☃")
+var ints: List<Int> = []
+var bools: List<Bool> = []
+var strs: List<String> = []
+var mp: Map<String, Int> = {}
+for i in range(0, 40)
+    list.append(ints, i * i)
+    list.append(bools, i % 2 == 0)
+    list.append(strs, "s" + i)
+    map.put(mp, "k" + i, i * 3)
+print(list.length(ints))
+print(ints[0])
+print(ints[39])
+print(list.length(bools))
+print(bools[0])
+print(bools[39])
+print(list.length(strs))
+print(strs[0])
+print(strs[39])
+print(map.length(mp))
+print(mp["k0"] catch -1)
+print(mp["k39"] catch -1)
+let sample = "@AZ[` + "`" + `az{ 09!~ éÉßΩωµ😀"
+print(text.upper(sample))
+print(text.lower(sample))
+`
+	var interp bytes.Buffer
+	if err := Run("prelude-hot-loop.zhex", source, bytes.NewReader(nil), &interp); err != nil {
+		t.Fatalf("interp: %v", err)
+	}
+	stdout, stderr, code := compileAndRunWasi(t, source, t.TempDir(), nil)
+	if code != 0 || stderr != "" || stdout != interp.String() {
+		t.Fatalf("code=%d stderr=%q stdout=%q, want %q", code, stderr, stdout, interp.String())
+	}
+
+	// Verify overflow still traps cleanly on products outside signed i32.
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"mul-ovf-pos", "print(2147483648 * 4294967296)\n"},
+		{"mul-ovf-min", "print(-1 * -9223372036854775808)\n"},
+		{"mul-ovf-min-comm", "print(-9223372036854775808 * -1)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr, code := compileAndRunWasi(t, tc.src, t.TempDir(), nil)
+			if code == 0 || !strings.Contains(stderr, "overflow") {
+				t.Fatalf("%s: code=%d stderr=%q, want overflow failure", tc.name, code, stderr)
+			}
+		})
 	}
 }

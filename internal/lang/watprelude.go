@@ -92,6 +92,11 @@ const watPreludeArith = `
 (func $zhex_mul (param $a i64) (param $b i64) (result i64)
   (local $n i64)
   (local.set $n (i64.mul (local.get $a) (local.get $b)))
+  (if (i64.eqz
+        (i64.or
+          (i64.xor (i64.extend32_s (local.get $a)) (local.get $a))
+          (i64.xor (i64.extend32_s (local.get $b)) (local.get $b))))
+    (then (return (local.get $n))))
   (if (i64.ne (local.get $a) (i64.const 0))
     (then
       (if (i64.eq (local.get $a) (i64.const -1))
@@ -193,6 +198,8 @@ const watPreludeText = `
 (func $zhex_str_eq (param $a (ref $zhex_string)) (param $b (ref $zhex_string)) (result i32)
   (local $n i32)
   (local $i i32)
+  (if (ref.eq (local.get $a) (local.get $b))
+    (then (return (i32.const 1))))
   (local.set $n (array.len (local.get $a)))
   (if (i32.ne (local.get $n) (array.len (local.get $b)))
     (then (return (i32.const 0))))
@@ -211,26 +218,11 @@ const watPreludeText = `
   (local $r (ref null $zhex_string))
   (local $la i32)
   (local $lb i32)
-  (local $i i32)
   (local.set $la (array.len (local.get $a)))
   (local.set $lb (array.len (local.get $b)))
   (local.set $r (array.new_default $zhex_string (i32.add (local.get $la) (local.get $lb))))
-  (local.set $i (i32.const 0))
-  (block $copied_a
-    (loop $copy_a
-      (br_if $copied_a (i32.ge_u (local.get $i) (local.get $la)))
-      (array.set $zhex_string (local.get $r) (local.get $i)
-        (array.get $zhex_string (local.get $a) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $copy_a)))
-  (local.set $i (i32.const 0))
-  (block $copied_b
-    (loop $copy_b
-      (br_if $copied_b (i32.ge_u (local.get $i) (local.get $lb)))
-      (array.set $zhex_string (local.get $r) (i32.add (local.get $la) (local.get $i))
-        (array.get $zhex_string (local.get $b) (local.get $i)))
-      (local.set $i (i32.add (local.get $i) (i32.const 1)))
-      (br $copy_b)))
+  (array.copy $zhex_string $zhex_string (local.get $r) (i32.const 0) (local.get $a) (i32.const 0) (local.get $la))
+  (array.copy $zhex_string $zhex_string (local.get $r) (local.get $la) (local.get $b) (i32.const 0) (local.get $lb))
   (ref.as_non_null (local.get $r)))
 
 (func $zhex_print_str (param $s (ref $zhex_string))
@@ -338,7 +330,6 @@ const watPreludeListI64 = `
   (local $n i32)
   (local $cap i32)
   (local $fresh (ref null $zhex_arr_i64))
-  (local $i i32)
   (if (i32.ne (struct.get $zhex_list_i64 $active (local.get $list)) (i32.const 0))
     (then (call $zhex_fail (i32.const 10))))
   (local.set $n (struct.get $zhex_list_i64 $len (local.get $list)))
@@ -355,13 +346,7 @@ const watPreludeListI64 = `
         (then (local.set $cap (i32.const 4)))
         (else (local.set $cap (i32.add (local.get $cap) (local.get $cap)))))
       (local.set $fresh (array.new_default $zhex_arr_i64 (local.get $cap)))
-      (block $copied
-        (loop $copy
-          (br_if $copied (i32.ge_u (local.get $i) (local.get $n)))
-          (array.set $zhex_arr_i64 (local.get $fresh) (local.get $i)
-            (array.get $zhex_arr_i64 (ref.as_non_null (local.get $old)) (local.get $i)))
-          (local.set $i (i32.add (local.get $i) (i32.const 1)))
-          (br $copy)))
+      (array.copy $zhex_arr_i64 $zhex_arr_i64 (local.get $fresh) (i32.const 0) (local.get $old) (i32.const 0) (local.get $n))
       (array.set $zhex_arr_i64 (local.get $fresh) (local.get $n) (local.get $elem))
       (struct.set $zhex_list_i64 $items (local.get $list) (local.get $fresh))
       (struct.set $zhex_list_i64 $len (local.get $list) (i32.add (local.get $n) (i32.const 1)))))
@@ -452,7 +437,6 @@ const watPreludeListI32 = `
   (local $n i32)
   (local $cap i32)
   (local $fresh (ref null $zhex_arr_i32))
-  (local $i i32)
   (if (i32.ne (struct.get $zhex_list_i32 $active (local.get $list)) (i32.const 0))
     (then (call $zhex_fail (i32.const 10))))
   (local.set $n (struct.get $zhex_list_i32 $len (local.get $list)))
@@ -469,13 +453,7 @@ const watPreludeListI32 = `
         (then (local.set $cap (i32.const 4)))
         (else (local.set $cap (i32.add (local.get $cap) (local.get $cap)))))
       (local.set $fresh (array.new_default $zhex_arr_i32 (local.get $cap)))
-      (block $copied
-        (loop $copy
-          (br_if $copied (i32.ge_u (local.get $i) (local.get $n)))
-          (array.set $zhex_arr_i32 (local.get $fresh) (local.get $i)
-            (array.get $zhex_arr_i32 (ref.as_non_null (local.get $old)) (local.get $i)))
-          (local.set $i (i32.add (local.get $i) (i32.const 1)))
-          (br $copy)))
+      (array.copy $zhex_arr_i32 $zhex_arr_i32 (local.get $fresh) (i32.const 0) (local.get $old) (i32.const 0) (local.get $n))
       (array.set $zhex_arr_i32 (local.get $fresh) (local.get $n) (local.get $elem))
       (struct.set $zhex_list_i32 $items (local.get $list) (local.get $fresh))
       (struct.set $zhex_list_i32 $len (local.get $list) (i32.add (local.get $n) (i32.const 1)))))
@@ -566,7 +544,6 @@ const watPreludeListRef = `
   (local $n i32)
   (local $cap i32)
   (local $fresh (ref null $zhex_arr_ref))
-  (local $i i32)
   (if (i32.ne (struct.get $zhex_list_ref $active (local.get $list)) (i32.const 0))
     (then (call $zhex_fail (i32.const 10))))
   (local.set $n (struct.get $zhex_list_ref $len (local.get $list)))
@@ -583,13 +560,7 @@ const watPreludeListRef = `
         (then (local.set $cap (i32.const 4)))
         (else (local.set $cap (i32.add (local.get $cap) (local.get $cap)))))
       (local.set $fresh (array.new_default $zhex_arr_ref (local.get $cap)))
-      (block $copied
-        (loop $copy
-          (br_if $copied (i32.ge_u (local.get $i) (local.get $n)))
-          (array.set $zhex_arr_ref (local.get $fresh) (local.get $i)
-            (array.get $zhex_arr_ref (ref.as_non_null (local.get $old)) (local.get $i)))
-          (local.set $i (i32.add (local.get $i) (i32.const 1)))
-          (br $copy)))
+      (array.copy $zhex_arr_ref $zhex_arr_ref (local.get $fresh) (i32.const 0) (local.get $old) (i32.const 0) (local.get $n))
       (array.set $zhex_arr_ref (local.get $fresh) (local.get $n) (local.get $elem))
       (struct.set $zhex_list_ref $items (local.get $list) (local.get $fresh))
       (struct.set $zhex_list_ref $len (local.get $list) (i32.add (local.get $n) (i32.const 1)))))

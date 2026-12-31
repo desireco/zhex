@@ -468,6 +468,14 @@ const watM2Text = `
   (local $lo i32)
   (local $hi i32)
   (local $mid i32)
+  (if (i32.lt_u (local.get $cp) (i32.const 128))
+    (then
+      (if (i32.and
+            (i32.ge_u (local.get $cp) (array.get $zhex_arr_i32 (local.get $tab) (i32.const 0)))
+            (i32.le_u (local.get $cp) (array.get $zhex_arr_i32 (local.get $tab) (i32.const 1))))
+        (then
+          (return (i32.add (local.get $cp) (array.get $zhex_arr_i32 (local.get $tab) (i32.const 2))))))
+      (return (local.get $cp))))
   (local.set $lo (i32.const 0))
   (local.set $hi (i32.sub (i32.div_u (array.len (local.get $tab)) (i32.const 3)) (i32.const 1)))
   (block $miss
@@ -491,13 +499,20 @@ const watM2Text = `
   (local $n i32)
   (local $r (ref null $zhex_string))
   (local $i i32)
+  (local $cp i32)
   (local.set $n (array.len (local.get $t)))
   (local.set $r (array.new_default $zhex_string (local.get $n)))
   (block $mapped
     (loop $map
       (br_if $mapped (i32.ge_u (local.get $i) (local.get $n)))
-      (array.set $zhex_string (local.get $r) (local.get $i)
-        (call $zhex_case_apply (array.get $zhex_string (local.get $t) (local.get $i)) (global.get $zhex_case_upper)))
+      (local.set $cp (array.get $zhex_string (local.get $t) (local.get $i)))
+      (if (i32.lt_u (local.get $cp) (i32.const 128))
+        (then
+          (if (i32.le_u (i32.sub (local.get $cp) (i32.const 97)) (i32.const 25))
+            (then (local.set $cp (i32.sub (local.get $cp) (i32.const 32))))))
+        (else
+          (local.set $cp (call $zhex_case_apply (local.get $cp) (global.get $zhex_case_upper)))))
+      (array.set $zhex_string (local.get $r) (local.get $i) (local.get $cp))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $map)))
   (ref.as_non_null (local.get $r)))
@@ -506,13 +521,20 @@ const watM2Text = `
   (local $n i32)
   (local $r (ref null $zhex_string))
   (local $i i32)
+  (local $cp i32)
   (local.set $n (array.len (local.get $t)))
   (local.set $r (array.new_default $zhex_string (local.get $n)))
   (block $mapped
     (loop $map
       (br_if $mapped (i32.ge_u (local.get $i) (local.get $n)))
-      (array.set $zhex_string (local.get $r) (local.get $i)
-        (call $zhex_case_apply (array.get $zhex_string (local.get $t) (local.get $i)) (global.get $zhex_case_lower)))
+      (local.set $cp (array.get $zhex_string (local.get $t) (local.get $i)))
+      (if (i32.lt_u (local.get $cp) (i32.const 128))
+        (then
+          (if (i32.le_u (i32.sub (local.get $cp) (i32.const 65)) (i32.const 25))
+            (then (local.set $cp (i32.add (local.get $cp) (i32.const 32))))))
+        (else
+          (local.set $cp (call $zhex_case_apply (local.get $cp) (global.get $zhex_case_lower)))))
+      (array.set $zhex_string (local.get $r) (local.get $i) (local.get $cp))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $map)))
   (ref.as_non_null (local.get $r)))
@@ -1236,17 +1258,9 @@ func watMapCoreWat(key watMapKeySpec, val watMapValSpec, mapType string) string 
         (else (local.set $nk NEWKEYS2)
               (local.set $nv (array.new_default VALS (i32.mul (array.len (local.get $keys)) (i32.const 2))))
               (local.set $nn (array.new_default $zhex_arr_i32 (i32.mul (array.len (local.get $keys)) (i32.const 2))))))
-      (local.set $i (i32.const 0))
-      (block $grown
-        (loop $gl
-          (br_if $grown (i32.ge_u (local.get $i) (local.get $n)))
-          (array.set KEYS (local.get $nk) (local.get $i) (array.get KEYS (local.get $keys) (local.get $i)))
-          (array.set VALS (local.get $nv) (local.get $i)
-            (array.get VALS (struct.get MAP $vals (local.get $m)) (local.get $i)))
-          (array.set $zhex_arr_i32 (local.get $nn) (local.get $i)
-            (array.get $zhex_arr_i32 (struct.get MAP $next (local.get $m)) (local.get $i)))
-          (local.set $i (i32.add (local.get $i) (i32.const 1)))
-          (br $gl)))
+      (array.copy KEYS KEYS (local.get $nk) (i32.const 0) (local.get $keys) (i32.const 0) (local.get $n))
+      (array.copy VALS VALS (local.get $nv) (i32.const 0) (struct.get MAP $vals (local.get $m)) (i32.const 0) (local.get $n))
+      (array.copy $zhex_arr_i32 $zhex_arr_i32 (local.get $nn) (i32.const 0) (struct.get MAP $next (local.get $m)) (i32.const 0) (local.get $n))
       (struct.set MAP $keys (local.get $m) (local.get $nk))
       (struct.set MAP $vals (local.get $m) (local.get $nv))
       (struct.set MAP $next (local.get $m) (local.get $nn))))
