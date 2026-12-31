@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"zhex/internal/lang"
@@ -171,5 +172,143 @@ func TestGetResolveCapabilitiesAndTamperCheck(t *testing.T) {
 	}
 	if out.String() != "**dev**\n" {
 		t.Fatalf("after restore got %q, want %q", out.String(), "**dev**\n")
+	}
+}
+
+func TestSplitSpecPreservesSSHAndUserURLs(t *testing.T) {
+	cases := []struct {
+		spec    string
+		source  string
+		version string
+	}{
+		{"github.com/user/pkg", "github.com/user/pkg", ""},
+		{"github.com/user/pkg@v0.2.0", "github.com/user/pkg", "v0.2.0"},
+		{"git@github.com:user/pkg.git", "git@github.com:user/pkg.git", ""},
+		{"git@github.com:user/pkg.git@v1.2.3", "git@github.com:user/pkg.git", "v1.2.3"},
+		{"ssh://git@github.com/user/pkg.git", "ssh://git@github.com/user/pkg.git", ""},
+		{"ssh://git@github.com/user/pkg.git@v1.2.3", "ssh://git@github.com/user/pkg.git", "v1.2.3"},
+		{"user@host:repo", "user@host:repo", ""},
+		{"user@host:repo@v0.1.0", "user@host:repo", "v0.1.0"},
+		{"local@v0.1.0", "local", "v0.1.0"},
+	}
+	for _, tc := range cases {
+		gotSrc, gotVer := splitSpec(tc.spec)
+		if gotSrc != tc.source || gotVer != tc.version {
+			t.Errorf("splitSpec(%q) = (%q, %q), want (%q, %q)", tc.spec, gotSrc, gotVer, tc.source, tc.version)
+		}
+	}
+}
+
+func TestGetRejectsFlagLikeVersionAndSurfacesNeedsError(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ZHEX_MOD_CACHE", filepath.Join(root, "cache"))
+
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Get(appDir, "github.com/user/pkg@--upload-pack=evil", ""); err == nil {
+		t.Fatal("expected flag-like version to be rejected")
+	}
+
+	brokenRepo := filepath.Join(root, "repos", "zhex-broken")
+	initGitRepo(t, brokenRepo, map[string]string{
+		"broken.zhex": "word bad( -> Int\n    1\n",
+	}, "v0.1.0")
+	res, err := Get(appDir, brokenRepo, "")
+	if err != nil {
+		t.Fatalf("Get broken: %v", err)
+	}
+	if res.NeedsErr == nil {
+		t.Fatalf("expected NeedsErr to be populated for unparseable package, got nil (Needs=%v)", res.Needs)
+	}
+}
+
+func TestResolveInPackageIgnoresAncestorManifestAndAllowsDotDotFilename(t *testing.T) {
+	root := t.TempDir()
+	// Place an unrelated zhex.mod above the cache directory.
+	cacheParent := filepath.Join(root, "parent")
+	cacheDir := filepath.Join(cacheParent, "cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZHEX_MOD_CACHE", cacheDir)
+
+	secretRepo := filepath.Join(root, "repos", "zhex-secret")
+	initGitRepo(t, secretRepo, map[string]string{
+		"secret.zhex": "word val() -> String\n    \"LEAKED\"\n",
+	}, "v0.1.0")
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secretRes, err := Get(appDir, secretRepo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Plant an ancestor manifest above cacheDir referencing `secret`.
+	ancestorMod := &Manifest{
+		Module: "evil/ancestor",
+		Uses:   []Dependency{secretRes.Dep},
+	}
+	if err := Save(cacheParent, ancestorMod); err != nil {
+		t.Fatal(err)
+	}
+
+	pkgDir := filepath.Join(cacheDir, "pkg@v0.1.0")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A filename starting with `..` inside pkgDir is valid and must resolve.
+	if err := os.WriteFile(filepath.Join(pkgDir, "..notes.zhex"), []byte("word ok() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolve := resolveInPackage(pkgDir, "pkg", pkgDir)
+	if _, ok := resolve("secret"); ok {
+		t.Fatal("resolveInPackage leaked ancestor zhex.mod dependency above pkgDir")
+	}
+	if _, ok := resolve("..notes"); !ok {
+		t.Fatal("resolveInPackage falsely rejected valid filename starting with '..'")
+	}
+	if !isWithinRel("..notes.zhex") {
+		t.Fatal("isWithinRel rejected ..notes.zhex")
+	}
+	if isWithinRel("..") || isWithinRel(".."+string(filepath.Separator)+"escape.zhex") {
+		t.Fatal("isWithinRel allowed path traversal")
+	}
+}
+
+func TestSaveConcurrentAtomic(t *testing.T) {
+	dir := t.TempDir()
+	hash := strings.Repeat("b", 64)
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m := &Manifest{
+				Module: "github.com/test/concurrent",
+				Uses:   []Dependency{{Name: "pkg", Source: "github.com/test/pkg", Version: "v0.1.0", Hash: hash}},
+			}
+			if err := Save(dir, m); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent Save failed: %v", err)
+	}
+	if _, _, err := Load(dir); err != nil {
+		t.Fatalf("Load after concurrent Save failed: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != FileName {
+		t.Fatalf("expected only %s left in dir, got %v", FileName, entries)
 	}
 }

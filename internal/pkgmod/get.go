@@ -16,7 +16,29 @@ type InstallResult struct {
 	Dep         Dependency
 	Dir         string
 	Needs       []string
+	NeedsErr    error
 	ProcWarning bool
+}
+
+// splitSpec splits `<source>[@<version>]` on a trailing `@` that appears
+// after any `/` or `:`, so SSH URLs like `git@github.com:user/repo.git` and
+// `ssh://user@host/repo.git` keep their user@ prefix intact.
+func splitSpec(spec string) (source, version string) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return "", ""
+	}
+	if _, err := os.Stat(spec); err == nil {
+		return spec, ""
+	}
+	at := strings.LastIndex(spec, "@")
+	if at <= 0 {
+		return spec, ""
+	}
+	if at < strings.LastIndex(spec, "/") || at < strings.LastIndex(spec, ":") {
+		return spec, ""
+	}
+	return spec[:at], spec[at+1:]
 }
 
 // DefaultName derives a valid local module name from a repository source.
@@ -81,9 +103,12 @@ func Init(dir, modulePath string) (string, error) {
 // module cache, verifies pure-Zhex contents and SHA-256 digest, inspects its
 // required capabilities, and updates zhex.mod in projectDir.
 func Get(projectDir, spec, alias string) (*InstallResult, error) {
-	source, reqVer, _ := strings.Cut(strings.TrimSpace(spec), "@")
+	source, reqVer := splitSpec(spec)
 	if source == "" {
 		return nil, fmt.Errorf("missing package source; write `zhex get github.com/user/pkg`")
+	}
+	if strings.HasPrefix(reqVer, "-") {
+		return nil, fmt.Errorf("invalid version %q", reqVer)
 	}
 	name := strings.TrimSpace(alias)
 	if name == "" {
@@ -114,17 +139,27 @@ func Get(projectDir, spec, alias string) (*InstallResult, error) {
 
 	// Inspect capabilities of the installed package so the owner sees them up front.
 	var needs []string
+	var needsErr error
 	if entryPath, ok := findPackageFile(pkgDir, dep.Name, DefaultName(dep.Source), ""); ok {
-		if data, readErr := os.ReadFile(entryPath); readErr == nil {
-			if found, needErr := lang.ProgramNeeds(entryPath, string(data), resolveInPackage(pkgDir, dep.Name, filepath.Dir(entryPath))); needErr == nil {
+		data, readErr := os.ReadFile(entryPath)
+		if readErr != nil {
+			needsErr = readErr
+		} else {
+			found, err := lang.ProgramNeeds(entryPath, string(data), resolveInPackage(pkgDir, dep.Name, filepath.Dir(entryPath)))
+			if err != nil {
+				needsErr = err
+			} else {
 				needs = found
 			}
 		}
+	} else {
+		needsErr = fmt.Errorf("could not find entry file for package %q", dep.Name)
 	}
 	return &InstallResult{
 		Dep:         dep,
 		Dir:         pkgDir,
 		Needs:       needs,
+		NeedsErr:    needsErr,
 		ProcWarning: slices.Contains(needs, "proc"),
 	}, nil
 }
@@ -161,7 +196,7 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 
 	cloneDir := filepath.Join(tmp, "repo")
 	url := GitURL(source)
-	if out, err := gitRun("", "clone", "--quiet", url, cloneDir); err != nil {
+	if out, err := gitRun("", "clone", "--quiet", "--", url, cloneDir); err != nil {
 		return Dependency{}, "", fmt.Errorf("git clone %s: %s", source, strings.TrimSpace(out))
 	}
 
@@ -175,7 +210,10 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 				checkoutRef = parts[2]
 			}
 		}
-		if out, err := gitRun(cloneDir, "checkout", "--quiet", checkoutRef); err != nil {
+		if strings.HasPrefix(checkoutRef, "-") {
+			return Dependency{}, "", fmt.Errorf("invalid version %q", version)
+		}
+		if out, err := gitRun(cloneDir, "checkout", "--quiet", checkoutRef, "--"); err != nil {
 			return Dependency{}, "", fmt.Errorf("git checkout %s: %s", version, strings.TrimSpace(out))
 		}
 	} else {
@@ -190,7 +228,10 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 			}
 		}
 		if version != "" {
-			if out, err := gitRun(cloneDir, "checkout", "--quiet", version); err != nil {
+			if strings.HasPrefix(version, "-") {
+				return Dependency{}, "", fmt.Errorf("invalid version %q", version)
+			}
+			if out, err := gitRun(cloneDir, "checkout", "--quiet", version, "--"); err != nil {
 				return Dependency{}, "", fmt.Errorf("git checkout %s: %s", version, strings.TrimSpace(out))
 			}
 		} else {
@@ -222,13 +263,7 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 	}
 
 	dest := PackageDir(CacheDir(), source, version)
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return Dependency{}, "", err
-	}
-	if err := os.RemoveAll(dest); err != nil {
-		return Dependency{}, "", err
-	}
-	if err := copyDir(cloneDir, dest); err != nil {
+	if err := installDirAtomic(cloneDir, dest); err != nil {
 		return Dependency{}, "", err
 	}
 	return Dependency{
@@ -237,6 +272,41 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 		Version: version,
 		Hash:    hash,
 	}, dest, nil
+}
+
+// installDirAtomic copies src into a sibling temp directory under dst's parent
+// and swaps it into place, keeping any previous cached copy intact on failure.
+func installDirAtomic(src, dst string) error {
+	parent := filepath.Dir(dst)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(parent, ".zhex-pkg-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := copyDir(src, stage); err != nil {
+		return err
+	}
+	backup := stage + ".old"
+	hadOld := false
+	if _, err := os.Stat(dst); err == nil {
+		if err := os.Rename(dst, backup); err != nil {
+			return err
+		}
+		hadOld = true
+	}
+	if err := os.Rename(stage, dst); err != nil {
+		if hadOld {
+			_ = os.Rename(backup, dst)
+		}
+		return err
+	}
+	if hadOld {
+		_ = os.RemoveAll(backup)
+	}
+	return nil
 }
 
 func gitRun(dir string, args ...string) (string, error) {

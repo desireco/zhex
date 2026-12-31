@@ -129,11 +129,23 @@ func Format(m *Manifest) string {
 // Save writes zhex.mod atomically into dir.
 func Save(dir string, m *Manifest) error {
 	target := filepath.Join(dir, FileName)
-	tmp := target + ".next"
-	if err := os.WriteFile(tmp, []byte(Format(m)), 0o644); err != nil {
+	tmp, err := os.CreateTemp(dir, FileName+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, target)
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write([]byte(Format(m))); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, target)
 }
 
 // Upsert inserts or replaces a dependency by local package name.
