@@ -1152,6 +1152,39 @@ func TestFmtCommandDirectoryWalk(t *testing.T) {
 	}
 }
 
+func TestFmtCommandPreservesSymlink(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("symlinks may require elevated privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.zhex")
+	link := filepath.Join(dir, "link.zhex")
+	if err := os.WriteFile(target, []byte("let x=1+2\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	if code := run([]string{"fmt", "-w", link}, strings.NewReader(""), &out, &diagnostics); code != 0 || diagnostics.Len() != 0 {
+		t.Fatalf("fmt -w symlink: code %d, stderr %q", code, diagnostics.String())
+	}
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("fmt -w replaced symlink with regular file: mode=%v", info.Mode())
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "let x = 1 + 2\n" {
+		t.Fatalf("target content = %q, want %q", string(got), "let x = 1 + 2\n")
+	}
+}
+
 func TestFmtCommandErrorsAndUsage(t *testing.T) {
 	// Syntax error exits 1 with annotated diagnostic.
 	var out, diagnostics bytes.Buffer

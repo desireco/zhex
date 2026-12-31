@@ -690,6 +690,31 @@ func TestGuardedDoctestsReportsPanicAsFileFailure(t *testing.T) {
 	}
 }
 
+func TestRelayEnvelopesRequiresDiagnosticObject(t *testing.T) {
+	var diag bytes.Buffer
+	if relayed := relayEnvelopes("123\ntrue\nnull\n[\"a\"]\n{\"other\":1}\n", &diag); relayed || diag.Len() != 0 {
+		t.Fatalf("relayEnvelopes accepted non-envelope JSON: relayed=%v diag=%q", relayed, diag.String())
+	}
+	env := `{"code":"check-equal","severity":"error","message":"boom"}`
+	if relayed := relayEnvelopes("note\n"+env+"\n", &diag); !relayed || strings.TrimSpace(diag.String()) != env {
+		t.Fatalf("relayEnvelopes dropped diagnostic envelope: relayed=%v diag=%q", relayed, diag.String())
+	}
+}
+
+func TestCollectWordReferencesMatchesBoundaries(t *testing.T) {
+	refs := collectWordReferences("math.add(1, 2) x-math.sub(3, 4) foo.bar.baz other.call()")
+	for _, want := range []string{"math.add", "x-math.sub", "foo.bar", "other.call"} {
+		if !refs[want] {
+			t.Errorf("missing expected reference %q in %v", want, refs)
+		}
+	}
+	for _, reject := range []string{"math.sub", "bar.baz"} {
+		if refs[reject] {
+			t.Errorf("unexpected reference %q in %v", reject, refs)
+		}
+	}
+}
+
 func TestTestCommandEmptyFilterJSONReport(t *testing.T) {
 	dir := t.TempDir()
 	writeZhex(t, dir, "sample.test.zhex", "word test-ok()\n    check.equal(1, 1)\n")

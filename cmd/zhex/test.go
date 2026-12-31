@@ -436,9 +436,14 @@ func watchTests(root string, isDir, recursive bool, report, filter string, trace
 	// SIGTERM terminates the process — the only way out while a hung test
 	// word (an in-process `while true` the runner cannot interrupt) keeps
 	// the loop busy inside a batch.
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		<-ctx.Done()
-		stop()
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-done:
+		}
 	}()
 
 	pretty := report == "text" && testIsTTY(output)
@@ -781,12 +786,24 @@ func runLegacyTestFile(ctx context.Context, file string, trace bool, rep *testRe
 func relayEnvelopes(stderrText string, diagnostics io.Writer) bool {
 	relayed := false
 	for _, line := range strings.Split(stderrText, "\n") {
-		if line != "" && json.Valid([]byte(line)) {
-			fmt.Fprintln(diagnostics, line)
-			relayed = true
+		if !isDiagnosticEnvelope(line) {
+			continue
 		}
+		fmt.Fprintln(diagnostics, line)
+		relayed = true
 	}
 	return relayed
+}
+
+func isDiagnosticEnvelope(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var env struct {
+		Code string `json:"code"`
+	}
+	return json.Unmarshal([]byte(trimmed), &env) == nil && env.Code != ""
 }
 
 // firstLine returns the first non-empty line — the stable first line of a
@@ -814,7 +831,7 @@ func testGaps(doctestFiles, testFiles []string, output, diagnostics io.Writer) i
 		}
 		references.Write(source)
 	}
-	covered := references.String()
+	refs := collectWordReferences(references.String())
 	failed := 0
 	for _, file := range doctestFiles {
 		source, err := os.ReadFile(file)
@@ -832,7 +849,7 @@ func testGaps(doctestFiles, testFiles []string, output, diagnostics io.Writer) i
 		module := strings.TrimSuffix(filepath.Base(file), ".zhex")
 		for _, w := range words {
 			// shortcut: a comment mentioning module.word counts as a reference; match on text when gaps lie
-			if w.Doctested || containsWordReference(covered, module+"."+w.Name) {
+			if w.Doctested || refs[module+"."+w.Name] {
 				continue
 			}
 			fmt.Fprintf(output, "%s: word %s has no doctest and no test file\n", file, w.Name)
@@ -848,21 +865,31 @@ func isIdentChar(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
 }
 
-// containsWordReference reports whether ref appears in text bounded by non-identifier runes.
-func containsWordReference(text, ref string) bool {
-	offset := 0
-	for {
-		idx := strings.Index(text[offset:], ref)
-		if idx < 0 {
-			return false
+// collectWordReferences indexes every qualified `module.word` token bounded by
+// non-identifier bytes in a single linear pass.
+func collectWordReferences(text string) map[string]bool {
+	refs := make(map[string]bool)
+	for i := 0; i < len(text); {
+		if !isIdentChar(text[i]) {
+			i++
+			continue
 		}
-		at := offset + idx
-		after := at + len(ref)
-		beforeOk := at == 0 || (!isIdentChar(text[at-1]) && text[at-1] != '.')
-		afterOk := after >= len(text) || !isIdentChar(text[after])
-		if beforeOk && afterOk {
-			return true
+		modStart := i
+		for i < len(text) && isIdentChar(text[i]) {
+			i++
 		}
-		offset = at + 1
+		modEnd := i
+		if modStart > 0 && text[modStart-1] == '.' {
+			continue
+		}
+		if i < len(text) && text[i] == '.' && i+1 < len(text) && isIdentChar(text[i+1]) {
+			j := i + 1
+			for j < len(text) && isIdentChar(text[j]) {
+				j++
+			}
+			refs[text[modStart:j]] = true
+			i = modEnd
+		}
 	}
+	return refs
 }

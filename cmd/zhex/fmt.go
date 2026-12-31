@@ -155,8 +155,13 @@ func fmtCmd(args []string, input io.Reader, output, diagnostics io.Writer) int {
 }
 
 // writeFileAtomic replaces path via a sibling temp file and rename so a
-// failed write never leaves a truncated source file behind.
+// failed write never leaves a truncated source file behind. Symlinks are
+// resolved first so formatting through a link updates its target and keeps
+// the link intact.
 func writeFileAtomic(path string, data []byte, mode fs.FileMode) error {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".zhex-fmt-*.tmp")
 	if err != nil {
