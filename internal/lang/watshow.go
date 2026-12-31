@@ -302,7 +302,8 @@ func (e *watEmitter) emitShowChoiceHelper(out *strings.Builder, t valueType, rec
 }
 
 // emitShowCollectionHelper writes the List<T> or Array<T> helper: an
-// imperative loop over the items array, calling the element helper.
+// imperative loop over the items array, collecting pieces into $zjson_sb
+// and joining once at the end (linear time, never quadratic concat).
 func (e *watEmitter) emitShowCollectionHelper(out *strings.Builder, t valueType, inner valueType, pos position) {
 	kind, _, _ := collectionInner(t)
 	spec := watSpecOf(inner)
@@ -317,7 +318,7 @@ func (e *watEmitter) emitShowCollectionHelper(out *strings.Builder, t valueType,
 	sep := watStringExpr(", ")
 	var b strings.Builder
 	fmt.Fprintf(&b, "(func %s (param $v %s) (param $depth i32) (result (ref %s))\n", watShowName(t), e.watLocalType(t), watTypeString)
-	fmt.Fprintf(&b, "  (local $acc (ref null %s)) (local $items (ref null %s)) (local $n i32) (local $i i32)\n", watTypeString, arrType)
+	fmt.Fprintf(&b, "  (local $acc (ref null $zhex_refvec)) (local $items (ref null %s)) (local $n i32) (local $i i32)\n", arrType)
 	if kind == "Array" {
 		fmt.Fprintf(&b, "  (local $shape (ref null %s)) (local $ns i32)\n", watTypeArrI64)
 	}
@@ -325,27 +326,28 @@ func (e *watEmitter) emitShowCollectionHelper(out *strings.Builder, t valueType,
 	if kind == "List" {
 		fmt.Fprintf(&b, "  (local.set $items (struct.get %s $items (ref.as_non_null (local.get $v))))\n", watListType(spec))
 		fmt.Fprintf(&b, "  (local.set $n (struct.get %s $len (ref.as_non_null (local.get $v))))\n", watListType(spec))
-		fmt.Fprintf(&b, "  (local.set $acc %s)\n", watStringExpr("["))
+		fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb %s))\n", watStringExpr("["))
 	} else {
 		fmt.Fprintf(&b, "  (local.set $shape (struct.get %s $shape (ref.as_non_null (local.get $v))))\n", watArrayType(spec))
 		fmt.Fprintf(&b, "  (local.set $items (struct.get %s $items (ref.as_non_null (local.get $v))))\n", watArrayType(spec))
 		fmt.Fprintf(&b, "  (local.set $ns (array.len (local.get $shape)))\n")
 		fmt.Fprintf(&b, "  (local.set $n (array.len (local.get $items)))\n")
-		fmt.Fprintf(&b, "  (local.set $acc %s)\n", watStringExpr("array["))
+		fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb %s))\n", watStringExpr("array["))
 		fmt.Fprintf(&b, "  (local.set $i (i32.const 0))\n")
-		fmt.Fprintf(&b, "  (block $shapedone (loop $shapeloop (br_if $shapedone (i32.ge_u (local.get $i) (local.get $ns))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call %s (ref.as_non_null (local.get $acc)) (call %s (array.get %s (local.get $shape) (local.get $i))))) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $shapeloop)))\n",
-			watStrConcat, watStringExpr(" "), watStrConcat, watIntToString, watTypeArrI64)
-		fmt.Fprintf(&b, "  (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s))\n", watStrConcat, watStringExpr("]["))
+		fmt.Fprintf(&b, "  (block $shapedone (loop $shapeloop (br_if $shapedone (i32.ge_u (local.get $i) (local.get $ns))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) (call %s (array.get %s (local.get $shape) (local.get $i))))) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $shapeloop)))\n",
+			watStringExpr(" "), watIntToString, watTypeArrI64)
+		fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s))\n", watStringExpr("]["))
 	}
 	fmt.Fprintf(&b, "  (local.set $i (i32.const 0))\n")
-	fmt.Fprintf(&b, "  (block $done (loop $loop (br_if $done (i32.ge_u (local.get $i) (local.get $n))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s)) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $loop)))\n",
-		watStrConcat, sep, watStrConcat, elem())
-	fmt.Fprintf(&b, "  (call %s (ref.as_non_null (local.get $acc)) %s))\n", watStrConcat, watStringExpr("]"))
+	fmt.Fprintf(&b, "  (block $done (loop $loop (br_if $done (i32.ge_u (local.get $i) (local.get $n))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $loop)))\n",
+		sep, elem())
+	fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s))\n", watStringExpr("]"))
+	fmt.Fprintf(&b, "  (call $zjson_sb_str (ref.as_non_null (local.get $acc))))\n")
 	out.WriteString(b.String())
 }
 
 // emitShowMapHelper writes the Map<K, V> helper over the map's
-// insertion-ordered keys/vals arrays.
+// insertion-ordered keys/vals arrays, collecting pieces into $zjson_sb.
 func (e *watEmitter) emitShowMapHelper(out *strings.Builder, t, keyType, valType valueType, pos position) {
 	k := mapKeySpec(keyType)
 	v := watSpecOf(valType)
@@ -354,44 +356,45 @@ func (e *watEmitter) emitShowMapHelper(out *strings.Builder, t, keyType, valType
 	valArr := watArrType(v)
 	var b strings.Builder
 	fmt.Fprintf(&b, "(func %s (param $v %s) (param $depth i32) (result (ref %s))\n", watShowName(t), e.watLocalType(t), watTypeString)
-	fmt.Fprintf(&b, "  (local $acc (ref null %s)) (local $keys (ref null %s)) (local $vals (ref null %s)) (local $n i32) (local $i i32)\n", watTypeString, keyArr, valArr)
+	fmt.Fprintf(&b, "  (local $acc (ref null $zhex_refvec)) (local $keys (ref null %s)) (local $vals (ref null %s)) (local $n i32) (local $i i32)\n", keyArr, valArr)
 	fmt.Fprintf(&b, "  (if (i32.ge_s (local.get $depth) (i32.const %d)) (then (return %s)))\n", showMaxDepth, watStringExpr("…"))
 	fmt.Fprintf(&b, "  (local.set $keys (struct.get %s $keys (ref.as_non_null (local.get $v))))\n", mapType)
 	fmt.Fprintf(&b, "  (local.set $vals (struct.get %s $vals (ref.as_non_null (local.get $v))))\n", mapType)
 	fmt.Fprintf(&b, "  (local.set $n (struct.get %s $len (ref.as_non_null (local.get $v))))\n", mapType)
-	fmt.Fprintf(&b, "  (local.set $acc %s)\n", watStringExpr("{"))
+	fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb %s))\n", watStringExpr("{"))
 	keyExpr := e.watShowCallExpr(keyType, fmt.Sprintf("(array.get %s (local.get $keys) (local.get $i))", keyArr), watShowDepthPlus("(local.get $depth)", 1))
 	valAccess := fmt.Sprintf("(array.get %s (local.get $vals) (local.get $i))", valArr)
 	if v == watSpecRef {
 		valAccess = e.watShowCast(valType, valAccess)
 	}
 	valExpr := e.watShowCallExpr(valType, valAccess, watShowDepthPlus("(local.get $depth)", 1))
-	join := watShowConcat("(ref.as_non_null (local.get $acc))", keyExpr, watStringExpr(": "), valExpr)
 	fmt.Fprintf(&b, "  (local.set $i (i32.const 0))\n")
-	fmt.Fprintf(&b, "  (block $done (loop $loop (br_if $done (i32.ge_u (local.get $i) (local.get $n))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc %s) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $loop)))\n",
-		watStrConcat, watStringExpr(", "), join)
-	fmt.Fprintf(&b, "  (call %s (ref.as_non_null (local.get $acc)) %s))\n", watStrConcat, watStringExpr("}"))
+	fmt.Fprintf(&b, "  (block $done (loop $loop (br_if $done (i32.ge_u (local.get $i) (local.get $n))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)) (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)) (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $loop)))\n",
+		watStringExpr(", "), keyExpr, watStringExpr(": "), valExpr)
+	fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s))\n", watStringExpr("}"))
+	fmt.Fprintf(&b, "  (call $zjson_sb_str (ref.as_non_null (local.get $acc))))\n")
 	out.WriteString(b.String())
 }
 
 // emitShowSetHelper writes the Set<T> helper over the degenerate
-// map's keys array.
+// map's keys array, collecting pieces into $zjson_sb.
 func (e *watEmitter) emitShowSetHelper(out *strings.Builder, t, elem valueType, pos position) {
 	k := mapKeySpec(elem)
 	mapType := watMapType(k, watSpecRef)
 	keyArr := watShowKeyArrType(elem)
 	var b strings.Builder
 	fmt.Fprintf(&b, "(func %s (param $v %s) (param $depth i32) (result (ref %s))\n", watShowName(t), e.watLocalType(t), watTypeString)
-	fmt.Fprintf(&b, "  (local $acc (ref null %s)) (local $keys (ref null %s)) (local $n i32) (local $i i32)\n", watTypeString, keyArr)
+	fmt.Fprintf(&b, "  (local $acc (ref null $zhex_refvec)) (local $keys (ref null %s)) (local $n i32) (local $i i32)\n", keyArr)
 	fmt.Fprintf(&b, "  (if (i32.ge_s (local.get $depth) (i32.const %d)) (then (return %s)))\n", showMaxDepth, watStringExpr("…"))
 	fmt.Fprintf(&b, "  (local.set $keys (struct.get %s $keys (ref.as_non_null (local.get $v))))\n", mapType)
 	fmt.Fprintf(&b, "  (local.set $n (struct.get %s $len (ref.as_non_null (local.get $v))))\n", mapType)
-	fmt.Fprintf(&b, "  (local.set $acc %s)\n", watStringExpr("{"))
+	fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb %s))\n", watStringExpr("{"))
 	memberExpr := e.watShowCallExpr(elem, fmt.Sprintf("(array.get %s (local.get $keys) (local.get $i))", keyArr), watShowDepthPlus("(local.get $depth)", 1))
 	fmt.Fprintf(&b, "  (local.set $i (i32.const 0))\n")
-	fmt.Fprintf(&b, "  (block $done (loop $loop (br_if $done (i32.ge_u (local.get $i) (local.get $n))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call %s (ref.as_non_null (local.get $acc)) %s)) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $loop)))\n",
-		watStrConcat, watStringExpr(", "), watStrConcat, memberExpr)
-	fmt.Fprintf(&b, "  (call %s (ref.as_non_null (local.get $acc)) %s))\n", watStrConcat, watStringExpr("}"))
+	fmt.Fprintf(&b, "  (block $done (loop $loop (br_if $done (i32.ge_u (local.get $i) (local.get $n))) (if (i32.gt_u (local.get $i) (i32.const 0)) (then (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)))) (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s)) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br $loop)))\n",
+		watStringExpr(", "), memberExpr)
+	fmt.Fprintf(&b, "  (local.set $acc (call $zjson_sb_add (ref.as_non_null (local.get $acc)) %s))\n", watStringExpr("}"))
+	fmt.Fprintf(&b, "  (call $zjson_sb_str (ref.as_non_null (local.get $acc))))\n")
 	out.WriteString(b.String())
 }
 

@@ -194,34 +194,24 @@ func watListReverseBody(s watSpec) string {
 
 func watListUniqueI64Body() string {
 	return `
-;; list.unique (Int): first occurrence order.
+;; list.unique (Int): first occurrence order, O(n) via hash map.
 (func $zhex_list_unique_i64 (param $src (ref $zhex_list_i64)) (result (ref $zhex_list_i64))
   (local $out (ref $zhex_list_i64))
+  (local $seen (ref $zhex_map_i64_i32))
   (local $i i32)
-  (local $j i32)
   (local $n i32)
-  (local $m i32)
   (local $item i64)
-  (local $seen i32)
   (local.set $n (struct.get $zhex_list_i64 $len (local.get $src)))
   (local.set $out (call $zhex_list_new_i64))
+  (local.set $seen (call $zhex_map_new_i64_i32))
   (block $done
     (loop $scan
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
       (local.set $item (array.get $zhex_arr_i64 (struct.get $zhex_list_i64 $items (local.get $src)) (local.get $i)))
-      (local.set $seen (i32.const 0))
-      (local.set $m (struct.get $zhex_list_i64 $len (local.get $out)))
-      (local.set $j (i32.const 0))
-      (block $found-done
-        (loop $find
-          (br_if $found-done (i32.ge_u (local.get $j) (local.get $m)))
-          (if (i64.eq (local.get $item)
-                (array.get $zhex_arr_i64 (struct.get $zhex_list_i64 $items (local.get $out)) (local.get $j)))
-            (then (local.set $seen (i32.const 1)) (br $found-done)))
-          (local.set $j (i32.add (local.get $j) (i32.const 1)))
-          (br $find)))
-      (if (i32.eqz (local.get $seen))
-        (then (local.set $out (call $zhex_list_append_i64 (local.get $out) (local.get $item)))))
+      (if (i32.eqz (call $zhex_map_contains_i64_i32 (local.get $seen) (local.get $item)))
+        (then
+          (drop (call $zhex_map_put_i64_i32 (local.get $seen) (local.get $item) (i32.const 1)))
+          (local.set $out (call $zhex_list_append_i64 (local.get $out) (local.get $item)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $scan)))
   (local.get $out))
@@ -230,36 +220,26 @@ func watListUniqueI64Body() string {
 
 func watListUniqueRefBody() string {
 	return `
-;; list.unique (String): first occurrence order; exact code-point equality.
+;; list.unique (String): first occurrence order, O(n) via hash map; exact code-point equality.
 (func $zhex_list_unique_ref (param $src (ref $zhex_list_ref)) (result (ref $zhex_list_ref))
   (local $out (ref $zhex_list_ref))
+  (local $seen (ref $zhex_map_str_i32))
   (local $i i32)
-  (local $j i32)
   (local $n i32)
-  (local $m i32)
   (local $item (ref null eq))
-  (local $seen i32)
+  (local $s (ref null $zhex_string))
   (local.set $n (struct.get $zhex_list_ref $len (local.get $src)))
   (local.set $out (call $zhex_list_new_ref))
+  (local.set $seen (call $zhex_map_new_str_i32))
   (block $done
     (loop $scan
       (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
       (local.set $item (array.get $zhex_arr_ref (struct.get $zhex_list_ref $items (local.get $src)) (local.get $i)))
-      (local.set $seen (i32.const 0))
-      (local.set $m (struct.get $zhex_list_ref $len (local.get $out)))
-      (local.set $j (i32.const 0))
-      (block $found-done
-        (loop $find
-          (br_if $found-done (i32.ge_u (local.get $j) (local.get $m)))
-          (if (call $zhex_str_eq
-                (ref.cast (ref $zhex_string) (local.get $item))
-                (ref.cast (ref $zhex_string)
-                  (array.get $zhex_arr_ref (struct.get $zhex_list_ref $items (local.get $out)) (local.get $j))))
-            (then (local.set $seen (i32.const 1)) (br $found-done)))
-          (local.set $j (i32.add (local.get $j) (i32.const 1)))
-          (br $find)))
-      (if (i32.eqz (local.get $seen))
-        (then (local.set $out (call $zhex_list_append_ref (local.get $out) (local.get $item)))))
+      (local.set $s (ref.cast (ref $zhex_string) (local.get $item)))
+      (if (i32.eqz (call $zhex_map_contains_str_i32 (local.get $seen) (ref.as_non_null (local.get $s))))
+        (then
+          (drop (call $zhex_map_put_str_i32 (local.get $seen) (ref.as_non_null (local.get $s)) (i32.const 1)))
+          (local.set $out (call $zhex_list_append_ref (local.get $out) (local.get $item)))))
       (local.set $i (i32.add (local.get $i) (i32.const 1)))
       (br $scan)))
   (local.get $out))

@@ -2519,26 +2519,7 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 		if strings.HasPrefix(base, "&") {
 			base = "(" + base + ")"
 		}
-		record := x.constDecl.typ
-		for _, index := range x.fields {
-			var fieldName string
-			var next valueType
-			if fields, ok := inlineRecordFields(record); ok {
-				fieldName, next = e.inlineRecordFieldNames(record)[index], fields[index].typ
-			} else {
-				r := e.byID[string(record)]
-				if r == nil || r.choice {
-					nativeFence(x.pos, "fields on "+string(record))
-				}
-				fieldName = e.recordFieldNames(r)[index]
-				if index < len(r.fields) {
-					next = r.fields[index].typ
-				}
-			}
-			base = base + "." + fieldName
-			record = next
-		}
-		return base
+		return e.fieldChain(x.pos, base, x.constDecl.typ, x.fields)
 	}
 	if x.binding == nil {
 		// A bare word name in expression position carries no binding to emit.
@@ -2548,16 +2529,20 @@ func (e *nativeEmitter) nameExpr(x *expression) string {
 	if len(x.fields) == 0 {
 		return base
 	}
-	record := x.binding.typ
-	for _, index := range x.fields {
+	return e.fieldChain(x.pos, base, x.binding.typ, x.fields)
+}
+
+// fieldChain walks a sequence of record or inline-record field accesses off base.
+func (e *nativeEmitter) fieldChain(pos position, base string, record valueType, fields []int) string {
+	for _, index := range fields {
 		var fieldName string
 		var next valueType
-		if fields, ok := inlineRecordFields(record); ok {
-			fieldName, next = e.inlineRecordFieldNames(record)[index], fields[index].typ
+		if inlineFields, ok := inlineRecordFields(record); ok {
+			fieldName, next = e.inlineRecordFieldNames(record)[index], inlineFields[index].typ
 		} else {
 			r := e.byID[string(record)]
 			if r == nil || r.choice {
-				nativeFence(x.pos, "fields on "+string(record))
+				nativeFence(pos, "fields on "+string(record))
 			}
 			fieldName = e.recordFieldNames(r)[index]
 			if index < len(r.fields) {
@@ -2747,26 +2732,7 @@ func (e *nativeEmitter) fieldExpr(x *expression) string {
 	if len(x.fields) > 0 && strings.HasPrefix(receiver, "&") {
 		receiver = "(" + receiver + ")"
 	}
-	record := x.left.typ
-	for _, index := range x.fields {
-		var fieldName string
-		var next valueType
-		if fields, ok := inlineRecordFields(record); ok {
-			fieldName, next = e.inlineRecordFieldNames(record)[index], fields[index].typ
-		} else {
-			r := e.byID[string(record)]
-			if r == nil || r.choice {
-				nativeFence(x.pos, "fields on "+string(record))
-			}
-			fieldName = e.recordFieldNames(r)[index]
-			if index < len(r.fields) {
-				next = r.fields[index].typ
-			}
-		}
-		receiver = receiver + "." + fieldName
-		record = next
-	}
-	return receiver
+	return e.fieldChain(x.pos, receiver, x.left.typ, x.fields)
 }
 
 func (e *nativeEmitter) listLiteral(x *expression) string {
@@ -3880,9 +3846,6 @@ func (e *nativeEmitter) rawBuiltinCall(x *expression, args []string) string {
 			pos, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
 
 	// error words
-	case "fail":
-		need(2)
-		return fmt.Sprintf("zhexrt.ErrorNew(%s, %s, %s, nil)", pos, args[0], args[1])
 	case "error.new":
 		need(2)
 		details := "nil"

@@ -1851,9 +1851,8 @@ const watM3Duration = `
 // watM3Env: module-side env state (§7, Surprises 6) - a $zhex_map_str_ref
 // seeded once from env_environ, hosts never mutated. env.get is a plain
 // Option lookup; env.load reads a .env file and applies first-wins puts
-// with the interpreter's line grammar; byte-level trimming covers the ASCII
-// whitespace subset (shortcut: non-ASCII spaces like NBSP around keys
-// diverge from Go's rune-domain TrimSpace; fixtures are ASCII).
+// with the interpreter's line grammar, trimming with $zhex_text_trim
+// ($zhex_cp_isspace) for full Unicode whitespace parity with zhexrt.EnvLoad.
 const watM3Env = `
 (func $zhex_env_init
   (local $m (ref $zhex_map_str_ref))
@@ -1885,33 +1884,28 @@ const watM3Env = `
     (then (return (struct.new $zhex_none))))
   (call $zhex_map_lookup_str_ref (ref.as_non_null (global.get $zhex_env)) (local.get $name)))
 
-(func $m3_is_space_byte (param $b i32) (result i32)
-  (if (i32.lt_u (local.get $b) (i32.const 32))
-    (then (return (i32.and (i32.ge_u (local.get $b) (i32.const 9)) (i32.le_u (local.get $b) (i32.const 13))))))
-  (i32.eq (local.get $b) (i32.const 32)))
-
 (func $zhex_env_load (param $path (ref $zhex_string)) (result (ref $zhex_result))
   ;; reads KEY=VALUE lines into the module-side map; blank and whole-line
   ;; '#' comments are skipped, one surrounding quote pair is stripped, and
   ;; the first assignment wins (startup environ and earlier lines alike);
-  ;; lines before a malformed one stay applied. Byte-level trimming covers
-  ;; the ASCII whitespace subset (shortcut: non-ASCII spaces around keys
-  ;; diverge from Go's rune-domain TrimSpace; fixtures are ASCII). A guard
-  ;; block (br_if $process) keeps the per-line nesting flat.
+  ;; lines before a malformed one stay applied. Line, key, and value
+  ;; trimming uses $zhex_text_trim ($zhex_cp_isspace) for Unicode parity
+  ;; with Go's strings.TrimSpace.
   (local $len i32)
   (local $e i32)
   (local $n i32)
   (local $start i32)
   (local $eol i32)
-  (local $a i32)
-  (local $b i32)
+  (local $line (ref null $zhex_string))
+  (local $llen i32)
   (local $eq i32)
-  (local $ka i32)
-  (local $kb i32)
-  (local $va i32)
-  (local $vb i32)
+  (local $key (ref null $zhex_string))
+  (local $klen i32)
+  (local $val (ref null $zhex_string))
+  (local $vlen i32)
   (local $bad i32)
   (local $i i32)
+  (local $c i32)
   (local $lineno i64)
   (local $m (ref $zhex_map_str_ref))
   ;; seed the env map before reading the file: env_environ lands in the
@@ -1944,7 +1938,7 @@ const watM3Env = `
   (local.set $m (ref.as_non_null (global.get $zhex_env)))
   (local.set $n (call $zhex_scratch_len))
   (block $done
-    (loop $line
+    (loop $line_loop
       (local.set $eol (local.get $start))
       (block $found
         (loop $scan
@@ -1955,69 +1949,48 @@ const watM3Env = `
         )
       )
       (local.set $lineno (i64.add (local.get $lineno) (i64.const 1)))
-      ;; trim both ends (ASCII whitespace)
-      (local.set $a (local.get $start))
-      (local.set $b (local.get $eol))
-      (block $lt
-        (loop $l1
-          (br_if $lt (i32.ge_u (local.get $a) (local.get $b)))
-          (br_if $lt (i32.eqz (call $m3_is_space_byte (i32.load8_u (i32.add (i32.const 4) (local.get $a))))))
-          (local.set $a (i32.add (local.get $a) (i32.const 1)))
-          (br $l1)
-        )
-      )
-      (block $rt
-        (loop $l2
-          (br_if $rt (i32.le_u (local.get $b) (local.get $a)))
-          (br_if $rt (i32.eqz (call $m3_is_space_byte (i32.load8_u (i32.add (i32.const 3) (local.get $b))))))
-          (local.set $b (i32.sub (local.get $b) (i32.const 1)))
-          (br $l2)
-        )
-      )
+      (local.set $line (call $zhex_text_trim
+        (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $start)) (i32.sub (local.get $eol) (local.get $start)))))
+      (local.set $llen (array.len (ref.as_non_null (local.get $line))))
       ;; guard: skip empty lines and whole-line comments
       (block $process
-        (br_if $process (i32.ge_u (local.get $a) (local.get $b)))
-        (br_if $process (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $a))) (i32.const 35)))
+        (br_if $process (i32.eqz (local.get $llen)))
+        (br_if $process (i32.eq (array.get $zhex_string (ref.as_non_null (local.get $line)) (i32.const 0)) (i32.const 35)))
         ;; cut at the first '='
-        (local.set $eq (local.get $a))
+        (local.set $eq (i32.const 0))
         (local.set $bad (i32.const 0))
         (block $cut
           (loop $cs
-            (br_if $cut (i32.ge_u (local.get $eq) (local.get $b)))
-            (br_if $cut (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $eq))) (i32.const 61)))
+            (br_if $cut (i32.ge_u (local.get $eq) (local.get $llen)))
+            (br_if $cut (i32.eq (array.get $zhex_string (ref.as_non_null (local.get $line)) (local.get $eq)) (i32.const 61)))
             (local.set $eq (i32.add (local.get $eq) (i32.const 1)))
             (br $cs)
           )
         )
-        (if (i32.ge_u (local.get $eq) (local.get $b))
+        (if (i32.ge_u (local.get $eq) (local.get $llen))
           (then
             (local.set $bad (i32.const 1))
           )
         )
-        ;; key: [a, eq) with its right edge trimmed
-        (local.set $ka (local.get $a))
-        (local.set $kb (local.get $eq))
-        (block $kr
-          (loop $k1
-            (br_if $kr (i32.le_u (local.get $kb) (local.get $ka)))
-            (br_if $kr (i32.eqz (call $m3_is_space_byte (i32.load8_u (i32.add (i32.const 3) (local.get $kb))))))
-            (local.set $kb (i32.sub (local.get $kb) (i32.const 1)))
-            (br $k1)
-          )
-        )
-        (if (i32.eq (local.get $kb) (local.get $ka))
+        (if (i32.eqz (local.get $bad))
           (then
-            (local.set $bad (i32.const 1))
+            (local.set $key (call $zhex_text_trim
+              (call $zhex_str_sub (ref.as_non_null (local.get $line)) (i32.const 0) (local.get $eq))))
+            (local.set $klen (array.len (ref.as_non_null (local.get $key))))
+            (if (i32.eqz (local.get $klen))
+              (then (local.set $bad (i32.const 1)))
+            )
           )
         )
         ;; reject keys containing a space or tab
         (if (i32.eqz (local.get $bad))
           (then
-            (local.set $i (local.get $ka))
+            (local.set $i (i32.const 0))
             (block $ks
               (loop $k2
-                (br_if $ks (i32.ge_u (local.get $i) (local.get $kb)))
-                (if (i32.or (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $i))) (i32.const 32)) (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $i))) (i32.const 9)))
+                (br_if $ks (i32.ge_u (local.get $i) (local.get $klen)))
+                (local.set $c (array.get $zhex_string (ref.as_non_null (local.get $key)) (local.get $i)))
+                (if (i32.or (i32.eq (local.get $c) (i32.const 32)) (i32.eq (local.get $c) (i32.const 9)))
                   (then
                     (local.set $bad (i32.const 1))
                     (br $ks)
@@ -2029,55 +2002,39 @@ const watM3Env = `
             )
           )
         )
-        ;; value: (eq, b) trimmed both edges, then a quote pair stripped
+        ;; value: (eq, llen) trimmed both edges, then a matching quote pair stripped
         (if (i32.eqz (local.get $bad))
           (then
-            (local.set $va (i32.add (local.get $eq) (i32.const 1)))
-            (local.set $vb (local.get $b))
-            (block $vl
-              (loop $v1
-                (br_if $vl (i32.ge_u (local.get $va) (local.get $vb)))
-                (br_if $vl (i32.eqz (call $m3_is_space_byte (i32.load8_u (i32.add (i32.const 4) (local.get $va))))))
-                (local.set $va (i32.add (local.get $va) (i32.const 1)))
-                (br $v1)
-              )
-            )
-            (block $vr
-              (loop $v2
-                (br_if $vr (i32.le_u (local.get $vb) (local.get $va)))
-                (br_if $vr (i32.eqz (call $m3_is_space_byte (i32.load8_u (i32.add (i32.const 3) (local.get $vb))))))
-                (local.set $vb (i32.sub (local.get $vb) (i32.const 1)))
-                (br $v2)
-              )
-            )
-            (if (i32.ge_u (i32.sub (local.get $vb) (local.get $va)) (i32.const 2))
+            (local.set $val (call $zhex_text_trim
+              (call $zhex_str_sub (ref.as_non_null (local.get $line)) (i32.add (local.get $eq) (i32.const 1)) (local.get $llen))))
+            (local.set $vlen (array.len (ref.as_non_null (local.get $val))))
+            (if (i32.ge_u (local.get $vlen) (i32.const 2))
               (then
-                (if (i32.or (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $va))) (i32.const 34)) (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $va))) (i32.const 39)))
+                (local.set $c (array.get $zhex_string (ref.as_non_null (local.get $val)) (i32.const 0)))
+                (if (i32.and
+                      (i32.or (i32.eq (local.get $c) (i32.const 34)) (i32.eq (local.get $c) (i32.const 39)))
+                      (i32.eq (local.get $c) (array.get $zhex_string (ref.as_non_null (local.get $val)) (i32.sub (local.get $vlen) (i32.const 1)))))
                   (then
-                    (if (i32.eq (i32.load8_u (i32.add (i32.const 4) (local.get $va))) (i32.load8_u (i32.add (i32.const 3) (local.get $vb))))
-                      (then
-                        (local.set $va (i32.add (local.get $va) (i32.const 1)))
-                        (local.set $vb (i32.sub (local.get $vb) (i32.const 1)))
-                      )
-                    )
+                    (local.set $val (call $zhex_str_sub (ref.as_non_null (local.get $val)) (i32.const 1) (i32.sub (local.get $vlen) (i32.const 1))))
                   )
                 )
               )
             )
             ;; first assignment wins: put only when absent
-            (if (i32.eqz (call $zhex_map_contains_str_ref (local.get $m) (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $ka)) (i32.sub (local.get $kb) (local.get $ka)))))
+            (if (i32.eqz (call $zhex_map_contains_str_ref (local.get $m) (ref.as_non_null (local.get $key))))
               (then
-                (drop (call $zhex_map_put_str_ref (local.get $m) (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $ka)) (i32.sub (local.get $kb) (local.get $ka))) (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $va)) (i32.sub (local.get $vb) (local.get $va))))))
+                (drop (call $zhex_map_put_str_ref (local.get $m) (ref.as_non_null (local.get $key)) (ref.as_non_null (local.get $val))))
               )
             )
           )
+        )
         ;; malformed line: report and stop (earlier lines stay applied)
         (if (i32.ne (local.get $bad) (i32.const 0))
           (then
             (return
               (struct.new $zhex_result (i32.const 1)
                 (call $zhex_errv_pairs (call $ec_env_parse)
-                  (call $zhex_str_concat (call $zhex_cat5 (call $m3_line_word) (call $zhex_int_to_string (local.get $lineno)) (call $m3_line_of) (call $zhex_quote (local.get $path)) (call $m3_not_kv)) (call $zhex_quote (call $zhex_bytes_to_string (i32.add (i32.const 4) (local.get $a)) (i32.sub (local.get $b) (local.get $a))))) (call $ek_path) (local.get $path) (call $ek_line) (call $zhex_int_to_string (local.get $lineno)))))
+                  (call $zhex_str_concat (call $zhex_cat5 (call $m3_line_word) (call $zhex_int_to_string (local.get $lineno)) (call $m3_line_of) (call $zhex_quote (local.get $path)) (call $m3_not_kv)) (call $zhex_quote (ref.as_non_null (local.get $line)))) (call $ek_path) (local.get $path) (call $ek_line) (call $zhex_int_to_string (local.get $lineno)))))
           )
         )
       )
@@ -2088,7 +2045,7 @@ const watM3Env = `
         )
       )
       (local.set $start (i32.add (local.get $eol) (i32.const 1)))
-      (br $line)
+      (br $line_loop)
     )
   )
   ;; every exit returns from inside; the loop never falls through
