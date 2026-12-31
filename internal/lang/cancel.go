@@ -81,7 +81,7 @@ func (r *runtime) readAllInput(wait *expression) (data []byte, err error, cancel
 		return pump.ReadAll(r.cancel)
 	}
 	data, err = io.ReadAll(r.input)
-	return data, err, false
+	return data, err, errors.Is(err, zhexrt.ErrInputCancelled)
 }
 
 // cancelChan returns the active cancellation wait channel, or nil when no

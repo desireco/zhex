@@ -145,6 +145,9 @@ func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestC
 		trace:       trace,
 		records:     programRecords(s.Program),
 	}
+	if r.trace != nil {
+		r.traceStart = time.Now()
+	}
 	start := time.Now()
 	err := func() (err error) {
 		// One test's internal panic must fail that test, not abort the

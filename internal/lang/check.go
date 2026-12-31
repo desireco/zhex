@@ -163,14 +163,17 @@ type builtinDefault struct {
 	kind   valueType
 }
 
+var hostWordsMap = func() map[string]bool {
+	set := make(map[string]bool, len(hostWords))
+	for _, word := range hostWords {
+		set[word] = true
+	}
+	return set
+}()
+
 // HostWord reports whether name is a word provided by the host, not the program.
 func HostWord(name string) bool {
-	for _, word := range hostWords {
-		if word == name {
-			return true
-		}
-	}
-	return false
+	return hostWordsMap[name]
 }
 
 // module returns the module this file's use list binds under name. Each file
@@ -299,13 +302,16 @@ func (m *module) key() string {
 // one of them would shadow every qualified host word.
 var reservedModulePrefixes = []string{"text", "int", "buffer", "bytes", "encoding", "hash", "random", "net", "file", "console", "error", "list", "array", "map", "set", "json", "xml", "date", "time", "duration", "instant", "timezone", "zoned", "env", "check", "terminal", "proc"}
 
-func reservedModule(name string) bool {
+var reservedModulesMap = func() map[string]bool {
+	set := make(map[string]bool, len(reservedModulePrefixes))
 	for _, prefix := range reservedModulePrefixes {
-		if name == prefix {
-			return true
-		}
+		set[prefix] = true
 	}
-	return false
+	return set
+}()
+
+func reservedModule(name string) bool {
+	return reservedModulesMap[name]
 }
 
 // Compile parses and checks every word before the program can perform any I/O.

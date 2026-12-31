@@ -352,15 +352,22 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		source := args[0].list
 		_, inner, _ := collectionInner(x.inputType)
 		items := make([]value, 0, len(source.items))
-		for _, item := range source.items {
-			seen := false
-			for _, kept := range items {
-				if (inner == stringType && item.text == kept.text) || (inner != stringType && item.number == kept.number) {
-					seen = true
-					break
+		if inner == stringType {
+			seen := make(map[string]struct{}, len(source.items))
+			for _, item := range source.items {
+				if _, ok := seen[item.text]; ok {
+					continue
 				}
+				seen[item.text] = struct{}{}
+				items = append(items, item)
 			}
-			if !seen {
+		} else {
+			seen := make(map[i128]struct{}, len(source.items))
+			for _, item := range source.items {
+				if _, ok := seen[item.number]; ok {
+					continue
+				}
+				seen[item.number] = struct{}{}
 				items = append(items, item)
 			}
 		}
@@ -1368,6 +1375,12 @@ func formatValue(v value, typ valueType) string {
 	case fileType:
 		return fmt.Sprintf("file(%q)", v.file.path)
 	case lockType:
+		if v.memLock != nil {
+			return fmt.Sprintf("lock(%q)", v.memLock.path)
+		}
+		if v.lock == nil {
+			return `lock("")`
+		}
 		return fmt.Sprintf("lock(%q)", v.lock.Path())
 	case netResponseType:
 		return zhexrt.NetResponseSummary(v.net.response)

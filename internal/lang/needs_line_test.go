@@ -147,3 +147,17 @@ func TestNeedsLineCompletes(t *testing.T) {
 		t.Fatalf("%q", labels)
 	}
 }
+
+func TestNeedsCountsJSONDecodeRecordDefaults(t *testing.T) {
+	resolve := mapResolver(map[string]string{
+		"ev.zhex": "type Event = record\n    name: String\n    stamp: String = instant.to-string(instant.now())\n",
+	})
+	source := "needs nothing\nuse ev\nword parse(raw: String) -> List<ev.Event>\n    let empty: List<ev.Event> = []\n    json.decode(raw, empty) try\n"
+	_, err := CompileModules("main.zhex", source, resolve)
+	if err == nil {
+		t.Fatal("expected needs-limit error when json.decode evaluates record default needing clock")
+	}
+	if d, ok := err.(*diagnostic); !ok || d.code != CodeNeedsLimit {
+		t.Fatalf("got %v, want %s", err, CodeNeedsLimit)
+	}
+}

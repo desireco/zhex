@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"zhex/internal/zhexrt"
 )
 
@@ -496,9 +497,29 @@ func truncateString(s string, maxLen int) string {
 		return s
 	}
 	if maxLen <= 3 {
-		return s[:maxLen]
+		return trimUTF8Bytes(s, maxLen)
 	}
-	return s[:maxLen-3] + "..."
+	return trimUTF8Bytes(s, maxLen-3) + "..."
+}
+
+// trimUTF8Bytes returns the longest valid UTF-8 prefix of s whose byte length
+// is at most limit, so truncation never splits a multi-byte rune.
+func trimUTF8Bytes(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(s) <= limit {
+		return s
+	}
+	cut := 0
+	for i, r := range s {
+		next := i + utf8.RuneLen(r)
+		if next > limit {
+			break
+		}
+		cut = next
+	}
+	return s[:cut]
 }
 
 // showMaxDepth is the nesting limit both renderings share.

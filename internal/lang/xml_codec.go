@@ -73,6 +73,8 @@ func parseXMLTree(raw string) (*xmlElement, error) {
 		case xml.CharData:
 			if len(stack) > 0 {
 				stack[len(stack)-1].text += string(v)
+			} else if strings.TrimSpace(string(v)) != "" {
+				return nil, &xmlFailure{message: "character data outside root element", code: CodeXMLSyntax, offset: dec.InputOffset()}
 			}
 		case xml.StartElement:
 			if v.Name.Space != "" {
@@ -206,6 +208,9 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 			return fail("mixed content is not supported", "text")
 		}
 		if len(n.children) > maxCollectionElements {
+			if s.kind == "map" {
+				return value{}, &xmlFailure{path: path, message: "map exceeds element limit", code: CodeXMLRange, reason: "map-limit"}
+			}
 			return value{}, &xmlFailure{path: path, message: "list exceeds element limit", code: CodeXMLRange, reason: "list-limit"}
 		}
 	}
@@ -245,9 +250,6 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 	for _, a := range n.attrs {
 		if _, ok := s.fieldIdx(a.name); !ok {
 			return failField(a.name, fmt.Sprintf("unknown attribute %q", a.name), "unknown")
-		}
-		if _, ok := childElements[a.name]; ok {
-			return failField(a.name, fmt.Sprintf("attribute %q collides with a child element", a.name), "collision")
 		}
 		attrText[a.name] = a.value
 	}

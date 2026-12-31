@@ -30,7 +30,14 @@ func (s *Session) Export() (string, error) {
 	var out strings.Builder
 	out.WriteString(exportFormat + "\n")
 	for _, u := range s.uses {
-		out.WriteString("use " + u.key() + "\n")
+		line := "use " + u.target()
+		if u.name != u.baseName() {
+			line += " as " + u.name
+		}
+		if u.needs != nil {
+			line += " " + u.needs.line
+		}
+		out.WriteString(line + "\n")
 	}
 	for _, name := range s.recordOrder {
 		if record := s.records[name]; record != nil && !record.builtin && record.source != "" {
@@ -89,6 +96,9 @@ func (s *Session) exportBinding(name string, b *binding, v value) ([]string, boo
 	}
 	if kind, inner, ok := collectionInner(b.typ); ok && kind == "Array" {
 		return s.exportArray(name, keyword, b.typ, inner, v)
+	}
+	if elemType, ok := setTypes(b.typ); ok {
+		return s.exportSet(name, keyword, b.typ, elemType, v)
 	}
 	literal, ok := s.literal(v, b.typ)
 	if !ok {
@@ -185,6 +195,23 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 	return statements, true
 }
 
+// exportSet renders a Set<T> binding as set.new() followed by one set.add per
+// member in insertion order.
+func (s *Session) exportSet(name, keyword string, typ, elemType valueType, v value) ([]string, bool) {
+	if v.set == nil {
+		return nil, false
+	}
+	statements := []string{keyword + " " + name + ": " + exportTypeName(typ) + " = set.new()"}
+	for _, k := range v.set.rows() {
+		literal, ok := s.literal(v.set.keyValue(k), elemType)
+		if !ok {
+			return nil, false
+		}
+		statements = append(statements, "set.add("+name+", "+literal+")")
+	}
+	return statements, true
+}
+
 // exportBytesChunk renders up to maxCollectionElements bytes as one lossless
 // bytes.from-list expression.
 func exportBytesChunk(data []byte) string {
@@ -244,6 +271,9 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		return `timezone.load(` + strconv.Quote(v.zone.String()) + `) try`, true
 	case zonedType:
 		civil := v.moment
+		if civil.Location() == nil || civil.Location().String() == "" || civil.Location().String() == "Local" {
+			return "", false
+		}
 		return `zoned.new(date.parse("` + civil.Format("2006-01-02") + `") try, time.parse("` +
 			civil.Format("15:04:05.999999999") + `") try, timezone.load(` + strconv.Quote(civil.Location().String()) + `) try)`, true
 	}

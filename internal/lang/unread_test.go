@@ -251,6 +251,11 @@ func TestUnreadNameKinds(t *testing.T) {
 			nil,
 		},
 		{
+			"doctest using private helper in one-line if or pipe",
+			"## Run one.\n## > if true then _helper(1) else 0\n## 2\n## > 1 |> _helper2\n## 3\nword run() -> Int\n    1\n\nword _helper(n: Int) -> Int\n    n + 1\n\nword _helper2(n: Int) -> Int\n    n + 2\n",
+			nil,
+		},
+		{
 			"inner shadow does not read the outer name",
 			"word main()\n    let n = 1\n    if true\n        let n = 2\n        print(n)\n    print(0)\n",
 			[]string{"app.zhex:2:9: n is never read"},

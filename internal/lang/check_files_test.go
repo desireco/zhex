@@ -313,3 +313,23 @@ func TestCheckFilesOnlyInTestFilesAndRefusedForms(t *testing.T) {
 		t.Fatalf("expected requires check.files() failure, got %q", failure)
 	}
 }
+
+func TestCheckFilesLockTraceDoesNotPanic(t *testing.T) {
+	source := `word test-lock-trace()
+    check.files()
+    let l = file.lock("/a.lock") try
+    file.unlock(l)
+`
+	suite, err := CompileTestFile("lock_trace.test.zhex", source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trace strings.Builder
+	res := suite.RunTest("test-lock-trace", strings.NewReader(""), &trace)
+	if res.Err != nil {
+		t.Fatalf("unexpected error tracing memfs lock: %v", res.Err)
+	}
+	if !strings.Contains(trace.String(), `lock(\"/a.lock\")`) {
+		t.Fatalf("expected memfs lock in trace output, got:\n%s", trace.String())
+	}
+}

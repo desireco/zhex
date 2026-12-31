@@ -489,7 +489,7 @@ func isTypeFollower(toks []fmtToken, closeIdx int) bool {
 		return true
 	}
 	switch toks[next].kind {
-	case "=", ",", ")", ">", "type>":
+	case "=", ",", ")", ">", "type>", "->":
 		return true
 	}
 	return false

@@ -469,3 +469,14 @@ func TestFormatIndexedWriteRightSides(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatShortFormGenericParameter(t *testing.T) {
+	in := "word count xs: List<Int> -> Int\n    list.length(xs)\n"
+	got, err := Format("test.zhex", in)
+	if err != nil {
+		t.Fatalf("Format failed: %v", err)
+	}
+	if got != in {
+		t.Fatalf("Format mismatch:\ngot:\n%q\nwant:\n%q", got, in)
+	}
+}

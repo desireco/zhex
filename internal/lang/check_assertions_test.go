@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestCheckAssertionsPass(t *testing.T) {
@@ -408,5 +409,19 @@ func TestCheckBuildFences(t *testing.T) {
 		} else if d, ok := err.(*diagnostic); !ok || d.code != CodeNotAvailableInBuild {
 			t.Errorf("CompileNativeSource(%q) err = %v, want %s", src, err, CodeNotAvailableInBuild)
 		}
+	}
+}
+
+func TestCheckEqualTruncatesValidUTF8(t *testing.T) {
+	source := "let a = \"a\" + text.repeat(\"é\", 100)\ncheck.equal(a, \"x\")\n"
+	err := Run("utf8.zhex", source, strings.NewReader(""), &strings.Builder{})
+	if err == nil {
+		t.Fatal("expected check.equal failure")
+	}
+	if !utf8.ValidString(err.Error()) {
+		t.Fatalf("error message contains invalid UTF-8: %q", err.Error())
+	}
+	if report, ok := Report(err); !ok || !utf8.ValidString(report) {
+		t.Fatalf("report contains invalid UTF-8: ok=%v %q", ok, report)
 	}
 }

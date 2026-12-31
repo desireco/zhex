@@ -38,7 +38,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 	prepare := func(c *checker, declarations []*word) error {
 		for _, w := range declarations {
 			if w.result != "" {
-				if w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(w.result, w.module) {
+				if w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(w.result, w.origin()) {
 					return privateTypeLeak(w.pos, w.result)
 				}
 				typ, ok := c.normalizeType(w.result)
@@ -52,7 +52,7 @@ func inferModuleParameters(p *Program, modules map[string]*module, order []*modu
 				if param.typ == "" {
 					continue
 				}
-				if w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(param.typ, w.module) {
+				if w.module != "" && !strings.HasPrefix(w.name, "_") && c.rawPrivateType(param.typ, w.origin()) {
 					return privateTypeLeak(param.pos, param.typ)
 				}
 				typ, ok := c.normalizeType(param.typ)

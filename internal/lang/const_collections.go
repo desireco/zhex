@@ -2,6 +2,7 @@ package lang
 
 import (
 	"fmt"
+	"slices"
 
 	"zhex/internal/zhexrt"
 )
@@ -181,17 +182,19 @@ var changesFirst = map[string]bool{
 	"map.put": true, "map.remove": true, "map.merge": true,
 }
 
-// onlyReads names the words that keep and give away none of the lists and
-// maps they receive. Their elements may come back, so readsConstant asks for
-// elements that nothing can change.
-var onlyReads = map[string]bool{
-	"list.length": true, "list.is-empty": true, "list.contains": true, "list.first": true, "list.last": true,
-	"list.reverse": true, "list.unique": true, "list.slice": true, "list.sort": true, "list.sort-by": true, "list.sort-with": true,
-	"list.map": true, "list.map-indexed": true, "list.try-map": true, "list.filter": true, "list.fold": true,
-	"list.find": true, "list.any": true, "list.all": true, "list.zip-with": true,
-	"list.append-all": true, "map.merge": true,
-	"map.get": true, "map.contains": true, "map.keys": true, "map.values": true, "map.length": true,
-	"text.join": true,
+// readOnlyArgs lists which argument positions a built-in only reads without
+// mutating or returning them to the caller, so a non-nested constant passed
+// there needs no copy. Escaping positions — such as map.get's fallback (arg 2)
+// and list.fold's initial accumulator (arg 1) — are excluded so mutating the
+// returned value cannot corrupt the constant.
+var readOnlyArgs = map[string][]int{
+	"list.length": {0}, "list.is-empty": {0}, "list.contains": {0}, "list.first": {0}, "list.last": {0},
+	"list.reverse": {0}, "list.unique": {0}, "list.slice": {0}, "list.sort": {0}, "list.sort-by": {0}, "list.sort-with": {0},
+	"list.map": {0}, "list.map-indexed": {0}, "list.try-map": {0}, "list.filter": {0}, "list.fold": {0},
+	"list.find": {0}, "list.any": {0}, "list.all": {0}, "list.zip-with": {0, 1},
+	"list.append-all": {1}, "map.merge": {1},
+	"map.get": {0}, "map.contains": {0}, "map.keys": {0}, "map.values": {0}, "map.length": {0},
+	"text.join": {0},
 }
 
 // readsConstant marks a use of a constant that needs no copy: a list or map
@@ -242,9 +245,9 @@ func constantCall(x *expression) error {
 			return err
 		}
 	}
-	if onlyReads[x.text] {
-		for _, arg := range x.args {
-			readsConstant(arg)
+	for _, i := range readOnlyArgs[x.text] {
+		if i < len(x.args) {
+			readsConstant(x.args[i])
 		}
 	}
 	return nil
@@ -268,7 +271,7 @@ func constantFlow(s *statement, step *expression) error {
 	if changesFirst[step.text] {
 		return constantChange(s.expr)
 	}
-	if onlyReads[step.text] && s.with == "" {
+	if s.with == "" && slices.Contains(readOnlyArgs[step.text], 0) {
 		readsConstant(s.expr)
 	}
 	return nil

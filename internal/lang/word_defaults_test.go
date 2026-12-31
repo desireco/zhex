@@ -170,3 +170,42 @@ func TestWordDefaultsConstrainImportedParameters(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestWordDefaultRejectsListTryMapTry(t *testing.T) {
+	source := `word f(xs: List<Int> = list.try-map(["1"], text.to-int) try) -> Int
+    list.length(xs)
+print(f())
+`
+	_, err := Compile("test.zhex", source)
+	if err == nil {
+		t.Fatal("expected word default with list.try-map try to be rejected")
+	}
+	if d, ok := err.(*diagnostic); !ok || d.code != CodeTryInput {
+		t.Fatalf("got %v, want %s", err, CodeTryInput)
+	}
+}
+
+func TestEffectsTableMatchesResultHostWords(t *testing.T) {
+	c := &checker{}
+	// Every fixed-signature Result-returning host word in inferenceBuiltins
+	// must be recognized by effectResult, and non-Result ones must not be.
+	for name, sig := range inferenceBuiltins {
+		got := len(c.effectResult(&expression{kind: "call", text: name}, nil, nil)) > 0
+		want := isResult(sig.result)
+		if got != want {
+			t.Errorf("effectResult(%q) fallible=%v, signature result=%s (want %v)", name, got, sig.result, want)
+		}
+	}
+	// Polymorphic Result-returning host words not in inferenceBuiltins.
+	for _, name := range []string{
+		"list.append", "list.insert", "list.concat", "list.append-all",
+		"list.remove-at", "list.first", "list.last", "list.try-map",
+		"array.new", "array.resize", "bytes.at", "bytes.concat",
+		"buffer.line", "buffer.set-line", "file.exists",
+		"console.options", "json.decode", "json.encode", "json.parse", "xml.decode",
+	} {
+		if got := c.effectResult(&expression{kind: "call", text: name}, nil, nil); len(got) == 0 {
+			t.Errorf("effectResult(%q) returned nil, want [Error]", name)
+		}
+	}
+}

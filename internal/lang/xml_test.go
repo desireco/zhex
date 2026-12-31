@@ -281,3 +281,28 @@ func TestXMLReportsPathsAndReasons(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestXMLRejectsOuterCharacterData(t *testing.T) {
+	for _, raw := range []string{
+		"garbage <doc><name>hi</name></doc>",
+		"<doc><name>hi</name></doc> trailing",
+	} {
+		source := "type Doc = record\n    name: String\nlet d = xml.decode(" + `"` + raw + `"` + ", Doc(\"\")) catch problem\n    print(error.code(problem))\n    Doc(\"\")\n"
+		var out bytes.Buffer
+		if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+			t.Fatalf("%q: %v", raw, err)
+		}
+		if out.String() != "xml-syntax\n" {
+			t.Fatalf("%q: got %q, want xml-syntax", raw, out.String())
+		}
+	}
+	// Whitespace outside the root element remains valid.
+	source := "type Doc = record\n    name: String\nlet d = xml.decode(\"  \\n<doc><name>hi</name></doc>\\n  \", Doc(\"\")) try\nprint(d.name)\n"
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "hi\n" {
+		t.Fatalf("got %q, want hi", out.String())
+	}
+}

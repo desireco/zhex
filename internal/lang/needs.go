@@ -141,6 +141,9 @@ func (n *needsWalk) expr(x *expression) {
 		n.leftOut(x, x.text, madeFields(x.record, x.variant))
 	case x.kind == "call" && x.binding == nil:
 		n.host(x.pos, x.text)
+		if x.jsonSchema != nil && x.text != "json.encode" {
+			n.schemaDefaults(x.pos, x.text, x.jsonSchema, map[*jsonSchema]bool{})
+		}
 	}
 	n.expr(x.left)
 	n.expr(x.right)
@@ -155,6 +158,22 @@ func (n *needsWalk) expr(x *expression) {
 		n.block([]*statement{x.statement})
 	}
 	n.entries(x.entries)
+}
+
+func (n *needsWalk) schemaDefaults(pos position, name string, s *jsonSchema, seen map[*jsonSchema]bool) {
+	if s == nil || seen[s] {
+		return
+	}
+	seen[s] = true
+	if s.element != nil {
+		n.schemaDefaults(pos, name, s.element, seen)
+	}
+	for _, f := range s.fields {
+		if f.defExpr != nil {
+			n.uses = append(n.uses, needUse{pos: pos, name: name, to: f.defExpr})
+		}
+		n.schemaDefaults(pos, name, f.schema, seen)
+	}
 }
 
 // madeFields are the fields that making a record or a variant fills.

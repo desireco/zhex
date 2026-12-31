@@ -427,3 +427,53 @@ func TestSessionExportBinaryBufferRoundTrip(t *testing.T) {
 		t.Fatal("a nested Buffer must not load")
 	}
 }
+
+func TestSessionExportAliasSetAndLocalZoned(t *testing.T) {
+	resolve := mapResolver(map[string]string{
+		"ui/screen.zhex": "word width() -> Int\n    80\n",
+	})
+	s := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, resolve)
+	for _, entry := range []string{
+		"use ui/screen as scr\n",
+		"let w = scr.width()\n",
+		"var tags: Set<String> = set.new()\nset.add(tags, \"a\")\nset.add(tags, \"b\")\n",
+		"let nums: Set<Int> = set.new()\nset.add(nums, 7)\n",
+		"let utc = zoned.new(date.parse(\"2026-01-02\") try, time.parse(\"03:04:05\") try, timezone.load(\"UTC\") try)\n",
+	} {
+		if _, err := s.Enter(entry); err != nil {
+			t.Fatalf("%q: %v", entry, err)
+		}
+	}
+	out, err := s.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "use ui/screen as scr\n") {
+		t.Fatalf("export lost alias:\n%s", out)
+	}
+	if !strings.Contains(out, "var tags: Set<String> = set.new()\nset.add(tags, \"a\")\nset.add(tags, \"b\")\n") {
+		t.Fatalf("export missing Set<String>:\n%s", out)
+	}
+	fresh := NewSession(strings.NewReader(""), &bytes.Buffer{}, nil, resolve)
+	if _, err := fresh.Enter(out); err != nil {
+		t.Fatalf("load exported session failed: %v\n%s", err, out)
+	}
+	for _, tc := range []struct{ code, want string }{
+		{"w", "80"},
+		{"scr.width()", "80"},
+		{"set.length(tags)", "2"},
+		{"set.contains(tags, \"b\")", "true"},
+		{"set.contains(nums, 7)", "true"},
+	} {
+		echo, err := fresh.Enter(tc.code + "\n")
+		if err != nil || echo != tc.want {
+			t.Fatalf("%s: echo=%q err=%v, want %q", tc.code, echo, err, tc.want)
+		}
+	}
+	// A ZonedDateTime with Go's un-loadable "Local" location skips cleanly
+	// instead of emitting an unloadable timezone.load("Local") try.
+	localVal := value{moment: s.frame[s.scope.bindings["utc"]].moment.Local()}
+	if _, ok := s.literal(localVal, zonedType); ok {
+		t.Fatal("expected ZonedDateTime with Local location to skip serialization")
+	}
+}

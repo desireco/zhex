@@ -420,6 +420,9 @@ func (u *unreadFile) readDoctestNames(prog *Program) {
 			walkStmts(arm.body)
 		}
 		walkStmts(x.handler)
+		if x.statement != nil {
+			walkStmts([]*statement{x.statement})
+		}
 		walkEntries(x.entries)
 	}
 	walkStmts(prog.body)

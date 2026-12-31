@@ -81,3 +81,38 @@ func TestConstCollectionsInTools(t *testing.T) {
 		}
 	}
 }
+
+func TestConstCollectionsEscapingArgsCopy(t *testing.T) {
+	source := `const empty-list: List<Int> = []
+const empty-map: Map<String, Int> = {}
+const seed: List<Int> = [10]
+
+word push(acc: List<Int>, x: Int) -> List<Int>
+    list.append(acc, x)
+
+let m: Map<String, List<Int>> = {}
+let got = map.get(m, "missing", empty-list)
+list.append(got, 99)
+print(list.length(empty-list))
+
+let nested: Map<String, Map<String, Int>> = {}
+let gm = map.get(nested, "missing", empty-map)
+map.put(gm, "a", 1)
+print(map.length(empty-map))
+
+let folded = list.fold([1, 2], seed, push)
+print(list.length(folded) + " " + list.length(seed))
+
+let none: List<Int> = []
+let folded-empty = list.fold(none, seed, push)
+list.append(folded-empty, 77)
+print(list.length(seed))
+`
+	var out bytes.Buffer
+	if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := "0\n0\n3 1\n1\n"; out.String() != want {
+		t.Fatalf("got %q, want %q", out.String(), want)
+	}
+}

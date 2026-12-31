@@ -299,6 +299,10 @@ func normalizeNamedCallTo(x *expression, target *namedTarget, offset int, implic
 				err := errorAt(namePos, CodeUnknownName, "%s", msg)
 				if hint := suggestHint(name, target.names); hint != "" {
 					err = withHint(err, hint)
+				} else if len(target.names) == 0 {
+					err = withHint(err, fmt.Sprintf("%s takes no arguments", x.text))
+				} else if target.kind == "record" {
+					err = withHint(err, fmt.Sprintf("record %s has fields: %s", x.text, joinNames(target.names)))
 				} else {
 					err = withHint(err, fmt.Sprintf("%s has parameters: %s", x.text, joinNames(target.names)))
 				}

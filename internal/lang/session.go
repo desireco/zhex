@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"zhex/internal/zhexrt"
 )
@@ -330,7 +331,10 @@ func (s *Session) Enter(source string) (string, error) {
 	if s.cancel != nil && !s.syncInput && s.pump == nil {
 		s.pump = &pumpSlot{}
 	}
-	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: programRecords(p), cancel: s.cancel, syncInput: s.syncInput, pump: s.pump, inputIsStdin: s.inputIsStdin, rawInput: s.rawInput}
+	r := runtime{input: s.input, output: s.output, diagnostics: s.diagnostics, trace: s.trace, records: c.types.all, cancel: s.cancel, syncInput: s.syncInput, pump: s.pump, inputIsStdin: s.inputIsStdin, rawInput: s.rawInput}
+	if r.trace != nil {
+		r.traceStart = time.Now()
+	}
 	// A raw-mode entry restores cooked mode at its end, normal or error, so
 	// the next prompt starts from the same terminal state.
 	defer zhexrt.RestoreTerminalBestEffort()

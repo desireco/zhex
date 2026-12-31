@@ -171,6 +171,9 @@ func loopOwnBreak(body []*statement) bool {
 			return true
 		}
 		if endsInLoop(s) {
+			if exprHasBreak(s.expr) || exprHasBreak(s.end) || exprHasBreak(s.step) {
+				return true
+			}
 			continue
 		}
 		if loopOwnBreak(s.body) || loopOwnBreak(s.otherwise) {
@@ -192,8 +195,8 @@ func exprHasBreak(x *expression) bool {
 	if x == nil {
 		return false
 	}
-	if x.statement != nil && !endsInLoop(x.statement) {
-		if x.statement.kind == "break" || loopOwnBreak(x.statement.body) || loopOwnBreak(x.statement.otherwise) {
+	if x.statement != nil {
+		if loopOwnBreak([]*statement{x.statement}) {
 			return true
 		}
 	}
@@ -210,6 +213,21 @@ func exprHasBreak(x *expression) bool {
 	}
 	for _, arm := range x.arms {
 		if loopOwnBreak(arm.body) {
+			return true
+		}
+	}
+	return collectEntriesHaveBreak(x.entries)
+}
+
+func collectEntriesHaveBreak(entries []*collectEntry) bool {
+	for _, e := range entries {
+		if e == nil {
+			continue
+		}
+		if exprHasBreak(e.expr) || exprHasBreak(e.rangeEnd) || exprHasBreak(e.rangeStep) {
+			return true
+		}
+		if collectEntriesHaveBreak(e.body) || collectEntriesHaveBreak(e.otherwise) {
 			return true
 		}
 	}

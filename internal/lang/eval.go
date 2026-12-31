@@ -405,6 +405,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			m.active++
 			defer func() { m.active-- }()
 			for _, entry := range m.rows() {
+				if r.stop != nil && r.stop.Load() {
+					return value{}, errReplayStopped
+				}
 				first := entry.value
 				if s.secondBinding != nil {
 					first = m.keyValue(entry.key)
@@ -436,6 +439,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			items = v.array.items
 		}
 		for index, item := range items {
+			if r.stop != nil && r.stop.Load() {
+				return value{}, errReplayStopped
+			}
 			first := item
 			if s.secondBinding != nil {
 				if v.list != nil {
@@ -507,6 +513,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 		}
 	case "while":
 		for v.boolean {
+			if r.stop != nil && r.stop.Load() {
+				return value{}, errReplayStopped
+			}
 			if _, err := r.block(s.body, env); err != nil {
 				if _, ok := err.(*breakSignal); ok {
 					break
@@ -855,6 +864,9 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 		m.active++
 		defer func() { m.active-- }()
 		for _, entry := range m.rows() {
+			if r.stop != nil && r.stop.Load() {
+				return errReplayStopped
+			}
 			first := entry.value
 			if e.secondBinding != nil {
 				first = m.keyValue(entry.key)
@@ -882,6 +894,9 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 		return errorAt(e.pos, CodeUnsupportedCode, "collect for requires a List, Array, or Map")
 	}
 	for index, item := range sourceItems {
+		if r.stop != nil && r.stop.Load() {
+			return errReplayStopped
+		}
 		first := item
 		if e.secondBinding != nil {
 			if v.list != nil {

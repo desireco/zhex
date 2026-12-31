@@ -791,3 +791,38 @@ func TestSessionDeferInWordRunsOnCall(t *testing.T) {
 		t.Fatalf("output %q, want the defer to run on each call", out.String())
 	}
 }
+
+func TestSessionRecordsEqualityShowAndCheckAcrossEntries(t *testing.T) {
+	resolve := mapResolver(map[string]string{
+		"geom.zhex": "type Box = record\n    w: Int\n    h: Int\n",
+	})
+	var out bytes.Buffer
+	s := NewSession(strings.NewReader(""), &out, nil, resolve)
+	for _, decl := range []string{
+		"use geom\n",
+		"type Point = record\n    x: Int\n    y: Int\n",
+		"type Shape = choice\n    Dot\n    Circle(r: Int)\n",
+	} {
+		if _, err := s.Enter(decl); err != nil {
+			t.Fatalf("%q: %v", decl, err)
+		}
+	}
+	for _, tc := range []struct{ code, want string }{
+		{"Point(1, 2) == Point(1, 2)", "true"},
+		{"Point(1, 2) == Point(1, 3)", "false"},
+		{"value.show(Point(1, 2))", "Point(x: 1, y: 2)"},
+		{"Shape.Circle(3) == Shape.Circle(3)", "true"},
+		{"value.show(Shape.Circle(3))", "Shape.Circle(3)"},
+		{"geom.Box(4, 5) == geom.Box(4, 5)", "true"},
+		{"value.show(geom.Box(4, 5))", "Box(w: 4, h: 5)"},
+		{"check.equal(Point(1, 2), Point(1, 2))", ""},
+	} {
+		echo, err := s.Enter(tc.code + "\n")
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", tc.code, err)
+		}
+		if echo != tc.want {
+			t.Fatalf("%s: got %q, want %q", tc.code, echo, tc.want)
+		}
+	}
+}
