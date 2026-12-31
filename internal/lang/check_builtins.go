@@ -1209,6 +1209,17 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 	}
 	if x.word == nil && x.record == nil {
 		resolveBuiltinExpr(x)
+	} else if x.word != nil {
+		fast := x.word.host == nil && x.binding == nil && x.left == nil && !x.partial && len(x.sourceArgs) == 0 && len(x.args) == len(x.word.params)
+		if fast {
+			for _, arg := range x.args {
+				if arg.kind == "hole" || arg.kind == "default" || arg.kind == "flow-value" {
+					fast = false
+					break
+				}
+			}
+		}
+		x.callFast = fast
 	}
 	return result, nil
 }

@@ -303,12 +303,25 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 	return typ, nil
 }
 
+// typeHasPointers reports whether runtime values of typ store a Go pointer in
+// value.text or value.obj; frames without pointer slots skip clear() on pop.
+func typeHasPointers(typ valueType) bool {
+	switch typ {
+	case intType, boolType, unitType, durationType, neverType:
+		return false
+	}
+	return true
+}
+
 // allocSlot assigns the next dense frame slot to b when checking a word or
 // program body; bindings checked outside one (REPL top-level, defaults) keep -1.
 func (c *checker) allocSlot(b *binding) {
 	if c.slotCount != nil {
 		b.slot = *c.slotCount
 		*c.slotCount++
+		if c.word != nil && typeHasPointers(b.typ) {
+			c.word.hasPtrSlots = true
+		}
 	} else {
 		b.slot = -1
 	}
@@ -458,6 +471,7 @@ func (c *checker) checkWords(words []*word) error {
 		c.word = w
 		c.blockExpected = expectedResult
 		w.slotCount = 0
+		w.hasPtrSlots = false
 		c.slotCount = &w.slotCount
 		env := newScope(nil)
 		for i := range w.params {

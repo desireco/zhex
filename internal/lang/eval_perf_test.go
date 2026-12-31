@@ -230,3 +230,97 @@ func TestPreResolvedBuiltinDispatchCoverage(t *testing.T) {
 		t.Errorf("print: op=%d unwrap=%v defaults=%v", call4.builtinOp, call4.builtinUnwrapChecked, call4.builtinHasDefaults)
 	}
 }
+
+func TestEvalHotLoopOpsCallFastAndArrayPlain(t *testing.T) {
+	src := strings.Join([]string{
+		"word scalar-only(n: Int, flag: Bool) -> Int",
+		"    var acc = 0",
+		"    for i in range(0, n)",
+		"        if flag and i == 3",
+		"            continue",
+		"        acc += i",
+		"    acc",
+		"",
+		"word with-text(n: Int, prefix: String = \"v\") -> String",
+		"    prefix + \":\" + n",
+		"",
+		"word main()",
+		"    # 1. scalar-only + callFast",
+		"    print(scalar-only(6, true))",
+		"    # 2. explicit step 1, negative bounds, MaxInt64 boundary, >64-bit i128 range",
+		"    var neg-sum = 0",
+		"    for i in range(-3, 3, 1)",
+		"        neg-sum += i",
+		"    print(neg-sum)",
+		"    var hi-count = 0",
+		"    let max64 = 9223372036854775807",
+		"    for i in range(max64 - 2, max64)",
+		"        hi-count += 1",
+		"    print(hi-count)",
+		"    var wide-count = 0",
+		"    for i in range(max64 + 1, max64 + 4)",
+		"        wide-count += 1",
+		"    print(wide-count)",
+		"    # 3. 2D, 4D, and 5D plain array reads/writes (stack buf & heap fallback)",
+		"    let a2 = array.new([3, 4], 0)",
+		"    for r in range(0, 3)",
+		"        for c in range(0, 4)",
+		"            a2[r, c] = r * 10 + c",
+		"    print(a2[2, 3])",
+		"    let a4 = array.new([2, 2, 2, 2], 0)",
+		"    a4[1, 0, 1, 1] = 77",
+		"    print(a4[1, 0, 1, 1])",
+		"    let a5 = array.new([2, 2, 2, 2, 2], 0)",
+		"    a5[1, 1, 0, 1, 0] = 99",
+		"    print(a5[1, 1, 0, 1, 0])",
+		"    # 4. checked array index still yields Result",
+		"    let bad = a2[9, 0] catch -1",
+		"    print(bad)",
+		"    # 5. pointer-slot word with default and named arg",
+		"    print(with-text(5))",
+		"    print(with-text(5, prefix: \"k\"))",
+		"",
+	}, "\n")
+	prog, err := Compile("hot.zhex", src)
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	var scalarWord, textWord, mainWord *word
+	for _, w := range prog.words {
+		switch w.name {
+		case "scalar-only":
+			scalarWord = w
+		case "with-text":
+			textWord = w
+		case "main":
+			mainWord = w
+		}
+	}
+	if scalarWord == nil || scalarWord.hasPtrSlots {
+		t.Fatalf("scalar-only hasPtrSlots = %v, want false", scalarWord != nil && scalarWord.hasPtrSlots)
+	}
+	if textWord == nil || !textWord.hasPtrSlots {
+		t.Fatalf("with-text hasPtrSlots = %v, want true", textWord != nil && textWord.hasPtrSlots)
+	}
+	// First statement in main is print(scalar-only(6, true)): inner call must have callFast=true.
+	innerCall := mainWord.body[0].expr.args[0]
+	if !innerCall.callFast {
+		t.Fatalf("scalar-only(6, true) callFast = false, want true")
+	}
+	// Last two print statements call with-text with omitted default and named arg: callFast must be false.
+	nBody := len(mainWord.body)
+	if mainWord.body[nBody-2].expr.args[0].callFast {
+		t.Fatalf("with-text(5) callFast = true, want false (omitted default)")
+	}
+	if mainWord.body[nBody-1].expr.args[0].callFast {
+		t.Fatalf("with-text(5, prefix: \"k\") callFast = true, want false (named arg)")
+	}
+	var out bytes.Buffer
+	if err := prog.Run(strings.NewReader(""), &out); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	want := "12\n-3\n2\n3\n23\n77\n99\n-1\nv:5\nk:5\n"
+	if out.String() != want {
+		t.Fatalf("output mismatch:\ngot:\n%s\nwant:\n%s", out.String(), want)
+	}
+}

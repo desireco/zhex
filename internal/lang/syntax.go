@@ -318,6 +318,7 @@ type word struct {
 	constructor        bool     // the checker made this word of a constructor (#541); field is its name
 	field              string   // "_.name" when the parser made this word of it (#536); "" for a written word
 	slotCount          int      // number of local frame slots assigned to this word's bindings
+	hasPtrSlots        bool     // true if any local frame slot holds a pointer-bearing valueType
 }
 
 // shown is the name to tell people: a word made of `_.name` shows what stands
@@ -606,8 +607,245 @@ type collectEntry struct {
 	secondBinding *binding
 }
 
+type stmtOp uint8
+
+const (
+	stmtUnresolved stmtOp = iota
+	stmtExpression
+	stmtLet
+	stmtVar
+	stmtAssign
+	stmtLetPattern
+	stmtReturn
+	stmtIf
+	stmtFor
+	stmtForCollection
+	stmtForLines
+	stmtForConsole
+	stmtWhile
+	stmtFlow
+	stmtDefer
+	stmtBreak
+	stmtContinue
+	stmtPass
+)
+
+func stmtOpFor(kind string) stmtOp {
+	switch kind {
+	case "expression":
+		return stmtExpression
+	case "let":
+		return stmtLet
+	case "var":
+		return stmtVar
+	case "assign":
+		return stmtAssign
+	case "let-pattern":
+		return stmtLetPattern
+	case "return":
+		return stmtReturn
+	case "if":
+		return stmtIf
+	case "for":
+		return stmtFor
+	case "for-collection":
+		return stmtForCollection
+	case "for-lines":
+		return stmtForLines
+	case "for-console":
+		return stmtForConsole
+	case "while":
+		return stmtWhile
+	case "flow":
+		return stmtFlow
+	case "defer":
+		return stmtDefer
+	case "break":
+		return stmtBreak
+	case "continue":
+		return stmtContinue
+	case "pass":
+		return stmtPass
+	default:
+		return stmtUnresolved
+	}
+}
+
+type exprOp uint8
+
+const (
+	exprUnresolved exprOp = iota
+	exprInt
+	exprBoolTrue
+	exprBoolFalse
+	exprString
+	exprName
+	exprField
+	exprCall
+	exprBinary
+	exprUnaryNot
+	exprUnaryNeg
+	exprIndex
+	exprIndexWrite
+	exprSlice
+	exprList
+	exprMap
+	exprInlineRecord
+	exprRecordWith
+	exprMatch
+	exprIs
+	exprTry
+	exprCatch
+	exprCollect
+	exprStatementValue
+)
+
+func exprOpFor(kind, text string) exprOp {
+	switch kind {
+	case "int":
+		return exprInt
+	case "bool":
+		if text == "true" {
+			return exprBoolTrue
+		}
+		return exprBoolFalse
+	case "string":
+		return exprString
+	case "name":
+		return exprName
+	case "field":
+		return exprField
+	case "call":
+		return exprCall
+	case "binary":
+		return exprBinary
+	case "unary":
+		if text == "not" {
+			return exprUnaryNot
+		}
+		return exprUnaryNeg
+	case "index":
+		return exprIndex
+	case "index-write":
+		return exprIndexWrite
+	case "slice":
+		return exprSlice
+	case "list":
+		return exprList
+	case "map":
+		return exprMap
+	case "inline-record":
+		return exprInlineRecord
+	case "record-with":
+		return exprRecordWith
+	case "match":
+		return exprMatch
+	case "is":
+		return exprIs
+	case "try":
+		return exprTry
+	case "catch":
+		return exprCatch
+	case "collect":
+		return exprCollect
+	case "statement-value":
+		return exprStatementValue
+	default:
+		return exprUnresolved
+	}
+}
+
+type binOp uint8
+
+const (
+	binUnresolved binOp = iota
+	binAddInt
+	binAddStr
+	binAddStrMixed
+	binSub
+	binMul
+	binDiv
+	binMod
+	binLt
+	binLtEq
+	binGt
+	binGtEq
+	binEqInt
+	binNotEqInt
+	binEqStr
+	binNotEqStr
+	binEqBool
+	binNotEqBool
+	binEq
+	binNotEq
+	binAnd
+	binOr
+)
+
+func binOpFor(x *expression) binOp {
+	switch x.text {
+	case "+":
+		if x.typ == stringType {
+			if x.left != nil && x.right != nil && x.left.typ == stringType && x.right.typ == stringType {
+				return binAddStr
+			}
+			return binAddStrMixed
+		}
+		return binAddInt
+	case "-":
+		return binSub
+	case "*":
+		return binMul
+	case "/":
+		return binDiv
+	case "%":
+		return binMod
+	case "<":
+		return binLt
+	case "<=":
+		return binLtEq
+	case ">":
+		return binGt
+	case ">=":
+		return binGtEq
+	case "==":
+		if x.left != nil {
+			switch x.left.typ {
+			case intType:
+				return binEqInt
+			case stringType:
+				return binEqStr
+			case boolType:
+				return binEqBool
+			}
+		}
+		return binEq
+	case "!=":
+		if x.left != nil {
+			switch x.left.typ {
+			case intType:
+				return binNotEqInt
+			case stringType:
+				return binNotEqStr
+			case boolType:
+				return binNotEqBool
+			}
+		}
+		return binNotEq
+	case "and":
+		return binAnd
+	case "or":
+		return binOr
+	default:
+		return binUnresolved
+	}
+}
+
 type expression struct {
 	kind                 string
+	op                   exprOp
+	bop                  binOp
+	callFast             bool // plain positional user-word call; writes directly into frameStack
 	pos                  position
 	end                  position // exclusive, one past the last rune
 	namePos              position // a catch binding's name token
@@ -667,6 +905,7 @@ type patternField struct {
 
 type statement struct {
 	kind            string
+	op              stmtOp
 	pos             position
 	name            string
 	namePos         position

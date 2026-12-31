@@ -46,10 +46,14 @@ func sortListStable(items, keys []value, byText bool) []value {
 	return sorted
 }
 
-func failedCollection(pos position, code Code, operation, message string, details map[string]string) value {
+func failedCollectionErr(pos position, code Code, operation, message string, details map[string]string) error {
 	d := errorAt(pos, code, "%s", message).(*diagnostic)
 	d.operation, d.details = operation, details
-	return resultVal(&inputResult{err: d})
+	return d
+}
+
+func failedCollection(pos position, code Code, operation, message string, details map[string]string) value {
+	return resultVal(&inputResult{err: failedCollectionErr(pos, code, operation, message, details)})
 }
 
 func resolveIndex(index i128, n int64) (int64, bool) {
@@ -140,6 +144,38 @@ func arrayNew(pos position, dims *listValue, fill value) value {
 	}
 	return resultVal(&inputResult{value: arrayVal(&arrayValue{shape: shape, items: items})})
 }
+func arrayOffset(pos position, a *arrayValue, indices []i128, operation string) (int64, error) {
+	if len(indices) != len(a.shape) {
+		return 0, failedCollectionErr(pos, CodeArrayRank, operation, "array index has the wrong rank", map[string]string{"rank": strconv.Itoa(len(indices)), "expected_rank": strconv.Itoa(len(a.shape))})
+	}
+	offset := int64(0)
+	for i, index := range indices {
+		idx, ok := resolveIndex(index, a.shape[i])
+		if !ok {
+			return 0, failedCollectionErr(pos, CodeArrayRange, operation, "array coordinate is out of range", map[string]string{"axis": strconv.Itoa(i), "index": zhexrt.Str(index), "extent": strconv.FormatInt(a.shape[i], 10)})
+		}
+		offset = offset*a.shape[i] + idx
+	}
+	return offset, nil
+}
+func arrayIndexPlain(pos position, a *arrayValue, indices []i128) (value, error) {
+	offset, err := arrayOffset(pos, a, indices, "array.index")
+	if err != nil {
+		return value{}, err
+	}
+	return a.items[offset], nil
+}
+func arrayWritePlain(pos position, a *arrayValue, indices []i128, item value) (value, error) {
+	if a.active > 0 {
+		return value{}, failedCollectionErr(pos, CodeCollectionIterating, "array.set", "collection is being iterated", nil)
+	}
+	offset, err := arrayOffset(pos, a, indices, "array.set")
+	if err != nil {
+		return value{}, err
+	}
+	a.items[offset] = item
+	return value{}, nil
+}
 func arrayIndex(pos position, a *arrayValue, indices []i128, item value, write bool) value {
 	operation := "array.index"
 	if write {
@@ -148,16 +184,9 @@ func arrayIndex(pos position, a *arrayValue, indices []i128, item value, write b
 			return failedCollection(pos, CodeCollectionIterating, operation, "collection is being iterated", nil)
 		}
 	}
-	if len(indices) != len(a.shape) {
-		return failedCollection(pos, CodeArrayRank, operation, "array index has the wrong rank", map[string]string{"rank": strconv.Itoa(len(indices)), "expected_rank": strconv.Itoa(len(a.shape))})
-	}
-	offset := int64(0)
-	for i, index := range indices {
-		idx, ok := resolveIndex(index, a.shape[i])
-		if !ok {
-			return failedCollection(pos, CodeArrayRange, operation, "array coordinate is out of range", map[string]string{"axis": strconv.Itoa(i), "index": zhexrt.Str(index), "extent": strconv.FormatInt(a.shape[i], 10)})
-		}
-		offset = offset*a.shape[i] + idx
+	offset, err := arrayOffset(pos, a, indices, operation)
+	if err != nil {
+		return resultVal(&inputResult{err: err})
 	}
 	if write {
 		a.items[offset] = item

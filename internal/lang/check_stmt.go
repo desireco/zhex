@@ -271,6 +271,7 @@ func (c *checker) checkLineLoop(s *statement, env *scope) (valueType, error) {
 }
 
 func (c *checker) statement(s *statement, env *scope) (valueType, error) {
+	s.op = stmtOpFor(s.kind)
 	if s.annotation != "" {
 		typ, ok := c.normalizeType(s.annotation)
 		if !ok {

@@ -18,6 +18,7 @@ func (c *checker) expressionExpected(x *expression, env *scope, expected valueTy
 }
 
 func (c *checker) expression(x *expression, env *scope) (valueType, error) {
+	x.op = exprOpFor(x.kind, x.text)
 	names := c.names
 	defer func() { c.names = names }()
 	switch {
@@ -880,6 +881,9 @@ func (c *checker) expressionKind(x *expression, env *scope) (valueType, error) {
 		return "", errorAt(x.pos, CodeUnsupportedCode, "unsupported expression %q", x.kind)
 	}
 	x.typ = typ
+	if x.kind == "binary" {
+		x.bop = binOpFor(x)
+	}
 	return typ, nil
 }
 
