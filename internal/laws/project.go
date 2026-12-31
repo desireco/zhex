@@ -70,6 +70,14 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 			if opts.Report != "json" {
 				fmt.Fprintf(output, "FAIL %s: %v\n", law.Name, failure)
 			}
+		} else if witness.prepareErr != nil {
+			rep = LawReport{Target: law.Selected.Word, Status: "failed", Error: witness.prepareErr.Error()}
+			err = witness.prepareErr
+		} else if witness.model != "" {
+			rep, err = runExportedLaw(witness.model, law.Selected.Word, library, law.Proof, innerOpts, &result, diagnostics)
+			if witness.example != nil {
+				rep.Example = "passed"
+			}
 		} else {
 			rep, err = RunLaw(law.Source, law.Selected, library, law.Proof, innerOpts, &result, diagnostics)
 			if witness.example != nil {
@@ -163,39 +171,59 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 	return err
 }
 
-// witness is what a manifest entry can show about its law's precondition
-// before the proof runs.
+// witness holds the compiled/exported law and what a manifest entry can show
+// about its precondition before the proof runs.
 type witness struct {
 	program     *lang.Program
+	model       string
+	prepareErr  error
 	example     *lang.LawExample
 	unwitnessed bool // a held law with a precondition and no example
 }
 
-// readWitnesses decodes every example. A law whose source does not check or
-// export is left to RunLaw, which reports it and keeps going; only a law that
-// exports is ever replayed, so a replay has no host effects.
+// readWitnesses compiles each unique law source once, exports each law once,
+// and decodes every example. A law whose source does not check or export
+// saves its error for RunProject to report (keeping going through the suite);
+// only a law that exports is ever replayed, so a replay has no host effects.
 func readWitnesses(laws []ProjectLaw) (map[string]witness, error) {
 	witnesses := make(map[string]witness, len(laws))
+	type compiled struct {
+		program *lang.Program
+		err     error
+	}
+	programs := make(map[string]compiled, len(laws))
 	for _, law := range laws {
 		if law.Expect == "rejected" {
 			continue
 		}
-		program, err := compileLaw(law.Source)
-		if err != nil {
+		entry, ok := programs[law.Source]
+		if !ok {
+			p, err := compileLaw(law.Source)
+			entry = compiled{program: p, err: err}
+			programs[law.Source] = entry
+		}
+		if entry.err != nil {
+			witnesses[law.Name] = witness{prepareErr: entry.err}
 			continue
 		}
-		if _, err := program.ExportLeanLaw(law.Selected); err != nil {
+		model, err := entry.program.ExportLeanLaw(law.Selected)
+		if err != nil {
+			witnesses[law.Name] = witness{prepareErr: err}
 			continue
 		}
 		if law.Example == nil {
-			witnesses[law.Name] = witness{unwitnessed: program.LawRestrictsInput(law.Selected)}
+			witnesses[law.Name] = witness{
+				program:     entry.program,
+				model:       model,
+				unwitnessed: entry.program.LawRestrictsInput(law.Selected),
+			}
 			continue
 		}
-		example, err := program.DecodeLawExample(law.Selected, law.Example)
+		example, err := entry.program.DecodeLawExample(law.Selected, law.Example)
 		if err != nil {
 			return nil, fmt.Errorf("law %q: example: %w", law.Name, err)
 		}
-		witnesses[law.Name] = witness{program: program, example: example}
+		witnesses[law.Name] = witness{program: entry.program, model: model, example: example}
 	}
 	return witnesses, nil
 }

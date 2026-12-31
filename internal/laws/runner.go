@@ -78,11 +78,15 @@ func RunLaw(path string, selected lang.Law, library, proof string, opts VerifyOp
 	if err != nil {
 		return LawReport{Target: selected.Word, Status: "failed", Error: err.Error()}, err
 	}
+	return runExportedLaw(lean, selected.Word, library, proof, opts, output, diagnostics)
+}
+
+func runExportedLaw(lean, target, library, proof string, opts VerifyOptions, output, diagnostics io.Writer) (LawReport, error) {
 	if proof != "" {
-		return VerifyLaw(library, proof, lean, selected.Word, opts, output, diagnostics)
+		return VerifyLaw(library, proof, lean, target, opts, output, diagnostics)
 	}
-	_, err = io.WriteString(output, lean)
-	return LawReport{Target: selected.Word, Status: "exported"}, err
+	_, err := io.WriteString(output, lean)
+	return LawReport{Target: target, Status: "exported"}, err
 }
 
 // compileLaw checks a law source file, resolving sibling, subfolder, and
