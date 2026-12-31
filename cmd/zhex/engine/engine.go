@@ -44,6 +44,9 @@ func main() {
 		return nil
 	}))
 	js.Global().Set("zhex", api)
+	if ready := js.Global().Get("__zhexReady"); ready.Type() == js.TypeFunction {
+		ready.Invoke()
+	}
 	// Keep the Go runtime alive so the registered functions keep answering;
 	// a returned main exits the module and every later call would fail.
 	select {}

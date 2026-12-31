@@ -505,13 +505,18 @@ func TestEngineLoaderWorkerBranch(t *testing.T) {
 	wantExec := shipped(wasmExecJS, "zhex-engine-exec.js")
 	wantWasm := shipped(enginePath, "zhex-engine.wasm")
 	var result struct {
-		Imported  []string `json:"imported"`
-		Fetched   []string `json:"fetched"`
-		Deduped   bool     `json:"deduped"`
-		Output    string   `json:"output"`
-		Missing   string   `json:"missing"`
-		HTTPErr   string   `json:"httpErr"`
-		RunReject string   `json:"runReject"`
+		Imported                   []string `json:"imported"`
+		Fetched                    []string `json:"fetched"`
+		Deduped                    bool     `json:"deduped"`
+		Output                     string   `json:"output"`
+		Missing                    string   `json:"missing"`
+		HTTPErr                    string   `json:"httpErr"`
+		RunReject                  string   `json:"runReject"`
+		CloneCalls                 int      `json:"cloneCalls"`
+		ReadyHookCleared           bool     `json:"readyHookCleared"`
+		NonWasmReady               bool     `json:"nonWasmReady"`
+		RunThrow                   string   `json:"runThrow"`
+		ReadyHookClearedAfterThrow bool     `json:"readyHookClearedAfterThrow"`
 	}
 	if err := json.Unmarshal(runEngineRaw(t, "loader", dir), &result); err != nil {
 		t.Fatal(err)
@@ -533,6 +538,18 @@ func TestEngineLoaderWorkerBranch(t *testing.T) {
 	}
 	if !strings.Contains(result.RunReject, "boom") {
 		t.Fatalf("go.run rejection = %q, want boom", result.RunReject)
+	}
+	if result.CloneCalls != 0 {
+		t.Fatalf("loader cloned Response %d times, want 0", result.CloneCalls)
+	}
+	if !result.ReadyHookCleared || !result.ReadyHookClearedAfterThrow {
+		t.Fatalf("__zhexReady hook was not cleared (reject=%v throw=%v)", result.ReadyHookCleared, result.ReadyHookClearedAfterThrow)
+	}
+	if !result.NonWasmReady {
+		t.Fatal("non-application/wasm Response fallback with __zhexReady did not resolve cleanly")
+	}
+	if !strings.Contains(result.RunThrow, "sync boom") {
+		t.Fatalf("synchronous go.run throw = %q, want sync boom", result.RunThrow)
 	}
 }
 

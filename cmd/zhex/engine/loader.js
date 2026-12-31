@@ -34,13 +34,16 @@ async function instantiateModule(url, importObject) {
     typeof Response === "function" &&
     response instanceof Response
   ) {
-    const fallback = typeof response.clone === "function" ? response.clone() : null;
-    try {
-      return await WebAssembly.instantiateStreaming(response, importObject);
-    } catch (err) {
-      if (!fallback) throw err;
-      const bytes = await fallback.arrayBuffer();
-      return WebAssembly.instantiate(bytes, importObject);
+    const contentType = response.headers?.get("content-type") || "";
+    const mime = contentType.split(";", 1)[0].trim().toLowerCase();
+    if (mime === "application/wasm") {
+      try {
+        return await WebAssembly.instantiateStreaming(response, importObject);
+      } catch (err) {
+        // Avoid cloning the 20 MB response on the happy path; only fall back
+        // if streaming rejected before consuming the body.
+        if (response.bodyUsed) throw err;
+      }
     }
   }
   const bytes = await response.arrayBuffer();
@@ -71,26 +74,46 @@ export function loadEngine(base = "/") {
     }
     const go = new globalThis.Go();
     const { instance } = await instantiateModule(base + "zhex-engine.wasm", go.importObject);
-    // Clear any prior global so readiness reflects this instance, and catch
-    // early go.run failures instead of spinning forever waiting for zhex.
+    // Clear any prior global so readiness reflects this instance, resolve
+    // immediately when engine.go invokes __zhexReady, and still handle a mock
+    // or failed go.run() without polling timers.
     delete globalThis.zhex;
-    let runError = null;
-    Promise.resolve(go.run(instance)).then(
-      () => {
-        if (!globalThis.zhex) {
-          runError = new Error("zhex engine exited before becoming ready");
+    const ready = new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        delete globalThis.__zhexReady;
+        fn(value);
+      };
+      globalThis.__zhexReady = () => {
+        if (globalThis.zhex) {
+          finish(resolve, globalThis.zhex);
         }
-      },
-      (err) => {
-        runError = err instanceof Error ? err : new Error(String(err));
-      },
-    );
-    while (!globalThis.zhex) {
-      if (runError) throw runError;
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
+      };
+      let runPromise;
+      try {
+        runPromise = Promise.resolve(go.run(instance));
+      } catch (err) {
+        finish(reject, err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      runPromise.then(
+        () => {
+          if (globalThis.zhex) {
+            finish(resolve, globalThis.zhex);
+          } else {
+            finish(reject, new Error("zhex engine exited before becoming ready"));
+          }
+        },
+        (err) => {
+          finish(reject, err instanceof Error ? err : new Error(String(err)));
+        },
+      );
+    });
+    const zhex = await ready;
     entry.done = true;
-    return globalThis.zhex;
+    return zhex;
   })().catch((err) => {
     if (loads.get(base) === entry) loads.delete(base);
     throw err;

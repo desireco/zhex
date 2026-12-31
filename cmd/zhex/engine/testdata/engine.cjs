@@ -73,16 +73,61 @@ async function loaderMode(dir) {
   // Minimal valid 8-byte Wasm header so WebAssembly.instantiateStreaming
   // succeeds and exercises go.run() rejecting before globalThis.zhex appears.
   const emptyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-  globalThis.fetch = async () => new Response(emptyWasm, {
-    status: 200,
-    headers: { "content-type": "application/wasm" },
-  });
+  let cloneCalls = 0;
+  const makeResponse = (contentType) => {
+    const res = new Response(emptyWasm, {
+      status: 200,
+      headers: contentType ? { "content-type": contentType } : {},
+    });
+    const origClone = res.clone.bind(res);
+    res.clone = () => { cloneCalls++; return origClone(); };
+    return res;
+  };
+  globalThis.fetch = async () => makeResponse("application/wasm");
   try {
     await loadEngine(path.join(dir, "runfail") + "/");
   } catch (error) {
     runReject = String(error);
   }
-  console.log(JSON.stringify({ ...loaded, missing, httpErr, runReject }));
+  const readyHookCleared = globalThis.__zhexReady === undefined;
+  // Streaming response with non-wasm content-type falls back to arrayBuffer
+  // without cloning, and __zhexReady resolves without waiting for timers.
+  let nonWasmReady = false;
+  globalThis.Go = class {
+    constructor() { this.importObject = {}; }
+    run() {
+      globalThis.zhex = { ok: true };
+      globalThis.__zhexReady?.();
+      return new Promise(() => {});
+    }
+  };
+  globalThis.fetch = async () => makeResponse("application/octet-stream");
+  const zhexFallback = await loadEngine(path.join(dir, "fallback") + "/");
+  nonWasmReady = zhexFallback?.ok === true && globalThis.__zhexReady === undefined;
+  // Synchronous throw from go.run() rejects cleanly and cleans up __zhexReady.
+  let runThrow = "";
+  globalThis.Go = class {
+    constructor() { this.importObject = {}; }
+    run() { throw new Error("sync boom"); }
+  };
+  globalThis.fetch = async () => makeResponse("application/wasm");
+  try {
+    await loadEngine(path.join(dir, "runthrow") + "/");
+  } catch (error) {
+    runThrow = String(error);
+  }
+  const readyHookClearedAfterThrow = globalThis.__zhexReady === undefined;
+  console.log(JSON.stringify({
+    ...loaded,
+    missing,
+    httpErr,
+    runReject,
+    cloneCalls,
+    readyHookCleared,
+    nonWasmReady,
+    runThrow,
+    readyHookClearedAfterThrow,
+  }));
 }
 
 async function main() {

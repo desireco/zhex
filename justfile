@@ -55,7 +55,7 @@ engine:
     if [ -s site/public/zhex-engine.wasm ] && [ -f site/public/zhex-engine-exec.js ] && [ -f site/public/zhex-engine.js ] && [ -f site/.engine-hash ] && [ "$(cat site/.engine-hash)" = "$hash" ]; then
         echo "engine: up to date"
     else
-        GOOS=js GOARCH=wasm go build -o site/public/zhex-engine.wasm ./cmd/zhex/engine &&
+        GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o site/public/zhex-engine.wasm ./cmd/zhex/engine &&
         { cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/public/zhex-engine-exec.js 2>/dev/null || cp "$(go env GOROOT)/misc/wasm/wasm_exec.js" site/public/zhex-engine-exec.js; } &&
         cp cmd/zhex/engine/loader.js site/public/zhex-engine.js &&
         printf '%s' "$hash" > site/.engine-hash &&
