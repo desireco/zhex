@@ -1,5 +1,7 @@
 package zhexrt
 
+import "math/bits"
+
 // The panicking arithmetic the generated code emits: every operation the
 // interpreter treats as a hard runtime diagnostic (integer overflow,
 // division by zero) panics with a positioned *Error, which Run renders —
@@ -7,22 +9,35 @@ package zhexrt
 // (the operator symbol).
 
 func Add(pos Pos, a, b Int) Int {
-	sum, overflow := AddOvf(a, b)
-	if overflow {
-		FailOp(pos, "integer-overflow", "+", "integer overflow")
+	lo, carry := bits.Add64(a.Lo, b.Lo, 0)
+	hi := int64(uint64(a.Hi) + uint64(b.Hi) + carry)
+	if ((a.Hi ^ hi) & (b.Hi ^ hi)) < 0 {
+		panic(&Error{Pos: pos, Code: "integer-overflow", Operation: "+", Message: "integer overflow"})
 	}
-	return sum
+	return Int{Lo: lo, Hi: hi}
 }
 
 func Sub(pos Pos, a, b Int) Int {
-	diff, overflow := SubOvf(a, b)
-	if overflow {
-		FailOp(pos, "integer-overflow", "-", "integer overflow")
+	lo, borrow := bits.Sub64(a.Lo, b.Lo, 0)
+	hi := int64(uint64(a.Hi) - uint64(b.Hi) - borrow)
+	if ((a.Hi ^ b.Hi) & (a.Hi ^ hi)) < 0 {
+		panic(&Error{Pos: pos, Code: "integer-overflow", Operation: "-", Message: "integer overflow"})
 	}
-	return diff
+	return Int{Lo: lo, Hi: hi}
 }
 
 func Mul(pos Pos, a, b Int) Int {
+	if a.Hi == int64(a.Lo)>>63 && b.Hi == int64(b.Lo)>>63 {
+		hi, lo := bits.Mul64(a.Lo, b.Lo)
+		hi -= uint64(a.Hi) & b.Lo
+		hi -= uint64(b.Hi) & a.Lo
+		return Int{Lo: lo, Hi: int64(hi)}
+	}
+	return mulSlow(pos, a, b)
+}
+
+//go:noinline
+func mulSlow(pos Pos, a, b Int) Int {
 	product, overflow := MulOvf(a, b)
 	if overflow {
 		FailOp(pos, "integer-overflow", "*", "integer overflow")
@@ -31,14 +46,21 @@ func Mul(pos Pos, a, b Int) Int {
 }
 
 func Neg(pos Pos, a Int) Int {
-	n, ok := NegOvf(a)
-	if !ok {
-		FailOp(pos, "integer-overflow", "-", "integer overflow")
+	if a == Min {
+		panic(&Error{Pos: pos, Code: "integer-overflow", Operation: "-", Message: "integer overflow"})
 	}
-	return n
+	return twos(a)
 }
 
 func Div(pos Pos, a, b Int) Int {
+	if a.Hi|b.Hi == 0 && b.Lo != 0 {
+		return Int{Lo: a.Lo / b.Lo}
+	}
+	return divSlow(pos, a, b)
+}
+
+//go:noinline
+func divSlow(pos Pos, a, b Int) Int {
 	if b.IsZero() {
 		FailOp(pos, "division-zero", "/", "division or remainder by zero")
 	}
@@ -50,6 +72,14 @@ func Div(pos Pos, a, b Int) Int {
 }
 
 func Rem(pos Pos, a, b Int) Int {
+	if a.Hi|b.Hi == 0 && b.Lo != 0 {
+		return Int{Lo: a.Lo % b.Lo}
+	}
+	return remSlow(pos, a, b)
+}
+
+//go:noinline
+func remSlow(pos Pos, a, b Int) Int {
 	if b.IsZero() {
 		FailOp(pos, "division-zero", "%", "division or remainder by zero")
 	}

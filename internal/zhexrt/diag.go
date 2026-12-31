@@ -169,12 +169,16 @@ func (e *Error) render() string {
 // it, and exits 1. Panics keep hard errors unwinding past every Zhex
 // construct (they are never catchable), while Go still runs deferred
 // cleanup along the way.
+//
+//go:noinline
 func Fail(pos Pos, code, format string, args ...any) {
 	panic(&Error{Pos: pos, Code: code, Message: fmt.Sprintf(format, args...)})
 }
 
 // FailOp is Fail with the operation a diagnostic narrates (the word the
 // error passed through, e.g. "/" or "list.append").
+//
+//go:noinline
 func FailOp(pos Pos, code, operation, format string, args ...any) {
 	panic(&Error{Pos: pos, Code: code, Message: fmt.Sprintf(format, args...), Operation: operation})
 }

@@ -263,6 +263,85 @@ func TestDivModInt64AndMinInt128Edges(t *testing.T) {
 	}
 }
 
+func TestArithFastPathsMatchOracles(t *testing.T) {
+	pos := At("arith.zhex", 7, 3)
+	edges := []Int{
+		{},
+		I64(1),
+		I64(-1),
+		I64(2),
+		I64(-2),
+		I64(48271),
+		I64(math.MaxInt64),
+		I64(math.MinInt64),
+		{Lo: 1 << 63, Hi: 0},
+		{Lo: math.MaxUint64, Hi: 0},
+		{Lo: 0, Hi: 1},
+		{Lo: 0, Hi: -1},
+		Max,
+		Min,
+	}
+	for _, a := range edges {
+		for _, b := range edges {
+			wantAdd, ovfAdd := AddOvf(a, b)
+			if ovfAdd {
+				err := catchFail(t, "Add overflow", func() { Add(pos, a, b) })
+				if err.Code != "integer-overflow" || err.Operation != "+" || err.Pos != pos {
+					t.Fatalf("Add(%s,%s) err = %+v", Str(a), Str(b), err)
+				}
+			} else if got := Add(pos, a, b); got != wantAdd {
+				t.Fatalf("Add(%s,%s) = %s, want %s", Str(a), Str(b), Str(got), Str(wantAdd))
+			}
+
+			wantSub, ovfSub := SubOvf(a, b)
+			if ovfSub {
+				err := catchFail(t, "Sub overflow", func() { Sub(pos, a, b) })
+				if err.Code != "integer-overflow" || err.Operation != "-" || err.Pos != pos {
+					t.Fatalf("Sub(%s,%s) err = %+v", Str(a), Str(b), err)
+				}
+			} else if got := Sub(pos, a, b); got != wantSub {
+				t.Fatalf("Sub(%s,%s) = %s, want %s", Str(a), Str(b), Str(got), Str(wantSub))
+			}
+
+			wantMul, ovfMul := MulOvf(a, b)
+			if ovfMul {
+				err := catchFail(t, "Mul overflow", func() { Mul(pos, a, b) })
+				if err.Code != "integer-overflow" || err.Operation != "*" || err.Pos != pos {
+					t.Fatalf("Mul(%s,%s) err = %+v", Str(a), Str(b), err)
+				}
+			} else if got := Mul(pos, a, b); got != wantMul {
+				t.Fatalf("Mul(%s,%s) = %s, want %s", Str(a), Str(b), Str(got), Str(wantMul))
+			}
+
+			if b.IsZero() {
+				if err := catchFail(t, "Div zero", func() { Div(pos, a, b) }); err.Code != "division-zero" || err.Operation != "/" {
+					t.Fatalf("Div(%s,0) err = %+v", Str(a), err)
+				}
+				if err := catchFail(t, "Rem zero", func() { Rem(pos, a, b) }); err.Code != "division-zero" || err.Operation != "%" {
+					t.Fatalf("Rem(%s,0) err = %+v", Str(a), err)
+				}
+				continue
+			}
+			if a == Min && b == I64(-1) {
+				if err := catchFail(t, "Div Min/-1", func() { Div(pos, a, b) }); err.Code != "integer-overflow" || err.Operation != "/" {
+					t.Fatalf("Div(Min,-1) err = %+v", err)
+				}
+				if got := Rem(pos, a, b); !got.IsZero() {
+					t.Fatalf("Rem(Min,-1) = %s, want 0", Str(got))
+				}
+				continue
+			}
+			wantQ, wantR := DivMod(a, b)
+			if gotQ := Div(pos, a, b); gotQ != wantQ {
+				t.Fatalf("Div(%s,%s) = %s, want %s", Str(a), Str(b), Str(gotQ), Str(wantQ))
+			}
+			if gotR := Rem(pos, a, b); gotR != wantR {
+				t.Fatalf("Rem(%s,%s) = %s, want %s", Str(a), Str(b), Str(gotR), Str(wantR))
+			}
+		}
+	}
+}
+
 func TestIntBigConversionsAndParseBoundaries(t *testing.T) {
 	vals := []Int{
 		{},
