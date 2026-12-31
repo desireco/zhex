@@ -13,149 +13,161 @@ type token struct {
 	end        position // exclusive, one past the last rune; unset for indent/dedent/newline/eof
 }
 
+var singleCharTokens = [128]string{
+	'(': "(", ')': ")", '[': "[", ']': "]", '{': "{", '}': "}",
+	'+': "+", '-': "-", '*': "*", '/': "/", '%': "%",
+	'<': "<", '>': ">", '=': "=", ':': ":", ',': ",",
+}
+
 func lex(file, source string) ([]token, error) { return lexNested(file, source, 0) }
 
 // lexNested is lex for a value inside a text, depth texts deep.
 func lexNested(file, source string, depth int) ([]token, error) {
-	var tokens []token
+	tokens := make([]token, 0, len(source)/4+4)
 	type delimiter struct {
-		open rune
+		open byte
 		pos  position
 	}
 	var delimiters []delimiter
 	indent := 0
-	lines := strings.Split(source, "\n")
-	for lineIndex := 0; lineIndex < len(lines); lineIndex++ {
-		line := lines[lineIndex]
-		pos := position{file: file, line: lineIndex + 1, column: 1}
-		if !utf8.ValidString(line) {
+	lineIndex := 0
+	lineStart := 0
+	for {
+		lineEnd := len(source)
+		if nl := strings.IndexByte(source[lineStart:], '\n'); nl >= 0 {
+			lineEnd = lineStart + nl
+		}
+		lineNum := lineIndex + 1
+		rawLine := source[lineStart:lineEnd]
+		pos := position{file: file, line: lineNum, column: 1}
+		if !utf8.ValidString(rawLine) {
 			return nil, errorAt(pos, CodeSourceUTF8, "source must be valid UTF-8")
 		}
-		line = strings.TrimSuffix(line, "\r")
-		runes := []rune(line)
-		i := 0
-		for i < len(runes) && runes[i] == ' ' {
-			i++
+		line := trimCR(rawLine)
+		bi := 0
+		for bi < len(line) && line[bi] == ' ' {
+			bi++
 		}
-		if i < len(runes) && runes[i] == '\t' {
-			return nil, errorAt(position{file: file, line: lineIndex + 1, column: i + 1}, CodeTabCharacter, "tabs are not allowed outside strings")
+		if bi < len(line) && line[bi] == '\t' {
+			return nil, errorAt(position{file: file, line: lineNum, column: bi + 1}, CodeTabCharacter, "tabs are not allowed outside strings")
 		}
-		if i == len(runes) || runes[i] == '#' {
+		if bi == len(line) || line[bi] == '#' {
+			if lineEnd == len(source) {
+				break
+			}
+			lineStart = lineEnd + 1
+			lineIndex++
 			continue
 		}
 		if len(delimiters) == 0 {
-			if i%4 != 0 || i > indent+4 {
+			if bi%4 != 0 || bi > indent+4 {
 				return nil, errorAt(pos, CodeIndentation, "indentation must use four spaces per level")
 			}
-			if i > indent {
+			if bi > indent {
 				tokens = append(tokens, token{kind: "indent", pos: pos})
 			}
-			for level := indent; level > i; level -= 4 {
+			for level := indent; level > bi; level -= 4 {
 				tokens = append(tokens, token{kind: "dedent", pos: pos})
 			}
-			indent = i
+			indent = bi
 		}
-		for i < len(runes) {
-			pos = position{file: file, line: lineIndex + 1, column: i + 1}
-			c := runes[i]
-			if c == ' ' {
-				i++
+		col := bi // leading spaces are 1-byte ASCII, so byte index == rune column
+		for bi < len(line) {
+			pos = position{file: file, line: lineNum, column: col + 1}
+			b := line[bi]
+			if b == ' ' {
+				bi++
+				col++
 				continue
 			}
-			if c == '#' {
+			if b == '#' {
 				break
 			}
-			if c == '\t' {
+			if b == '\t' {
 				return nil, errorAt(pos, CodeTabCharacter, "tabs are not allowed outside strings")
 			}
-			start := i
-			if nameStart(c) {
-				i++
-				for i < len(runes) {
-					if namePart(runes[i]) {
-						i++
+			startBi := bi
+			if nameStartByte(b) {
+				bi++
+				for bi < len(line) {
+					if namePartByte(line[bi]) {
+						bi++
 						continue
 					}
-					if (runes[i] == '-' || runes[i] == '.') && i+1 < len(runes) && nameStart(runes[i+1]) {
-						i += 2
+					if (line[bi] == '-' || line[bi] == '.') && bi+1 < len(line) && nameStartByte(line[bi+1]) {
+						bi += 2
 						continue
 					}
 					break
 				}
-				tokens = append(tokens, token{"name", string(runes[start:i]), pos, position{file: file, line: lineIndex + 1, column: i + 1}})
+				col += bi - startBi
+				tokens = append(tokens, token{"name", line[startBi:bi], pos, position{file: file, line: lineNum, column: col + 1}})
 				continue
 			}
 			// A dot that starts a name continues a postfix field chain
 			// (bytes[0].x); a dot anywhere else is an unexpected character.
-			if c == '.' && i+2 < len(runes) && runes[i+1] == '.' && runes[i+2] == '.' {
-				i += 3
-				end := position{file: file, line: lineIndex + 1, column: i + 1}
-				tokens = append(tokens, token{kind: "...", text: "...", pos: pos, end: end})
-				continue
-			}
-			if c == '.' && i+1 < len(runes) && nameStart(runes[i+1]) {
-				i += 2
-				for i < len(runes) {
-					if namePart(runes[i]) {
-						i++
-						continue
-					}
-					if (runes[i] == '-' || runes[i] == '.') && i+1 < len(runes) && nameStart(runes[i+1]) {
-						i += 2
-						continue
-					}
-					break
+			if b == '.' {
+				if bi+2 < len(line) && line[bi+1] == '.' && line[bi+2] == '.' {
+					bi += 3
+					col += 3
+					end := position{file: file, line: lineNum, column: col + 1}
+					tokens = append(tokens, token{kind: "...", text: "...", pos: pos, end: end})
+					continue
 				}
-				tokens = append(tokens, token{"field", string(runes[start+1 : i]), pos, position{file: file, line: lineIndex + 1, column: i + 1}})
-				continue
+				if bi+1 < len(line) && nameStartByte(line[bi+1]) {
+					bi += 2
+					for bi < len(line) {
+						if namePartByte(line[bi]) {
+							bi++
+							continue
+						}
+						if (line[bi] == '-' || line[bi] == '.') && bi+1 < len(line) && nameStartByte(line[bi+1]) {
+							bi += 2
+							continue
+						}
+						break
+					}
+					col += bi - startBi
+					tokens = append(tokens, token{"field", line[startBi+1 : bi], pos, position{file: file, line: lineNum, column: col + 1}})
+					continue
+				}
 			}
-			if c >= '0' && c <= '9' {
-				i++
+			if b >= '0' && b <= '9' {
+				startCol := col
+				bi++
 				// Base prefixes: 0x/0X hex, 0o/0O octal, 0b/0B binary
 				// (#346); everything else is plain decimal.
 				base := 0
-				if c == '0' && i < len(runes) {
-					switch p := runes[i]; {
-					case p == 'x' || p == 'X':
+				if b == '0' && bi < len(line) {
+					switch line[bi] {
+					case 'x', 'X':
 						base = 16
-					case p == 'o' || p == 'O':
+					case 'o', 'O':
 						base = 8
-					case p == 'b' || p == 'B':
+					case 'b', 'B':
 						base = 2
 					}
 					if base != 0 {
-						i++
-					}
-				}
-				validDigit := func(r rune) bool {
-					switch base {
-					case 16:
-						return r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F'
-					case 8:
-						return r >= '0' && r <= '7'
-					case 2:
-						return r == '0' || r == '1'
-					default:
-						return r >= '0' && r <= '9'
+						bi++
 					}
 				}
 				// For a prefixed literal the leading 0 is the prefix, not a
-				// digit; decimal counts it (the loop below never re-counts c),
+				// digit; decimal counts it (the loop below never re-counts b),
 				// so digits stays 0 past a prefix and firstWasUnderscore
 				// distinguishes a separator directly after the prefix.
 				digits, lastWasUnderscore, firstWasUnderscore, doubleUnderscore := 0, false, false, false
 				if base == 0 {
 					digits = 1
 				}
-				for i < len(runes) {
-					r := runes[i]
-					if validDigit(r) {
+				for bi < len(line) {
+					ch := line[bi]
+					if validDigitByte(base, ch) {
 						digits++
 						lastWasUnderscore = false
-						i++
+						bi++
 						continue
 					}
-					if r == '_' {
+					if ch == '_' {
 						if lastWasUnderscore {
 							doubleUnderscore = true
 						}
@@ -163,58 +175,59 @@ func lexNested(file, source string, depth int) ([]token, error) {
 							firstWasUnderscore = true
 						}
 						lastWasUnderscore = true
-						i++
+						bi++
 						continue
 					}
 					break
 				}
-				text := string(runes[start:i])
-				bad := func(col int, hint, format string, args ...any) error {
-					return withHint(errorAt(position{file: file, line: lineIndex + 1, column: col}, CodeIntegerLiteral, format, args...), hint)
-				}
+				col = startCol + (bi - startBi)
+				text := line[startBi:bi]
 				const (
 					sepHint  = "write separators between digits, as in 1_000_000, 0o600, or 0b1010_0101"
 					baseHint = "write hex as 0xFF, octal as 0o600, or binary as 0b1010_0101"
 				)
 				switch {
-				case i < len(runes) && isAlphanumeric(runes[i]):
-					return nil, bad(i+1, baseHint, "invalid digit %q in integer literal %q", string(runes[i]), string(runes[start:i+1]))
+				case bi < len(line) && isAlphanumericByte(line[bi]):
+					return nil, badIntLiteral(file, lineNum, col+1, baseHint, "invalid digit %q in integer literal %q", line[bi:bi+1], line[startBi:bi+1])
 				case doubleUnderscore:
-					return nil, bad(start+1, sepHint, "integer literal %q has consecutive digit separators", text)
+					return nil, badIntLiteral(file, lineNum, startCol+1, sepHint, "integer literal %q has consecutive digit separators", text)
 				case firstWasUnderscore:
-					return nil, bad(start+1, sepHint, "integer literal %q has a separator right after the base prefix", text)
+					return nil, badIntLiteral(file, lineNum, startCol+1, sepHint, "integer literal %q has a separator right after the base prefix", text)
 				case base != 0 && digits == 0:
-					return nil, bad(start+1, baseHint, "integer literal %q has no digits after the base prefix", text)
+					return nil, badIntLiteral(file, lineNum, startCol+1, baseHint, "integer literal %q has no digits after the base prefix", text)
 				case lastWasUnderscore:
-					return nil, bad(start+1, sepHint, "integer literal %q ends with a digit separator", text)
+					return nil, badIntLiteral(file, lineNum, startCol+1, sepHint, "integer literal %q ends with a digit separator", text)
 				}
-				tokens = append(tokens, token{"number", text, pos, position{file: file, line: lineIndex + 1, column: i + 1}})
+				tokens = append(tokens, token{"number", text, pos, position{file: file, line: lineNum, column: col + 1}})
 				continue
 			}
-			if c == '$' && i+1 < len(runes) && runes[i+1] == '"' {
-				text, endLine, next, err := dollarText(file, lines, lineIndex, runes, i, depth)
+			if b == '$' && bi+1 < len(line) && line[bi+1] == '"' {
+				text, endLine, endStart, endLineEnd, nextBi, nextCol, err := dollarText(file, source, lineIndex, lineStart, lineEnd, line, bi, col, depth)
 				if err != nil {
 					return nil, err
 				}
 				tokens = append(tokens, text...)
 				if endLine != lineIndex {
 					lineIndex = endLine
-					line = strings.TrimSuffix(lines[lineIndex], "\r")
-					runes = []rune(line)
+					lineNum = lineIndex + 1
+					lineStart = endStart
+					lineEnd = endLineEnd
+					line = trimCR(source[lineStart:lineEnd])
 				}
-				i = next
+				bi = nextBi
+				col = nextCol
 				continue
 			}
-			if opensBlock(runes, i) {
-				marksEnd, joined := blockMarks(runes, i+3)
+			if opensBlockStr(line, bi) {
+				marksEnd, joined := blockMarksStr(line, bi+3)
 				// A text block opens at """ when nothing but spaces or a
 				// comment follows on its line (#507).
-				if !blockOpensAlone(runes, marksEnd) {
+				if !blockOpensAloneStr(line, marksEnd) {
 					return nil, withHint(
 						errorAt(pos, CodeTextBlock, "a text block must open alone at the end of its line"),
 						`use "abc" for a one-line string`)
 				}
-				parts, closeLine, closeIndent, err := scanTextBlock(file, lines, lineIndex, i)
+				parts, closeLine, closeStart, closeEnd, closeIndent, err := scanTextBlock(file, source, lineIndex, lineEnd, col)
 				if err != nil {
 					return nil, err
 				}
@@ -226,69 +239,115 @@ func lexNested(file, source string, depth int) ([]token, error) {
 				// What follows the closing marks belongs to the program, so
 				// the rest of the closing line is lexed as ordinary source.
 				lineIndex = closeLine
-				line = strings.TrimSuffix(lines[lineIndex], "\r")
-				runes = []rune(line)
-				i = closeIndent + 3
+				lineNum = lineIndex + 1
+				lineStart = closeStart
+				lineEnd = closeEnd
+				line = trimCR(source[lineStart:lineEnd])
+				bi = closeIndent + 3
+				col = closeIndent + 3
 				continue
 			}
-			if c == '"' {
-				i++
-				for i < len(runes) && runes[i] != '"' {
-					if runes[i] == '\\' {
-						i++
+			if b == '"' {
+				bi++
+				col++
+				hasEscape := false
+				for bi < len(line) && line[bi] != '"' {
+					ch := line[bi]
+					if ch == '\\' {
+						hasEscape = true
+						bi++
+						col++
+						if bi < len(line) {
+							if line[bi] < utf8.RuneSelf {
+								bi++
+							} else {
+								_, w := utf8.DecodeRuneInString(line[bi:])
+								bi += w
+							}
+							col++
+						}
+						continue
 					}
-					i++
+					if ch < utf8.RuneSelf {
+						bi++
+					} else {
+						_, w := utf8.DecodeRuneInString(line[bi:])
+						bi += w
+					}
+					col++
 				}
-				if i >= len(runes) {
+				if bi >= len(line) {
 					return nil, errorAt(pos, CodeUnterminatedString, "unterminated string")
 				}
-				i++
-				decoded, err := strconv.Unquote(string(runes[start:i]))
-				if err != nil || !utf8.ValidString(decoded) {
-					return nil, errorAt(pos, CodeStringEscape, "invalid string escape or UTF-8")
+				var decoded string
+				if !hasEscape {
+					decoded = line[startBi+1 : bi]
+				} else {
+					var err error
+					decoded, err = strconv.Unquote(line[startBi : bi+1])
+					if err != nil || !utf8.ValidString(decoded) {
+						return nil, errorAt(pos, CodeStringEscape, "invalid string escape or UTF-8")
+					}
 				}
-				tokens = append(tokens, token{"string", decoded, pos, position{file: file, line: lineIndex + 1, column: i + 1}})
+				bi++
+				col++
+				tokens = append(tokens, token{"string", decoded, pos, position{file: file, line: lineNum, column: col + 1}})
 				continue
 			}
-			if i+1 < len(runes) {
-				pair := string(runes[i : i+2])
-				if pair == "->" || pair == "==" || pair == "!=" || pair == "<=" || pair == ">=" || pair == "|>" || pair == "+=" || pair == "-=" {
-					i += 2
-					end := position{file: file, line: lineIndex + 1, column: i + 1}
+			if bi+1 < len(line) {
+				if pair := twoCharToken(b, line[bi+1]); pair != "" {
+					bi += 2
+					col += 2
+					end := position{file: file, line: lineNum, column: col + 1}
 					tokens = append(tokens, token{kind: pair, text: pair, pos: pos, end: end})
 					continue
 				}
 			}
-			if strings.ContainsRune("()[]{}+-*/%<>=:,", c) {
-				if strings.ContainsRune("([{", c) {
-					if len(delimiters) >= 256 {
-						return nil, errorAt(pos, CodeNestingLimit, "delimiter nesting limit exceeded")
+			if b < utf8.RuneSelf {
+				if tok := singleCharTokens[b]; tok != "" {
+					switch b {
+					case '(', '[', '{':
+						if len(delimiters) >= 256 {
+							return nil, errorAt(pos, CodeNestingLimit, "delimiter nesting limit exceeded")
+						}
+						delimiters = append(delimiters, delimiter{open: b, pos: pos})
+					case ')', ']', '}':
+						if len(delimiters) > 0 {
+							last := delimiters[len(delimiters)-1]
+							expected := matchingDelimiterByte(last.open)
+							if b != expected {
+								return nil, errorAt(pos, CodeExpectedToken, "expected %s, found %q", singleCharTokens[expected], tok)
+							}
+							delimiters = delimiters[:len(delimiters)-1]
+						}
 					}
-					delimiters = append(delimiters, delimiter{open: c, pos: pos})
-				} else if strings.ContainsRune(")]}", c) && len(delimiters) > 0 {
-					last := delimiters[len(delimiters)-1]
-					expected := matchingDelimiter(last.open)
-					if c != expected {
-						return nil, errorAt(pos, CodeExpectedToken, "expected %s, found %q", string(expected), string(c))
-					}
-					delimiters = delimiters[:len(delimiters)-1]
+					bi++
+					col++
+					end := position{file: file, line: lineNum, column: col + 1}
+					tokens = append(tokens, token{kind: tok, text: tok, pos: pos, end: end})
+					continue
 				}
-				i++
-				end := position{file: file, line: lineIndex + 1, column: i + 1}
-				tokens = append(tokens, token{kind: string(c), text: string(c), pos: pos, end: end})
-				continue
 			}
-			return nil, errorAt(pos, CodeUnexpectedCharacter, "unexpected character %q", c)
+			r, _ := utf8.DecodeRuneInString(line[bi:])
+			return nil, errorAt(pos, CodeUnexpectedCharacter, "unexpected character %q", r)
 		}
 		if len(delimiters) == 0 {
-			tokens = append(tokens, token{kind: "newline", pos: position{file: file, line: lineIndex + 1, column: len(runes) + 1}})
+			if bi < len(line) {
+				col += utf8.RuneCountInString(line[bi:])
+			}
+			tokens = append(tokens, token{kind: "newline", pos: position{file: file, line: lineNum, column: col + 1}})
 		}
+		if lineEnd == len(source) {
+			break
+		}
+		lineStart = lineEnd + 1
+		lineIndex++
 	}
 	if len(delimiters) > 0 {
 		last := delimiters[len(delimiters)-1]
-		return nil, errorAt(last.pos, CodeUnclosedDelimiter, "unclosed delimiter %q", string(last.open))
+		return nil, errorAt(last.pos, CodeUnclosedDelimiter, "unclosed delimiter %q", singleCharTokens[last.open])
 	}
-	end := position{file: file, line: len(lines), column: 1}
+	end := position{file: file, line: lineIndex + 1, column: 1}
 	for ; indent > 0; indent -= 4 {
 		tokens = append(tokens, token{kind: "dedent", pos: end})
 	}
@@ -296,7 +355,68 @@ func lexNested(file, source string, depth int) ([]token, error) {
 	return tokens, nil
 }
 
-func matchingDelimiter(open rune) rune {
+func trimCR(line string) string {
+	if len(line) > 0 && line[len(line)-1] == '\r' {
+		return line[:len(line)-1]
+	}
+	return line
+}
+
+func twoCharToken(a, b byte) string {
+	switch a {
+	case '-':
+		switch b {
+		case '>':
+			return "->"
+		case '=':
+			return "-="
+		}
+	case '=':
+		if b == '=' {
+			return "=="
+		}
+	case '!':
+		if b == '=' {
+			return "!="
+		}
+	case '<':
+		if b == '=' {
+			return "<="
+		}
+	case '>':
+		if b == '=' {
+			return ">="
+		}
+	case '|':
+		if b == '>' {
+			return "|>"
+		}
+	case '+':
+		if b == '=' {
+			return "+="
+		}
+	}
+	return ""
+}
+
+func validDigitByte(base int, b byte) bool {
+	switch base {
+	case 16:
+		return b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F'
+	case 8:
+		return b >= '0' && b <= '7'
+	case 2:
+		return b == '0' || b == '1'
+	default:
+		return b >= '0' && b <= '9'
+	}
+}
+
+func badIntLiteral(file string, line, col int, hint, format string, args ...any) error {
+	return withHint(errorAt(position{file: file, line: line, column: col}, CodeIntegerLiteral, format, args...), hint)
+}
+
+func matchingDelimiterByte(open byte) byte {
 	switch open {
 	case '(':
 		return ')'
@@ -308,6 +428,12 @@ func matchingDelimiter(open rune) rune {
 	return 0
 }
 
+func nameStartByte(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_' }
+func namePartByte(b byte) bool  { return nameStartByte(b) || b >= '0' && b <= '9' }
+func isAlphanumericByte(b byte) bool {
+	return b >= '0' && b <= '9' || nameStartByte(b) && b != '_'
+}
+
 func nameStart(c rune) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' }
 func namePart(c rune) bool  { return nameStart(c) || c >= '0' && c <= '9' }
 
@@ -316,67 +442,83 @@ func namePart(c rune) bool  { return nameStart(c) || c >= '0' && c <= '9' }
 // that has nothing but spaces or tabs before """; the spaces in front of
 // the closing marks are taken from the front of every line, and nothing
 // inside is escaped. It returns the lines of the text, the closing line's
-// index, and the closing indentation.
-func scanTextBlock(file string, lines []string, opener int, openerCol int) ([]string, int, int, error) {
-	closeLine, closeIndent := -1, 0
-	for j := opener + 1; j < len(lines); j++ {
-		if !utf8.ValidString(lines[j]) {
-			return nil, 0, 0, errorAt(position{file: file, line: j + 1, column: 1}, CodeSourceUTF8, "source must be valid UTF-8")
-		}
-		l := strings.TrimSuffix(lines[j], "\r")
-		s, tab := 0, -1
-		for s < len(l) && (l[s] == ' ' || l[s] == '\t') {
-			if l[s] == '\t' && tab < 0 {
-				tab = s
+// index and byte bounds in source, and the closing indentation.
+func scanTextBlock(file, source string, opener, openerEnd, openerCol int) ([]string, int, int, int, int, error) {
+	closeLine, closeStart, closeEnd, closeIndent := -1, 0, 0, 0
+	if openerEnd < len(source) {
+		curStart := openerEnd + 1
+		for j := opener + 1; ; j++ {
+			curEnd := len(source)
+			if nl := strings.IndexByte(source[curStart:], '\n'); nl >= 0 {
+				curEnd = curStart + nl
 			}
-			s++
-		}
-		if s == len(l) {
-			continue // a line of only spaces is content, never the closing line
-		}
-		if strings.HasPrefix(l[s:], `"""`) {
-			closeLine, closeIndent = j, s
-			if tab >= 0 {
-				return nil, 0, 0, errorAt(position{file: file, line: j + 1, column: tab + 1}, CodeTabCharacter, "tabs are not allowed outside strings")
+			raw := source[curStart:curEnd]
+			if !utf8.ValidString(raw) {
+				return nil, 0, 0, 0, 0, errorAt(position{file: file, line: j + 1, column: 1}, CodeSourceUTF8, "source must be valid UTF-8")
 			}
-			break
+			l := trimCR(raw)
+			s, tab := 0, -1
+			for s < len(l) && (l[s] == ' ' || l[s] == '\t') {
+				if l[s] == '\t' && tab < 0 {
+					tab = s
+				}
+				s++
+			}
+			if s < len(l) && strings.HasPrefix(l[s:], `"""`) {
+				closeLine, closeStart, closeEnd, closeIndent = j, curStart, curEnd, s
+				if tab >= 0 {
+					return nil, 0, 0, 0, 0, errorAt(position{file: file, line: j + 1, column: tab + 1}, CodeTabCharacter, "tabs are not allowed outside strings")
+				}
+				break
+			}
+			if curEnd == len(source) {
+				break
+			}
+			curStart = curEnd + 1
 		}
 	}
 	if closeLine < 0 {
-		return nil, 0, 0, withHint(
+		return nil, 0, 0, 0, 0, withHint(
 			errorAt(position{file: file, line: opener + 1, column: openerCol + 1}, CodeUnterminatedTextBlock, "unterminated text block"),
 			`close the block with a line holding only spaces and """`)
 	}
-	var parts []string
+	parts := make([]string, 0, closeLine-opener-1)
+	curStart := openerEnd + 1
 	for j := opener + 1; j < closeLine; j++ {
-		l := strings.TrimSuffix(lines[j], "\r")
-		if strings.Trim(l, " ") == "" {
+		curEnd := len(source)
+		if nl := strings.IndexByte(source[curStart:], '\n'); nl >= 0 {
+			curEnd = curStart + nl
+		}
+		l := trimCR(source[curStart:curEnd])
+		curStart = curEnd + 1
+		if allSpaces(l) {
 			parts = append(parts, "") // a line of only spaces is an empty line
 			continue
 		}
-		runes := []rune(l)
 		region := closeIndent
-		if region > len(runes) {
-			region = len(runes)
+		if region > len(l) {
+			region = len(l)
 		}
 		for k := 0; k < region; k++ {
-			if runes[k] == '\t' {
-				return nil, 0, 0, errorAt(position{file: file, line: j + 1, column: k + 1}, CodeTabCharacter, "tabs are not allowed outside strings")
+			if l[k] == '\t' {
+				return nil, 0, 0, 0, 0, errorAt(position{file: file, line: j + 1, column: k + 1}, CodeTabCharacter, "tabs are not allowed outside strings")
 			}
-			if runes[k] != ' ' {
-				return nil, 0, 0, withHint(
+			if l[k] != ' ' {
+				return nil, 0, 0, 0, 0, withHint(
 					errorAt(position{file: file, line: j + 1, column: 1}, CodeTextBlock, "a text-block line is less indented than the closing marks"),
 					fmt.Sprintf("every line of the block needs the %d spaces before the closing \"\"\", and this line has %d", closeIndent, k))
 			}
 		}
 		parts = append(parts, l[closeIndent:])
 	}
-	return parts, closeLine, closeIndent, nil
+	return parts, closeLine, closeStart, closeEnd, closeIndent, nil
 }
 
-// isAlphanumeric reports whether r is an ASCII letter or digit — the
-// characters that may follow a scanned integer literal only as an invalid
-// extra digit (0o8, 0xG).
-func isAlphanumeric(c rune) bool {
-	return c >= '0' && c <= '9' || nameStart(c) && c != '_'
+func allSpaces(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != ' ' {
+			return false
+		}
+	}
+	return true
 }

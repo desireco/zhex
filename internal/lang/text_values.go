@@ -19,186 +19,304 @@ import (
 
 const braceHint = "write {{ for { and }} for }"
 
-// lexTextPieces reads one line's part of a $ text from runes[i:]. A one-line
-// text ends at its closing quote; a text block's line (block) ends with the
-// line. It returns the tokens and the index after what it read.
-func lexTextPieces(file string, line int, runes []rune, i int, block bool, open position, depth int) ([]token, int, error) {
-	at := func(i int) position { return position{file: file, line: line, column: i + 1} }
+// lexTextPieces reads one line's part of a $ text from line[bi:] starting at
+// 0-based rune column col. A one-line text ends at its closing quote; a text
+// block's line (block) ends with the line. It returns the tokens and the byte
+// index and rune column after what it read.
+func lexTextPieces(file string, lineNum int, line string, bi, col int, block bool, open position, depth int) ([]token, int, int, error) {
+	at := func(c int) position { return position{file: file, line: lineNum, column: c + 1} }
 	var tokens []token
-	var raw []rune
-	start := i
+	var buf []byte
+	useBuf := false
+	hasEscape := false
+	startBi := bi
+	startCol := col
 	flush := func() error {
-		if len(raw) == 0 {
-			return nil
+		var text string
+		if useBuf {
+			if len(buf) == 0 {
+				return nil
+			}
+			text = string(buf)
+		} else {
+			if bi == startBi {
+				return nil
+			}
+			text = line[startBi:bi]
 		}
-		text := string(raw)
-		if !block {
+		if !block && hasEscape {
 			decoded, err := strconv.Unquote(`"` + text + `"`)
 			if err != nil || !utf8.ValidString(decoded) {
-				return errorAt(at(start), CodeStringEscape, "invalid string escape or UTF-8")
+				return errorAt(at(startCol), CodeStringEscape, "invalid string escape or UTF-8")
 			}
 			text = decoded
 		}
-		tokens = append(tokens, token{"string", text, at(start), at(i)})
-		raw = nil
+		tokens = append(tokens, token{"string", text, at(startCol), at(col)})
+		buf = buf[:0]
+		useBuf = false
+		hasEscape = false
 		return nil
 	}
-	for i < len(runes) {
-		c := runes[i]
+	for bi < len(line) {
+		b := line[bi]
 		switch {
-		case c == '"' && !block:
+		case b == '"' && !block:
 			if err := flush(); err != nil {
-				return nil, 0, err
+				return nil, 0, 0, err
 			}
-			return tokens, i + 1, nil
-		case c == '\\' && !block:
-			if i+1 < len(runes) && (runes[i+1] == '{' || runes[i+1] == '}') {
-				return nil, 0, withHint(errorAt(at(i), CodeStringEscape, "a brace has no escape with a backslash"), braceHint)
+			return tokens, bi + 1, col + 1, nil
+		case b == '\\' && !block:
+			if bi+1 < len(line) && (line[bi+1] == '{' || line[bi+1] == '}') {
+				return nil, 0, 0, withHint(errorAt(at(col), CodeStringEscape, "a brace has no escape with a backslash"), braceHint)
 			}
-			if len(raw) == 0 {
-				start = i
+			if !useBuf && bi == startBi {
+				startCol = col
 			}
-			raw = append(raw, c)
-			if i++; i < len(runes) {
-				raw = append(raw, runes[i])
-				i++
+			hasEscape = true
+			if useBuf {
+				buf = append(buf, '\\')
 			}
-		case (c == '{' || c == '}') && i+1 < len(runes) && runes[i+1] == c:
-			if len(raw) == 0 {
-				start = i
+			bi++
+			col++
+			if bi < len(line) {
+				w := 1
+				if line[bi] >= utf8.RuneSelf {
+					_, w = utf8.DecodeRuneInString(line[bi:])
+				}
+				if useBuf {
+					buf = append(buf, line[bi:bi+w]...)
+				}
+				bi += w
+				col++
 			}
-			raw = append(raw, c)
-			i += 2
-		case c == '}':
-			return nil, 0, withHint(errorAt(at(i), CodeTextValue, "} closes no value in this text"), braceHint)
-		case c == '{':
+		case (b == '{' || b == '}') && bi+1 < len(line) && line[bi+1] == b:
+			if !useBuf {
+				if bi == startBi {
+					startCol = col
+				} else {
+					buf = append(buf[:0], line[startBi:bi]...)
+				}
+				useBuf = true
+			}
+			buf = append(buf, b)
+			bi += 2
+			col += 2
+		case b == '}':
+			return nil, 0, 0, withHint(errorAt(at(col), CodeTextValue, "} closes no value in this text"), braceHint)
+		case b == '{':
 			if err := flush(); err != nil {
-				return nil, 0, err
+				return nil, 0, 0, err
 			}
-			end, err := closeTextValue(file, line, runes, i, depth)
+			endBi, endCol, err := closeTextValueStr(file, lineNum, line, bi, col, depth)
 			if err != nil {
-				return nil, 0, err
+				return nil, 0, 0, err
 			}
-			inner := runes[i+1 : end]
+			inner := line[bi+1 : endBi]
 			skip := 0
 			for skip < len(inner) && inner[skip] == ' ' {
 				skip++
 			}
 			if skip == len(inner) {
-				return nil, 0, withHint(errorAt(at(i), CodeTextValue, "there is no value between { and }"), "name a value, as in {count}, or write {{}} for the two braces")
+				return nil, 0, 0, withHint(errorAt(at(col), CodeTextValue, "there is no value between { and }"), "name a value, as in {count}, or write {{}} for the two braces")
 			}
-			value, err := lexNested(file, string(inner[skip:]), depth+1)
+			value, err := lexNested(file, inner[skip:], depth+1)
 			if err != nil {
-				return nil, 0, shiftDiagnostic(err, line, i+1+skip)
+				return nil, 0, 0, shiftDiagnostic(err, lineNum, col+1+skip)
 			}
-			tokens = append(tokens, token{"$value", "{", at(i), at(i + 1)})
+			tokens = append(tokens, token{"$value", "{", at(col), at(col + 1)})
 			for _, t := range value {
 				switch t.kind {
 				case "newline", "eof":
 					continue
 				}
-				t.pos = shiftPosition(t.pos, line, i+1+skip)
-				t.end = shiftPosition(t.end, line, i+1+skip)
+				t.pos = shiftPosition(t.pos, lineNum, col+1+skip)
+				t.end = shiftPosition(t.end, lineNum, col+1+skip)
 				tokens = append(tokens, t)
 			}
-			tokens = append(tokens, token{"$end", "}", at(end), at(end + 1)})
-			i = end + 1
+			tokens = append(tokens, token{"$end", "}", at(endCol), at(endCol + 1)})
+			bi = endBi + 1
+			col = endCol + 1
+			startBi = bi
+			startCol = col
 		default:
-			if len(raw) == 0 {
-				start = i
+			if !useBuf && bi == startBi {
+				startCol = col
 			}
-			raw = append(raw, c)
-			i++
+			w := 1
+			if b >= utf8.RuneSelf {
+				_, w = utf8.DecodeRuneInString(line[bi:])
+			}
+			if useBuf {
+				buf = append(buf, line[bi:bi+w]...)
+			}
+			bi += w
+			col++
 		}
 	}
 	if !block {
-		return nil, 0, errorAt(open, CodeUnterminatedString, "unterminated string")
+		return nil, 0, 0, errorAt(open, CodeUnterminatedString, "unterminated string")
 	}
 	if err := flush(); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
-	return tokens, i, nil
+	return tokens, bi, col, nil
 }
 
-// closeTextValue answers the index of the } that closes the { at runes[i].
-// Braces and quotes inside the value's own strings do not count.
-func closeTextValue(file string, line int, runes []rune, i, depth int) (int, error) {
-	at := func(i int) position { return position{file: file, line: line, column: i + 1} }
+// closeTextValueStr answers the byte index and 0-based rune column of the } that
+// closes the { at line[bi]. Braces and quotes inside the value's own strings
+// do not count.
+func closeTextValueStr(file string, lineNum int, line string, bi, col, depth int) (int, int, error) {
+	at := func(c int) position { return position{file: file, line: lineNum, column: c + 1} }
 	if depth >= 256 {
-		return 0, errorAt(at(i), CodeNestingLimit, "delimiter nesting limit exceeded")
+		return 0, 0, errorAt(at(col), CodeNestingLimit, "delimiter nesting limit exceeded")
 	}
-	open, braces := i, 0
+	openCol, braces := col, 0
 	unclosed := func() error {
-		return withHint(errorAt(at(open), CodeTextValue, "the value that begins here has no closing } on this line"),
+		return withHint(errorAt(at(openCol), CodeTextValue, "the value that begins here has no closing } on this line"),
 			"close it on the same line, or write {{ for a { in the text")
 	}
-	for i++; i < len(runes); i++ {
-		switch c := runes[i]; {
-		case c == '#':
-			return 0, withHint(errorAt(at(i), CodeTextValue, "a comment cannot stand in a value"), "close the value with } before the #, or put the comment on its own line")
-		case c == '{':
+	bi++
+	col++
+	for bi < len(line) {
+		b := line[bi]
+		if b >= utf8.RuneSelf {
+			_, w := utf8.DecodeRuneInString(line[bi:])
+			bi += w
+			col++
+			continue
+		}
+		switch b {
+		case '#':
+			return 0, 0, withHint(errorAt(at(col), CodeTextValue, "a comment cannot stand in a value"), "close the value with } before the #, or put the comment on its own line")
+		case '{':
 			braces++
-		case c == '}':
+			bi++
+			col++
+		case '}':
 			if braces == 0 {
-				return i, nil
+				return bi, col, nil
 			}
 			braces--
-		case c == '"':
-			if i+2 < len(runes) && runes[i+1] == '"' && runes[i+2] == '"' {
-				return 0, withHint(errorAt(at(i), CodeTextValue, "a text block cannot stand in a value"), "give the block a name with let first, and put the name here")
+			bi++
+			col++
+		case '"':
+			if bi+2 < len(line) && line[bi+1] == '"' && line[bi+2] == '"' {
+				return 0, 0, withHint(errorAt(at(col), CodeTextValue, "a text block cannot stand in a value"), "give the block a name with let first, and put the name here")
 			}
-			end := -1
-			if runes[i-1] == '$' {
+			var endBi, endCol int
+			if line[bi-1] == '$' {
 				var err error
-				if end, err = closeText(file, line, runes, i, depth+1); err != nil {
-					return 0, err
+				if endBi, endCol, err = closeTextStr(file, lineNum, line, bi, col, depth+1); err != nil {
+					return 0, 0, err
 				}
 			} else {
-				end = closeString(runes, i)
+				endBi, endCol = closeStringStr(line, bi, col)
 			}
-			if end < 0 {
-				return 0, unclosed()
+			if endBi < 0 {
+				return 0, 0, unclosed()
 			}
-			i = end
+			bi = endBi + 1
+			col = endCol + 1
+		default:
+			bi++
+			col++
 		}
 	}
-	return 0, unclosed()
+	return 0, 0, unclosed()
 }
 
-// closeString answers the index of the quote that closes the plain string
-// opened at runes[i], or -1.
-func closeString(runes []rune, i int) int {
-	for i++; i < len(runes); i++ {
-		switch runes[i] {
-		case '\\':
-			i++
-		case '"':
-			return i
+// closeStringStr answers the byte index and 0-based rune column of the quote that
+// closes the plain string opened at line[bi], or -1.
+func closeStringStr(line string, bi, col int) (int, int) {
+	bi++
+	col++
+	for bi < len(line) {
+		b := line[bi]
+		if b == '\\' {
+			bi++
+			col++
+			if bi < len(line) {
+				if line[bi] < utf8.RuneSelf {
+					bi++
+				} else {
+					_, w := utf8.DecodeRuneInString(line[bi:])
+					bi += w
+				}
+				col++
+			}
+			continue
 		}
+		if b == '"' {
+			return bi, col
+		}
+		if b < utf8.RuneSelf {
+			bi++
+		} else {
+			_, w := utf8.DecodeRuneInString(line[bi:])
+			bi += w
+		}
+		col++
 	}
-	return -1
+	return -1, 0
 }
 
-// closeText is closeString for a text with values, opened by the quote at
-// runes[i].
-func closeText(file string, line int, runes []rune, i, depth int) (int, error) {
-	for i++; i < len(runes); i++ {
-		switch c := runes[i]; {
-		case c == '\\':
-			i++
-		case c == '"':
-			return i, nil
-		case c == '{' && i+1 < len(runes) && runes[i+1] == '{':
-			i++
-		case c == '{':
-			end, err := closeTextValue(file, line, runes, i, depth)
+// closeTextStr is closeStringStr for a text with values, opened by the quote at
+// line[bi].
+func closeTextStr(file string, lineNum int, line string, bi, col, depth int) (int, int, error) {
+	bi++
+	col++
+	for bi < len(line) {
+		b := line[bi]
+		if b == '\\' {
+			bi++
+			col++
+			if bi < len(line) {
+				if line[bi] < utf8.RuneSelf {
+					bi++
+				} else {
+					_, w := utf8.DecodeRuneInString(line[bi:])
+					bi += w
+				}
+				col++
+			}
+			continue
+		}
+		if b == '"' {
+			return bi, col, nil
+		}
+		if b == '{' && bi+1 < len(line) && line[bi+1] == '{' {
+			bi += 2
+			col += 2
+			continue
+		}
+		if b == '{' {
+			endBi, endCol, err := closeTextValueStr(file, lineNum, line, bi, col, depth)
 			if err != nil {
-				return 0, err
+				return 0, 0, err
 			}
-			i = end
+			bi = endBi + 1
+			col = endCol + 1
+			continue
 		}
+		if b < utf8.RuneSelf {
+			bi++
+		} else {
+			_, w := utf8.DecodeRuneInString(line[bi:])
+			bi += w
+		}
+		col++
 	}
-	return -1, nil
+	return -1, 0, nil
+}
+
+// closeText answers the rune index of the quote that closes a $ text opened at
+// runes[i], or -1. Used by the formatter.
+func closeText(file string, line int, runes []rune, i, depth int) (int, error) {
+	endBi, endCol, err := closeTextStr(file, line, string(runes[i:]), 0, 0, depth)
+	if err != nil || endBi < 0 {
+		return -1, err
+	}
+	return i + endCol, nil
 }
 
 func shiftPosition(p position, line, columns int) position {
@@ -256,22 +374,23 @@ func (p *parser) textWithValues() *expression {
 	return x
 }
 
+func (p *parser) joinTextPair(left, right *expression, pos, end position) *expression {
+	return p.checkDepth(&expression{kind: "binary", text: "+", pos: pos, end: end, left: left, right: right})
+}
+
 // joinPieces joins the pieces as a balanced tree, so that a long text stays
 // far from the nesting limit; the pieces are still worked out from left to
 // right. A tree that must be a String and would begin with a value begins
 // with the empty text, as Int + Int adds.
 func (p *parser) joinPieces(pieces []*expression, text bool, pos, end position) *expression {
-	join := func(left, right *expression) *expression {
-		return p.checkDepth(&expression{kind: "binary", text: "+", pos: pos, end: end, left: left, right: right})
-	}
 	if len(pieces) == 1 {
 		if text && pieces[0].textValue != (position{}) {
-			return join(&expression{kind: "string", pos: pos, end: pos}, pieces[0])
+			return p.joinTextPair(&expression{kind: "string", pos: pos, end: pos}, pieces[0], pos, end)
 		}
 		return pieces[0]
 	}
 	half := (len(pieces) + 1) / 2
-	return join(p.joinPieces(pieces[:half], true, pos, end), p.joinPieces(pieces[half:], len(pieces)-half > 1, pos, end))
+	return p.joinTextPair(p.joinPieces(pieces[:half], true, pos, end), p.joinPieces(pieces[half:], len(pieces)-half > 1, pos, end), pos, end)
 }
 
 // textValueError refuses a value in a text that is neither a String nor an
@@ -296,57 +415,57 @@ func textValueError(x *expression, left, right valueType) error {
 // lineBreak stands between the lines of a text block.
 func lineBreak(pos position) token { return token{"string", "\n", pos, pos} }
 
-// dollarText reads a $ text that begins at runes[i] on lines[lineIndex]. It
-// returns its tokens, the line it ends on and the index after its end there.
-func dollarText(file string, lines []string, lineIndex int, runes []rune, i, depth int) ([]token, int, int, error) {
-	pos := position{file: file, line: lineIndex + 1, column: i + 1}
-	if !opensBlock(runes, i+1) {
-		tokens := []token{{"$open", `$"`, pos, position{file: file, line: lineIndex + 1, column: i + 3}}}
-		pieces, next, err := lexTextPieces(file, lineIndex+1, runes, i+2, false, pos, depth)
+// dollarText reads a $ text that begins at line[bi] (rune column col) on
+// lineIndex. It returns its tokens, the line it ends on with its byte bounds
+// in source, and the byte index and rune column after its end there.
+func dollarText(file, source string, lineIndex, lineStart, lineEnd int, line string, bi, col, depth int) ([]token, int, int, int, int, int, error) {
+	pos := position{file: file, line: lineIndex + 1, column: col + 1}
+	if !opensBlockStr(line, bi+1) {
+		tokens := []token{{"$open", `$"`, pos, position{file: file, line: lineIndex + 1, column: col + 3}}}
+		pieces, nextBi, nextCol, err := lexTextPieces(file, lineIndex+1, line, bi+2, col+2, false, pos, depth)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, 0, 0, 0, 0, 0, err
 		}
 		tokens = append(tokens, pieces...)
-		return append(tokens, token{"$close", `"`, position{file: file, line: lineIndex + 1, column: next}, position{file: file, line: lineIndex + 1, column: next + 1}}), lineIndex, next, nil
+		return append(tokens, token{"$close", `"`, position{file: file, line: lineIndex + 1, column: nextCol}, position{file: file, line: lineIndex + 1, column: nextCol + 1}}), lineIndex, lineStart, lineEnd, nextBi, nextCol, nil
 	}
-	marksEnd, joined := blockMarks(runes, i+4)
-	if !blockOpensAlone(runes, marksEnd) {
-		return nil, 0, 0, withHint(
+	marksEnd, joined := blockMarksStr(line, bi+4)
+	if !blockOpensAloneStr(line, marksEnd) {
+		return nil, 0, 0, 0, 0, 0, withHint(
 			errorAt(pos, CodeTextBlock, "a text block must open alone at the end of its line"),
 			`use $"abc" for a one-line string`)
 	}
-	parts, closeLine, closeIndent, err := scanTextBlock(file, lines, lineIndex, i)
+	parts, closeLine, closeStart, closeEnd, closeIndent, err := scanTextBlock(file, source, lineIndex, lineEnd, col)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, 0, 0, 0, err
 	}
-	tokens := []token{{"$open", `$"""`, pos, position{file: file, line: lineIndex + 1, column: i + 5}}}
+	tokens := []token{{"$open", `$"""`, pos, position{file: file, line: lineIndex + 1, column: col + 5}}}
 	for n, part := range parts {
-		line := lineIndex + 2 + n
-		// The columns are those of the file, so the indentation goes back
-		// in front of the line while it is read.
-		whole, start := []rune(strings.Repeat(" ", closeIndent)+part), closeIndent
+		lineNum := lineIndex + 2 + n
+		text := part
+		startBi, startCol := 0, closeIndent
 		if joined {
-			whole = []rune(strings.TrimRight(string(whole), " "))
-			for start < len(whole) && whole[start] == ' ' {
-				start++
+			text = strings.TrimRight(text, " ")
+			for startBi < len(text) && text[startBi] == ' ' {
+				startBi++
 			}
-			start = min(start, len(whole))
+			startCol = closeIndent + startBi
 		}
 		if n > 0 {
-			separator := lineBreak(position{file: file, line: line, column: 1})
+			separator := lineBreak(position{file: file, line: lineNum, column: 1})
 			if joined {
 				separator.text = joinedWith(parts[n-1], part)
 			}
 			tokens = append(tokens, separator)
 		}
-		pieces, _, err := lexTextPieces(file, line, whole, start, true, pos, depth)
+		pieces, _, _, err := lexTextPieces(file, lineNum, text, startBi, startCol, true, pos, depth)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, 0, 0, 0, 0, 0, err
 		}
 		tokens = append(tokens, pieces...)
 	}
 	end := position{file: file, line: closeLine + 1, column: closeIndent + 4}
-	return append(tokens, token{"$close", `"""`, position{file: file, line: closeLine + 1, column: closeIndent + 1}, end}), closeLine, closeIndent + 3, nil
+	return append(tokens, token{"$close", `"""`, position{file: file, line: closeLine + 1, column: closeIndent + 1}, end}), closeLine, closeStart, closeEnd, closeIndent + 3, closeIndent + 3, nil
 }
 
 // opensBlock reports three quotes at runes[i].
@@ -354,10 +473,15 @@ func opensBlock(runes []rune, i int) bool {
 	return i+2 < len(runes) && runes[i] == '"' && runes[i+1] == '"' && runes[i+2] == '"'
 }
 
-// blockMarks answers where a block's opening marks end, and whether a > behind
-// the quotes, whose end is i, joins its lines (#527).
-func blockMarks(runes []rune, i int) (int, bool) {
-	if i < len(runes) && runes[i] == '>' {
+// opensBlockStr reports three quotes at s[i].
+func opensBlockStr(s string, i int) bool {
+	return i+2 < len(s) && s[i] == '"' && s[i+1] == '"' && s[i+2] == '"'
+}
+
+// blockMarksStr answers where a block's opening marks end, and whether a >
+// behind the quotes, whose end is i, joins its lines (#527).
+func blockMarksStr(s string, i int) (int, bool) {
+	if i < len(s) && s[i] == '>' {
 		return i + 1, true
 	}
 	return i, false
@@ -386,11 +510,11 @@ func joinLines(lines []string) string {
 	return out.String()
 }
 
-// blockOpensAlone reports that nothing but spaces or a comment follows a
+// blockOpensAloneStr reports that nothing but spaces or a comment follows a
 // block's opening marks.
-func blockOpensAlone(runes []rune, i int) bool {
-	for i < len(runes) && runes[i] == ' ' {
+func blockOpensAloneStr(s string, i int) bool {
+	for i < len(s) && s[i] == ' ' {
 		i++
 	}
-	return i >= len(runes) || runes[i] == '#'
+	return i >= len(s) || s[i] == '#'
 }
