@@ -6,7 +6,6 @@ import (
 	goruntime "runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -261,22 +260,6 @@ func nativeWaitPIDFile(t *testing.T, path string) int {
 	}
 	t.Fatalf("timed out waiting for pid file %s", path)
 	return 0
-}
-
-func nativeWaitDead(t *testing.T, pid int) {
-	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		if syscall.Kill(pid, 0) != nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if p, perr := os.FindProcess(pid); perr == nil {
-		_ = p.Kill()
-		_, _ = p.Wait()
-	}
-	t.Fatalf("grandchild %d is still alive", pid)
 }
 
 // #352 cancellation parity: cancelling a blocked proc.read-line keeps the

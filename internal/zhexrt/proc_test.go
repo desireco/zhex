@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -643,7 +642,7 @@ func TestProcWaitTimeoutKillsGroup(t *testing.T) {
 	var gcPid int
 	fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &gcPid)
 	waitFor(t, func() bool {
-		return syscall.Kill(gcPid, 0) != nil
+		return !processAlive(gcPid)
 	}, "grandchild death")
 	// The killed wait reports the signal death, then stays sticky.
 	res = ProcWait(Pos{}, p, I64(0), nil)
@@ -686,7 +685,7 @@ func TestProcKillIdempotentKillsTreeAndReleasesPipes(t *testing.T) {
 	var gcPid int
 	fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &gcPid)
 	waitFor(t, func() bool {
-		return syscall.Kill(gcPid, 0) != nil
+		return !processAlive(gcPid)
 	}, "grandchild death")
 	// Reads answer None sticky; writes fail closed; wait reports the signal.
 	for i := 0; i < 2; i++ {

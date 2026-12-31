@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -42,14 +41,6 @@ func assertPerm(t *testing.T, path string, want os.FileMode) {
 	if got := info.Mode().Perm(); got != want {
 		t.Fatalf("%s has mode %o, want %o", path, got, want)
 	}
-}
-
-// withUmask sets the process umask for the duration of the test. The test
-// binary must not run these rows in parallel (the umask is process-global).
-func withUmask(t *testing.T, mask os.FileMode) {
-	t.Helper()
-	old := syscall.Umask(int(mask))
-	t.Cleanup(func() { syscall.Umask(old) })
 }
 
 func TestSetModeExactBitsOnFileAndFolder(t *testing.T) {
