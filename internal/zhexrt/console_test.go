@@ -53,6 +53,7 @@ func TestConsoleWriteFailureIsConsoleOutput(t *testing.T) {
 	}{
 		{"console.write", func() { ConsoleWrite(At("f.zhex", 2, 5), "abc") }, "console.write"},
 		{"print", func() { Print(At("f.zhex", 2, 5), "abc") }, "print"},
+		{"read-line prompt", func() { _ = ReadLine(At("f.zhex", 2, 5), "prompt> ") }, "read-line"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			outR, outW, err := os.Pipe()

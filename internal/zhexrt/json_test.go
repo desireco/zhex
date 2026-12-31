@@ -302,3 +302,12 @@ func TestJSONScannerRejectsInvalidUTF8(t *testing.T) {
 		t.Fatalf("invalid UTF-8 scan = %+v", got)
 	}
 }
+
+func TestValidateJSONSurrogatesPairedAndUnpaired(t *testing.T) {
+	if err := validateJSONSurrogates(`"\uD83D\uDE00\uD83D\uDE01"`); err != nil {
+		t.Fatalf("valid adjacent surrogate pairs rejected: %v", err)
+	}
+	if err := validateJSONSurrogates(`"\uD83D\uDE00\uDC00"`); err == nil {
+		t.Fatal("unpaired low surrogate after valid pair must fail")
+	}
+}

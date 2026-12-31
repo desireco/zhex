@@ -358,7 +358,7 @@ func validateJSONSurrogates(raw string) error {
 			return &jsonFailure{message: "unpaired UTF-16 surrogate", code: "json-syntax", offset: int64(i + 1)}
 		}
 		if high {
-			i += 6
+			i += 11
 		} else {
 			i += 5
 		}

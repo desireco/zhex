@@ -260,6 +260,9 @@ func parseJSONNode(dec *json.Decoder, raw string, depth int) (*JsonNode, *jsonFa
 		if v == '[' {
 			n := &JsonNode{kind: "array"}
 			for dec.More() {
+				if len(n.items) >= MaxElements {
+					return nil, &jsonFailure{message: "list exceeds element limit", code: "json-range", reason: "list-limit"}
+				}
 				child, failed := parseJSONNode(dec, raw, depth+1)
 				if failed != nil {
 					return nil, failed.under(jsonSegment{index: len(n.items), indexed: true})
@@ -274,6 +277,9 @@ func parseJSONNode(dec *json.Decoder, raw string, depth int) (*JsonNode, *jsonFa
 		if v == '{' {
 			n := &JsonNode{kind: "object"}
 			for dec.More() {
+				if len(n.members) >= MaxElements {
+					return nil, &jsonFailure{message: "map exceeds element limit", code: "json-range", reason: "map-limit"}
+				}
 				key, err := dec.Token()
 				if err != nil {
 					return nil, syntax(err)
@@ -546,5 +552,3 @@ func JsonMember[R, T any](r *JsonRecord[R], name string, def *T, read JsonRead[T
 	r.d.path.leave()
 	return v
 }
-
-// ---------------------------------------------------------------- partials

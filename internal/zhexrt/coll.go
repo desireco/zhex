@@ -167,8 +167,8 @@ func (m *Map[K, V]) lookup(key K) Option[V] {
 	return None[V]()
 }
 
-// MapRemove deletes by key, preserving order (entries shift and the index
-// renumbers), and returns the receiver.
+// MapRemove deletes by key, preserving insertion order via tombstones and
+// lazy compaction in Rows, and returns the receiver.
 func MapRemove[K comparable, V any](pos Pos, operation string, m *Map[K, V], key K) *Map[K, V] {
 	if err := m.guard(pos, operation); err != nil {
 		panic(err)
@@ -200,7 +200,6 @@ type Set[T comparable] struct {
 	Entries []T
 	index   map[T]int
 	Active  int
-	gone    []bool
 	gaps    int
 }
 
@@ -215,7 +214,6 @@ func (s *Set[T]) put(item T) {
 	}
 	s.index[item] = len(s.Entries)
 	s.Entries = append(s.Entries, item)
-	s.gone = append(s.gone, false)
 }
 
 // Rows compacts removed members and returns insertion order.
@@ -225,7 +223,9 @@ func (s *Set[T]) Rows() []T {
 	}
 	out := s.Entries[:0]
 	for i, item := range s.Entries {
-		if s.gone[i] {
+		// A removed entry is zeroed, and its zero value may still be a live
+		// member elsewhere; the index tells which slot is real.
+		if at, ok := s.index[item]; !ok || at != i {
 			continue
 		}
 		s.index[item] = len(out)
@@ -233,7 +233,6 @@ func (s *Set[T]) Rows() []T {
 	}
 	clear(s.Entries[len(out):])
 	s.Entries = out
-	s.gone = make([]bool, len(out))
 	s.gaps = 0
 	return s.Entries
 }
@@ -244,8 +243,8 @@ func (s *Set[T]) remove(item T) {
 		return
 	}
 	delete(s.index, item)
-	s.Entries[i] = *new(T)
-	s.gone[i] = true
+	var zero T
+	s.Entries[i] = zero
 	s.gaps++
 }
 
@@ -725,7 +724,10 @@ func ListRemoveAt[T any](pos Pos, l *List[T], index Int) Result[*List[T]] {
 	if at < 0 || at >= int64(len(l.Items)) {
 		return fail()
 	}
-	l.Items = append(l.Items[:at], l.Items[at+1:]...)
+	copy(l.Items[at:], l.Items[at+1:])
+	var zero T
+	l.Items[len(l.Items)-1] = zero
+	l.Items = l.Items[:len(l.Items)-1]
 	return Ok(l)
 }
 
@@ -741,17 +743,13 @@ func ListReverse[T any](l *List[T]) *List[T] {
 // ListUniqueInts keeps the first occurrence of each Int in source order.
 func ListUniqueInts(l *List[Int]) *List[Int] {
 	items := make([]Int, 0, len(l.Items))
+	seen := make(map[Int]struct{}, len(l.Items))
 	for _, item := range l.Items {
-		seen := false
-		for _, kept := range items {
-			if Cmp(item, kept) == 0 {
-				seen = true
-				break
-			}
+		if _, ok := seen[item]; ok {
+			continue
 		}
-		if !seen {
-			items = append(items, item)
-		}
+		seen[item] = struct{}{}
+		items = append(items, item)
 	}
 	return &List[Int]{Items: items}
 }
@@ -759,17 +757,13 @@ func ListUniqueInts(l *List[Int]) *List[Int] {
 // ListUniqueStrings keeps the first occurrence of each String in source order.
 func ListUniqueStrings(l *List[string]) *List[string] {
 	items := make([]string, 0, len(l.Items))
+	seen := make(map[string]struct{}, len(l.Items))
 	for _, item := range l.Items {
-		seen := false
-		for _, kept := range items {
-			if item == kept {
-				seen = true
-				break
-			}
+		if _, ok := seen[item]; ok {
+			continue
 		}
-		if !seen {
-			items = append(items, item)
-		}
+		seen[item] = struct{}{}
+		items = append(items, item)
 	}
 	return &List[string]{Items: items}
 }

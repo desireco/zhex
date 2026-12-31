@@ -96,7 +96,7 @@ func ReadLine(pos Pos, prompt string) Result[string] {
 		return readLineCancel(pos, prompt, activeCancel)
 	}
 	if prompt != "" {
-		write(pos, prompt)
+		writeOp(pos, "read-line", prompt)
 	}
 	line, err := stdin.ReadString('\n')
 	return finishReadLine(pos, line, err)
@@ -108,7 +108,7 @@ func readLineCancel(pos Pos, prompt string, cancel *Cancel) Result[string] {
 		return CancelledResult[string](pos, "read-line")
 	}
 	if prompt != "" {
-		write(pos, prompt)
+		writeOp(pos, "read-line", prompt)
 	}
 	line, err, cancelled := inputPump().ReadLine(cancel)
 	if cancelled {
@@ -152,7 +152,11 @@ func ConsoleReadAll(pos Pos) Result[string] {
 			}
 			return CancelledResult[string](pos, "console.read-all")
 		}
-		return finishReadAll(pos, data, err)
+		res := finishReadAll(pos, data, err)
+		if res.Err == nil && InputCutOff(activeCancel) {
+			return ConsumeCancelledResult[string](pos, "console.read-all")
+		}
+		return res
 	}
 	data, err := io.ReadAll(stdin)
 	return finishReadAll(pos, data, err)

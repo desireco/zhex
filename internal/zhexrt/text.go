@@ -1,6 +1,7 @@
 package zhexrt
 
 import (
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -23,6 +24,9 @@ var MaxAllocBytes uint64 = 1 << 48
 func init() {
 	if runtime.GOARCH == "wasm" {
 		MaxAllocBytes = 1 << 32
+	}
+	if strconv.IntSize == 32 && MaxAllocBytes > math.MaxInt {
+		MaxAllocBytes = math.MaxInt
 	}
 }
 
@@ -244,6 +248,9 @@ func TextRepeat(pos Pos, s string, n Int) string {
 	// a build: makeslice rejects anything past MaxAllocBytes.
 	if !n.Fits64() || len(s) > 0 && uint64(n.AsInt64()) > MaxAllocBytes/uint64(len(s)) {
 		Fail(pos, "text-repeat-count", "text.repeat count %s is out of range", Str(n))
+	}
+	if len(s) == 0 || n.IsZero() {
+		return ""
 	}
 	return strings.Repeat(s, int(n.AsInt64()))
 }
