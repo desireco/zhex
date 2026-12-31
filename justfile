@@ -83,7 +83,7 @@ build:
 # Build bin/zhex and copy it to a bin folder, default ~/.local/bin: just install [dir]
 install $dir='$HOME/.local/bin': build
     mkdir -p "{{dir}}"
-    cp bin/zhex "{{dir}}"
+    install -m 0755 bin/zhex "{{dir}}/.zhex.new" && mv -f "{{dir}}/.zhex.new" "{{dir}}/zhex"
 
 # Run an example by name, such as: just run fibonacci.
 run $example='hello':
