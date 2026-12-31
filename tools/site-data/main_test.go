@@ -791,13 +791,17 @@ func TestCompilerFingerprintTracksSharedRuntime(t *testing.T) {
 
 func TestUseLineReadsOnlyImportStatements(t *testing.T) {
 	for line, want := range map[string]string{
-		"use math":           "math",
-		"  use math  ":       "math",
-		"use math # helpers": "math",
-		"use math#helpers":   "math",
-		"# use math":         "",
-		"print \"use x\"":    "",
-		"use":                "",
+		"use math":                     "math",
+		"  use math  ":                 "math",
+		"use math # helpers":           "math",
+		"use math#helpers":             "math",
+		"use ui/screen as scr":         "ui/screen",
+		"use ui / screen needs file":   "ui/screen",
+		"use pkg as p needs net, file": "pkg",
+		"# use math":                   "",
+		"print \"use x\"":              "",
+		"use":                          "",
+		"use foo bar":                  "",
 	} {
 		if got := useLine(line); got != want {
 			t.Fatalf("useLine(%q) = %q, want %q", line, got, want)
@@ -993,7 +997,8 @@ func TestLoadAocRunsAndHighlightsCompanionTestFile(t *testing.T) {
 		}
 	}
 	write("samples/day01.txt", "5\n")
-	write("day01.zhex", "word double(n: Int) -> Int\n    n * 2\n\nword main()\n    let line = read-line(\"\") catch \"0\"\n    let n = text.to-int(line) catch 0\n    print(double(n))\n")
+	write("helper.zhex", "word double(n: Int) -> Int\n    n * 2\n")
+	write("day01.zhex", "use helper\n\nword double(n: Int) -> Int\n    helper.double(n)\n\nword main()\n    let line = read-line(\"\") catch \"0\"\n    let n = text.to-int(line) catch 0\n    print(double(n))\n")
 	write("day01.test.zhex", "use day01\n\nword test-double()\n    check.equal(day01.double(5), 10)\n")
 	write("samples/day02.txt", "1\n")
 	write("day02.zhex", "print(1)\n")
