@@ -94,7 +94,7 @@ type Session struct {
 	modules     map[string]*module // adopted modules, keyed by use name
 	uses        []use              // the use directives named directly; a module's own imports do not count
 	sources     map[string]string  // every adopted module's text, for annotated errors
-	frame       frame
+	frame       map[*binding]value
 
 	resolve      func(name string) (ModuleSource, bool)
 	active       []*scope       // scopes of in-flight entries: a driver entry keeps its bindings framed across nested Enters
@@ -131,7 +131,7 @@ func NewSession(input io.Reader, output, trace io.Writer, resolve func(name stri
 		words:        make(map[string]*word),
 		modules:      make(map[string]*module),
 		sources:      make(map[string]string),
-		frame:        make(frame),
+		frame:        make(map[*binding]value),
 		resolve:      resolve,
 	}
 }
@@ -338,7 +338,8 @@ func (s *Session) Enter(source string) (string, error) {
 	// A raw-mode entry restores cooked mode at its end, normal or error, so
 	// the next prompt starts from the same terminal state.
 	defer zhexrt.RestoreTerminalBestEffort()
-	v, err := r.block(p.body, s.frame)
+	sessionFrame := frame{extras: s.frame}
+	v, err := r.block(p.body, &sessionFrame)
 	// A top-level defer runs at the end of its entry, normal or error, and
 	// never leaks into the next entry (#348).
 	err = r.drainDefers(0, err)

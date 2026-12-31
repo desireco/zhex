@@ -130,7 +130,8 @@ func (c *checker) called(x *expression, env *scope) (*scope, error) {
 		return nil, notCallable(x, string(typ))
 	}
 	inner := newScope(env)
-	x.binding = &binding{name: "called", pos: x.pos, typ: typ}
+	x.binding = &binding{name: "called", pos: x.pos, typ: typ, slot: -1}
+	c.allocSlot(x.binding)
 	inner.bindings[x.text] = x.binding
 	return inner, nil
 }
@@ -154,7 +155,7 @@ func (s *returnInference) called(x *expression, env inferScope) inferScope {
 }
 
 // callee works out the value a call calls and keeps it under its binding.
-func (r *runtime) callee(x *expression, env frame) error {
+func (r *runtime) callee(x *expression, env *frame) error {
 	if x.left == nil || x.binding == nil {
 		return nil
 	}
@@ -162,7 +163,7 @@ func (r *runtime) callee(x *expression, env frame) error {
 	if err != nil {
 		return err
 	}
-	env[x.binding] = v
+	env.set(x.binding, v)
 	return nil
 }
 

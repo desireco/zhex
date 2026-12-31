@@ -165,7 +165,7 @@ func runDoctest(c *checker, w *word, t doctest, input *bufio.Reader, output io.W
 	// run, normal or error.
 	defer zhexrt.RestoreTerminalBestEffort()
 	r := runtime{input: input, output: output, diagnostics: io.Discard, records: c.types.all}
-	v, err := r.block(dp.body, make(frame))
+	v, err := r.block(dp.body, &frame{})
 	err = r.drainDefers(0, err)
 	if err != nil {
 		if _, exiting := err.(*ExitError); exiting {

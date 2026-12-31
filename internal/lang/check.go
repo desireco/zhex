@@ -37,7 +37,7 @@ func (s *scope) define(pos, namePos position, name string, typ valueType, mutabl
 	if s.bindings[name] != nil {
 		return nil, errorAt(pos, CodeDuplicateName, "name %q is already defined in this scope", name)
 	}
-	b := &binding{name: name, pos: pos, namePos: namePos, typ: typ, mutable: mutable}
+	b := &binding{name: name, pos: pos, namePos: namePos, typ: typ, mutable: mutable, slot: -1}
 	s.bindings[name] = b
 	return b, nil
 }
@@ -60,6 +60,7 @@ type checker struct {
 	module         string // the module being checked; "" for the entry file and the REPL
 	wordResult     valueType
 	word           *word // the word whose body is being checked; nil at the top level
+	slotCount      *int  // active dense slot counter while checking a word or program body; nil for REPL/defaults
 	blockDepth     int
 	loopDepth      int    // enclosing while/for count; break and continue need one
 	inDefer        int    // enclosing defer count; return/break/continue/try cannot escape one
@@ -302,12 +303,27 @@ func (c *checker) checkProgram(p *Program, top *scope) (valueType, error) {
 	return typ, nil
 }
 
+// allocSlot assigns the next dense frame slot to b when checking a word or
+// program body; bindings checked outside one (REPL top-level, defaults) keep -1.
+func (c *checker) allocSlot(b *binding) {
+	if c.slotCount != nil {
+		b.slot = *c.slotCount
+		*c.slotCount++
+	} else {
+		b.slot = -1
+	}
+}
+
 // define binds a local name in s, rejecting shadowing of any module constant.
 func (c *checker) define(s *scope, pos, namePos position, name string, typ valueType, mutable bool) (*binding, error) {
 	if c.consts[name] != nil {
 		return nil, errorAt(pos, CodeDuplicateName, "name %q is already defined as a constant", name)
 	}
-	return s.define(pos, namePos, name, typ, mutable)
+	b, err := s.define(pos, namePos, name, typ, mutable)
+	if err == nil {
+		c.allocSlot(b)
+	}
+	return b, err
 }
 
 // register adds a file's own words to the current view, rejecting
@@ -427,6 +443,12 @@ func (c *checker) checkWords(words []*word) error {
 	if err := c.checkWordDefaults(words); err != nil {
 		return err
 	}
+	defer func() {
+		c.wordResult = ""
+		c.word = nil
+		c.blockExpected = ""
+		c.slotCount = nil
+	}()
 	for _, w := range words {
 		expectedResult := w.result
 		if w.inferred {
@@ -435,6 +457,8 @@ func (c *checker) checkWords(words []*word) error {
 		c.wordResult = w.result
 		c.word = w
 		c.blockExpected = expectedResult
+		w.slotCount = 0
+		c.slotCount = &w.slotCount
 		env := newScope(nil)
 		for i := range w.params {
 			param := &w.params[i]

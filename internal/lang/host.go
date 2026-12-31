@@ -256,7 +256,7 @@ func (r *runtime) expressionDefault(x *expression) (value, error) {
 	}
 	r.defaultDepth++
 	defer func() { r.defaultDepth-- }()
-	return r.expression(x, make(frame))
+	return r.expression(x, &frame{})
 }
 
 // builtin dispatches the built-in words using the check-time pre-resolved

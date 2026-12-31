@@ -98,7 +98,52 @@ func TestBenchmarksRunRealPrograms(t *testing.T) {
 			t.Fatalf("got %q, want %q", out.String(), want)
 		}
 	})
+
+	t.Run("eval-fib-rec", func(t *testing.T) {
+		program, err := Compile("fib-rec.zhex", benchFibRecSource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := program.Run(strings.NewReader(""), &out); err != nil {
+			t.Fatal(err)
+		}
+		if want := "6765\n"; out.String() != want {
+			t.Fatalf("got %q, want %q", out.String(), want)
+		}
+	})
+
+	t.Run("eval-int-loop", func(t *testing.T) {
+		program, err := Compile("int-loop.zhex", benchIntLoopSource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := program.Run(strings.NewReader(""), &out); err != nil {
+			t.Fatal(err)
+		}
+		if want := "49995000\n"; out.String() != want {
+			t.Fatalf("got %q, want %q", out.String(), want)
+		}
+	})
 }
+
+const benchFibRecSource = `word fib(n: Int) -> Int
+    if n <= 1
+        return n
+    fib(n - 1) + fib(n - 2)
+
+print(fib(20))
+`
+
+const benchIntLoopSource = `word sum-to(limit: Int) -> Int
+    var total = 0
+    for i in range(0, limit)
+        total += i
+    total
+
+print(sum-to(10000))
+`
 
 func BenchmarkTextStatsCounts(b *testing.B) {
 	src, err := os.ReadFile("../../examples/text-stats.zhex")
@@ -157,6 +202,34 @@ func BenchmarkFibonacci(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := RunWithArgs("fibonacci.zhex", source, strings.NewReader("20\n"), io.Discard, nil, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEvalFibRec(b *testing.B) {
+	program, err := Compile("fib-rec.zhex", benchFibRecSource)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := program.Run(strings.NewReader(""), io.Discard); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEvalIntLoop(b *testing.B) {
+	program, err := Compile("int-loop.zhex", benchIntLoopSource)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := program.Run(strings.NewReader(""), io.Discard); err != nil {
 			b.Fatal(err)
 		}
 	}

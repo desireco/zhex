@@ -190,7 +190,11 @@ func compileParsed(entryPath, entrySource string, p *Program, resolve func(name 
 		return nil, annotateSource(err, sources)
 	}
 	entryReads := entryPath == "repl" // a REPL entry echoes its last value
-	if _, err = c.block(p.body, newScope(nil), entryReads); err != nil {
+	p.slotCount = 0
+	c.slotCount = &p.slotCount
+	_, err = c.block(p.body, newScope(nil), entryReads)
+	c.slotCount = nil
+	if err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	if err = c.unusedValueError(); err != nil {

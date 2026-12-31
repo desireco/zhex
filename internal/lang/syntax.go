@@ -286,6 +286,7 @@ type binding struct {
 	mutable     bool
 	errorFamily string // concrete Result error family for a catch binding
 	origin      string // defining word for provenance narration, e.g. read-line
+	slot        int    // dense frame slot index (>= 0 in checked word/program body, -1 otherwise)
 }
 
 type parameter struct {
@@ -316,6 +317,7 @@ type word struct {
 	hasDefer           bool     // the body contains a defer statement (#348)
 	constructor        bool     // the checker made this word of a constructor (#541); field is its name
 	field              string   // "_.name" when the parser made this word of it (#536); "" for a written word
+	slotCount          int      // number of local frame slots assigned to this word's bindings
 }
 
 // shown is the name to tell people: a word made of `_.name` shows what stands
@@ -573,14 +575,15 @@ func wordReturnsUnit(w *word) bool {
 
 // Program is a checked source file. Syntax, type checking, and execution are separate stages.
 type Program struct {
-	words   []*word
-	records []*recordType
-	consts  []*constDecl
-	uses    []use
-	needs   *needsLimit // the file's needs line, nil without one
-	body    []*statement
-	sources map[string]string  // every file in the program, keyed by path, for annotated errors
-	modules map[string]*module // every loaded module, keyed by import origin (use.key)
+	words     []*word
+	records   []*recordType
+	consts    []*constDecl
+	uses      []use
+	needs     *needsLimit // the file's needs line, nil without one
+	body      []*statement
+	slotCount int                // number of local frame slots assigned to top-level body bindings
+	sources   map[string]string  // every file in the program, keyed by path, for annotated errors
+	modules   map[string]*module // every loaded module, keyed by import origin (use.key)
 }
 
 // collectEntry is one entry in a collect block: a value expression, a

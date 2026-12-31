@@ -117,6 +117,11 @@ type continueSignal struct{}
 
 func (c *continueSignal) Error() string { return "continue" }
 
+var (
+	errBreakSignal    = &breakSignal{}
+	errContinueSignal = &continueSignal{}
+)
+
 // propagation crosses nested blocks but is caught by the current word or runner.
 type propagation struct {
 	cause    error
@@ -131,7 +136,32 @@ func unwrapPropagation(err error) error {
 	return err
 }
 
-type frame map[*binding]value
+// frame holds local binding values for one word call, program body, or REPL
+// session. Checked word and program bodies index directly into slots (sliced
+// from runtime.frameStack with zero heap allocation); REPL sessions, defer
+// catch handlers, and default expressions fall back to extras.
+type frame struct {
+	slots  []value
+	extras map[*binding]value
+}
+
+func (f *frame) get(b *binding) value {
+	if s := b.slot; uint(s) < uint(len(f.slots)) {
+		return f.slots[s]
+	}
+	return f.extras[b]
+}
+
+func (f *frame) set(b *binding, v value) {
+	if s := b.slot; uint(s) < uint(len(f.slots)) {
+		f.slots[s] = v
+		return
+	}
+	if f.extras == nil {
+		f.extras = make(map[*binding]value)
+	}
+	f.extras[b] = v
+}
 
 // deferredCall is one executed defer statement (#348): the call expression
 // with its eagerly evaluated arguments, the callee closure value when the
@@ -176,6 +206,8 @@ type runtime struct {
 	inputIsStdin    bool          // r.input wraps the process's standard input
 	rawInput        *bufio.Reader // optional underlying raw stream for terminal.read-key (interactive REPL)
 	argStack        []value       // reusable operand stack for call arguments
+	frameStack      []value       // reusable local-slot stack for word/program frames
+	retVal          returnValue   // reusable sentinel for early return unwinding
 	printBuf        []byte        // reusable scratch buffer for print lines
 }
 
@@ -275,7 +307,13 @@ func (p *Program) RunWithOptions(input io.Reader, output io.Writer, options RunO
 	if len(p.body) == 0 {
 		err = r.runEntryMain(p)
 	} else {
-		_, err = r.block(p.body, make(frame))
+		frameBase := r.pushFrame(p.slotCount)
+		var env frame
+		if p.slotCount > 0 {
+			env.slots = r.frameStack[frameBase : frameBase+p.slotCount : frameBase+p.slotCount]
+		}
+		_, err = r.block(p.body, &env)
+		r.popFrame(frameBase)
 	}
 	// Top-level defers run at script exit, before a pending failure is
 	// reported; a defer's own failure replaces it (#348).
@@ -318,7 +356,7 @@ func (r *runtime) runEntryMain(p *Program) error {
 	return nil
 }
 
-func (r *runtime) block(body []*statement, env frame) (value, error) {
+func (r *runtime) block(body []*statement, env *frame) (value, error) {
 	var result value
 	for _, s := range body {
 		var err error
@@ -330,7 +368,7 @@ func (r *runtime) block(body []*statement, env frame) (value, error) {
 	return result, nil
 }
 
-func (r *runtime) statement(s *statement, env frame) (value, error) {
+func (r *runtime) statement(s *statement, env *frame) (value, error) {
 	if s.kind == "defer" {
 		if err := r.pushDefer(s, env); err != nil {
 			return value{}, err
@@ -338,16 +376,17 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 		return value{}, nil
 	}
 	if s.kind == "break" {
-		return value{}, &breakSignal{}
+		return value{}, errBreakSignal
 	}
 	if s.kind == "continue" {
-		return value{}, &continueSignal{}
+		return value{}, errContinueSignal
 	}
 	if s.kind == "pass" {
 		return value{}, nil
 	}
 	if s.kind == "return" && s.expr == nil {
-		return value{}, &returnValue{}
+		r.retVal.result = value{}
+		return value{}, &r.retVal
 	}
 	if s.kind == "for-console" {
 		return r.forConsole(s, env)
@@ -360,15 +399,16 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 	case "expression":
 		return v, nil
 	case "return":
-		return value{}, &returnValue{result: v}
+		r.retVal.result = v
+		return value{}, &r.retVal
 	case "let", "var", "assign":
-		env[s.binding] = v
+		env.set(s.binding, v)
 		r.traceBinding(s.pos, s.binding, v)
 	case "let-pattern":
 		for i := range s.pattern {
 			entry := &s.pattern[i]
 			fieldVal := v.record.fields[entry.index]
-			env[entry.binding] = fieldVal
+			env.set(entry.binding, fieldVal)
 			r.traceBinding(entry.bindingPos, entry.binding, fieldVal)
 		}
 	case "if":
@@ -385,7 +425,7 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			if r.stop != nil && r.stop.Load() {
 				return value{}, errReplayStopped
 			}
-			env[s.binding] = value{number: n}
+			env.set(s.binding, value{number: n})
 			r.traceBinding(s.pos, s.binding, value{number: n})
 			if _, err := r.block(s.body, env); err != nil {
 				if _, ok := err.(*breakSignal); ok {
@@ -413,10 +453,10 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 				first := entry.value
 				if s.secondBinding != nil {
 					first = m.keyValue(entry.key)
-					env[s.secondBinding] = entry.value
+					env.set(s.secondBinding, entry.value)
 					r.traceBinding(s.pos, s.secondBinding, entry.value)
 				}
-				env[s.binding] = first
+				env.set(s.binding, first)
 				r.traceBinding(s.pos, s.binding, first)
 				if _, err := r.block(s.body, env); err != nil {
 					if _, ok := err.(*breakSignal); ok {
@@ -457,10 +497,10 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 					}
 					first = value{list: &listValue{items: coords}}
 				}
-				env[s.secondBinding] = item
+				env.set(s.secondBinding, item)
 				r.traceBinding(s.pos, s.secondBinding, item)
 			}
-			env[s.binding] = first
+			env.set(s.binding, first)
 			r.traceBinding(s.pos, s.binding, first)
 			if _, err := r.block(s.body, env); err != nil {
 				if _, ok := err.(*breakSignal); ok {
@@ -504,7 +544,7 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			if !ok {
 				return value{}, nil
 			}
-			env[s.binding] = value{text: line}
+			env.set(s.binding, value{text: line})
 			r.traceBinding(s.pos, s.binding, value{text: line})
 			if _, err := r.block(s.body, env); err != nil {
 				if _, ok := err.(*breakSignal); ok {
@@ -553,7 +593,7 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 			}
 			var callable *partialValue
 			if step.binding != nil {
-				callable = env[step.binding].function
+				callable = env.get(step.binding).function
 			}
 			first := v
 			if s.with != "" {
@@ -619,7 +659,7 @@ func collectLimitError(pos position) error {
 // value (when the call invokes a binding) and the catch handler's enclosing
 // bindings are snapshotted now, and the call itself runs at the enclosing
 // word's exit (#348).
-func (r *runtime) pushDefer(s *statement, env frame) error {
+func (r *runtime) pushDefer(s *statement, env *frame) error {
 	call := s.expr
 	var catch *expression
 	if call != nil && call.kind == "catch" {
@@ -645,7 +685,7 @@ func (r *runtime) pushDefer(s *statement, env frame) error {
 		// so nothing is re-evaluated at word exit (#348). Ordinary calls
 		// keep lazy defaults.
 		for i := len(args); i < len(call.word.params); i++ {
-			v, err := r.expression(call.word.params[i].defaultExpr, make(frame))
+			v, err := r.expression(call.word.params[i].defaultExpr, &frame{})
 			if err != nil {
 				return err
 			}
@@ -654,10 +694,10 @@ func (r *runtime) pushDefer(s *statement, env frame) error {
 	}
 	d := deferredCall{call: call, args: args, catch: catch, pos: s.pos}
 	if call.binding != nil {
-		d.callee = env[call.binding].function
+		d.callee = env.get(call.binding).function
 	}
 	for _, b := range s.deferCaptures {
-		d.captures = append(d.captures, deferredCapture{binding: b, value: env[b]})
+		d.captures = append(d.captures, deferredCapture{binding: b, value: env.get(b)})
 	}
 	r.defers = append(r.defers, d)
 	r.traceDefer("defer-push", s.pos, qualifiedName(call))
@@ -682,14 +722,14 @@ func (r *runtime) runDeferred(d deferredCall) error {
 	if d.catch == nil || v.result == nil || v.result.err == nil {
 		return nil // a plain value, or a handled Result's success, drops
 	}
-	handler := make(frame, len(d.captures)+1)
+	handler := frame{extras: make(map[*binding]value, len(d.captures)+1)}
 	for _, c := range d.captures {
-		handler[c.binding] = c.value
+		handler.extras[c.binding] = c.value
 	}
 	if d.catch.binding != nil {
-		handler[d.catch.binding] = value{fault: v.result.err}
+		handler.extras[d.catch.binding] = value{fault: v.result.err}
 	}
-	_, err = r.block(d.catch.handler, handler)
+	_, err = r.block(d.catch.handler, &handler)
 	return err
 }
 
@@ -697,7 +737,7 @@ func (r *runtime) runDeferred(d deferredCall) error {
 // read only when the pass starts, so whatever the loop leaves stays for a
 // later read-line or loop. As with file.stream, a failed read is a hard
 // diagnostic, and so is a cancellation.
-func (r *runtime) forConsole(s *statement, env frame) (value, error) {
+func (r *runtime) forConsole(s *statement, env *frame) (value, error) {
 	stop := func(err *zhexrt.Error) (value, error) {
 		err.Operation = "console.lines"
 		return value{}, fromRT(err)
@@ -726,7 +766,7 @@ func (r *runtime) forConsole(s *statement, env frame) (value, error) {
 			}
 			return value{}, nil
 		}
-		env[s.binding] = value{text: line}
+		env.set(s.binding, value{text: line})
 		r.traceBinding(s.pos, s.binding, value{text: line})
 		if _, err := r.block(s.body, env); err != nil {
 			if _, ok := err.(*breakSignal); ok {
@@ -758,7 +798,7 @@ func (r *runtime) drainDefers(mark int, pending error) error {
 	return pending
 }
 
-func (r *runtime) evalCollect(x *expression, env frame) (value, error) {
+func (r *runtime) evalCollect(x *expression, env *frame) (value, error) {
 	items := make([]value, 0)
 	if err := r.evalCollectEntries(x.entries, env, &items); err != nil {
 		return value{}, err
@@ -769,7 +809,7 @@ func (r *runtime) evalCollect(x *expression, env frame) (value, error) {
 	return value{list: &listValue{items: items}}, nil
 }
 
-func (r *runtime) evalCollectEntries(entries []*collectEntry, env frame, items *[]value) error {
+func (r *runtime) evalCollectEntries(entries []*collectEntry, env *frame, items *[]value) error {
 	for _, e := range entries {
 		switch e.kind {
 		case "expression":
@@ -814,7 +854,7 @@ func (r *runtime) evalCollectEntries(entries []*collectEntry, env frame, items *
 // rangeEndStep evaluates a range's end and step once (the start is already
 // evaluated by the caller), defaulting the step to 1 and failing range-step
 // on a zero step before any iteration.
-func (r *runtime) rangeEndStep(endExpr, stepExpr *expression, env frame) (i128, i128, error) {
+func (r *runtime) rangeEndStep(endExpr, stepExpr *expression, env *frame) (i128, i128, error) {
 	end, err := r.expression(endExpr, env)
 	if err != nil {
 		return i128{}, i128{}, err
@@ -847,7 +887,7 @@ func rangeNext(n, step i128) (i128, bool) {
 	return next, !overflow
 }
 
-func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) error {
+func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) error {
 	v, err := r.expression(e.expr, env)
 	if err != nil {
 		return err
@@ -861,7 +901,7 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 			if r.stop != nil && r.stop.Load() {
 				return errReplayStopped
 			}
-			env[e.binding] = value{number: n}
+			env.set(e.binding, value{number: n})
 			r.traceBinding(e.pos, e.binding, value{number: n})
 			if err := r.evalCollectEntries(e.body, env, items); err != nil {
 				return err
@@ -885,10 +925,10 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 			first := entry.value
 			if e.secondBinding != nil {
 				first = m.keyValue(entry.key)
-				env[e.secondBinding] = entry.value
+				env.set(e.secondBinding, entry.value)
 				r.traceBinding(e.pos, e.secondBinding, entry.value)
 			}
-			env[e.binding] = first
+			env.set(e.binding, first)
 			r.traceBinding(e.pos, e.binding, first)
 			if err := r.evalCollectEntries(e.body, env, items); err != nil {
 				return err
@@ -925,10 +965,10 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 				}
 				first = value{list: &listValue{items: coords}}
 			}
-			env[e.secondBinding] = item
+			env.set(e.secondBinding, item)
 			r.traceBinding(e.pos, e.secondBinding, item)
 		}
-		env[e.binding] = first
+		env.set(e.binding, first)
 		r.traceBinding(e.pos, e.binding, first)
 		if err := r.evalCollectEntries(e.body, env, items); err != nil {
 			return err
@@ -937,7 +977,7 @@ func (r *runtime) evalCollectFor(e *collectEntry, env frame, items *[]value) err
 	return nil
 }
 
-func (r *runtime) expression(x *expression, env frame) (value, error) {
+func (r *runtime) expression(x *expression, env *frame) (value, error) {
 	switch x.kind {
 	case "statement-value":
 		return r.statement(x.statement, env)
@@ -1134,7 +1174,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if x.constDecl != nil {
 			return constUse(x), nil
 		}
-		v := env[x.binding]
+		v := env.get(x.binding)
 		for _, index := range x.fields {
 			v = v.record.fields[index]
 		}
@@ -1173,12 +1213,13 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
-		var pairs []boundValue
+		var pairsBuf [4]boundValue
+		pairs := pairsBuf[:0]
 		if !r.patternMatches(&x.arms[0].patterns[0], subject, &pairs) {
 			return value{}, nil
 		}
 		for _, pair := range pairs {
-			env[pair.b] = pair.v
+			env.set(pair.b, pair.v)
 			r.traceBinding(x.arms[0].pos, pair.b, pair.v)
 		}
 		return value{boolean: true}, nil
@@ -1187,8 +1228,9 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
+		var pairsBuf [4]boundValue
 		for _, arm := range x.arms {
-			var pairs []boundValue
+			pairs := pairsBuf[:0]
 			matched := false
 			for pi := range arm.patterns {
 				if r.patternMatches(&arm.patterns[pi], subject, &pairs) {
@@ -1198,7 +1240,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			}
 			if matched {
 				for _, pair := range pairs {
-					env[pair.b] = pair.v
+					env.set(pair.b, pair.v)
 					r.traceBinding(arm.pos, pair.b, pair.v)
 				}
 				return r.block(arm.body, env)
@@ -1211,7 +1253,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 		}
 		var callable *partialValue
 		if x.binding != nil {
-			callable = env[x.binding].function
+			callable = env.get(x.binding).function
 		}
 		if x.partial {
 			args := make([]value, len(x.args))
@@ -1271,7 +1313,7 @@ func (r *runtime) expression(x *expression, env frame) (value, error) {
 			return v.result.value, nil
 		}
 		if x.binding != nil {
-			env[x.binding] = value{fault: v.result.err}
+			env.set(x.binding, value{fault: v.result.err})
 		}
 		return r.block(x.handler, env)
 	case "unary":
@@ -1390,10 +1432,40 @@ func (r *runtime) popArgs(base int) {
 	}
 }
 
+func (r *runtime) pushFrame(n int) int {
+	base := len(r.frameStack)
+	if n == 0 {
+		return base
+	}
+	need := base + n
+	if cap(r.frameStack) >= need {
+		r.frameStack = r.frameStack[:need]
+	} else {
+		newCap := cap(r.frameStack) * 2
+		if newCap < need {
+			newCap = need
+		}
+		if newCap < 16 {
+			newCap = 16
+		}
+		grown := make([]value, need, newCap)
+		copy(grown, r.frameStack)
+		r.frameStack = grown
+	}
+	return base
+}
+
+func (r *runtime) popFrame(base int) {
+	if len(r.frameStack) > base {
+		clear(r.frameStack[base:])
+		r.frameStack = r.frameStack[:base]
+	}
+}
+
 // evalCallArgs evaluates a call's supplied arguments in source order, places
 // them in parameter order on r.argStack, then evaluates omitted defaults in
 // parameter order. Callers must restore the stack with r.popArgs(base).
-func (r *runtime) evalCallArgs(x *expression, env frame) ([]value, int, error) {
+func (r *runtime) evalCallArgs(x *expression, env *frame) ([]value, int, error) {
 	n := len(x.args)
 	if n == 0 {
 		return nil, len(r.argStack), nil
@@ -1471,7 +1543,7 @@ func (r *runtime) fillCallDefaults(x *expression, args []value) error {
 
 func (r *runtime) defaultValue(arg *expression) (value, error) {
 	if arg.left != nil {
-		return r.expression(arg.left, make(frame))
+		return r.expression(arg.left, &frame{})
 	}
 	d, ok := builtinTrailingDefaults[arg.text]
 	if !ok || len(d.values) == 0 {
@@ -1537,7 +1609,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			if present[i] {
 				continue
 			}
-			v, err := r.expression(field.defaultExpr, make(frame))
+			v, err := r.expression(field.defaultExpr, &frame{})
 			if err != nil {
 				return value{}, err
 			}
@@ -1629,10 +1701,10 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		return value{}, errReplayStopped
 	}
 	r.depth++
-	defer func() { r.depth-- }()
 	for i := len(args); i < len(x.word.params); i++ {
-		v, err := r.expression(x.word.params[i].defaultExpr, make(frame))
+		v, err := r.expression(x.word.params[i].defaultExpr, &frame{})
 		if err != nil {
+			r.depth--
 			return value{}, err
 		}
 		args = append(args, v)
@@ -1642,21 +1714,31 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 	}
 	if r.prof != nil {
 		r.prof.push(wordProfileName(x.word), x.word.pos.file, x.word.pos.line)
-		defer r.prof.pop()
 	}
 	r.traceWordCall(x, args)
 	var mark int
 	if x.word.hasDefer {
 		mark = len(r.defers)
 	}
-	env := make(frame, len(x.word.params))
-	for i, p := range x.word.params {
-		env[p.binding] = args[i]
-		r.traceBinding(p.pos, p.binding, args[i])
+	nSlots := x.word.slotCount
+	frameBase := r.pushFrame(nSlots)
+	var env frame
+	if nSlots > 0 {
+		env.slots = r.frameStack[frameBase : frameBase+nSlots : frameBase+nSlots]
+		if r.trace == nil {
+			copy(env.slots[:len(x.word.params)], args)
+		} else {
+			for i, p := range x.word.params {
+				env.slots[i] = args[i]
+				r.traceBinding(p.pos, p.binding, args[i])
+			}
+		}
 	}
-	result, err := r.block(x.word.body, env)
+	result, err := r.block(x.word.body, &env)
+	r.popFrame(frameBase)
 	if returned, ok := err.(*returnValue); ok {
 		result, err = returned.result, nil
+		returned.result = value{}
 	}
 	if propagated, ok := err.(*propagation); ok {
 		result = value{result: &inputResult{err: propagated.cause}}
@@ -1669,6 +1751,10 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		// defer pay one bool test.
 		err = r.drainDefers(mark, err)
 	}
+	if r.prof != nil {
+		r.prof.pop()
+	}
+	r.depth--
 	if err != nil {
 		if x.word.std {
 			err = called(x.pos, err)
