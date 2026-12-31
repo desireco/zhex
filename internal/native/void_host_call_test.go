@@ -11,6 +11,7 @@ import (
 // file.close, file.unlock, console.err, print) build and run natively when
 // called with arguments whose evaluation can fail (such as list indexing).
 func TestNativeVoidHostWordsWithFallibleArgs(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sample := filepath.Join(dir, "sample.txt")
 	lockPath := filepath.Join(dir, "demo.lock")

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"zhex/internal/lang"
@@ -60,19 +61,38 @@ func assemble(wat, outPath string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	stage, err := os.CreateTemp(filepath.Dir(outPath), ".zhex-*.wasm")
+	if err != nil {
+		return err
+	}
+	stagePath := stage.Name()
+	if err := stage.Close(); err != nil {
+		os.Remove(stagePath)
+		return err
+	}
+	renamed := false
+	defer func() {
+		if !renamed {
+			os.Remove(stagePath)
+		}
+	}()
 	var stderr bytes.Buffer
-	cmd := exec.Command(tool, "parse", tmp.Name(), "-o", outPath)
+	cmd := exec.Command(tool, "parse", tmp.Name(), "-o", stagePath)
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return toolFailure(stderr.String())
 	}
 	stderr.Reset()
-	validate := exec.Command(tool, "validate", outPath)
+	validate := exec.Command(tool, "validate", stagePath)
 	validate.Stderr = &stderr
 	if err := validate.Run(); err != nil {
-		os.Remove(outPath)
 		return toolFailure(stderr.String())
 	}
+	_ = os.Chmod(stagePath, 0o644)
+	if err := os.Rename(stagePath, outPath); err != nil {
+		return err
+	}
+	renamed = true
 	return nil
 }
 

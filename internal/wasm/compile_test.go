@@ -1979,3 +1979,27 @@ func TestCompiledDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+// Failing parse or validation must not clobber or delete a pre-existing
+// output artifact at outPath.
+func TestAssemblePreservesExistingOutputOnFailure(t *testing.T) {
+	t.Parallel()
+	requireTool(t, "wasm-tools")
+	outPath := filepath.Join(t.TempDir(), "existing.wasm")
+	const sentinel = "keep-me"
+	if err := os.WriteFile(outPath, []byte(sentinel), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Valid WAT syntax that fails Wasm type validation (returns i64 from i32 func).
+	invalidWat := `(module (func (result i32) (i64.const 1)))`
+	if err := assemble(invalidWat, outPath); err == nil {
+		t.Fatal("assemble of invalid WAT succeeded")
+	}
+	got, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("existing output disappeared after failed assemble: %v", err)
+	}
+	if string(got) != sentinel {
+		t.Fatalf("existing output overwritten: got %q, want %q", got, sentinel)
+	}
+}

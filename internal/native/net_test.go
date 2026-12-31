@@ -32,6 +32,7 @@ const netEmptyHeaders = "let empty: Map<String, List<String>> = {}\n"
 // body, Host override, idempotent close, and metadata readable after close —
 // byte-for-byte identical output from both engines.
 func TestNativeNetFetchStatusHeadersAndBodyParity(t *testing.T) {
+	t.Parallel()
 	type request struct {
 		method string
 		body   []byte
@@ -125,6 +126,7 @@ net.close-response(broken)
 // and safe messages from both engines, with no raw URL, query, userinfo, or
 // header text in any message.
 func TestNativeNetFetchValidationAndReasons(t *testing.T) {
+	t.Parallel()
 	block := make(chan struct{})
 	defer close(block)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -243,6 +245,7 @@ print(managed-fail)
 // test-only zhexrt TLS hook (an injected runtime file, never a production
 // path) makes the fetch verify against the server's certificate.
 func TestNativeNetFetchTLSSuccessViaTestCertSeam(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
@@ -298,6 +301,7 @@ func init() {
 // shape, and a pending signal before the first fetch is consumed without
 // hitting the server while a later fetch succeeds.
 func TestNativeNetFetchCancellation(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	block := make(chan struct{})
 	defer close(block)
@@ -354,6 +358,7 @@ print(ok)
 // consumes it without the server seeing a request, and the fetch after that
 // succeeds.
 func TestNativeNetFetchPendingBeforeCallConsumesWithoutSending(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -403,6 +408,7 @@ print(ok)
 // with HTTP_PROXY pointing at a local proxy routes the request through it
 // (Go caches proxy configuration per process, so the binary is a new one).
 func TestNativeNetFetchProxyFromEnvironment(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	var proxied atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -457,6 +463,7 @@ print("done")
 // defer net.close-response(r) runs at word exit on the normal path, and the
 // interpreter agrees byte-for-byte.
 func TestNativeNetFetchDeferClose(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 	}))
@@ -477,6 +484,7 @@ print(fetch-and-close(%q) try)
 // with the same diagnostics as the interpreter, and net partials compile and
 // run with the trailing default deferred.
 func TestNativeNetResourceRulesAndPartials(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source, want string }{
 		{"status on stream", "word f(s: NetStream) -> Int\n    net.status(s)\n", "argument 1 of net.status requires type NetResponse, found NetStream"},
 		{"equality", "word f(a: NetResponse, b: NetResponse) -> Bool\n    a == b\n", "cannot compare type NetResponse"},
@@ -517,6 +525,7 @@ print("done")
 // and no require lines — the transport is stdlib net/http and crypto/tls
 // only.
 func TestNativeNetEmittedGoModHasNoExternalRequires(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	dir := t.TempDir()
 	outDir := filepath.Join(dir, "netmod")

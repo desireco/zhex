@@ -106,6 +106,7 @@ mcp-rpc server error -32602: Unknown tool: nope
 `
 
 func TestNativeMCPClientServer(t *testing.T) {
+	t.Parallel()
 	fixture := readACPFixture(t, "mcp-server.zhex")
 	server, _, found := strings.Cut(fixture, "if console.args-count() == 0")
 	if !found {

@@ -22,6 +22,7 @@ func nativeStdProcessOptions(mode string, extra ...string) string {
 }
 
 func TestNativeStdProcess(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	if goruntime.GOOS == "windows" {
 		t.Skip("echo is a shell builtin on Windows and process-group kill is not exercised there")

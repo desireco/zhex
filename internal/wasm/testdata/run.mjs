@@ -124,8 +124,10 @@ const readText = (ptr, len) => decoder.decode(readBytes(ptr, len));
 // module consumes it synchronously, so the slot is reusable per call.
 function scratch(data) {
   const need = 4 + data.length;
-  const pages = Math.ceil(need / 65536);
-  if (memory.buffer.byteLength < need) memory.grow(pages);
+  if (memory.buffer.byteLength < need) {
+    const delta = Math.ceil((need - memory.buffer.byteLength) / 65536);
+    memory.grow(delta);
+  }
   view().setUint32(0, data.length, true);
   mem().set(data, 4);
 }

@@ -34,6 +34,7 @@ func nativeStreamSource(body string) string {
 }
 
 func TestNativeProcSpawnEchoMultiTurn(t *testing.T) {
+	t.Parallel()
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("echo-lines", ".", "inherit") + `
 proc.write-line(child, "a") try
 print(option-text(proc.read-line(child) try, "<none>"))
@@ -47,6 +48,7 @@ print(int.to-string(proc.wait(child) try))
 }
 
 func TestNativeProcEndedBeforeAndAfterExit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ready")
 	release := filepath.Join(dir, "release")
@@ -74,6 +76,7 @@ print("wait " + int.to-string(proc.wait(child) try))
 }
 
 func TestNativeProcSpawnStrictLFSplitsOnlyOnByte0A(t *testing.T) {
+	t.Parallel()
 	lines := "a\u2028b\x1fc\u2029d\x1f\r\n\x1f\x1fx\rY\x1fz\r"
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("stream-lines", ".", "inherit", "ZHEX_PROC_LINES", lines) + `
 print(option-text(proc.read-line(child, 0) try, "<eof>"))
@@ -90,6 +93,7 @@ proc.kill(child)
 }
 
 func TestNativeProcReadLineLossyUTF8Vectors(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ hex, want string }{
 		{"FFFE", "\uFFFD\uFFFD"},
 		{"61C3", "a\uFFFD"},
@@ -107,6 +111,7 @@ proc.kill(child)
 }
 
 func TestNativeProcReadLineTimeoutRetriesAndTooLarge(t *testing.T) {
+	t.Parallel()
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("slow-stream", ".", "inherit") + `
 let first = proc.read-line(child, 100) catch problem
     print(error.code(problem))
@@ -133,6 +138,7 @@ proc.kill(child)
 }
 
 func TestNativeProcSpawnValidationAndStderrModes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing-folder")
 	logPath := filepath.Join(dir, "log.txt")
@@ -156,6 +162,7 @@ func TestNativeProcSpawnValidationAndStderrModes(t *testing.T) {
 }
 
 func TestNativeProcWriteBytesCloseStdin(t *testing.T) {
+	t.Parallel()
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("count-stdin", ".", "inherit") + `
 proc.write-line(child, "embedded\nnewline") try
 proc.write-bytes(child, bytes.from-list([0, 255, 65]) try) try
@@ -171,6 +178,7 @@ let late = proc.write-line(child, "x") catch problem
 }
 
 func TestNativeProcWaitTimeoutKillsGrandchild(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pidfile := filepath.Join(dir, "gc.pid")
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("stream-grandchild", ".", "inherit", "ZHEX_PROC_PIDFILE", pidfile) + `
@@ -190,6 +198,7 @@ print(int.to-string(proc.wait(child) try))
 }
 
 func TestNativeProcKillTree(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pidfile := filepath.Join(dir, "gc.pid")
 	source := nativeStreamSource(`let child = ` + nativeProcSpawnExpr("stream-grandchild", ".", "inherit", "ZHEX_PROC_PIDFILE", pidfile) + `
@@ -208,6 +217,7 @@ print(int.to-string(proc.wait(child) try))
 }
 
 func TestNativeProcKillViaDeferRunsOnExitAndError(t *testing.T) {
+	t.Parallel()
 	source := nativeStreamHelpers + `word run-child()
     let child = ` + nativeProcSpawnExpr("sleep", ".", "inherit") + `
     defer proc.kill(child)
@@ -276,6 +286,7 @@ func nativeWaitDead(t *testing.T, pid int) {
 // binaries against the process's own SIGINT, mirroring the interpreter
 // rows in internal/lang/procspawn_test.go.
 func TestNativeProcReadLineCancellationSendsShutdownBeforeWait(t *testing.T) {
+	t.Parallel()
 	if goruntime.GOOS == "windows" {
 		t.Skip("signal cancellation is Unix-only here")
 	}
@@ -312,6 +323,7 @@ print(int.to-string(proc.wait(child) try))
 }
 
 func TestNativeProcWaitCancellationKillsGroup(t *testing.T) {
+	t.Parallel()
 	if goruntime.GOOS == "windows" {
 		t.Skip("signal cancellation is Unix-only here")
 	}

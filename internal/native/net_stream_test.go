@@ -20,6 +20,7 @@ import (
 // engines: lines flushed by the server (chunked framing) are readable before
 // the body ends, and both engines produce byte-identical output.
 func TestNativeNetStreamLineParity(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flush := w.(http.Flusher)
 		_, _ = w.Write([]byte("one\n"))
@@ -50,6 +51,7 @@ while more
 // net-read and timeout, and the retry completes the line once the server
 // flushes the rest.
 func TestNativeNetStreamTimeoutRetryParity(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flush := w.(http.Flusher)
 		_, _ = w.Write([]byte("par"))
@@ -78,6 +80,7 @@ print(net.used(s))
 // TestNativeNetStreamChunkCloseParity pins chunk reads, the used flag, and
 // net.close on both engines byte-for-byte.
 func TestNativeNetStreamChunkCloseParity(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flush := w.(http.Flusher)
 		_, _ = w.Write([]byte("chunk-one"))
@@ -110,6 +113,7 @@ print("closed")
 // same codes, operations, reasons, and messages from both engines, with the
 // stream untouched by a rejected call.
 func TestNativeNetStreamValidationParity(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))
 	}))
@@ -140,6 +144,7 @@ match net.read-line(s) try
 // 300_000/65_536 for net.read-chunk, the timeout first in both,
 // and explicit arguments pass through in position.
 func TestNativeNetStreamEmittedDefaults(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	defaults := netEmptyHeaders + `word probe(s: NetStream) -> Bool
     match net.read-line(s) try
@@ -198,6 +203,7 @@ net.close(s)
 // SIGINT during a blocked read-line ends it promptly with the cancelled
 // shape, and a later read on a fresh stream succeeds.
 func TestNativeNetStreamCancellation(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	block := make(chan struct{})
 	defer close(block)

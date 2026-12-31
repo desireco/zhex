@@ -17,6 +17,7 @@ import (
 // first one is in the program's hands, and the server words against a Go
 // client that does the same in the other direction.
 func TestNativeSSE(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	gate := make(chan struct{})
 	var once sync.Once

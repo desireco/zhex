@@ -111,8 +111,12 @@ func checkFolder(outDir string) error {
 	}
 	for _, name := range []string{"main.go", "go.mod", "zhexrt", binaryName(outDir)} {
 		path := filepath.Join(outDir, name)
-		if _, err := os.Lstat(path); err == nil {
+		_, err := os.Lstat(path)
+		if err == nil {
 			return fmt.Errorf("%s was not written by zhex compile, and the program would replace it\nhint: name another folder with -o", path)
+		}
+		if !os.IsNotExist(err) {
+			return err
 		}
 	}
 	return nil
@@ -127,10 +131,15 @@ func buildTarget() string {
 	return runtime.GOOS
 }
 
-// binaryName is the built artifact's file name — outDir's base, plus .exe
-// for a Windows target so the file runs there.
+// binaryName is the built artifact's file name — outDir's base (resolved via
+// Abs so "." uses the folder's real name), plus .exe for a Windows target so
+// the file runs there.
 func binaryName(outDir string) string {
-	name := filepath.Base(filepath.Clean(outDir))
+	clean := filepath.Clean(outDir)
+	if abs, err := filepath.Abs(clean); err == nil {
+		clean = abs
+	}
+	name := filepath.Base(clean)
 	if buildTarget() == "windows" {
 		return name + ".exe"
 	}

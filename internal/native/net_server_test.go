@@ -34,6 +34,7 @@ func startNativeServer(t *testing.T, name, source string) (*nativeCancelProc, st
 }
 
 func TestNativeNetServerGetRespondParity(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	p, port := startNativeServer(t, "netparity", `let l = net.listen("127.0.0.1", 0) try
 print("PORT " + net.port(l))
@@ -66,6 +67,7 @@ match r
 }
 
 func TestNativeNetServerStreamingIncremental(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	p, port := startNativeServer(t, "netstream", `let l = net.listen("127.0.0.1", 0) try
 print("PORT " + net.port(l))
@@ -113,6 +115,7 @@ match r
 }
 
 func TestNativeNetServerValidationAndReasons(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	source := `let l = net.listen("127.0.0.1", 0) try
 print("PORT " + net.port(l))
@@ -151,6 +154,7 @@ match r
 }
 
 func TestNativeNetServerTimeoutAndSequential(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	var source strings.Builder
 	source.WriteString("let l = net.listen(\"127.0.0.1\", 0) try\nprint(\"PORT \" + net.port(l))\ndefer net.close-listener(l)\nlet r = net.accept(l, 150) catch (Option.None)\nmatch r\n    case Option.None\n        print(\"timeout\")\n    case Option.Some(x)\n        console.fail(\"unexpected\")\n")
@@ -189,6 +193,7 @@ func itoa(i int) string {
 }
 
 func TestNativeNetServerDeferCloseAndFinish(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	p, port := startNativeServer(t, "netdefer", `word finishQuietly(w: NetResponseWriter) -> Unit
     net.finish-response(w) catch e
@@ -230,6 +235,7 @@ match r
 }
 
 func TestNativeNetServerEmittedGoModHasNoExternalRequires(t *testing.T) {
+	t.Parallel()
 	requireGo(t)
 	dir := t.TempDir()
 	outDir := dir + "/netmod"

@@ -463,3 +463,29 @@ func TestCompileOutputIsAFile(t *testing.T) {
 		t.Fatalf("source changed to %q", text)
 	}
 }
+
+// Compiling into "." uses the current directory's real name for the binary
+// instead of treating "." itself as an existing file.
+func TestCompileIntoCurrentDir(t *testing.T) {
+	requireGo(t)
+	dir := filepath.Join(t.TempDir(), "here")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prev, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(prev) })
+
+	if err := Compile("here.zhex", "print(42)\n", ".", nil); err != nil {
+		t.Fatalf("compile into .: %v", err)
+	}
+	out, stderr, code := runBinary(t, filepath.Join(dir, binaryName(".")), "")
+	if code != 0 || stderr != "" || out != "42\n" {
+		t.Fatalf("built binary: out=%q stderr=%q code=%d", out, stderr, code)
+	}
+}
