@@ -28,6 +28,12 @@ type Int struct {
 var (
 	Max = Int{Lo: math.MaxUint64, Hi: math.MaxInt64}
 	Min = Int{Lo: 0, Hi: math.MinInt64}
+
+	// Read-only math/big constants shared by Parse, ToBig, and FromBig.
+	bigOne127 = new(big.Int).Lsh(big.NewInt(1), 127)
+	bigNeg127 = new(big.Int).Neg(bigOne127)
+	bigOne128 = new(big.Int).Lsh(big.NewInt(1), 128)
+	bigMask64 = new(big.Int).SetUint64(math.MaxUint64)
 )
 
 // I64 widens a signed 64-bit value.
@@ -36,9 +42,7 @@ func I64(n int64) Int { return Int{Lo: uint64(n), Hi: n >> 63} }
 // Fits64 reports whether the value shares int64 range; AsInt64 extracts
 // it. Construction sites that measure lengths or indexes check this before
 // narrowing.
-func (v Int) Fits64() bool {
-	return v.Hi == 0 && v.Lo <= math.MaxInt64 || v.Hi == -1 && v.Lo >= 1<<63
-}
+func (v Int) Fits64() bool { return v.Hi == int64(v.Lo)>>63 }
 func (v Int) AsInt64() int64 { return int64(v.Lo) }
 func (v Int) Negative() bool { return v.Hi < 0 }
 func (v Int) IsZero() bool   { return v.Lo == 0 && v.Hi == 0 }
@@ -61,20 +65,22 @@ func Cmp(a, b Int) int {
 
 func AddOvf(a, b Int) (Int, bool) {
 	lo, carry := bits.Add64(a.Lo, b.Lo, 0)
-	hi, _ := bits.Add64(uint64(a.Hi), uint64(b.Hi), carry)
-	sum := Int{Lo: lo, Hi: int64(hi)}
+	if (a.Hi | b.Hi) == 0 {
+		return Int{Lo: lo, Hi: int64(carry)}, false
+	}
+	hi := int64(uint64(a.Hi) + uint64(b.Hi) + carry)
 	// Same-sign operands are the only overflow case: the result's sign bit
 	// must keep their sign.
-	overflow := a.Negative() == b.Negative() && sum.Negative() != a.Negative()
-	return sum, overflow
+	return Int{Lo: lo, Hi: hi}, ((a.Hi ^ hi) & (b.Hi ^ hi)) < 0
 }
 
 func SubOvf(a, b Int) (Int, bool) {
 	lo, borrow := bits.Sub64(a.Lo, b.Lo, 0)
-	hi, _ := bits.Sub64(uint64(a.Hi), uint64(b.Hi), borrow)
-	diff := Int{Lo: lo, Hi: int64(hi)}
-	overflow := a.Negative() != b.Negative() && diff.Negative() != a.Negative()
-	return diff, overflow
+	if (a.Hi | b.Hi) == 0 {
+		return Int{Lo: lo, Hi: -int64(borrow)}, false
+	}
+	hi := int64(uint64(a.Hi) - uint64(b.Hi) - borrow)
+	return Int{Lo: lo, Hi: hi}, ((a.Hi ^ b.Hi) & (a.Hi ^ hi)) < 0
 }
 
 // twos flips the sign of any value except Min.
@@ -106,6 +112,25 @@ func mag(v Int) Int {
 // and Sub, reports overflow when any bit above 127 survives or the signed
 // range edge is crossed.
 func MulOvf(a, b Int) (Int, bool) {
+	if (a.Hi | b.Hi) == 0 {
+		hi, lo := bits.Mul64(a.Lo, b.Lo)
+		if hi >= 1<<63 {
+			return Int{}, true
+		}
+		return Int{Lo: lo, Hi: int64(hi)}, false
+	}
+	if a.Fits64() && b.Fits64() {
+		// Product of two signed int64 values lies in [-2^126+2^63, 2^126]
+		// and never overflows signed 128-bit.
+		hi, lo := bits.Mul64(a.Lo, b.Lo)
+		if a.Hi < 0 {
+			hi -= b.Lo
+		}
+		if b.Hi < 0 {
+			hi -= a.Lo
+		}
+		return Int{Lo: lo, Hi: int64(hi)}, false
+	}
 	neg := a.Negative() != b.Negative()
 	am, bm := mag(a), mag(b)
 	h0, l0 := bits.Mul64(am.Lo, bm.Lo)
@@ -198,6 +223,16 @@ func shr(a Int, n uint) Int {
 // magnitude fits in one 64-bit limb, divide the high limb then the low with
 // bits.Div64 and no allocation; a wider divisor keeps the math/big path.
 func DivMod(a, b Int) (Int, Int) {
+	if (a.Hi | b.Hi) == 0 {
+		return Int{Lo: a.Lo / b.Lo}, Int{Lo: a.Lo % b.Lo}
+	}
+	if a.Fits64() && b.Fits64() {
+		x, y := int64(a.Lo), int64(b.Lo)
+		if x == math.MinInt64 && y == -1 {
+			return Int{Lo: 1 << 63}, Int{}
+		}
+		return I64(x / y), I64(x % y)
+	}
 	negA, negB := a.Negative(), b.Negative()
 	am, bm := mag(a), mag(b)
 	if uint64(bm.Hi) == 0 {
@@ -225,20 +260,28 @@ func DivMod(a, b Int) (Int, Int) {
 }
 
 func ToBig(v Int) *big.Int {
-	lo := new(big.Int).SetUint64(v.Lo)
-	hi := new(big.Int).SetUint64(uint64(v.Hi))
-	n := lo.Or(lo, hi.Lsh(hi, 64))
+	if v.Fits64() {
+		return big.NewInt(v.AsInt64())
+	}
+	var hi big.Int
+	hi.SetUint64(uint64(v.Hi))
+	hi.Lsh(&hi, 64)
+	n := new(big.Int).SetUint64(v.Lo)
+	n.Or(n, &hi)
 	if v.Negative() {
-		return n.Sub(n, new(big.Int).Lsh(big.NewInt(1), 128))
+		n.Sub(n, bigOne128)
 	}
 	return n
 }
 
 func FromBig(n *big.Int) Int {
-	mask := new(big.Int).SetUint64(math.MaxUint64)
-	lo := new(big.Int).And(n, mask)
-	hi := new(big.Int).And(new(big.Int).Rsh(n, 64), mask)
-	return Int{Lo: lo.Uint64(), Hi: int64(hi.Uint64())}
+	if n.IsInt64() {
+		return I64(n.Int64())
+	}
+	var tmp big.Int
+	lo := tmp.And(n, bigMask64).Uint64()
+	hi := tmp.And(tmp.Rsh(n, 64), bigMask64).Uint64()
+	return Int{Lo: lo, Hi: int64(hi)}
 }
 
 // Str renders decimal text; values that fit int64 take the strconv fast
@@ -263,8 +306,7 @@ func Parse(text string) (Int, bool) {
 	if !ok {
 		return Int{}, false
 	}
-	limit := new(big.Int).Lsh(big.NewInt(1), 127)
-	if n.Cmp(limit) >= 0 || n.Cmp(new(big.Int).Neg(limit)) < 0 {
+	if n.Cmp(bigOne127) >= 0 || n.Cmp(bigNeg127) < 0 {
 		return Int{}, false
 	}
 	return FromBig(n), true
