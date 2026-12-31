@@ -105,19 +105,6 @@ func isInlineRecordType(typ valueType) bool {
 	return ok
 }
 
-func inlineRecordField(typ valueType, name string) (parameter, bool) {
-	fields, ok := inlineRecordFields(typ)
-	if !ok {
-		return parameter{}, false
-	}
-	for _, field := range fields {
-		if field.name == name {
-			return field, true
-		}
-	}
-	return parameter{}, false
-}
-
 func inlineRecordFieldNames(typ valueType) []string {
 	fields, ok := inlineRecordFields(typ)
 	if !ok {

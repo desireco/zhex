@@ -267,7 +267,7 @@ func lexNested(file, source string, depth int) ([]token, error) {
 					delimiters = append(delimiters, delimiter{open: c, pos: pos})
 				} else if strings.ContainsRune(")]}", c) && len(delimiters) > 0 {
 					last := delimiters[len(delimiters)-1]
-					expected := map[rune]rune{'(': ')', '[': ']', '{': '}'}[last.open]
+					expected := matchingDelimiter(last.open)
 					if c != expected {
 						return nil, errorAt(pos, CodeExpectedToken, "expected %s, found %q", string(expected), string(c))
 					}
@@ -294,6 +294,18 @@ func lexNested(file, source string, depth int) ([]token, error) {
 	}
 	tokens = append(tokens, token{kind: "eof", pos: end})
 	return tokens, nil
+}
+
+func matchingDelimiter(open rune) rune {
+	switch open {
+	case '(':
+		return ')'
+	case '[':
+		return ']'
+	case '{':
+		return '}'
+	}
+	return 0
 }
 
 func nameStart(c rune) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' }

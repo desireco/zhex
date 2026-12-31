@@ -195,11 +195,7 @@ func (r *runtime) traceBuiltinCall(x *expression, args []value) {
 		case i < len(x.args):
 			typ = x.args[i].typ
 		case len(builtinTrailingDefaults[x.text].values) > 0:
-			if signature, ok := inferenceBuiltins[x.text]; ok && i < len(signature.params) {
-				typ = signature.params[i]
-			} else {
-				typ = stringType
-			}
+			typ = builtinTrailingDefaults[x.text].kind
 		}
 		rendered[i] = traceValue(a, typ)
 	}

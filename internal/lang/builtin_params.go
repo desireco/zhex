@@ -297,7 +297,3 @@ var builtinParams = map[string][]string{
 
 	"value.show": {"any"},
 }
-
-func builtinParamNames(name string) []string {
-	return builtinParams[name]
-}

@@ -21,14 +21,7 @@ type netValue struct {
 func (r *runtime) netBuiltin(x *expression, args []value) (value, error) {
 	switch x.text {
 	case "net.fetch":
-		headers := zhexrt.NewMap[string, *zhexrt.List[string]]()
-		for _, entry := range args[2].mapping.rows() {
-			items := make([]string, len(entry.value.list.items))
-			for i, item := range entry.value.list.items {
-				items[i] = item.text
-			}
-			zhexrt.MapPut(headers, entry.key.text, &zhexrt.List[string]{Items: items})
-		}
+		headers := headerMap(args[2])
 		res := zhexrt.NetFetch(rtPos(x.pos), args[0].text, args[1].text, headers,
 			zhexrt.BytesFromBytes(args[3].data), args[4].number, r.cancel)
 		if res.Err != nil {
@@ -82,6 +75,49 @@ func (r *runtime) netBuiltin(x *expression, args []value) (value, error) {
 		return value{boolean: zhexrt.NetUsed(args[0].net.stream)}, nil
 	case "net.close":
 		zhexrt.NetClose(args[0].net.stream)
+		return value{}, nil
+	case "net.listen":
+		res := zhexrt.NetListen(rtPos(x.pos), args[0].text, args[1].number)
+		return netResult(x, res, func(l *zhexrt.NetListener) value {
+			return value{net: &netValue{listener: l}}
+		})
+	case "net.port":
+		return value{number: zhexrt.NetPort(args[0].net.listener)}, nil
+	case "net.accept":
+		res := zhexrt.NetAccept(rtPos(x.pos), args[0].net.listener, args[1].number, r.cancel)
+		return netResult(x, res, func(req *zhexrt.NetRequest) value {
+			if req == nil {
+				return value{choice: &choiceValue{name: "Option.None", variant: 0}} // Ok(Option.None): timeout
+			}
+			return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{net: &netValue{request: req}}}}}
+		})
+	case "net.method":
+		return value{text: zhexrt.NetMethod(args[0].net.request)}, nil
+	case "net.request-url":
+		return value{text: zhexrt.NetRequestURL(args[0].net.request)}, nil
+	case "net.request-headers":
+		return netHeadersValue(zhexrt.NetRequestHeaders(args[0].net.request)), nil
+	case "net.request-stream":
+		return value{net: &netValue{stream: zhexrt.NetRequestStream(args[0].net.request)}}, nil
+	case "net.respond":
+		res := zhexrt.NetRespond(rtPos(x.pos), args[0].net.request, args[1].number, args[2].text, headerMap(args[3]), bytesValue(args[4]), r.cancel)
+		return netResult(x, res, func(zhexrt.Unit) value { return value{} })
+	case "net.respond-stream":
+		res := zhexrt.NetRespondStream(rtPos(x.pos), args[0].net.request, args[1].number, args[2].text, headerMap(args[3]), r.cancel)
+		return netResult(x, res, func(w *zhexrt.NetResponseWriter) value {
+			return value{net: &netValue{writer: w}}
+		})
+	case "net.write-chunk":
+		res := zhexrt.NetWriteChunk(rtPos(x.pos), args[0].net.writer, bytesValue(args[1]), r.cancel)
+		return netResult(x, res, func(zhexrt.Unit) value { return value{} })
+	case "net.finish-response":
+		res := zhexrt.NetFinishResponse(rtPos(x.pos), args[0].net.writer)
+		return netResult(x, res, func(zhexrt.Unit) value { return value{} })
+	case "net.close-request":
+		zhexrt.NetCloseRequest(args[0].net.request)
+		return value{}, nil
+	case "net.close-listener":
+		zhexrt.NetCloseListener(args[0].net.listener)
 		return value{}, nil
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
