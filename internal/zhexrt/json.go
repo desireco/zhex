@@ -94,22 +94,35 @@ func jsonErr(pos Pos, op string, err error) *Error {
 	return &Error{Pos: pos, Code: f.code, Operation: op, Message: fmt.Sprintf("%s at %q", f.message, f.path), Details: details}
 }
 
-// JsonParse is json.parse: one JSON value as a Json tree.
-func JsonParse(pos Pos, raw string) Result[*Json] {
+// decodeJSONDocument runs the shared UTF-8, surrogate, streaming-decoder, and
+// trailing-token checks before handing the root value to parse.
+func decodeJSONDocument[T any](raw string, parse func(*json.Decoder) (T, error)) (T, error) {
+	var zero T
 	if !utf8.ValidString(raw) {
-		return Result[*Json]{Err: jsonErr(pos, "json.parse", &jsonFailure{message: "JSON is not valid UTF-8", code: "json-syntax"})}
+		return zero, &jsonFailure{message: "JSON is not valid UTF-8", code: "json-syntax"}
 	}
 	if err := validateJSONSurrogates(raw); err != nil {
-		return Result[*Json]{Err: jsonErr(pos, "json.parse", err)}
+		return zero, err
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
-	tree, err := parseJSONTree(dec, raw, "", 0)
+	value, err := parse(dec)
+	if err != nil {
+		return zero, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return zero, jsonTrailingFailure(dec, raw)
+	}
+	return value, nil
+}
+
+// JsonParse is json.parse: one JSON value as a Json tree.
+func JsonParse(pos Pos, raw string) Result[*Json] {
+	tree, err := decodeJSONDocument(raw, func(dec *json.Decoder) (*Json, error) {
+		return parseJSONTree(dec, raw, "", 0)
+	})
 	if err != nil {
 		return Result[*Json]{Err: jsonErr(pos, "json.parse", err)}
-	}
-	if _, err = dec.Token(); err != io.EOF {
-		return Result[*Json]{Err: jsonErr(pos, "json.parse", jsonTrailingFailure(dec, raw))}
 	}
 	return Ok(tree)
 }

@@ -3,7 +3,6 @@ package zhexrt
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -318,22 +317,13 @@ func parseJSONNode(dec *json.Decoder, raw string, depth int) (*JsonNode, *jsonFa
 // parseJSONDocument is the whole text as one value: it is valid before any
 // of it is read as a type.
 func parseJSONDocument(raw string) (*JsonNode, error) {
-	if !utf8.ValidString(raw) {
-		return nil, &jsonFailure{message: "JSON is not valid UTF-8", code: "json-syntax"}
-	}
-	if err := validateJSONSurrogates(raw); err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.UseNumber()
-	node, failed := parseJSONNode(dec, raw, 0)
-	if failed != nil {
-		return nil, failed
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, jsonTrailingFailure(dec, raw)
-	}
-	return node, nil
+	return decodeJSONDocument(raw, func(dec *json.Decoder) (*JsonNode, error) {
+		node, failed := parseJSONNode(dec, raw, 0)
+		if failed != nil {
+			return nil, failed
+		}
+		return node, nil
+	})
 }
 
 // ---------------------------------------------------------------- decode

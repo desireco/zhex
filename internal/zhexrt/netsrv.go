@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,43 +98,6 @@ type NetResponseWriter struct {
 	req      *NetRequest
 	mu       sync.Mutex
 	finished bool
-}
-
-// validHTTPHeaderName reports whether name is a non-empty RFC 7230 token.
-func validHTTPHeaderName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i := 0; i < len(name); i++ {
-		if !isTokenByte(name[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// isTokenByte reports whether c is an RFC 7230 tchar.
-func isTokenByte(c byte) bool {
-	switch c {
-	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
-		return true
-	}
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
-// validHTTPHeaderValue reports whether value is free of NUL/CR/LF/control
-// bytes below 0x20 except HTAB, and of DEL; UTF-8 obs-text is allowed.
-func validHTTPHeaderValue(value string) bool {
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if c == '\t' || c >= 0x80 {
-			continue
-		}
-		if c < 0x20 || c == 0x7f {
-			return false
-		}
-	}
-	return true
 }
 
 // validHTTPStatusText reports whether text is a usable RFC 7230
@@ -535,7 +499,7 @@ func NetRequestHeaders(r *NetRequest) *Map[string, *List[string]] {
 	for k := range r.headers {
 		keys = append(keys, k)
 	}
-	sortStrings(keys)
+	slices.Sort(keys)
 	out := NewMap[string, *List[string]]()
 	for _, k := range keys {
 		list := &List[string]{}
@@ -545,16 +509,6 @@ func NetRequestHeaders(r *NetRequest) *Map[string, *List[string]] {
 		out.put(k, list)
 	}
 	return out
-}
-
-// sortStrings is an in-place ascending string sort (insertion; header
-// counts are small and this keeps the seam stdlib-light here).
-func sortStrings(items []string) {
-	for i := 1; i < len(items); i++ {
-		for j := i; j > 0 && items[j] < items[j-1]; j-- {
-			items[j], items[j-1] = items[j-1], items[j]
-		}
-	}
 }
 
 // NetRequestStream is net.request-stream: the request's one body stream
@@ -678,7 +632,7 @@ func netValidateResponseHead(pos Pos, operation string, r *NetRequest, status In
 	if headers != nil {
 		total := 0
 		for _, entry := range headers.Rows() {
-			if !validHTTPHeaderName(entry.Key) {
+			if !isHTTPToken(entry.Key) {
 				return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: invalid header name", operation)
 			}
 			normalized := strings.ToLower(entry.Key)
@@ -689,7 +643,7 @@ func netValidateResponseHead(pos Pos, operation string, r *NetRequest, status In
 				continue
 			}
 			for _, v := range entry.Value.Items {
-				if !validHTTPHeaderValue(v) {
+				if !validHeaderValue(v) {
 					return netSrvErr(pos, "net-respond", operation, "invalid-header", "%s: invalid header value", operation)
 				}
 				total += len(entry.Key) + len(v) + 4 // ": " + CRLF
