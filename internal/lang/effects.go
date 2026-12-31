@@ -123,8 +123,12 @@ func (c *checker) effectBlock(body []*statement, env map[string]string, effects 
 				delete(env, entry.name)
 			}
 		}
-		c.effectBlock(s.body, copyEffectsEnv(env), effects, found)
-		c.effectBlock(s.otherwise, copyEffectsEnv(env), effects, found)
+		if len(s.body) > 0 {
+			c.effectBlock(s.body, copyEffectsEnv(env), effects, found)
+		}
+		if len(s.otherwise) > 0 {
+			c.effectBlock(s.otherwise, copyEffectsEnv(env), effects, found)
+		}
 		for _, step := range s.steps {
 			// The step head itself: a fail step leaves the word like a
 			// propagating try does, which only its own visit records.
@@ -164,17 +168,21 @@ func (c *checker) effectExpr(x *expression, env map[string]string, effects map[*
 	for _, arg := range x.args {
 		c.effectExpr(arg, env, effects, found)
 	}
-	handlerEnv := copyEffectsEnv(env)
-	if x.kind == "catch" && x.text != "" {
-		families := c.effectResult(x.left, env, effects)
-		handlerEnv[x.text] = "?"
-		if len(families) == 1 {
-			handlerEnv[x.text] = families[0]
+	if len(x.handler) > 0 {
+		handlerEnv := copyEffectsEnv(env)
+		if x.kind == "catch" && x.text != "" {
+			families := c.effectResult(x.left, env, effects)
+			handlerEnv[x.text] = "?"
+			if len(families) == 1 {
+				handlerEnv[x.text] = families[0]
+			}
 		}
+		c.effectBlock(x.handler, handlerEnv, effects, found)
 	}
-	c.effectBlock(x.handler, handlerEnv, effects, found)
 	for _, arm := range x.arms {
-		c.effectBlock(arm.body, copyEffectsEnv(env), effects, found)
+		if len(arm.body) > 0 {
+			c.effectBlock(arm.body, copyEffectsEnv(env), effects, found)
+		}
 	}
 	if x.kind == "collect" {
 		c.effectCollectEntries(x.entries, env, effects, found)
@@ -187,13 +195,19 @@ func (c *checker) effectCollectEntries(entries []*collectEntry, env map[string]s
 			c.effectExpr(e.expr, env, effects, found)
 		case "if":
 			c.effectExpr(e.expr, env, effects, found)
-			c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
-			c.effectCollectEntries(e.otherwise, copyEffectsEnv(env), effects, found)
+			if len(e.body) > 0 {
+				c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
+			}
+			if len(e.otherwise) > 0 {
+				c.effectCollectEntries(e.otherwise, copyEffectsEnv(env), effects, found)
+			}
 		case "for":
 			c.effectExpr(e.expr, env, effects, found)
 			c.effectExpr(e.rangeEnd, env, effects, found)
 			c.effectExpr(e.rangeStep, env, effects, found)
-			c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
+			if len(e.body) > 0 {
+				c.effectCollectEntries(e.body, copyEffectsEnv(env), effects, found)
+			}
 		}
 	}
 }

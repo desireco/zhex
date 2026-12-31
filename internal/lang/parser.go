@@ -1814,7 +1814,13 @@ func (p *parser) expression(minimum int) *expression {
 
 func (p *parser) checkDepth(x *expression) *expression {
 	depth := 0
-	for _, child := range append([]*expression{x.left, x.right}, x.args...) {
+	if x.left != nil && x.left.depth > depth {
+		depth = x.left.depth
+	}
+	if x.right != nil && x.right.depth > depth {
+		depth = x.right.depth
+	}
+	for _, child := range x.args {
 		if child != nil && child.depth > depth {
 			depth = child.depth
 		}
@@ -2191,7 +2197,6 @@ func (p *parser) goesOnInNextLine() bool {
 func (p *parser) callArguments(x *expression) {
 	var names []string
 	var positions []position
-	anyNamed := false
 	if !p.at(")") {
 		for {
 			name := ""
@@ -2200,10 +2205,16 @@ func (p *parser) callArguments(x *expression) {
 				n := p.fieldName()
 				name, namePos = n.text, n.pos
 				p.require(":")
-				anyNamed = true
+				if names == nil {
+					nPos := len(x.args)
+					names = make([]string, nPos, nPos+1)
+					positions = make([]position, nPos, nPos+1)
+				}
 			}
-			names = append(names, name)
-			positions = append(positions, namePos)
+			if names != nil {
+				names = append(names, name)
+				positions = append(positions, namePos)
+			}
 			arg := p.argument()
 			if arg.kind != "hole" && p.at("|>") {
 				arg = p.inlinePipeFlow(arg, false)
@@ -2218,7 +2229,7 @@ func (p *parser) callArguments(x *expression) {
 			}
 		}
 	}
-	if anyNamed {
+	if names != nil {
 		x.argNames = names
 		x.argNamePos = positions
 	}

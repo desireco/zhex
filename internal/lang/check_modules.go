@@ -104,6 +104,10 @@ func CompileModules(entryPath, entrySource string, resolve func(name string) (Mo
 	if err != nil {
 		return nil, annotateSource(err, map[string]string{entryPath: entrySource})
 	}
+	return compileParsed(entryPath, entrySource, p, resolve)
+}
+
+func compileParsed(entryPath, entrySource string, p *Program, resolve func(name string) (ModuleSource, bool)) (*Program, error) {
 	sources := map[string]string{entryPath: entrySource}
 	modules, order, err := loadModules(p.uses, nil, entryPath, resolve, useMissing, sources)
 	if err != nil {

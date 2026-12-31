@@ -152,7 +152,18 @@ type FileInfo struct {
 // the compile error, so document symbols and completions remain usable.
 func Inspect(entryPath, entrySource string, resolve func(string) (ModuleSource, bool)) (*FileInfo, error) {
 	lines := splitSourceLines(entrySource)
-	prog, err := CompileModules(entryPath, entrySource, resolve)
+	parsed, parseErr := parse(entryPath, entrySource)
+	if parseErr != nil {
+		return &FileInfo{
+			entryPath:   entryPath,
+			entrySource: entrySource,
+			lines:       lines,
+			program:     nil,
+			checked:     false,
+			resolve:     resolve,
+		}, annotateSource(parseErr, map[string]string{entryPath: entrySource})
+	}
+	prog, err := compileParsed(entryPath, entrySource, parsed, resolve)
 	if err == nil {
 		return &FileInfo{
 			entryPath:   entryPath,
@@ -162,10 +173,6 @@ func Inspect(entryPath, entrySource string, resolve func(string) (ModuleSource, 
 			checked:     true,
 			resolve:     resolve,
 		}, nil
-	}
-	parsed, parseErr := parse(entryPath, entrySource)
-	if parseErr != nil {
-		parsed = nil
 	}
 	return &FileInfo{
 		entryPath:   entryPath,

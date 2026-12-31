@@ -131,13 +131,18 @@ func (c *checker) passStatement(s *statement, env passedScope, tail wanted, resu
 			return err
 		}
 	}
-	for _, x := range []*expression{s.end, s.step, s.source} {
-		if err := c.passExpr(x, env, wantsNothing, result); err != nil {
-			return err
-		}
+	if err := c.passExpr(s.end, env, wantsNothing, result); err != nil {
+		return err
 	}
-	inner := env.copy()
+	if err := c.passExpr(s.step, env, wantsNothing, result); err != nil {
+		return err
+	}
+	if err := c.passExpr(s.source, env, wantsNothing, result); err != nil {
+		return err
+	}
+	var inner passedScope
 	if s.kind == "if" || s.kind == "while" {
+		inner = env.copy()
 		if err := c.passCondition(s.expr, inner, result); err != nil {
 			return err
 		}
@@ -160,20 +165,28 @@ func (c *checker) passStatement(s *statement, env passedScope, tail wanted, resu
 			env[entry.name] = ""
 		}
 	}
-	switch s.kind {
-	case "for", "for-lines", "for-collection", "for-console":
-		inner[s.name] = ""
-		if s.secondName != "" {
-			inner[s.secondName] = ""
-		}
-	}
 	if s.kind != "if" {
 		tail = wantsNothing
 	}
-	if err := c.passBlock(s.body, inner, tail, result); err != nil {
-		return err
+	if len(s.body) > 0 {
+		if inner == nil {
+			inner = env.copy()
+		}
+		switch s.kind {
+		case "for", "for-lines", "for-collection", "for-console":
+			inner[s.name] = ""
+			if s.secondName != "" {
+				inner[s.secondName] = ""
+			}
+		}
+		if err := c.passBlock(s.body, inner, tail, result); err != nil {
+			return err
+		}
 	}
-	return c.passBlock(s.otherwise, env.copy(), tail, result)
+	if len(s.otherwise) > 0 {
+		return c.passBlock(s.otherwise, env.copy(), tail, result)
+	}
+	return nil
 }
 
 func (c *checker) passExpr(x *expression, env passedScope, at wanted, result valueType) error {
@@ -247,6 +260,9 @@ func (c *checker) passExpr(x *expression, env passedScope, at wanted, result val
 		if err := c.passExpr(x.left, env, wantsNothing, result); err != nil {
 			return err
 		}
+		if len(x.handler) == 0 {
+			return nil
+		}
 		inner := env.copy()
 		if x.text != "" {
 			inner[x.text] = ""
@@ -259,7 +275,13 @@ func (c *checker) passExpr(x *expression, env passedScope, at wanted, result val
 		}
 		return c.passEntries(x.entries, env, element(typ), result)
 	}
-	for _, part := range append([]*expression{x.left, x.right}, x.args...) {
+	if err := c.passExpr(x.left, env, wantsNothing, result); err != nil {
+		return err
+	}
+	if err := c.passExpr(x.right, env, wantsNothing, result); err != nil {
+		return err
+	}
+	for _, part := range x.args {
 		if err := c.passExpr(part, env, wantsNothing, result); err != nil {
 			return err
 		}
@@ -269,34 +291,43 @@ func (c *checker) passExpr(x *expression, env passedScope, at wanted, result val
 
 func (c *checker) passEntries(entries []*collectEntry, env passedScope, at wanted, result valueType) error {
 	for _, e := range entries {
-		inner := env.copy()
+		var inner passedScope
 		place := wantsNothing
 		if e.kind == "expression" {
 			place = at
 		}
 		if e.kind == "if" {
+			inner = env.copy()
 			if err := c.passCondition(e.expr, inner, result); err != nil {
 				return err
 			}
 		} else if err := c.passExpr(e.expr, env, place, result); err != nil {
 			return err
 		}
-		for _, x := range []*expression{e.rangeEnd, e.rangeStep} {
-			if err := c.passExpr(x, env, wantsNothing, result); err != nil {
+		if err := c.passExpr(e.rangeEnd, env, wantsNothing, result); err != nil {
+			return err
+		}
+		if err := c.passExpr(e.rangeStep, env, wantsNothing, result); err != nil {
+			return err
+		}
+		if len(e.body) > 0 {
+			if inner == nil {
+				inner = env.copy()
+			}
+			if e.kind == "for" {
+				inner[e.name] = ""
+				if e.secondName != "" {
+					inner[e.secondName] = ""
+				}
+			}
+			if err := c.passEntries(e.body, inner, at, result); err != nil {
 				return err
 			}
 		}
-		if e.kind == "for" {
-			inner[e.name] = ""
-			if e.secondName != "" {
-				inner[e.secondName] = ""
+		if len(e.otherwise) > 0 {
+			if err := c.passEntries(e.otherwise, env.copy(), at, result); err != nil {
+				return err
 			}
-		}
-		if err := c.passEntries(e.body, inner, at, result); err != nil {
-			return err
-		}
-		if err := c.passEntries(e.otherwise, env.copy(), at, result); err != nil {
-			return err
 		}
 	}
 	return nil
