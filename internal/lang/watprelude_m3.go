@@ -3,6 +3,7 @@ package lang
 import (
 	"sort"
 	"strings"
+	"sync"
 )
 
 // The wasm milestone-3 runtime prelude (internal/wasm/DESIGN-M3.md §3-§7):
@@ -21,26 +22,28 @@ import (
 // area (8192..8479) and below their bulk/handle regions, which no adapter
 // touches during those calls.
 
-var watPreludeM3 = strings.Join([]string{
-	watM3Types,
-	watM3Literals(),
-	watM3Errno(),
-	watM3Bytes,
-	watM3Path,
-	watM3Refvec,
-	watM3Readline,
-	watM3ErrorInspect,
-	watM3File,
-	watM3Duration,
-	watM3Env,
-	watM3JsonTypes,
-	watM3DataErrors,
-	watM3JsonParse,
-	watM3JsonEncode,
-	watM3JsonDecode,
-	watM3JsonFields,
-	watPreludeSmallJson,
-}, "")
+var watPreludeM3 = sync.OnceValue(func() string {
+	return strings.Join([]string{
+		watM3Types,
+		watM3Literals(),
+		watM3Errno(),
+		watM3Bytes,
+		watM3Path,
+		watM3Refvec,
+		watM3Readline,
+		watM3ErrorInspect,
+		watM3File,
+		watM3Duration,
+		watM3Env,
+		watM3JsonTypes,
+		watM3DataErrors,
+		watM3JsonParse,
+		watM3JsonEncode,
+		watM3JsonDecode,
+		watM3JsonFields,
+		watPreludeSmallJson,
+	}, "")
+})
 
 // watM3Literals renders the message fragments the M3 helpers share as tiny
 // zero-arg string funcs, so WAT text never hand-counts code points.

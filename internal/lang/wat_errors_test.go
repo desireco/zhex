@@ -10,7 +10,7 @@ import (
 // runtime is built by a $zhex_errv* constructor naming a catalog code first
 // (#378). Only the error runtime builds $zhex_err directly.
 func TestWatErrorSitesNameTheirCode(t *testing.T) {
-	runtime := watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8
+	runtime := watPrelude + watPreludeM2() + watPreludeM3() + watPreludeM4() + watPreludeDefer + watPreludeM7() + watPreludeM8()
 	listed := map[string]bool{}
 	for _, c := range watErrorCodes {
 		listed[watErrorCodeFunc(c)] = true

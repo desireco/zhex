@@ -42,7 +42,7 @@ func TestWatNamesM7PinnedNames(t *testing.T) {
 		"call $zhex_fail (i32.const 23)",
 		"call $zhex_fail (i32.const 24)",
 	} {
-		if !strings.Contains(watPreludeM7, want) {
+		if !strings.Contains(watPreludeM7(), want) {
 			t.Errorf("M7 prelude is missing pinned text: %q", want)
 		}
 	}
@@ -88,7 +88,7 @@ func TestWatPreludeM7(t *testing.T) {
 		t.Skipf("node not installed: %v", err)
 	}
 	dir := t.TempDir()
-	prelude := watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7
+	prelude := watPrelude + watPreludeM2() + watPreludeM3() + watPreludeM4() + watPreludeDefer + watPreludeM7()
 	wat := "(module\n" + watHostImports(WatSkinBrowser) +
 		watStripSeamDefs(prelude) +
 		watHostFuncs(WatSkinBrowser) + watPreludeM7TestExports + "\n)\n"

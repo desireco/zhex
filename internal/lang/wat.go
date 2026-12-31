@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // CompileWat checks the program exactly like CompileModules (checker errors
@@ -361,6 +362,13 @@ func (e *watEmitter) walkCollectEntries(entries []*collectEntry) {
 
 // ------------------------------------------------------------------- module
 
+// watFullPrelude caches the seam-stripped concatenation of all runtime
+// preludes once on first Wasm emit, avoiding ~600 KiB of string copying and
+// seam scanning on every compilation (and zero work when Wasm is not used).
+var watFullPrelude = sync.OnceValue(func() string {
+	return watStripSeamDefs(watPrelude + watPreludeM2() + watPreludeM3() + watPreludeM4() + watPreludeDefer + watPreludeM7() + watPreludeM8() + watPreludeShow())
+})
+
 func (e *watEmitter) emit() string {
 	e.collect()
 	var out strings.Builder
@@ -368,7 +376,7 @@ func (e *watEmitter) emit() string {
 	// byte-identical for both skins with the browser-seam defs stripped, and
 	// only the host layer differs (DESIGN-M3 §1, watnames_m3's emit recipe).
 	out.WriteString(watHostImports(e.skin))
-	out.WriteString(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8 + watPreludeShow))
+	out.WriteString(watFullPrelude())
 	out.WriteString(watHostFuncs(e.skin))
 	out.WriteString("\n;; program types\n")
 	e.emitProgramTypesTopo(&out)

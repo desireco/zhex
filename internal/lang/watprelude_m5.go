@@ -3,12 +3,13 @@ package lang
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // watPreludeM5: Phase A list vocabulary helpers (plain/total forms). It is
-// appended after watM2Callbacks so the callback helpers can use the M2
+// appended after watCallbackFamilies so the callback helpers can use the M2
 // closure grid and result representation.
-var watPreludeM5 = buildWatPreludeM5()
+var watPreludeM5 = sync.OnceValue(buildWatPreludeM5)
 
 func watSpecList(s watSpec) string { return "$zhex_list_" + string(s) }
 func watSpecArr(s watSpec) string  { return "$zhex_arr_" + string(s) }

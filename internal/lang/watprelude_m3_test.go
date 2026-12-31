@@ -25,30 +25,30 @@ func TestWatNamesM3PinnedNames(t *testing.T) {
 		if !strings.Contains(watBrowserImports, "(func "+name+" ") {
 			t.Errorf("browser imports missing %s", name)
 		}
-		if !strings.Contains(watWasiFuncs, "(func "+name+" ") {
+		if !strings.Contains(watWasiFuncs(), "(func "+name+" ") {
 			t.Errorf("wasi adapters missing %s", name)
 		}
 		// env_get is the one 1a import the prelude never calls: env state
 		// is module-side (7), seeded from env_environ, so env.get is a map
 		// lookup; the import exists for host-surface parity.
-		if name != watHostEnvGet && !strings.Contains(watPreludeM3, name) {
+		if name != watHostEnvGet && !strings.Contains(watPreludeM3(), name) {
 			t.Errorf("prelude never calls %s", name)
 		}
 	}
 	// both skins redefine the swapped seam
-	for _, layer := range []string{watBrowserFuncs, watWasiFuncs} {
+	for _, layer := range []string{watBrowserFuncs, watWasiFuncs()} {
 		for _, def := range []string{"(func $env.print ", "(func $zhex_fail ", "(func $zhex_fail_msg "} {
 			if !strings.Contains(layer, def) {
 				t.Errorf("host layer missing seam redefinition %q", def)
 			}
 		}
 	}
-	if !strings.Contains(watWasiFuncs, `(export "_start")`) {
+	if !strings.Contains(watWasiFuncs(), `(export "_start")`) {
 		t.Error("wasi layer must export _start")
 	}
 	// the strip removes the M1 import line and both function defs, keeps
 	// everything else, and is idempotent
-	pre := watPrelude + watPreludeM2 + watPreludeM3
+	pre := watPrelude + watPreludeM2() + watPreludeM3()
 	stripped := watStripSeamDefs(pre)
 	if strings.Contains(stripped, watM1EnvPrintImport) {
 		t.Error("strip left the env.print import behind")
@@ -78,7 +78,7 @@ func TestWatDurationFromMsPinnedAcrossSkins(t *testing.T) {
 		"call $zhex_fail (i32.const " + strconv.Itoa(watFailTemporalRange) + ")",
 		"(i64.mul (local.get $ms) (i64.const 1000000))",
 	} {
-		if !strings.Contains(watPreludeM3, want) {
+		if !strings.Contains(watPreludeM3(), want) {
 			t.Errorf("M3 prelude is missing pinned text: %q", want)
 		}
 	}
@@ -120,13 +120,13 @@ func TestWatPreludeM3(t *testing.T) {
 	}
 	dir := t.TempDir()
 	wat := "(module\n" + watHostImports(WatSkinBrowser) +
-		watStripSeamDefs(watPrelude+watPreludeM2+watPreludeM3) +
+		watStripSeamDefs(watPrelude+watPreludeM2()+watPreludeM3()) +
 		watHostFuncs(WatSkinBrowser) + watPreludeM3TestExports + "\n)\n"
 	// The WASI skin has no JS host to drive, but its adapter layer must still
 	// assemble and validate — the else-shape bugs lived only there because the
 	// browser shell used to be the only one this test built.
 	wasiWat := "(module\n" + watHostImports(WatSkinWASI) +
-		watStripSeamDefs(watPrelude+watPreludeM2+watPreludeM3) +
+		watStripSeamDefs(watPrelude+watPreludeM2()+watPreludeM3()) +
 		watHostFuncs(WatSkinWASI) + "(func $zhex_main)\n)\n"
 	wasiWatPath := filepath.Join(dir, "prelude-m3-wasi.wat")
 	if err := os.WriteFile(wasiWatPath, []byte(wasiWat), 0o644); err != nil {

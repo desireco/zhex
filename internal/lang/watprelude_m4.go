@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // The wasm milestone-4 runtime prelude (internal/wasm/DESIGN-M4.md §2-§4):
@@ -13,16 +14,18 @@ import (
 // clone-memo, and failure-envelope machinery verbatim. Every xml failure is
 // Results through $zjson_fail_d's "<message> at \"<path>\"" shape; unhandled
 // top-level failures stage via the M3 code-16 path (runners unchanged).
-var watPreludeM4 = strings.Join([]string{
-	watM4Types,
-	watM4CloVoidRows,
-	watM4CheckedReads,
-	watM4XmlLiterals(),
-	watM4XmlHelpers,
-	watM4XmlParse,
-	watM4XmlDecode,
-	watM4DataErrors,
-}, "")
+var watPreludeM4 = sync.OnceValue(func() string {
+	return strings.Join([]string{
+		watM4Types,
+		watM4CloVoidRows,
+		watM4CheckedReads,
+		watM4XmlLiterals(),
+		watM4XmlHelpers,
+		watM4XmlParse,
+		watM4XmlDecode,
+		watM4DataErrors,
+	}, "")
+})
 
 // watM4Types: the xml element tree (§2a) — one rec group; attrs are
 // $zxml_attr structs and children are elem refs, both boxed into the

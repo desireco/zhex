@@ -3,6 +3,7 @@ package lang
 import (
 	"sort"
 	"strings"
+	"sync"
 )
 
 // watPreludeM7: the Bytes value type and bytes.* runtime (packed i8 array,
@@ -11,18 +12,20 @@ import (
 // staging helper). Appended after the defer prelude in wat.go emit(). The
 // range-bounded UTF-8 helpers serve M8's byte-backed Buffer, whose backing
 // array carries capacity slack (#342).
-var watPreludeM7 = strings.Join([]string{
-	watM7Types,
-	watM7Literals(),
-	watM7Core,
-	watM7CoreOps,
-	watM7List,
-	watM7Concat,
-	watM7FromUTF8,
-	watM7UTF8Lead,
-	watM7UTF8Lossy,
-	watM7File,
-}, "")
+var watPreludeM7 = sync.OnceValue(func() string {
+	return strings.Join([]string{
+		watM7Types,
+		watM7Literals(),
+		watM7Core,
+		watM7CoreOps,
+		watM7List,
+		watM7Concat,
+		watM7FromUTF8,
+		watM7UTF8Lead,
+		watM7UTF8Lossy,
+		watM7File,
+	}, "")
+})
 
 const watM7Types = `
 ;; zhex wasm runtime prelude, milestone 7: Bytes (packed i8 array)

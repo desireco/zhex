@@ -107,7 +107,7 @@ func TestWatPreludeM2PinnedNames(t *testing.T) {
 		"(func "+watListSort(watSpecRef)+" ",
 	)
 	for _, want := range pinned {
-		if !strings.Contains(watPreludeM2, want) {
+		if !strings.Contains(watPreludeM2(), want) {
 			t.Errorf("M2 prelude is missing pinned name: %s", strconv.Quote(want))
 		}
 	}
@@ -272,7 +272,7 @@ func TestWatPreludeM2(t *testing.T) {
 	}
 	dir := t.TempDir()
 	watPath := filepath.Join(dir, "prelude-m2.wat")
-	wat := "(module\n" + watPrelude + watPreludeM2 + "\n" + watPreludeM2TestExports + "\n)\n"
+	wat := "(module\n" + watPrelude + watPreludeM2() + "\n" + watPreludeM2TestExports + "\n)\n"
 	if err := os.WriteFile(watPath, []byte(wat), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestWatPreludeM2(t *testing.T) {
 		t.Fatalf("wasm-tools validate: %v\n%s", err, out)
 	}
 	mjsPath := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(mjsPath, []byte(watPreludeM2Runner), 0o644); err != nil {
+	if err := os.WriteFile(mjsPath, []byte(watPreludeM2Runner()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command(node, mjsPath, wasmPath).CombinedOutput()
@@ -1724,4 +1724,6 @@ func watM2CaseBoundariesJS() string {
 	return b.String()
 }
 
-var watPreludeM2Runner = strings.Replace(watM2RunnerSrc, "@@CASES@@", watM2CaseBoundariesJS(), 1)
+func watPreludeM2Runner() string {
+	return strings.Replace(watM2RunnerSrc, "@@CASES@@", watM2CaseBoundariesJS(), 1)
+}

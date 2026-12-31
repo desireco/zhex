@@ -1,6 +1,9 @@
 package lang
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 // watPreludeShow is the recursive Json walker behind value.show
 // (#530): $zhex_show_json renders a Json tree in check.equal's choice
@@ -8,7 +11,7 @@ import "fmt"
 // container), exactly as the interpreter's rendering does. The scalar
 // payloads go through the depth-checked *_at helpers so a payload
 // past the limit shows ….
-var watPreludeShow = buildWatShowPrelude()
+var watPreludeShow = sync.OnceValue(buildWatShowPrelude)
 
 func buildWatShowPrelude() string {
 	ellipsis := watStringExpr("…")

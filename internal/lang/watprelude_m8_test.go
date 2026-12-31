@@ -34,22 +34,22 @@ func TestWatNamesM8PinnedNames(t *testing.T) {
 		"(call $zhex_fail (i32.const " + strconv.Itoa(watFailBufferUTF8) + "))",
 		"call $zhex_fail_msg (i32.const " + strconv.Itoa(watFailBufferLimit) + ")",
 	} {
-		if !strings.Contains(watPreludeM8, want) {
+		if !strings.Contains(watPreludeM8(), want) {
 			t.Errorf("M8 prelude is missing pinned text: %q", want)
 		}
 	}
 	if watFailBufferUTF8 != 26 || watFailBufferLimit != 27 {
 		t.Fatalf("M8 fail codes renumbered: %d %d", watFailBufferUTF8, watFailBufferLimit)
 	}
-	if strings.Count(watPreludeM8, "call $zhex_fail_msg (i32.const 27)") != 3 {
-		t.Errorf("append, append-bytes, and add-line each stage the cap once; found %d", strings.Count(watPreludeM8, "call $zhex_fail_msg (i32.const 27)"))
+	if strings.Count(watPreludeM8(), "call $zhex_fail_msg (i32.const 27)") != 3 {
+		t.Errorf("append, append-bytes, and add-line each stage the cap once; found %d", strings.Count(watPreludeM8(), "call $zhex_fail_msg (i32.const 27)"))
 	}
 	// the JSON vector no longer borrows the user Buffer's name
-	if strings.Contains(watPreludeM3, "$zhex_buffer") || strings.Contains(watPreludeM3, "$zhex_buffer_push") {
+	if strings.Contains(watPreludeM3(), "$zhex_buffer") || strings.Contains(watPreludeM3(), "$zhex_buffer_push") {
 		t.Error("M3 still spells the user Buffer's type or push helper")
 	}
 	for _, want := range []string{"(type $zhex_refvec ", "(func $zhex_refvec_new ", "(func $zhex_refvec_push ", "call $zhex_refvec_push"} {
-		if !strings.Contains(watPreludeM3, want) {
+		if !strings.Contains(watPreludeM3(), want) {
 			t.Errorf("M3 prelude missing the renamed JSON vector text %q", want)
 		}
 	}
@@ -91,7 +91,7 @@ func TestWatNamesM8PinnedNames(t *testing.T) {
 		t.Error("buffer.new takes no arguments and is not a partial")
 	}
 	// emit order: M8 follows M7, whose $zhex_bytes type it references
-	order := strings.Index(watPreludeM8, "(type "+watTypeBuffer+" (struct (field $data (mut (ref "+watTypeBytes+"))")
+	order := strings.Index(watPreludeM8(), "(type "+watTypeBuffer+" (struct (field $data (mut (ref "+watTypeBytes+"))")
 	if order < 0 {
 		t.Fatal("M8 type missing")
 	}
@@ -113,7 +113,7 @@ func TestWatPreludeM8(t *testing.T) {
 		t.Skipf("node not installed: %v", err)
 	}
 	dir := t.TempDir()
-	prelude := watPrelude + watPreludeM2 + watPreludeM3 + watPreludeM4 + watPreludeDefer + watPreludeM7 + watPreludeM8
+	prelude := watPrelude + watPreludeM2() + watPreludeM3() + watPreludeM4() + watPreludeDefer + watPreludeM7() + watPreludeM8()
 	wat := "(module\n" + watHostImports(WatSkinBrowser) +
 		watStripSeamDefs(prelude) +
 		watHostFuncs(WatSkinBrowser) + watPreludeM8TestExports + "\n)\n"

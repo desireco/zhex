@@ -3,12 +3,13 @@ package lang
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // watPreludeM6: collect splice helpers, one per element specialization.
 // Each prechecks the million-element limit before appending anything, then
 // copies the source list in order through the existing append helper.
-var watPreludeM6 = buildWatPreludeM6()
+var watPreludeM6 = sync.OnceValue(buildWatPreludeM6)
 
 func buildWatPreludeM6() string {
 	var b strings.Builder

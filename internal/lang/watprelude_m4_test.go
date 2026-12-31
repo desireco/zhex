@@ -31,20 +31,20 @@ func TestWatNamesM4PinnedNames(t *testing.T) {
 			pinned = append(pinned, "(type "+watCloType([]watSpec{p, p2}, watCloVoid)+" ")
 		}
 	}
-	if want := "(global " + watXmlNames + " (mut (ref null $zhex_arr_ref))"; !strings.Contains(watPreludeM3, want) {
+	if want := "(global " + watXmlNames + " (mut (ref null $zhex_arr_ref))"; !strings.Contains(watPreludeM3(), want) {
 		t.Errorf("M3 prelude is missing pinned name: %q", want)
 	}
 	for _, want := range pinned {
-		if !strings.Contains(watPreludeM4, want) {
+		if !strings.Contains(watPreludeM4(), want) {
 			t.Errorf("M4 prelude is missing pinned name: %q", want)
 		}
 	}
 	// the M2 quote fix ships beside the M4 prelude; its table must generate
-	if !strings.Contains(watPreludeM2, "(global $zhex_print_ranges (ref $zhex_arr_i32)") {
+	if !strings.Contains(watPreludeM2(), "(global $zhex_print_ranges (ref $zhex_arr_i32)") {
 		t.Error("M2 prelude lost the printable table (DESIGN-M4 5)")
 	}
 	// no new fail codes: the family-5 envelope reuses M3's staged path
-	if strings.Contains(watPreludeM4, "call $zhex_fail ") {
+	if strings.Contains(watPreludeM4(), "call $zhex_fail ") {
 		t.Error("M4 failures must be Results through $zjson_fail, never trap codes")
 	}
 }
@@ -67,12 +67,12 @@ func TestWatPreludeM4(t *testing.T) {
 	}
 	dir := t.TempDir()
 	wat := "(module\n" + watHostImports(WatSkinBrowser) +
-		watStripSeamDefs(watPrelude+watPreludeM2+watPreludeM3+watPreludeM4) +
+		watStripSeamDefs(watPrelude+watPreludeM2()+watPreludeM3()+watPreludeM4()) +
 		watHostFuncs(WatSkinBrowser) + watPreludeM4TestExports + "\n)\n"
 	// The WASI skin has no JS host to drive, but the M4 prelude must still
 	// assemble and validate there (the else-shape bug precedent, M3).
 	wasiWat := "(module\n" + watHostImports(WatSkinWASI) +
-		watStripSeamDefs(watPrelude+watPreludeM2+watPreludeM3+watPreludeM4) +
+		watStripSeamDefs(watPrelude+watPreludeM2()+watPreludeM3()+watPreludeM4()) +
 		watHostFuncs(WatSkinWASI) + "(func $zhex_main)\n)\n"
 	wasiWatPath := filepath.Join(dir, "prelude-m4-wasi.wat")
 	if err := os.WriteFile(wasiWatPath, []byte(wasiWat), 0o644); err != nil {

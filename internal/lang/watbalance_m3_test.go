@@ -15,16 +15,16 @@ import (
 func TestWatM3ParenBalance(t *testing.T) {
 	for name, wat := range map[string]string{
 		"watPrelude":        watPrelude,
-		"watPreludeM2":      watPreludeM2,
-		"watPreludeM3":      watPreludeM3,
-		"watPreludeM4":      watPreludeM4,
+		"watPreludeM2":      watPreludeM2(),
+		"watPreludeM3":      watPreludeM3(),
+		"watPreludeM4":      watPreludeM4(),
 		"watPreludeDefer":   watPreludeDefer,
-		"watPreludeM7":      watPreludeM7,
-		"watPreludeM8":      watPreludeM8,
+		"watPreludeM7":      watPreludeM7(),
+		"watPreludeM8":      watPreludeM8(),
 		"watBrowserImports": watBrowserImports,
 		"watBrowserFuncs":   watBrowserFuncs,
 		"watWasiImports":    watWasiImports,
-		"watWasiFuncs":      watWasiFuncs,
+		"watWasiFuncs":      watWasiFuncs(),
 	} {
 		opens, closes, minDepth := countWatParens(wat)
 		if opens != closes || minDepth < 0 {
@@ -33,7 +33,7 @@ func TestWatM3ParenBalance(t *testing.T) {
 	}
 	// The seam strip must keep the prelude balanced too (it cuts whole
 	// balanced definitions); idempotence is pinned in the names test.
-	if o, c, _ := countWatParens(watStripSeamDefs(watPrelude + watPreludeM2 + watPreludeM3)); o != c {
+	if o, c, _ := countWatParens(watStripSeamDefs(watPrelude + watPreludeM2() + watPreludeM3())); o != c {
 		t.Errorf("seam-stripped prelude is not paren-balanced: %d opens, %d closes", o, c)
 	}
 }
@@ -90,14 +90,14 @@ func countWatParens(wat string) (opens, closes, minDepth int) {
 func TestWatM3IfThenShape(t *testing.T) {
 	for name, wat := range map[string]string{
 		"watPrelude":      watPrelude,
-		"watPreludeM2":    watPreludeM2,
-		"watPreludeM3":    watPreludeM3,
-		"watPreludeM4":    watPreludeM4,
+		"watPreludeM2":    watPreludeM2(),
+		"watPreludeM3":    watPreludeM3(),
+		"watPreludeM4":    watPreludeM4(),
 		"watPreludeDefer": watPreludeDefer,
-		"watPreludeM7":    watPreludeM7,
-		"watPreludeM8":    watPreludeM8,
+		"watPreludeM7":    watPreludeM7(),
+		"watPreludeM8":    watPreludeM8(),
 		"watBrowserFuncs": watBrowserFuncs,
-		"watWasiFuncs":    watWasiFuncs,
+		"watWasiFuncs":    watWasiFuncs(),
 	} {
 		for _, bad := range ifTrailingArms(wat) {
 			t.Errorf("%s: (if without (else after its (then block near offset %d: %.60s", name, bad, wat[bad:bad+60])

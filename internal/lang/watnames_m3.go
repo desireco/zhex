@@ -51,7 +51,7 @@ func watHostImports(skin WatSkin) string {
 // _start. May be written anywhere after the imports.
 func watHostFuncs(skin WatSkin) string {
 	if skin == WatSkinWASI {
-		return watWasiFuncs
+		return watWasiFuncs()
 	}
 	return watBrowserFuncs
 }

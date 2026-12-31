@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // The WASI host skin (DESIGN-M3 §1c, Surprises 8): fourteen
@@ -59,10 +60,12 @@ const watWasiImports = `
 // watWasiFuncs assembles the adapter layer: shared helpers, the fifteen
 // $zhex_host_* implementations, the fail pair, and _start. The fixed fail
 // message funcs are generated from committed literals by watWasiFailTexts.
-var watWasiFuncs = strings.Join([]string{
-	watWasiCore,
-	watWasiFailTexts(),
-}, "")
+var watWasiFuncs = sync.OnceValue(func() string {
+	return strings.Join([]string{
+		watWasiCore,
+		watWasiFailTexts(),
+	}, "")
+})
 
 // watWasiCore is the hand-written adapter body.
 const watWasiCore = `

@@ -220,7 +220,7 @@ func TestWasiClosedHandleErrno(t *testing.T) {
 	// Assemble a tiny WASI module using the real prelude + WASI layer and
 	// invoke $zhex_host_fs_read_line(0) directly before any handle is opened.
 	wat := "(module\n" + watWasiImports + "(memory (export \"memory\") 2)\n" +
-		watStripSeamDefs(watPrelude+watPreludeM2+watPreludeM3) + watWasiFuncs + `
+		watStripSeamDefs(watPrelude+watPreludeM2()+watPreludeM3()) + watWasiFuncs() + `
 (func $zhex_main
   (local $r i32)
   (local.set $r (call $zhex_host_fs_read_line (i32.const 0)))
