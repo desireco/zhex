@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"zhex/internal/lang"
@@ -187,9 +190,94 @@ func validateSpec(spec exampleSpec) error {
 	return nil
 }
 
+// runPool runs non-serial indices across a bounded worker pool
+// (runtime.GOMAXPROCS(0)), waits for them, then runs serial indices one by
+// one, returning the lowest-index error for deterministic failure reporting.
+func runPool(n int, isSerial func(int) bool, run func(int) error) error {
+	if n == 0 {
+		return nil
+	}
+	errs := make([]error, n)
+	var parallel []int
+	var serial []int
+	for i := range n {
+		if isSerial(i) {
+			serial = append(serial, i)
+		} else {
+			parallel = append(parallel, i)
+		}
+	}
+	if len(parallel) > 0 {
+		workers := runtime.GOMAXPROCS(0)
+		if workers < 1 {
+			workers = 1
+		}
+		if workers > len(parallel) {
+			workers = len(parallel)
+		}
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					pos := int(next.Add(1) - 1)
+					if pos >= len(parallel) {
+						return
+					}
+					idx := parallel[pos]
+					errs[idx] = run(idx)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	for _, idx := range serial {
+		errs[idx] = run(idx)
+	}
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// usesEnvLoad conservatively reports whether a program or any of its sibling
+// modules references env.load, the only builtin that mutates process env.
+func usesEnvLoad(path, source string) bool {
+	if strings.Contains(source, "env.load") {
+		return true
+	}
+	deps := map[string]bool{path: true}
+	if err := moduleDeps(path, source, deps); err != nil {
+		return true
+	}
+	for dep := range deps {
+		if dep == path {
+			continue
+		}
+		b, err := os.ReadFile(dep)
+		if err == nil && strings.Contains(string(b), "env.load") {
+			return true
+		}
+	}
+	return false
+}
+
 func loadExamples(root string) (pageData, error) {
-	var data pageData
-	for _, spec := range exampleSpecs {
+	type preparedExample struct {
+		spec     exampleSpec
+		kind     string
+		hint     string
+		filename string
+		path     string
+		source   string
+		serial   bool
+	}
+	prepared := make([]preparedExample, len(exampleSpecs))
+	for i, spec := range exampleSpecs {
 		if err := validateSpec(spec); err != nil {
 			return pageData{}, err
 		}
@@ -203,27 +291,48 @@ func loadExamples(root string) (pageData, error) {
 		if err != nil {
 			return pageData{}, fmt.Errorf("read example %s: %w", filename, err)
 		}
+		src := string(source)
+		prepared[i] = preparedExample{
+			spec:     spec,
+			kind:     kind,
+			hint:     hint,
+			filename: filename,
+			path:     path,
+			source:   src,
+			serial:   usesEnvLoad(path, src),
+		}
+	}
+	examples := make([]Example, len(prepared))
+	err := runPool(len(prepared), func(i int) bool {
+		return prepared[i].serial
+	}, func(i int) error {
+		p := prepared[i]
+		spec, filename, path := p.spec, p.filename, p.path
+		bound := runBoundedNoEnv
+		if p.serial {
+			bound = runBounded
+		}
 		// Modules resolve as sibling files next to the entry, the rule the
 		// interpreter applies; single-file examples never call the resolver.
 		resolve := resolveSibling(path)
 		var output bytes.Buffer
 		runArgs := make([]string, len(spec.args))
-		for i, arg := range spec.args {
-			runArgs[i] = filepath.Join(root, arg)
+		for j, arg := range spec.args {
+			runArgs[j] = filepath.Join(root, arg)
 		}
 		command := "zhex run examples/" + filename
 		for _, arg := range spec.args {
 			command += " " + arg
 		}
 		if strings.HasSuffix(filename, ".test.zhex") {
-			suite, err := lang.CompileTestFile(filename, string(source), resolve)
+			suite, err := lang.CompileTestFile(filename, p.source, resolve)
 			if err != nil {
-				return pageData{}, fmt.Errorf("compile website test example %s: %w", filename, err)
+				return fmt.Errorf("compile website test example %s: %w", filename, err)
 			}
 			if suite.Discovered {
 				command = "zhex test examples/" + filename
 				passed := 0
-				err := runBounded(command, func() error {
+				err := bound(command, func() error {
 					for _, name := range suite.Names() {
 						res := suite.RunTest(name, strings.NewReader(spec.input), nil)
 						if res.Err != nil {
@@ -235,30 +344,30 @@ func loadExamples(root string) (pageData, error) {
 					return nil
 				})
 				if err != nil {
-					return pageData{}, err
+					return err
 				}
 				fmt.Fprintf(&output, "%d tests: %d passed, 0 failed\n", passed, passed)
-			} else if err := runBounded(command, func() error {
-				return lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve)
+			} else if err := bound(command, func() error {
+				return lang.RunWithModules(filename, p.source, strings.NewReader(spec.input), &output, nil, runArgs, resolve)
 			}); err != nil {
 				var exit *lang.ExitError
 				if !errors.As(err, &exit) || exit.Status != 0 {
-					return pageData{}, fmt.Errorf("run website example %s: %w", filename, err)
+					return fmt.Errorf("run website example %s: %w", filename, err)
 				}
 			}
-		} else if err := runBounded(command, func() error {
-			return lang.RunWithModules(filename, string(source), strings.NewReader(spec.input), &output, nil, runArgs, resolve)
+		} else if err := bound(command, func() error {
+			return lang.RunWithModules(filename, p.source, strings.NewReader(spec.input), &output, nil, runArgs, resolve)
 		}); err != nil {
 			var exit *lang.ExitError
 			if !errors.As(err, &exit) || exit.Status != 0 {
-				return pageData{}, fmt.Errorf("run website example %s: %w", filename, err)
+				return fmt.Errorf("run website example %s: %w", filename, err)
 			}
 		}
 		example := Example{
 			ID: spec.id, Title: spec.title, Description: spec.description,
 			Group:  spec.group,
-			Source: string(source), Highlighted: string(highlight(string(source))), Input: strings.TrimSuffix(spec.input, "\n"), Stdin: spec.input, Output: output.String(),
-			InputKind: kind, InputLines: spec.lines, InputHint: hint,
+			Source: p.source, Highlighted: string(highlight(p.source)), Input: strings.TrimSuffix(spec.input, "\n"), Stdin: spec.input, Output: output.String(),
+			InputKind: p.kind, InputLines: spec.lines, InputHint: p.hint,
 			Command:   command,
 			SourceURL: "examples/" + filename,
 			File:      filepath.Base(filename),
@@ -266,21 +375,31 @@ func loadExamples(root string) (pageData, error) {
 		for _, file := range spec.files {
 			moduleSource, err := os.ReadFile(filepath.Join(filepath.Dir(path), file))
 			if err != nil {
-				return pageData{}, fmt.Errorf("read example %s: %w", file, err)
+				return fmt.Errorf("read example %s: %w", file, err)
 			}
 			url := filepath.ToSlash(filepath.Join("examples", filepath.Dir(filename), file))
 			example.Modules = append(example.Modules, ExampleModule{File: file, Source: string(moduleSource), URL: url, Highlighted: string(highlight(string(moduleSource)))})
 		}
-		data.Examples = append(data.Examples, example)
+		examples[i] = example
+		return nil
+	})
+	if err != nil {
+		return pageData{}, err
 	}
-	return data, nil
+	return pageData{Examples: examples}, nil
 }
 
 // loadDemos runs every demo for its oracle stdout; the -wasm pass compiles
 // the same programs to browser artifacts beside the examples'.
 func loadDemos(root string) ([]Demo, error) {
-	var demos []Demo
-	for _, spec := range demoSpecs {
+	type preparedDemo struct {
+		spec   demoSpec
+		path   string
+		source string
+		serial bool
+	}
+	prepared := make([]preparedDemo, len(demoSpecs))
+	for i, spec := range demoSpecs {
 		if spec.group == "" {
 			return nil, fmt.Errorf("demo %s: missing group", spec.id)
 		}
@@ -289,13 +408,34 @@ func loadDemos(root string) ([]Demo, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read demo %s: %w", spec.file, err)
 		}
-		var output bytes.Buffer
-		if err := runBounded("zhex run "+spec.file, func() error {
-			return lang.RunWithModules(path, string(source), strings.NewReader(""), &output, nil, nil, resolveSibling(path))
-		}); err != nil {
-			return nil, fmt.Errorf("run demo %s: %w", spec.file, err)
+		src := string(source)
+		prepared[i] = preparedDemo{
+			spec:   spec,
+			path:   path,
+			source: src,
+			serial: usesEnvLoad(path, src),
 		}
-		demos = append(demos, Demo{ID: spec.id, Group: spec.group, Title: spec.title, Blurb: spec.blurb, Stdin: "", Output: output.String()})
+	}
+	demos := make([]Demo, len(prepared))
+	err := runPool(len(prepared), func(i int) bool {
+		return prepared[i].serial
+	}, func(i int) error {
+		p := prepared[i]
+		bound := runBoundedNoEnv
+		if p.serial {
+			bound = runBounded
+		}
+		var output bytes.Buffer
+		if err := bound("zhex run "+p.spec.file, func() error {
+			return lang.RunWithModules(p.path, p.source, strings.NewReader(""), &output, nil, nil, resolveSibling(p.path))
+		}); err != nil {
+			return fmt.Errorf("run demo %s: %w", p.spec.file, err)
+		}
+		demos[i] = Demo{ID: p.spec.id, Group: p.spec.group, Title: p.spec.title, Blurb: p.spec.blurb, Stdin: "", Output: output.String()}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return demos, nil
 }
@@ -306,8 +446,21 @@ func loadDemos(root string) ([]Demo, error) {
 // find its solution, which runs once here for the Go oracle stdout the
 // page's build gate compares the browser run against (#128).
 func loadAoc(root string) ([]AocDay, error) {
-	var days []AocDay
-	for _, spec := range aocSpecs {
+	type preparedAoc struct {
+		spec        aocSpec
+		day         AocDay
+		runPath     string
+		runFullPath string
+		source      string
+		hasTest     bool
+		testFile    string
+		testRelPath string
+		testFull    string
+		testSrc     string
+		serial      bool
+	}
+	prepared := make([]preparedAoc, len(aocSpecs))
+	for i, spec := range aocSpecs {
 		switch spec.status {
 		case "empty", "working", "part1", "solved":
 		default:
@@ -337,87 +490,117 @@ func loadAoc(root string) ([]AocDay, error) {
 			}
 			day.Stdin = string(sample)
 		}
+		p := preparedAoc{spec: spec, day: day}
 		if spec.status == "part1" || spec.status == "solved" {
-			runPath := filepath.Join("aoc", fmt.Sprintf("%d", spec.year), aocSolutionPath(spec.day))
-			runFullPath := filepath.Join(root, runPath)
-			source, err := os.ReadFile(runFullPath)
+			p.runPath = filepath.Join("aoc", fmt.Sprintf("%d", spec.year), aocSolutionPath(spec.day))
+			p.runFullPath = filepath.Join(root, p.runPath)
+			source, err := os.ReadFile(p.runFullPath)
 			if err != nil {
 				return nil, fmt.Errorf("read aoc %d day %d solution: %w", spec.year, spec.day, err)
 			}
-			var output bytes.Buffer
-			if err := runBounded("zhex run "+filepath.ToSlash(runPath), func() error {
-				return lang.RunWithModules(runPath, string(source), strings.NewReader(day.Stdin), &output, nil, nil, resolveSibling(runFullPath))
-			}); err != nil {
-				return nil, fmt.Errorf("run aoc %d day %d solution: %w", spec.year, spec.day, err)
-			}
-			day.Output = output.String()
-			// Fenced days escape the wasm verify loop, so the recorded
-			// answers are pinned here against the oracle's stdout in part
-			// order, including any lines within a part. Only a part1
-			// row may record a pending answer.
-			if len(spec.answers) == 0 {
-				return nil, fmt.Errorf("aoc %d day %d: %s day needs expected answers for the oracle check", spec.year, spec.day, spec.status)
-			}
-			lines := strings.Split(strings.TrimRight(day.Output, "\n"), "\n")
-			nextLine := 0
-			for at, answer := range spec.answers {
-				part := at + 1
-				expected := strings.TrimSpace(answer)
-				end := nextLine + strings.Count(expected, "\n") + 1
-				if end > len(lines) || strings.TrimSpace(strings.Join(lines[nextLine:end], "\n")) != expected {
-					return nil, fmt.Errorf("aoc %d day %d: expected answer for part %d is %q but the oracle printed %q", spec.year, spec.day, part, answer, strings.Join(lines, "\n"))
-				}
-				nextLine = end
-				if answer == "pending" && spec.status != "part1" {
-					return nil, fmt.Errorf("aoc %d day %d: a %s day cannot record a pending answer for part %d; only a part1 day can", spec.year, spec.day, spec.status, part)
-				}
-			}
-			day.Code = string(highlight(string(source)))
-			testFile := aocTestPath(spec.day)
-			testRelPath := filepath.ToSlash(filepath.Join("aoc", fmt.Sprintf("%d", spec.year), testFile))
-			testFullPath := filepath.Join(root, "aoc", fmt.Sprintf("%d", spec.year), testFile)
-			testSrc, err := os.ReadFile(testFullPath)
+			p.source = string(source)
+			p.serial = usesEnvLoad(p.runFullPath, p.source)
+			p.testFile = aocTestPath(spec.day)
+			p.testRelPath = filepath.ToSlash(filepath.Join("aoc", fmt.Sprintf("%d", spec.year), p.testFile))
+			p.testFull = filepath.Join(root, "aoc", fmt.Sprintf("%d", spec.year), p.testFile)
+			testSrc, err := os.ReadFile(p.testFull)
 			if err != nil && !os.IsNotExist(err) {
 				return nil, fmt.Errorf("read aoc %d day %d test: %w", spec.year, spec.day, err)
 			}
 			if err == nil {
-				resolve := resolveSibling(testFullPath)
-				suite, err := lang.CompileTestFile(testRelPath, string(testSrc), resolve)
-				if err != nil {
-					return nil, fmt.Errorf("compile aoc %d day %d test: %w", spec.year, spec.day, err)
+				p.hasTest = true
+				p.testSrc = string(testSrc)
+				if !p.serial {
+					p.serial = usesEnvLoad(p.testFull, p.testSrc)
 				}
-				var testOut bytes.Buffer
-				if suite.Discovered {
-					passed := 0
-					err := runBounded("zhex test "+testRelPath, func() error {
-						for _, name := range suite.Names() {
-							res := suite.RunTest(name, strings.NewReader(""), nil)
-							if res.Err != nil {
-								return fmt.Errorf("run aoc %d day %d test %s :: %s: %w", spec.year, spec.day, testRelPath, name, res.Err)
-							}
-							fmt.Fprintf(&testOut, "PASS %s :: %s\n", testRelPath, name)
-							passed++
-						}
-						return nil
-					})
-					if err != nil {
-						return nil, err
-					}
-					fmt.Fprintf(&testOut, "%d tests: %d passed, 0 failed\n", passed, passed)
-				} else if err := runBounded("zhex run "+testRelPath, func() error {
-					return lang.RunWithModules(testRelPath, string(testSrc), strings.NewReader(""), &testOut, nil, nil, resolve)
-				}); err != nil {
-					var exit *lang.ExitError
-					if !errors.As(err, &exit) || exit.Status != 0 {
-						return nil, fmt.Errorf("run aoc %d day %d test: %w", spec.year, spec.day, err)
-					}
-				}
-				day.TestFile = testFile
-				day.TestCode = string(highlight(string(testSrc)))
-				day.TestOutput = testOut.String()
 			}
 		}
-		days = append(days, day)
+		prepared[i] = p
+	}
+	days := make([]AocDay, len(prepared))
+	err := runPool(len(prepared), func(i int) bool {
+		return prepared[i].serial
+	}, func(i int) error {
+		p := prepared[i]
+		spec, day := p.spec, p.day
+		if spec.status != "part1" && spec.status != "solved" {
+			days[i] = day
+			return nil
+		}
+		bound := runBoundedNoEnv
+		if p.serial {
+			bound = runBounded
+		}
+		var output bytes.Buffer
+		if err := bound("zhex run "+filepath.ToSlash(p.runPath), func() error {
+			return lang.RunWithModules(p.runPath, p.source, strings.NewReader(day.Stdin), &output, nil, nil, resolveSibling(p.runFullPath))
+		}); err != nil {
+			return fmt.Errorf("run aoc %d day %d solution: %w", spec.year, spec.day, err)
+		}
+		day.Output = output.String()
+		// Fenced days escape the wasm verify loop, so the recorded
+		// answers are pinned here against the oracle's stdout in part
+		// order, including any lines within a part. Only a part1
+		// row may record a pending answer.
+		if len(spec.answers) == 0 {
+			return fmt.Errorf("aoc %d day %d: %s day needs expected answers for the oracle check", spec.year, spec.day, spec.status)
+		}
+		lines := strings.Split(strings.TrimRight(day.Output, "\n"), "\n")
+		nextLine := 0
+		for at, answer := range spec.answers {
+			part := at + 1
+			expected := strings.TrimSpace(answer)
+			end := nextLine + strings.Count(expected, "\n") + 1
+			if end > len(lines) || strings.TrimSpace(strings.Join(lines[nextLine:end], "\n")) != expected {
+				return fmt.Errorf("aoc %d day %d: expected answer for part %d is %q but the oracle printed %q", spec.year, spec.day, part, answer, strings.Join(lines, "\n"))
+			}
+			nextLine = end
+			if answer == "pending" && spec.status != "part1" {
+				return fmt.Errorf("aoc %d day %d: a %s day cannot record a pending answer for part %d; only a part1 day can", spec.year, spec.day, spec.status, part)
+			}
+		}
+		day.Code = string(highlight(p.source))
+		if p.hasTest {
+			resolve := resolveSibling(p.testFull)
+			suite, err := lang.CompileTestFile(p.testRelPath, p.testSrc, resolve)
+			if err != nil {
+				return fmt.Errorf("compile aoc %d day %d test: %w", spec.year, spec.day, err)
+			}
+			var testOut bytes.Buffer
+			if suite.Discovered {
+				passed := 0
+				err := bound("zhex test "+p.testRelPath, func() error {
+					for _, name := range suite.Names() {
+						res := suite.RunTest(name, strings.NewReader(""), nil)
+						if res.Err != nil {
+							return fmt.Errorf("run aoc %d day %d test %s :: %s: %w", spec.year, spec.day, p.testRelPath, name, res.Err)
+						}
+						fmt.Fprintf(&testOut, "PASS %s :: %s\n", p.testRelPath, name)
+						passed++
+					}
+					return nil
+				})
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(&testOut, "%d tests: %d passed, 0 failed\n", passed, passed)
+			} else if err := bound("zhex run "+p.testRelPath, func() error {
+				return lang.RunWithModules(p.testRelPath, p.testSrc, strings.NewReader(""), &testOut, nil, nil, resolve)
+			}); err != nil {
+				var exit *lang.ExitError
+				if !errors.As(err, &exit) || exit.Status != 0 {
+					return fmt.Errorf("run aoc %d day %d test: %w", spec.year, spec.day, err)
+				}
+			}
+			day.TestFile = p.testFile
+			day.TestCode = string(highlight(p.testSrc))
+			day.TestOutput = testOut.String()
+		}
+		days[i] = day
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return days, nil
 }
@@ -439,14 +622,16 @@ var stopBuild = os.Exit
 // that run after it.
 func runBounded(label string, run func() error) error {
 	before := environ()
+	defer restoreEnv(before)
+	return runBoundedNoEnv(label, run)
+}
+
+func runBoundedNoEnv(label string, run func() error) error {
 	timer := time.AfterFunc(exampleTimeout, func() {
 		fmt.Fprintf(os.Stderr, "site-data: %s ran past the %s limit; the website build stops here\n", label, exampleTimeout)
 		stopBuild(1)
 	})
-	defer func() {
-		timer.Stop()
-		restoreEnv(before)
-	}()
+	defer timer.Stop()
 	return run()
 }
 

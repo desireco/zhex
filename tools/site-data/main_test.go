@@ -14,6 +14,7 @@ import (
 )
 
 func TestHighlightMarksUpZhexSourceWithTokenClasses(t *testing.T) {
+	t.Parallel()
 	source := "# show <n>\nword greet(name: String) -> String\nlet n = 15\nif n > 0\n    print(\"hi <b>\")\nflow n\n    greet\n"
 	got := string(highlight(source))
 	for _, want := range []string{
@@ -39,6 +40,7 @@ func TestHighlightMarksUpZhexSourceWithTokenClasses(t *testing.T) {
 // then and else of a one-line if value (#525) are keywords, in program and
 // inside a $ text.
 func TestHighlightOneLineIfKeywords(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{
 		`let mark = if count == 1 then "ticket" else "tickets"`,
 		`print($"a {if count == 1 then "ticket" else "tickets"}")`,
@@ -58,6 +60,7 @@ func TestHighlightOneLineIfKeywords(t *testing.T) {
 
 // A text with values (#518) is string around its values, and program in them.
 func TestHighlightTextWithValues(t *testing.T) {
+	t.Parallel()
 	str := func(s string) string { return `<span class="tok-string">` + html.EscapeString(s) + `</span>` }
 	name := func(s string) string { return `<span class="tok-variable">` + s + `</span>` }
 	for source, want := range map[string]string{
@@ -79,6 +82,7 @@ func TestHighlightTextWithValues(t *testing.T) {
 // closing line, so nothing inside — a #, a keyword, a quote — is
 // highlighted as program, and the text behind the closing marks is.
 func TestHighlightUnderscoreIdentifiers(t *testing.T) {
+	t.Parallel()
 	source := "word _helper_1(my_val: Int) -> Int\n    _helper_1(my_val)\n"
 	got := string(highlight(source))
 	for _, want := range []string{
@@ -92,6 +96,7 @@ func TestHighlightUnderscoreIdentifiers(t *testing.T) {
 }
 
 func TestHighlightKeepsTextBlocksWhole(t *testing.T) {
+	t.Parallel()
 	source := "let old = \"\"\"\nword a() # not a comment\n    \"\"\"\nprint(old)\n"
 	got := string(highlight(source))
 	want := `<span class="tok-keyword">let</span> <span class="tok-variable">old</span> = ` +
@@ -103,6 +108,7 @@ func TestHighlightKeepsTextBlocksWhole(t *testing.T) {
 }
 
 func TestRoadmapRejectsMissingOrRenamedMilestones(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{
 		"", "# Zhex roadmap\n\n## Done\n- Interpreter.\n",
 		"# Zhex roadmap\n\n## Done\n- Interpreter.\n## Later\n- REPL.\n## Future\n- Compilation.\n",
@@ -114,6 +120,7 @@ func TestRoadmapRejectsMissingOrRenamedMilestones(t *testing.T) {
 }
 
 func TestValidateSpecRejectsWrongRunPanelDeclarations(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		spec exampleSpec
@@ -139,6 +146,7 @@ func TestValidateSpecRejectsWrongRunPanelDeclarations(t *testing.T) {
 }
 
 func TestRoadmapToleratesCRLFAndRejectsIntroBullets(t *testing.T) {
+	t.Parallel()
 	crlf := "# Zhex roadmap\r\n\r\nIntro.\r\n\r\n## Done\r\n\r\nBase.\r\n\r\n- Interpreter.\r\n## Next\r\n- REPL.\r\n## Future\r\n- Compilation.\r\n"
 	if _, err := loadRoadmap([]byte(crlf)); err != nil {
 		t.Fatalf("rejected CRLF roadmap: %v", err)
@@ -150,6 +158,7 @@ func TestRoadmapToleratesCRLFAndRejectsIntroBullets(t *testing.T) {
 }
 
 func TestRoadmapAttachesSubBulletsAsFacts(t *testing.T) {
+	t.Parallel()
 	source := "# Zhex roadmap\n\n## Done\n\n- Interpreter.\n## Next\n\n- WebAssembly: the WASI runner.\n  - One preopened directory.\n  - Runtime untested.\n- Domain: buy a domain.\n## Future\n- Compilation.\n"
 	roadmap, err := loadRoadmap([]byte(source))
 	if err != nil {
@@ -183,6 +192,7 @@ func itemText(item RoadmapItem) string {
 }
 
 func TestRoadmapGroupsDoneBulletsByLeadingPrefix(t *testing.T) {
+	t.Parallel()
 	source := "# Zhex roadmap\n\nIntro.\n\n## Done\n\nBase.\n\n- Vocabulary: first ships.\n- Language: second ships.\n- Vocabulary: third ships.\n- No prefix here.\n- A leading prefix well past the forty-byte heading limit: demoted.\n## Next\n- REPL.\n## Future\n- Compilation.\n"
 	roadmap, err := loadRoadmap([]byte(source))
 	if err != nil {
@@ -240,6 +250,7 @@ func TestRoadmapGroupsDoneBulletsByLeadingPrefix(t *testing.T) {
 // changelog grouping partitions the Done section — every bullet exactly once,
 // each anchor unique — so neither page can silently drop shipped work.
 func TestRoadmapDoneGroupsCoverEveryDoneBullet(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile(filepath.Join("..", "..", "ROADMAP.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -407,6 +418,7 @@ func TestWebsiteExamplesUseRepositorySourcesAndActualOutputs(t *testing.T) {
 // names the entry path, and both files publish for download.
 
 func TestLoadExamplesRejectsBrokenProgram(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, spec := range exampleSpecs {
 		filename := filepath.Join(root, "examples", spec.id+".zhex")
@@ -432,6 +444,7 @@ func TestLoadExamplesRejectsBrokenProgram(t *testing.T) {
 }
 
 func TestLoadExamplesRejectsNonzeroDeliberateExit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, spec := range exampleSpecs {
 		filename := filepath.Join(root, "examples", spec.id+".zhex")
@@ -462,6 +475,7 @@ func TestLoadExamplesRejectsNonzeroDeliberateExit(t *testing.T) {
 // ungrouped), and each generated demo row carries its oracle stdout
 // as Life frame output — a drifted row fails go test before the site build.
 func TestDemoSpecsAreWellFormedAndOnDisk(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..")
 	seen := map[string]bool{}
 	for _, spec := range demoSpecs {
@@ -733,6 +747,7 @@ func TestLiveAocRowsMatchTheOracle(t *testing.T) {
 }
 
 func TestArtifactHashTracksSourcesModulesAndCompiler(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, source string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o644); err != nil {
@@ -852,6 +867,7 @@ func TestCompilerFingerprintTracksWasmSourcesAndSkipsNonWasm(t *testing.T) {
 }
 
 func TestRunWasmJobsDeterministicAndCachesHits(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cachedName := "cached.wasm"
 	cachedPath := filepath.Join(dir, cachedName)
@@ -916,6 +932,7 @@ func TestRunWasmJobsDeterministicAndCachesHits(t *testing.T) {
 }
 
 func TestUseLineReadsOnlyImportStatements(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		"use math":                     "math",
 		"  use math  ":                 "math",
@@ -936,6 +953,7 @@ func TestUseLineReadsOnlyImportStatements(t *testing.T) {
 }
 
 func TestArtifactHashTracksCommentedTransitiveImports(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	source := "use helper # public words\nprint(helper.answer())\n"
 	for name, text := range map[string]string{
@@ -1002,6 +1020,7 @@ func TestLoadAocRejectsPendingAnswerOnASolvedDay(t *testing.T) {
 // appears. The absent file stays out of the hash, so one that appears later
 // still invalidates the artifact.
 func TestWasmCacheLetsTheCompilerReportAMissingModule(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.zhex")
 	source := "use missing\nprint(missing.answer())\n"
@@ -1031,6 +1050,7 @@ func TestWasmCacheLetsTheCompilerReportAMissingModule(t *testing.T) {
 // artifact until someone deletes it by hand. Only artifacts go: anything else
 // in the dir is not this tool's to remove.
 func TestWasmCachePrunesArtifactsOutsideTheCurrentSet(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{"kept.wasm", "deleted-example.wasm", "newly-fenced.wasm", ".manifest.json", "notes.txt"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
@@ -1212,6 +1232,7 @@ func TestRunBoundedRestoresTheEnvironmentAndBoundsTheRun(t *testing.T) {
 // A string may end at the end of the source, even right after an escape:
 // highlighting reads it as one token and never indexes past the source.
 func TestHighlightKeepsEscapedStringsWhole(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ source, want string }{
 		{`"a\"b"`, `<span class="tok-string">&#34;a\&#34;b&#34;</span>`},
 		{`"a\\`, `<span class="tok-string">&#34;a\\</span>`},
@@ -1220,5 +1241,51 @@ func TestHighlightKeepsEscapedStringsWhole(t *testing.T) {
 		if got := string(highlight(tc.source)); got != tc.want {
 			t.Errorf("highlight(%q) = %s; want %s", tc.source, got, tc.want)
 		}
+	}
+}
+
+func TestRunPoolDeterministicAndSerializesEnvLoad(t *testing.T) {
+	t.Parallel()
+	var parallelActive atomic.Int64
+	var serialSawParallel atomic.Bool
+	got := make([]int, 8)
+	err := runPool(len(got), func(i int) bool {
+		return i == 2 || i == 6
+	}, func(i int) error {
+		if i == 2 || i == 6 {
+			if parallelActive.Load() != 0 {
+				serialSawParallel.Store(true)
+			}
+		} else {
+			parallelActive.Add(1)
+			defer parallelActive.Add(-1)
+		}
+		got[i] = i * 10
+		if i == 3 || i == 5 {
+			return fmt.Errorf("err-%d", i)
+		}
+		return nil
+	})
+	if err == nil || err.Error() != "err-3" {
+		t.Fatalf("runPool error = %v, want lowest-index err-3", err)
+	}
+	if serialSawParallel.Load() {
+		t.Fatal("serial item ran concurrently with parallel pool")
+	}
+	if want := []int{0, 10, 20, 30, 40, 50, 60, 70}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("runPool outputs = %v, want %v", got, want)
+	}
+
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "main.zhex")
+	helper := filepath.Join(dir, "helper.zhex")
+	if err := os.WriteFile(helper, []byte("env.load(\".env\") try\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !usesEnvLoad(entry, "use helper\nprint(1)\n") {
+		t.Fatal("usesEnvLoad missed transitive env.load in sibling module")
+	}
+	if usesEnvLoad(entry, "print(1)\n") {
+		t.Fatal("usesEnvLoad falsely flagged pure program")
 	}
 }
