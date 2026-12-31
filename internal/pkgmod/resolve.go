@@ -68,17 +68,37 @@ func safeImportPath(name string) bool {
 //     and marked External: true so capability checks default to `needs nothing`.
 func Resolver(startDir string) func(name string) (lang.ModuleSource, bool) {
 	manifest, modRoot, manifestErr := Load(startDir)
-	return resolveInDir(startDir, modRoot, manifest, manifestErr)
+	return resolveInDir(startDir, modRoot, manifest, manifestErr, make(hashCache))
 }
 
-func resolveInDir(curDir, modRoot string, manifest *Manifest, manifestErr error) func(string) (lang.ModuleSource, bool) {
+type hashCacheEntry struct {
+	hash string
+	err  error
+}
+
+type hashCache map[string]hashCacheEntry
+
+func (c hashCache) hashDir(dir string) (string, error) {
+	if c != nil {
+		if entry, ok := c[dir]; ok {
+			return entry.hash, entry.err
+		}
+	}
+	h, err := HashDir(dir)
+	if c != nil {
+		c[dir] = hashCacheEntry{hash: h, err: err}
+	}
+	return h, err
+}
+
+func resolveInDir(curDir, modRoot string, manifest *Manifest, manifestErr error, hashes hashCache) func(string) (lang.ModuleSource, bool) {
 	return func(name string) (lang.ModuleSource, bool) {
 		if !safeImportPath(name) {
 			return lang.ModuleSource{}, false
 		}
 		relFile := filepath.FromSlash(name) + ".zhex"
 		// 1. Relative to the importing file's directory (supports sibling & subfolder modules).
-		if src, ok := tryLocalFile(filepath.Join(curDir, relFile), modRoot, manifest, manifestErr); ok {
+		if src, ok := tryLocalFile(filepath.Join(curDir, relFile), modRoot, manifest, manifestErr, hashes); ok {
 			return src, true
 		}
 		// 2. Relative to the project's zhex.mod root (and optional src/ subfolder).
@@ -87,7 +107,7 @@ func resolveInDir(curDir, modRoot string, manifest *Manifest, manifestErr error)
 				filepath.Join(modRoot, relFile),
 				filepath.Join(modRoot, "src", relFile),
 			} {
-				if src, ok := tryLocalFile(candidate, modRoot, manifest, manifestErr); ok {
+				if src, ok := tryLocalFile(candidate, modRoot, manifest, manifestErr, hashes); ok {
 					return src, true
 				}
 			}
@@ -104,7 +124,7 @@ func resolveInDir(curDir, modRoot string, manifest *Manifest, manifestErr error)
 		if !found {
 			return lang.ModuleSource{}, false
 		}
-		return loadExternalPackage(dep, subPath)
+		return loadExternalPackage(dep, subPath, hashes)
 	}
 }
 
@@ -112,19 +132,23 @@ func isWithinRel(rel string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func loadLocalManifest(dir string) *Manifest {
-	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+func loadLocalManifest(dir string) (*Manifest, error) {
+	manifestPath := filepath.Join(dir, FileName)
+	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%s: %w", manifestPath, err)
 	}
 	m, err := Parse(string(raw))
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("%s: %w", manifestPath, err)
 	}
-	return m
+	return m, nil
 }
 
-func tryLocalFile(path, modRoot string, manifest *Manifest, manifestErr error) (lang.ModuleSource, bool) {
+func tryLocalFile(path, modRoot string, manifest *Manifest, manifestErr error, hashes hashCache) (lang.ModuleSource, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return lang.ModuleSource{}, false
@@ -142,18 +166,18 @@ func tryLocalFile(path, modRoot string, manifest *Manifest, manifestErr error) (
 		Path:    path,
 		Source:  string(data),
 		Origin:  origin,
-		Resolve: resolveInDir(nextDir, modRoot, manifest, manifestErr),
+		Resolve: resolveInDir(nextDir, modRoot, manifest, manifestErr, hashes),
 	}, true
 }
 
-func loadExternalPackage(dep Dependency, subPath string) (lang.ModuleSource, bool) {
+func loadExternalPackage(dep Dependency, subPath string, hashes hashCache) (lang.ModuleSource, bool) {
 	pkgDir := PackageDir(CacheDir(), dep.Source, dep.Version)
 	if _, err := os.Stat(pkgDir); err != nil {
 		return lang.ModuleSource{
 			Err: fmt.Errorf("package %q (%s@%s) is not cached; run `zhex get`", dep.Name, dep.Source, dep.Version),
 		}, false
 	}
-	gotHash, err := HashDir(pkgDir)
+	gotHash, err := hashes.hashDir(pkgDir)
 	if err != nil {
 		return lang.ModuleSource{Err: fmt.Errorf("package %q: %v", dep.Name, err)}, false
 	}
@@ -180,14 +204,14 @@ func loadExternalPackage(dep Dependency, subPath string) (lang.ModuleSource, boo
 		Origin:   origin,
 		Package:  dep.Name,
 		External: true,
-		Resolve:  resolveInPackage(pkgDir, dep.Name, filepath.Dir(entryPath)),
+		Resolve:  resolveInPackage(pkgDir, dep.Name, filepath.Dir(entryPath), hashes),
 	}, true
 }
 
-func resolveInPackage(pkgDir, pkgName, curDir string) func(string) (lang.ModuleSource, bool) {
+func resolveInPackage(pkgDir, pkgName, curDir string, hashes hashCache) func(string) (lang.ModuleSource, bool) {
 	// Read only the package's own zhex.mod; never walk up into ancestor
 	// directories above the cache entry.
-	pkgManifest := loadLocalManifest(pkgDir)
+	pkgManifest, pkgManifestErr := loadLocalManifest(pkgDir)
 	return func(name string) (lang.ModuleSource, bool) {
 		if !safeImportPath(name) {
 			return lang.ModuleSource{}, false
@@ -218,14 +242,17 @@ func resolveInPackage(pkgDir, pkgName, curDir string) func(string) (lang.ModuleS
 				Origin:   origin,
 				Package:  pkgName,
 				External: true,
-				Resolve:  resolveInPackage(pkgDir, pkgName, filepath.Dir(absCand)),
+				Resolve:  resolveInPackage(pkgDir, pkgName, filepath.Dir(absCand), hashes),
 			}, true
 		}
 		// Transitive external packages declared in the package's own zhex.mod.
+		if pkgManifestErr != nil {
+			return lang.ModuleSource{Err: pkgManifestErr}, false
+		}
 		if pkgManifest != nil {
 			depName, sub, _ := strings.Cut(name, "/")
 			if dep, ok := pkgManifest.Find(depName); ok {
-				return loadExternalPackage(dep, sub)
+				return loadExternalPackage(dep, sub, hashes)
 			}
 		}
 		return lang.ModuleSource{}, false

@@ -180,22 +180,87 @@ func TestSplitSpecPreservesSSHAndUserURLs(t *testing.T) {
 		spec    string
 		source  string
 		version string
+		wantErr bool
 	}{
-		{"github.com/user/pkg", "github.com/user/pkg", ""},
-		{"github.com/user/pkg@v0.2.0", "github.com/user/pkg", "v0.2.0"},
-		{"git@github.com:user/pkg.git", "git@github.com:user/pkg.git", ""},
-		{"git@github.com:user/pkg.git@v1.2.3", "git@github.com:user/pkg.git", "v1.2.3"},
-		{"ssh://git@github.com/user/pkg.git", "ssh://git@github.com/user/pkg.git", ""},
-		{"ssh://git@github.com/user/pkg.git@v1.2.3", "ssh://git@github.com/user/pkg.git", "v1.2.3"},
-		{"user@host:repo", "user@host:repo", ""},
-		{"user@host:repo@v0.1.0", "user@host:repo", "v0.1.0"},
-		{"local@v0.1.0", "local", "v0.1.0"},
+		{"github.com/user/pkg", "github.com/user/pkg", "", false},
+		{"github.com/user/pkg@v0.2.0", "github.com/user/pkg", "v0.2.0", false},
+		{"github.com/user/pkg@feat/branch", "github.com/user/pkg", "feat/branch", false},
+		{"github.com/user/pkg@", "", "", true},
+		{"git@github.com:user/pkg.git", "git@github.com:user/pkg.git", "", false},
+		{"git@github.com:user/pkg.git@v1.2.3", "git@github.com:user/pkg.git", "v1.2.3", false},
+		{"git@github.com:user/pkg.git@feat/x", "git@github.com:user/pkg.git", "feat/x", false},
+		{"ssh://git@github.com/user/pkg.git", "ssh://git@github.com/user/pkg.git", "", false},
+		{"ssh://git@github.com/user/pkg.git@v1.2.3", "ssh://git@github.com/user/pkg.git", "v1.2.3", false},
+		{"ssh://git@github.com/user/pkg.git@feat/x", "ssh://git@github.com/user/pkg.git", "feat/x", false},
+		{"user@host:repo", "user@host:repo", "", false},
+		{"user@host:repo@v0.1.0", "user@host:repo", "v0.1.0", false},
+		{"user@host:repo@feat/x", "user@host:repo", "feat/x", false},
+		{"local@v0.1.0", "local", "v0.1.0", false},
+		{"local@", "", "", true},
+		{"https://user@example.com/repo.git", "https://user@example.com/repo.git", "", false},
+		{"https://user@example.com/repo.git@feat/x", "https://user@example.com/repo.git", "feat/x", false},
 	}
 	for _, tc := range cases {
-		gotSrc, gotVer := splitSpec(tc.spec)
+		gotSrc, gotVer, err := splitSpec(tc.spec)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("splitSpec(%q) = (%q, %q, nil), want error", tc.spec, gotSrc, gotVer)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("splitSpec(%q) unexpected error: %v", tc.spec, err)
+			continue
+		}
 		if gotSrc != tc.source || gotVer != tc.version {
 			t.Errorf("splitSpec(%q) = (%q, %q), want (%q, %q)", tc.spec, gotSrc, gotVer, tc.source, tc.version)
 		}
+	}
+}
+
+func TestLatestSemverTagSkipsNonSemverTags(t *testing.T) {
+	tags := "vnext\nv-experimental\nv2\nverbose\nv1.2.3\nv0.9.0\n"
+	if got := latestSemverTag(tags); got != "v1.2.3" {
+		t.Fatalf("latestSemverTag = %q, want v1.2.3", got)
+	}
+	if got := latestSemverTag("vnext\nv-foo\nv1\n"); got != "" {
+		t.Fatalf("latestSemverTag(non-semver) = %q, want empty", got)
+	}
+}
+
+func TestResolveInPackageSurfacesMalformedManifestError(t *testing.T) {
+	pkgDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pkgDir, FileName), []byte("not-a-valid-directive\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolve := resolveInPackage(pkgDir, "pkg", pkgDir, make(hashCache))
+	src, ok := resolve("other")
+	if ok || src.Err == nil {
+		t.Fatalf("expected malformed package manifest error, got (ok=%v, err=%v)", ok, src.Err)
+	}
+}
+
+func TestHashCacheAvoidsRedundantPackageHashing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.zhex"), []byte("word one() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := make(hashCache)
+	h1, err := cache.hashDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mutate file after first hash; cached lookup must return the original digest
+	// without re-walking the directory.
+	if err := os.WriteFile(filepath.Join(dir, "a.zhex"), []byte("word one() -> Int\n    2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h2, err := cache.hashDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1 != h2 {
+		t.Fatalf("hashCache re-hashed dir instead of returning cached value: %s vs %s", h1, h2)
 	}
 }
 
@@ -263,7 +328,7 @@ func TestResolveInPackageIgnoresAncestorManifestAndAllowsDotDotFilename(t *testi
 	if err := os.WriteFile(filepath.Join(pkgDir, "..notes.zhex"), []byte("word ok() -> Int\n    1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	resolve := resolveInPackage(pkgDir, "pkg", pkgDir)
+	resolve := resolveInPackage(pkgDir, "pkg", pkgDir, make(hashCache))
 	if _, ok := resolve("secret"); ok {
 		t.Fatal("resolveInPackage leaked ancestor zhex.mod dependency above pkgDir")
 	}

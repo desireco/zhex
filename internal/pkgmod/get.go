@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -20,25 +21,43 @@ type InstallResult struct {
 	ProcWarning bool
 }
 
-// splitSpec splits `<source>[@<version>]` on a trailing `@` that appears
-// after any `/` or `:`, so SSH URLs like `git@github.com:user/repo.git` and
-// `ssh://user@host/repo.git` keep their user@ prefix intact.
-func splitSpec(spec string) (source, version string) {
+var semverTagPattern = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$`)
+
+// splitSpec splits `<source>[@<version>]` while preserving user@ prefixes in
+// URLs (`ssh://user@host/repo.git`) and SCP-style remotes
+// (`git@github.com:user/repo.git`), allowing branch/ref names containing `/`
+// after `@`, and rejecting a trailing empty `@`.
+func splitSpec(spec string) (source, version string, err error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
-		return "", ""
+		return "", "", nil
 	}
-	if _, err := os.Stat(spec); err == nil {
-		return spec, ""
+	if _, statErr := os.Stat(spec); statErr == nil {
+		return spec, "", nil
 	}
-	at := strings.LastIndex(spec, "@")
-	if at <= 0 {
-		return spec, ""
+	pathStart := 0
+	if idx := strings.Index(spec, "://"); idx >= 0 {
+		slash := strings.Index(spec[idx+3:], "/")
+		if slash < 0 {
+			return spec, "", nil
+		}
+		pathStart = idx + 3 + slash + 1
+	} else if colon := strings.Index(spec, ":"); colon >= 0 && !strings.Contains(spec[:colon], "/") {
+		pathStart = colon + 1
 	}
-	if at < strings.LastIndex(spec, "/") || at < strings.LastIndex(spec, ":") {
-		return spec, ""
+	relAt := strings.LastIndex(spec[pathStart:], "@")
+	if relAt < 0 {
+		return spec, "", nil
 	}
-	return spec[:at], spec[at+1:]
+	at := pathStart + relAt
+	if at == 0 {
+		return spec, "", nil
+	}
+	ver := spec[at+1:]
+	if ver == "" {
+		return "", "", fmt.Errorf("missing version after '@' in %q", spec)
+	}
+	return spec[:at], ver, nil
 }
 
 // DefaultName derives a valid local module name from a repository source.
@@ -103,7 +122,10 @@ func Init(dir, modulePath string) (string, error) {
 // module cache, verifies pure-Zhex contents and SHA-256 digest, inspects its
 // required capabilities, and updates zhex.mod in projectDir.
 func Get(projectDir, spec, alias string) (*InstallResult, error) {
-	source, reqVer := splitSpec(spec)
+	source, reqVer, err := splitSpec(spec)
+	if err != nil {
+		return nil, err
+	}
 	if source == "" {
 		return nil, fmt.Errorf("missing package source; write `zhex get github.com/user/pkg`")
 	}
@@ -145,7 +167,7 @@ func Get(projectDir, spec, alias string) (*InstallResult, error) {
 		if readErr != nil {
 			needsErr = readErr
 		} else {
-			found, err := lang.ProgramNeeds(entryPath, string(data), resolveInPackage(pkgDir, dep.Name, filepath.Dir(entryPath)))
+			found, err := lang.ProgramNeeds(entryPath, string(data), resolveInPackage(pkgDir, dep.Name, filepath.Dir(entryPath), make(hashCache)))
 			if err != nil {
 				needsErr = err
 			} else {
@@ -219,13 +241,7 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 	} else {
 		// Pick latest semver tag if present, otherwise HEAD with pseudo-version.
 		if tagsOut, err := gitRun(cloneDir, "tag", "--list", "v*", "--sort=-v:refname"); err == nil {
-			for _, tag := range strings.Split(strings.TrimSpace(tagsOut), "\n") {
-				tag = strings.TrimSpace(tag)
-				if tag != "" {
-					version = tag
-					break
-				}
-			}
+			version = latestSemverTag(tagsOut)
 		}
 		if version != "" {
 			if strings.HasPrefix(version, "-") {
@@ -307,6 +323,16 @@ func installDirAtomic(src, dst string) error {
 		_ = os.RemoveAll(backup)
 	}
 	return nil
+}
+
+func latestSemverTag(tagsOut string) string {
+	for _, tag := range strings.Split(strings.TrimSpace(tagsOut), "\n") {
+		tag = strings.TrimSpace(tag)
+		if semverTagPattern.MatchString(tag) {
+			return tag
+		}
+	}
+	return ""
 }
 
 func gitRun(dir string, args ...string) (string, error) {
