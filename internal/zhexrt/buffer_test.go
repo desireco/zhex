@@ -625,3 +625,124 @@ func TestBufferToBytesAndBytesInterop(t *testing.T) {
 		t.Errorf("round trip line-count = %s", Str(got))
 	}
 }
+
+func TestBufferUTF8InvalidationAndRecovery(t *testing.T) {
+	pos := At("t.zhex", 1, 1)
+
+	// BufferNew, BufferAppend, BufferAddLine, valid BufferAppendBytes keep utf8KnownValid true.
+	b := BufferNew()
+	if !b.utf8KnownValid {
+		t.Fatal("BufferNew must start with utf8KnownValid=true")
+	}
+	BufferAppend(pos, b, "hello")
+	BufferAddLine(pos, b, "world")
+	BufferAppendBytes(pos, b, BytesFromBytes([]byte(" café")))
+	if !b.utf8KnownValid {
+		t.Fatal("valid appends must keep utf8KnownValid=true")
+	}
+
+	// Invalid bytes clear utf8KnownValid; subsequent text appends must NOT restore it.
+	BufferAppendBytes(pos, b, BytesFromBytes([]byte{0xFF}))
+	if b.utf8KnownValid {
+		t.Fatal("invalid BufferAppendBytes must clear utf8KnownValid")
+	}
+	BufferAppend(pos, b, "valid text\nsecond line")
+	BufferAddLine(pos, b, "third line")
+	if b.utf8KnownValid {
+		t.Fatal("BufferAppend/BufferAddLine must not restore utf8KnownValid on invalid buffer")
+	}
+	if res := BufferToText(pos, b); res.Err == nil || res.Err.Code != "buffer-utf8" {
+		t.Fatalf("to-text after invalid bytes + append = %q, %v; want buffer-utf8", res.Value, res.Err)
+	}
+	if err := catchFail(t, "line-count after invalid+append", func() { BufferLineCount(pos, b) }); err.Code != "buffer-utf8" {
+		t.Fatalf("line-count err = %+v", err)
+	}
+	if res := BufferLine(pos, b, I64(0)); res.Err == nil || res.Err.Code != "buffer-utf8" {
+		t.Fatalf("line err = %+v", res.Err)
+	}
+	if res := BufferSetLine(pos, b, I64(0), "x"); res.Err == nil || res.Err.Code != "buffer-utf8" {
+		t.Fatalf("set-line err = %+v", res.Err)
+	}
+
+	// Split valid multi-byte UTF-8 across two BufferAppendBytes calls becomes valid.
+	split := BufferAppendBytes(pos, BufferNew(), BytesFromBytes([]byte{0xC3}))
+	if split.utf8KnownValid {
+		t.Fatal("half UTF-8 rune must clear utf8KnownValid")
+	}
+	if res := BufferToText(pos, split); res.Err == nil || res.Err.Code != "buffer-utf8" {
+		t.Fatalf("half UTF-8 rune accepted: %q, %v", res.Value, res.Err)
+	}
+	BufferAppendBytes(pos, split, BytesFromBytes([]byte{0xA9}))
+	if res := BufferToText(pos, split); res.Err != nil || res.Value != "é" {
+		t.Fatalf("completed UTF-8 rune = %q, %v; want é", res.Value, res.Err)
+	}
+	if !split.utf8KnownValid {
+		t.Fatal("validated UTF-8 buffer should cache utf8KnownValid=true")
+	}
+	if got := BufferLineCount(pos, split); got != I64(1) {
+		t.Fatalf("completed UTF-8 line-count = %s, want 1", Str(got))
+	}
+
+	// Clear resets validity so subsequent text operations work cleanly.
+	BufferClear(b)
+	if !b.utf8KnownValid {
+		t.Fatal("BufferClear must restore utf8KnownValid=true")
+	}
+	BufferAddLine(pos, b, "clean")
+	if got := mustBufferText(t, b); got != "clean" {
+		t.Fatalf("after clear = %q", got)
+	}
+
+	// Failing bytes-limit on invalid BufferAppendBytes leaves utf8KnownValid intact.
+	full := BufferNew()
+	full.data = make([]byte, MaxBytes, MaxBytes)
+	_ = catchFail(t, "append-bytes over cap", func() {
+		BufferAppendBytes(pos, full, BytesFromBytes([]byte{0xFF}))
+	})
+	if !full.utf8KnownValid {
+		t.Fatal("failed BufferAppendBytes must not mutate utf8KnownValid")
+	}
+
+	// Zero-value Buffer (not created via BufferNew) still validates conservatively.
+	zero := &Buffer{data: []byte{0xFF}}
+	if res := BufferToText(pos, zero); res.Err == nil || res.Err.Code != "buffer-utf8" {
+		t.Fatalf("zero-value buffer with invalid bytes = %q, %v", res.Value, res.Err)
+	}
+}
+
+var (
+	benchBufferIntSink Int
+	benchBufferStrSink string
+)
+
+func BenchmarkBufferLineCountLargeValid(b *testing.B) {
+	pos := At("bench.zhex", 1, 1)
+	buf := BufferNew()
+	chunk := strings.Repeat("hello café world\n", 1000)
+	for i := 0; i < 64; i++ {
+		BufferAppend(pos, buf, chunk)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		benchBufferIntSink = BufferLineCount(pos, buf)
+	}
+}
+
+func BenchmarkBufferToTextLargeValid(b *testing.B) {
+	pos := At("bench.zhex", 1, 1)
+	buf := BufferNew()
+	chunk := strings.Repeat("hello café world\n", 1000)
+	for i := 0; i < 64; i++ {
+		BufferAppend(pos, buf, chunk)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		res := BufferToText(pos, buf)
+		if res.Err != nil {
+			b.Fatal(res.Err)
+		}
+		benchBufferStrSink = res.Value
+	}
+}

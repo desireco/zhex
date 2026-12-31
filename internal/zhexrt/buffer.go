@@ -13,8 +13,9 @@ import (
 // len(data) == 0. Every growing word checks MaxBytes before it allocates
 // and leaves the buffer untouched when it fails.
 type Buffer struct {
-	data      []byte
-	emptyLine bool
+	data           []byte
+	emptyLine      bool
+	utf8KnownValid bool
 }
 
 // Buffer failure messages, fixed across targets.
@@ -24,7 +25,20 @@ const (
 )
 
 // BufferNew returns an empty buffer.
-func BufferNew() *Buffer { return &Buffer{} }
+func BufferNew() *Buffer { return &Buffer{utf8KnownValid: true} }
+
+// validUTF8 reports whether b.data is valid UTF-8, skipping the O(N) scan
+// when the buffer is already known to contain only valid UTF-8 bytes.
+func (b *Buffer) validUTF8() bool {
+	if b.utf8KnownValid {
+		return true
+	}
+	if UTF8Valid(b.data) {
+		b.utf8KnownValid = true
+		return true
+	}
+	return false
+}
 
 // BufferData exposes the live bytes read-only (the interpreter's session
 // export and profiling read it); callers must never mutate the slice.
@@ -74,6 +88,12 @@ func BufferAppend(pos Pos, b *Buffer, text string) *Buffer {
 // receiver; the empty Bytes is a no-op.
 func BufferAppendBytes(pos Pos, b *Buffer, data Bytes) *Buffer {
 	bufferReserve(pos, "buffer.append-bytes", b, len(data.data))
+	if len(data.data) == 0 {
+		return b
+	}
+	if b.utf8KnownValid && !utf8.Valid(data.data) {
+		b.utf8KnownValid = false
+	}
 	b.data = append(b.data, data.data...)
 	b.settle()
 	return b
@@ -106,6 +126,7 @@ func BufferAddLine(pos Pos, b *Buffer, line string) *Buffer {
 func BufferClear(b *Buffer) *Buffer {
 	b.data = b.data[:0]
 	b.emptyLine = false
+	b.utf8KnownValid = true
 	return b
 }
 
@@ -125,7 +146,7 @@ func BufferToBytes(b *Buffer) Bytes {
 
 // BufferToText decodes strict UTF-8, failing buffer-utf8 inside the Result.
 func BufferToText(pos Pos, b *Buffer) Result[string] {
-	if !UTF8Valid(b.data) {
+	if !b.validUTF8() {
 		return bufferUTF8Failure[string](pos, "buffer.to-text")
 	}
 	return Ok(string(b.data))
@@ -182,7 +203,7 @@ func bufferRangeFailure[T any](pos Pos, operation string, index Int, lineCount i
 // BufferLineCount returns the line-view count; a plain Int that raises the
 // runtime buffer-utf8 diagnostic when the bytes are not valid UTF-8.
 func BufferLineCount(pos Pos, b *Buffer) Int {
-	if !UTF8Valid(b.data) {
+	if !b.validUTF8() {
 		FailOp(pos, "buffer-utf8", "buffer.line-count", bufferUTF8Message)
 	}
 	return I64(LineCount(b.data, b.emptyLine))
@@ -191,7 +212,7 @@ func BufferLineCount(pos Pos, b *Buffer) Int {
 // bufferLineBounds validates UTF-8 first (buffer-utf8) and then the index
 // (buffer-range), returning the segment offsets.
 func bufferLineBounds(pos Pos, operation string, b *Buffer, index Int) (start, end int64, failure *Error) {
-	if !UTF8Valid(b.data) {
+	if !b.validUTF8() {
 		return 0, 0, bufferUTF8Failure[*Buffer](pos, operation).Err
 	}
 	count := LineCount(b.data, b.emptyLine)
