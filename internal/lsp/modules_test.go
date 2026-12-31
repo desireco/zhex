@@ -158,6 +158,86 @@ func TestLSPRejectsOversizedContentLength(t *testing.T) {
 	}
 }
 
+func TestFindUseLineAcceptsTab(t *testing.T) {
+	src := "# comment\nuse\tui/screen\nprint(screen.x)\n"
+	if got := findUseLine(src, "ui/screen"); got != 1 {
+		t.Fatalf("findUseLine with tab = %d, want 1", got)
+	}
+	if got := findUseLine("useful helper\n", "helper"); got != -1 {
+		t.Fatalf("findUseLine falsely matched `useful`: %d", got)
+	}
+}
+
+func TestLSPRepublishesTransitivelyThroughClosedModule(t *testing.T) {
+	dir := t.TempDir()
+	leafPath := filepath.Join(dir, "leaf.zhex")
+	midPath := filepath.Join(dir, "mid.zhex")
+	mainPath := filepath.Join(dir, "main.zhex")
+	leafSrc := "word value(s: String) -> String\n    s\n"
+	midSrc := "use leaf\nword wrap(s: String) -> String\n    leaf.value(s)\n"
+	mainSrc := "use mid\nprint(mid.wrap(\"ok\"))\n"
+	for path, body := range map[string]string{
+		leafPath: leafSrc,
+		midPath:  midSrc,
+		mainPath: mainSrc,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan serveResult, 1)
+	go func() {
+		exitCode, err := NewServer(inR, outW).Serve()
+		_ = outW.Close()
+		done <- serveResult{exitWithoutShutdown: exitCode, err: err}
+	}()
+	c := newTestClient(t, inW, outR)
+	c.request("initialize", map[string]any{})
+	_ = c.read()
+
+	// Open main and leaf, leaving mid closed on disk.
+	c.notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(mainPath), "languageId": "zhex", "version": 1, "text": mainSrc},
+	})
+	_ = c.read()
+	c.notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(leafPath), "languageId": "zhex", "version": 1, "text": leafSrc},
+	})
+	_ = c.read()
+
+	// Change leaf's parameter type in memory; main must republish with an error
+	// even though mid is not open.
+	c.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": pathToURI(leafPath), "version": 2},
+		"contentChanges": []map[string]any{{"text": "word value(s: Int) -> Int\n    s\n"}},
+	})
+	var sawMainError bool
+	for i := 0; i < 2; i++ {
+		msg := c.read()
+		var p publishDiagnosticsParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.URI == pathToURI(mainPath) && len(p.Diagnostics) > 0 {
+			sawMainError = true
+		}
+	}
+	if !sawMainError {
+		t.Fatal("expected editing leaf.zhex to republish main.zhex through closed mid.zhex")
+	}
+
+	c.request("shutdown", nil)
+	_ = c.read()
+	c.notify("exit", nil)
+	_ = inW.Close()
+	if res := <-done; res.err != nil || res.exitWithoutShutdown {
+		t.Fatalf("server exit: %+v", res)
+	}
+}
+
 func TestStdDefinitionPathWritesFile(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)

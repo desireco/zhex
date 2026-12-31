@@ -252,6 +252,31 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 	}
 }
 
+type rootCacheEntry struct {
+	root string
+	ok   bool
+}
+
+type rootCache map[string]rootCacheEntry
+
+func (c rootCache) find(dir string) (string, bool) {
+	clean := filepath.Clean(dir)
+	if entry, ok := c[clean]; ok {
+		return entry.root, entry.ok
+	}
+	root, ok := pkgmod.FindRoot(clean)
+	c[clean] = rootCacheEntry{root: root, ok: ok}
+	return root, ok
+}
+
+func (s *Server) buildDocIndex() map[string]string {
+	index := make(map[string]string, len(s.docs))
+	for uri, text := range s.docs {
+		index[filepath.Clean(uriToPath(uri))] = text
+	}
+	return index
+}
+
 func (s *Server) openDoc(path string) (string, bool) {
 	cleanTarget := filepath.Clean(path)
 	for uri, text := range s.docs {
@@ -267,12 +292,14 @@ func (s *Server) openDoc(path string) (string, bool) {
 // modules, and zhex.mod packages all resolve consistently.
 func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, bool) {
 	dir := filepath.Dir(entryPath)
-	modRoot, _ := pkgmod.FindRoot(dir)
+	roots := make(rootCache)
+	modRoot, _ := roots.find(dir)
+	docs := s.buildDocIndex()
 	base := pkgmod.Resolver(dir)
-	return s.overlayResolver(base, dir, modRoot)
+	return s.overlayResolver(base, dir, modRoot, docs)
 }
 
-func (s *Server) overlayResolver(base func(string) (lang.ModuleSource, bool), curDir, modRoot string) func(string) (lang.ModuleSource, bool) {
+func (s *Server) overlayResolver(base func(string) (lang.ModuleSource, bool), curDir, modRoot string, docs map[string]string) func(string) (lang.ModuleSource, bool) {
 	return func(name string) (lang.ModuleSource, bool) {
 		src, ok := base(name)
 		if !ok {
@@ -289,23 +316,23 @@ func (s *Server) overlayResolver(base func(string) (lang.ModuleSource, bool), cu
 				)
 			}
 			for _, candidate := range candidates {
-				if text, found := s.openDoc(candidate); found {
+				if text, found := docs[filepath.Clean(candidate)]; found {
 					return lang.ModuleSource{
 						Path:    candidate,
 						Source:  text,
-						Resolve: s.overlayResolver(pkgmod.Resolver(filepath.Dir(candidate)), filepath.Dir(candidate), modRoot),
+						Resolve: s.overlayResolver(pkgmod.Resolver(filepath.Dir(candidate)), filepath.Dir(candidate), modRoot, docs),
 					}, true
 				}
 			}
 			return lang.ModuleSource{}, false
 		}
 		if src.Path != "" && !src.External {
-			if text, found := s.openDoc(src.Path); found {
+			if text, found := docs[filepath.Clean(src.Path)]; found {
 				src.Source = text
 			}
 		}
 		if src.Resolve != nil && !src.External {
-			src.Resolve = s.overlayResolver(src.Resolve, filepath.Dir(src.Path), modRoot)
+			src.Resolve = s.overlayResolver(src.Resolve, filepath.Dir(src.Path), modRoot, docs)
 		}
 		return src, true
 	}
@@ -364,28 +391,23 @@ func (s *Server) analyzeAndPublish(uri string) error {
 }
 
 // republishImporters re-analyzes other open documents that directly or
-// transitively import changedURI, so edits or closes in a dependency refresh
-// its importers without spamming unrelated open documents.
+// transitively import changedURI (including through closed files on disk), so
+// edits or closes in a dependency refresh its importers without spamming
+// unrelated open documents.
 func (s *Server) republishImporters(changedURI string) error {
-	changed := map[string]bool{changedURI: true}
-	changedPaths := map[string]string{changedURI: filepath.Clean(uriToPath(changedURI))}
-	for progress := true; progress; {
-		progress = false
-		for uri, text := range s.docs {
-			if changed[uri] {
-				continue
-			}
-			entryPath := uriToPath(uri)
-			if importsAny(entryPath, text, changedPaths) {
-				changed[uri] = true
-				changedPaths[uri] = filepath.Clean(entryPath)
-				progress = true
-			}
-		}
-	}
+	docs := s.buildDocIndex()
+	roots := make(rootCache)
+	targets := map[string]bool{filepath.Clean(uriToPath(changedURI)): true}
+	importsCache := make(map[string][]string)
+
 	var uris []string
-	for uri := range changed {
-		if uri != changedURI {
+	for uri, text := range s.docs {
+		if uri == changedURI {
+			continue
+		}
+		entryPath := filepath.Clean(uriToPath(uri))
+		visited := map[string]bool{entryPath: true}
+		if importsTransitively(entryPath, text, targets, docs, roots, importsCache, visited) {
 			uris = append(uris, uri)
 		}
 	}
@@ -398,34 +420,57 @@ func (s *Server) republishImporters(changedURI string) error {
 	return nil
 }
 
-func importsAny(entryPath, source string, targets map[string]string) bool {
+func importsTransitively(path, source string, targets map[string]bool, docs map[string]string, roots rootCache, importsCache map[string][]string, visited map[string]bool) bool {
+	cands, cached := importsCache[path]
+	if !cached {
+		cands = localImportCandidates(path, source, roots)
+		importsCache[path] = cands
+	}
+	for _, cand := range cands {
+		if targets[cand] {
+			return true
+		}
+		if visited[cand] {
+			continue
+		}
+		visited[cand] = true
+		nextSrc, ok := docs[cand]
+		if !ok {
+			data, err := os.ReadFile(cand)
+			if err != nil {
+				continue
+			}
+			nextSrc = string(data)
+		}
+		if importsTransitively(cand, nextSrc, targets, docs, roots, importsCache, visited) {
+			return true
+		}
+	}
+	return false
+}
+
+func localImportCandidates(entryPath, source string, roots rootCache) []string {
 	if !hasUseLine(source) {
-		return false
+		return nil
 	}
 	entryDir := filepath.Dir(entryPath)
-	modRoot, hasRoot := pkgmod.FindRoot(entryDir)
+	modRoot, hasRoot := roots.find(entryDir)
+	var out []string
 	for _, raw := range strings.Split(source, "\n") {
 		modName := parseUseTarget(strings.TrimSuffix(raw, "\r"))
 		if modName == "" || strings.HasPrefix(modName, "std/") {
 			continue
 		}
 		rel := filepath.FromSlash(modName) + ".zhex"
-		candidates := []string{filepath.Clean(filepath.Join(entryDir, rel))}
+		out = append(out, filepath.Clean(filepath.Join(entryDir, rel)))
 		if hasRoot {
-			candidates = append(candidates,
+			out = append(out,
 				filepath.Clean(filepath.Join(modRoot, rel)),
 				filepath.Clean(filepath.Join(modRoot, "src", rel)),
 			)
 		}
-		for _, cand := range candidates {
-			for _, target := range targets {
-				if cand == target {
-					return true
-				}
-			}
-		}
 	}
-	return false
+	return out
 }
 
 func parseUseTarget(line string) string {
@@ -564,8 +609,8 @@ func useModuleName(file string) string {
 func findUseLine(source, modName string) int {
 	for i, raw := range strings.Split(source, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		rest, ok := strings.CutPrefix(trimmed, "use ")
-		if !ok {
+		rest, ok := strings.CutPrefix(trimmed, "use")
+		if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
 			continue
 		}
 		rest = strings.TrimSpace(rest)
