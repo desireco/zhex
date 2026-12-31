@@ -806,9 +806,32 @@ print((decode-box("{}") catch Box(0)).v)
 	}
 	for _, name := range []string{"caller", "recur", "apply_fn", "mapped", "make_box", "decode_box"} {
 		fn := extractGoFunc(t, goSource, name)
-		if !strings.Contains(fn, "zhexrt.EnterWord(") || !strings.Contains(fn, "defer zhexrt.LeaveWord()") {
+		if !strings.Contains(fn, "zhexrt.EnterWord(") || !strings.Contains(fn, "zhexrt.LeaveWord()") {
 			t.Fatalf("non-leaf word %q must keep depth guard:\n%s", name, fn)
 		}
+		if strings.Contains(fn, "defer zhexrt.LeaveWord()") {
+			t.Fatalf("non-defer non-leaf word %q must omit defer zhexrt.LeaveWord():\n%s", name, fn)
+		}
+	}
+
+	// A non-leaf word with defer keeps defer zhexrt.LeaveWord() and restores depth on panic.
+	deferSrc := `word helper() -> Unit
+    print("ok")
+
+word with-defer() -> Int
+    defer helper()
+    helper()
+    1
+
+print(with-defer())
+`
+	deferGo, err := compileNative(t, deferSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withDeferFn := extractGoFunc(t, deferGo, "with_defer")
+	if !strings.Contains(withDeferFn, "defer zhexrt.LeaveWord()") || !strings.Contains(withDeferFn, "zhexrt.SetDepth(__zhexDepth)") {
+		t.Fatalf("defer word must keep defer zhexrt.LeaveWord() and depth restore:\n%s", withDeferFn)
 	}
 }
 

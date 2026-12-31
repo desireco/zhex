@@ -188,3 +188,8 @@ func EnterWord(pos Pos, name string) {
 }
 
 func LeaveWord() { depth-- }
+
+// Depth and SetDepth let defer frames restore the active word-call depth when
+// a hard panic unwinds past non-defer frames that omit defer LeaveWord.
+func Depth() int     { return depth }
+func SetDepth(d int) { depth = d }

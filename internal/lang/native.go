@@ -677,7 +677,11 @@ func (e *nativeEmitter) emitWord(w *word) {
 		e.linef("zhexrt.CheckWordDepth(__site, %q)", wordProfileName(w))
 	} else {
 		e.linef("zhexrt.EnterWord(__site, %q)", wordProfileName(w))
-		e.line("defer zhexrt.LeaveWord()")
+		if w.hasDefer {
+			e.line("defer zhexrt.LeaveWord()")
+		} else {
+			e.fn.cleanups = append(e.fn.cleanups, "zhexrt.LeaveWord()")
+		}
 	}
 	e.emitDeferFrame()
 	e.linef("var __result %s", resultType)
@@ -939,6 +943,7 @@ func (e *nativeEmitter) emitDeferFrame() {
 	}
 	e.line("var __zhexCleanups []func()")
 	e.line("var __zhexDefers []func()")
+	e.line("__zhexDepth := zhexrt.Depth()")
 	e.line("defer func() {")
 	e.depth++
 	e.line("var __zhexPanic any")
@@ -947,6 +952,7 @@ func (e *nativeEmitter) emitDeferFrame() {
 	e.depth++
 	e.line("__zhexPanic = __r")
 	e.line("__zhexPanicked = true")
+	e.line("zhexrt.SetDepth(__zhexDepth)")
 	e.depth--
 	e.line("}")
 	e.line("for __i := len(__zhexCleanups) - 1; __i >= 0; __i-- {")

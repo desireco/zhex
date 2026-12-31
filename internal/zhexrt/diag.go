@@ -212,6 +212,7 @@ func Run(entry func() *Error) {
 	var exit *Exit
 	func() {
 		defer func() {
+			depth = 0
 			if r := recover(); r != nil {
 				switch v := r.(type) {
 				case *Error:
