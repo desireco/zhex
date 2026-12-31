@@ -6,7 +6,9 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -767,38 +769,149 @@ func TestArtifactHashTracksSourcesModulesAndCompiler(t *testing.T) {
 	}
 }
 
-func TestCompilerFingerprintTracksSharedRuntime(t *testing.T) {
+func TestCompilerFingerprintTracksWasmSourcesAndSkipsNonWasm(t *testing.T) {
 	original, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for _, path := range []string{"internal/lang", "internal/wasm", "internal/zhexrt", "tools/site-data"} {
+	for _, path := range []string{"internal/lang", "internal/lang/std", "internal/lang/testdata", "internal/wasm", "internal/zhexrt", "tools/site-data"} {
 		if err := os.MkdirAll(filepath.Join(dir, path), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	runtimePath := filepath.Join(dir, "internal/zhexrt/int.go")
-	if err := os.WriteFile(runtimePath, []byte("package zhexrt\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write := func(rel, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{
+		"internal/lang/wat.go",
+		"internal/lang/native.go",
+		"internal/lang/catalog.md",
+		"internal/lang/wat_test.go",
+		"internal/lang/std/math.zhex",
+		"internal/lang/testdata/case.go",
+		"internal/wasm/compile.go",
+		"internal/wasm/compile_test.go",
+		"internal/zhexrt/int.go",
+		"tools/site-data/wasm_cache.go",
+		"tools/site-data/specs.go",
+		"tools/site-data/roadmap.go",
+		"tools/site-data/highlight.go",
+	} {
+		write(rel, "v1\n")
 	}
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
 	defer os.Chdir(original)
-	before, err := compilerFingerprint()
+
+	base, err := compilerFingerprint()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(runtimePath, []byte("package zhexrt\n// changed integer semantics\n"), 0o644); err != nil {
+	for _, rel := range []string{
+		"internal/zhexrt/int.go",
+		"internal/lang/catalog.md",
+		"internal/lang/native.go",
+		"internal/lang/wat_test.go",
+		"internal/lang/testdata/case.go",
+		"internal/wasm/compile_test.go",
+		"tools/site-data/specs.go",
+		"tools/site-data/roadmap.go",
+		"tools/site-data/highlight.go",
+	} {
+		write(rel, "v2\n")
+		got, err := compilerFingerprint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != base {
+			t.Fatalf("changing non-Wasm file %s invalidated compilerFingerprint", rel)
+		}
+		write(rel, "v1\n")
+	}
+	for _, rel := range []string{
+		"internal/lang/wat.go",
+		"internal/lang/std/math.zhex",
+		"internal/wasm/compile.go",
+		"tools/site-data/wasm_cache.go",
+	} {
+		write(rel, "v2\n")
+		got, err := compilerFingerprint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == base {
+			t.Fatalf("changing Wasm-relevant file %s did not invalidate compilerFingerprint", rel)
+		}
+		write(rel, "v1\n")
+	}
+}
+
+func TestRunWasmJobsDeterministicAndCachesHits(t *testing.T) {
+	dir := t.TempDir()
+	cachedName := "cached.wasm"
+	cachedPath := filepath.Join(dir, cachedName)
+	if err := os.WriteFile(cachedPath, []byte("wasm"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	after, err := compilerFingerprint()
+	cachedHash, err := artifactHash("examples/cached.zhex", "print(0)\n", "fp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before == after {
-		t.Fatal("changing the compiler's shared integer runtime did not invalidate its artifacts")
+	cache := &wasmCache{
+		dir:     dir,
+		fp:      "fp",
+		entries: map[string]cacheEntry{cachedName: {Hash: cachedHash}},
+		current: map[string]bool{},
+	}
+	var order []string
+	var compiled atomic.Int64
+	jobs := []wasmJob{
+		{name: cachedName, path: "examples/cached.zhex", source: "print(0)\n", label: "cached", apply: func(note string) error {
+			order = append(order, "cached:"+note)
+			return nil
+		}},
+		{name: "a.wasm", path: "examples/a.zhex", source: "print(1)\n", label: "a", apply: func(note string) error {
+			order = append(order, "a:"+note)
+			return nil
+		}},
+		{name: "b.wasm", path: "examples/b.zhex", source: "print(2)\n", label: "b", apply: func(note string) error {
+			order = append(order, "b:"+note)
+			return nil
+		}},
+	}
+	err = cache.runWasmJobs(jobs, func(_, name, _, _, _ string) (string, error) {
+		compiled.Add(1)
+		if name == "a.wasm" {
+			return "fence-a", nil
+		}
+		return "", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compiled.Load() != 2 || cache.rebuilt != 2 || cache.total != 3 {
+		t.Fatalf("compiled=%d rebuilt=%d total=%d, want 2/2/3", compiled.Load(), cache.rebuilt, cache.total)
+	}
+	if want := []string{"cached:", "a:fence-a", "b:"}; !reflect.DeepEqual(order, want) {
+		t.Fatalf("apply order = %v, want %v", order, want)
+	}
+	if cache.entries["a.wasm"].Note != "fence-a" {
+		t.Fatalf("entry a note = %q, want fence-a", cache.entries["a.wasm"].Note)
+	}
+	failCache := &wasmCache{dir: t.TempDir(), fp: "fp", entries: map[string]cacheEntry{}, current: map[string]bool{}}
+	err = failCache.runWasmJobs([]wasmJob{
+		{name: "first.wasm", path: "examples/first.zhex", source: "1\n", label: "first", apply: func(string) error { return nil }},
+		{name: "second.wasm", path: "examples/second.zhex", source: "2\n", label: "second", apply: func(string) error { return nil }},
+	}, func(_, name, _, _, _ string) (string, error) {
+		return "", os.ErrPermission
+	})
+	if err != os.ErrPermission {
+		t.Fatalf("got err %v, want os.ErrPermission", err)
 	}
 }
 

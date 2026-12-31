@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"zhex/internal/lang"
 	"zhex/internal/wasm"
@@ -63,6 +66,20 @@ func newWasmCache(dir, manifest string) (*wasmCache, error) {
 	return c, nil
 }
 
+// compileArtifact runs wasm.Compile and turns a not-available-in-build
+// diagnostic into a fence note instead of a hard build error.
+func compileArtifact(dir, name, path, source, label string) (string, error) {
+	if err := wasm.Compile(path, source, filepath.Join(dir, name), resolveSibling(path), lang.WatSkinBrowser); err != nil {
+		reportJSON, ok := lang.Report(err)
+		var report struct{ Code, Message string }
+		if !ok || json.Unmarshal([]byte(reportJSON), &report) != nil || report.Code != string(lang.CodeNotAvailableInBuild) {
+			return "", fmt.Errorf("compile %s: %w", label, err)
+		}
+		return report.Message, nil
+	}
+	return "", nil
+}
+
 // compile compiles one artifact unless the cache proves it fresh; the
 // returned note is empty when the artifact exists, or the cached fence
 // diagnostic for out-of-subset sources. label names the artifact in errors.
@@ -79,14 +96,9 @@ func (c *wasmCache) compile(name, path, source, label string) (string, error) {
 			return e.Note, nil
 		}
 	}
-	note := ""
-	if err := wasm.Compile(path, source, filepath.Join(c.dir, name), resolveSibling(path), lang.WatSkinBrowser); err != nil {
-		reportJSON, ok := lang.Report(err)
-		var report struct{ Code, Message string }
-		if !ok || json.Unmarshal([]byte(reportJSON), &report) != nil || report.Code != string(lang.CodeNotAvailableInBuild) {
-			return "", fmt.Errorf("compile %s: %w", label, err)
-		}
-		note = report.Message
+	note, err := compileArtifact(c.dir, name, path, source, label)
+	if err != nil {
+		return "", err
 	}
 	c.entries[name] = cacheEntry{Hash: hash, Note: note}
 	c.rebuilt++
@@ -133,32 +145,56 @@ func artifactFresh(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
-// compilerFingerprint hashes every compiler-relevant source outside the
-// artifact inputs — the interpreter and wasm packages, this tool, and the
-// Go toolchain version — so a compiler change rebuilds every artifact.
-// shortcut: non-test .go files only; a build-tag-only layout change would
-// be missed, upgrade if the packages grow such inputs.
+func hashFile(h hash.Hash, path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(h, "%s %x\n", filepath.ToSlash(path), sha256.Sum256(b))
+	return nil
+}
+
+func hashDirFiles(h hash.Hash, dir string, include func(name string) bool) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, d := range entries {
+		if d.IsDir() || !include(d.Name()) {
+			continue
+		}
+		if err := hashFile(h, filepath.Join(dir, d.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// compilerFingerprint hashes only the Wasm-relevant compiler sources outside
+// the artifact inputs — internal/lang non-native .go files, embedded std
+// modules, internal/wasm .go files, this cache file, and the Go toolchain
+// version — so unrelated changes (zhexrt, catalog prose, site specs/roadmap/
+// highlighting, native emitter) do not invalidate every cached .wasm.
 func compilerFingerprint() (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "go %s\n", runtime.Version())
-	for _, root := range []string{"internal/lang", "internal/wasm", "internal/zhexrt", "tools/site-data"} {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || strings.HasSuffix(d.Name(), "_test.go") {
-				return nil
-			}
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(h, "%s %x\n", path, sha256.Sum256(b))
-			return nil
-		})
-		if err != nil {
-			return "", err
-		}
+	if err := hashDirFiles(h, "internal/lang", func(name string) bool {
+		return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !strings.HasPrefix(name, "native")
+	}); err != nil {
+		return "", err
+	}
+	if err := hashDirFiles(h, "internal/lang/std", func(name string) bool {
+		return strings.HasSuffix(name, ".zhex")
+	}); err != nil {
+		return "", err
+	}
+	if err := hashDirFiles(h, "internal/wasm", func(name string) bool {
+		return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
+	}); err != nil {
+		return "", err
+	}
+	if err := hashFile(h, "tools/site-data/wasm_cache.go"); err != nil {
+		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -246,6 +282,96 @@ func artifactHash(path, source, fp string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+type wasmJob struct {
+	name   string
+	path   string
+	source string
+	label  string
+	apply  func(note string) error
+}
+
+type wasmJobResult struct {
+	hash    string
+	note    string
+	rebuilt bool
+	err     error
+}
+
+// runWasmJobs compiles cache misses across a bounded worker pool
+// (runtime.GOMAXPROCS(0)) and merges results back in job order so cache
+// state, debug output, errors, and pageData stay deterministic.
+func (c *wasmCache) runWasmJobs(jobs []wasmJob, compile func(dir, name, path, source, label string) (string, error)) error {
+	for _, job := range jobs {
+		c.total++
+		c.current[job.name] = true
+	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(jobs) {
+		workers = len(jobs)
+	}
+	results := make([]wasmJobResult, len(jobs))
+	var next atomic.Int64
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for !stop.Load() {
+				idx := int(next.Add(1) - 1)
+				if idx >= len(jobs) {
+					return
+				}
+				job := jobs[idx]
+				hash, err := artifactHash(job.path, job.source, c.fp)
+				if err != nil {
+					results[idx] = wasmJobResult{err: err}
+					stop.Store(true)
+					return
+				}
+				if !c.fresh {
+					if e, ok := c.entries[job.name]; ok && e.Hash == hash && (e.Note != "" || artifactFresh(filepath.Join(c.dir, job.name))) {
+						results[idx] = wasmJobResult{hash: hash, note: e.Note}
+						continue
+					}
+				}
+				note, err := compile(c.dir, job.name, job.path, job.source, job.label)
+				if err != nil {
+					results[idx] = wasmJobResult{err: err}
+					stop.Store(true)
+					return
+				}
+				results[idx] = wasmJobResult{hash: hash, note: note, rebuilt: true}
+			}
+		}()
+	}
+	wg.Wait()
+	debug := os.Getenv("ZHEX_WASM_DEBUG") != ""
+	for i, job := range jobs {
+		res := results[i]
+		if res.err != nil {
+			return res.err
+		}
+		if res.rebuilt {
+			c.entries[job.name] = cacheEntry{Hash: res.hash, Note: res.note}
+			c.rebuilt++
+			if debug {
+				fmt.Fprintln(os.Stderr, "rebuilt:", job.name)
+			}
+		}
+		if err := job.apply(res.note); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // compileExamples writes each in-subset example's browser WebAssembly
 // artifact into dir (flat names: modules/main becomes modules-main.wasm,
 // demos join as demo-<id>.wasm) and records on the matching Example the
@@ -259,19 +385,25 @@ func compileExamples(data *pageData, dir string) error {
 	if err != nil {
 		return err
 	}
+	var jobs []wasmJob
 	for i, spec := range exampleSpecs {
 		example := &data.Examples[i]
 		path := filepath.Join("examples", spec.id+".zhex")
 		name := strings.ReplaceAll(spec.id, "/", "-") + ".wasm"
-		note, err := cache.compile(name, path, example.Source, "example "+spec.id+".zhex")
-		if err != nil {
-			return err
-		}
-		if note == "" {
-			example.Wasm = "wasm/" + name
-		} else {
-			example.WasmNote = note
-		}
+		jobs = append(jobs, wasmJob{
+			name:   name,
+			path:   path,
+			source: example.Source,
+			label:  "example " + spec.id + ".zhex",
+			apply: func(note string) error {
+				if note == "" {
+					example.Wasm = "wasm/" + name
+				} else {
+					example.WasmNote = note
+				}
+				return nil
+			},
+		})
 	}
 	// A demo artifact is required, never fenced: a demos page without its
 	// artifact fails the build loudly, like a missing example compile does.
@@ -282,14 +414,21 @@ func compileExamples(data *pageData, dir string) error {
 			return fmt.Errorf("read demo %s: %w", spec.file, err)
 		}
 		name := "demo-" + spec.id + ".wasm"
-		note, err := cache.compile(name, path, string(source), "demo "+spec.file)
-		if err != nil {
-			return err
-		}
-		if note != "" {
-			return fmt.Errorf("demo %s: %s", spec.file, note)
-		}
-		data.Demos[i].Wasm = "wasm/" + name
+		idx := i
+		file := spec.file
+		jobs = append(jobs, wasmJob{
+			name:   name,
+			path:   path,
+			source: string(source),
+			label:  "demo " + file,
+			apply: func(note string) error {
+				if note != "" {
+					return fmt.Errorf("demo %s: %s", file, note)
+				}
+				data.Demos[idx].Wasm = "wasm/" + name
+				return nil
+			},
+		})
 	}
 	// A solved door's run panel needs its artifact; a solution outside the
 	// compiled subset takes the fence note naming the construct instead —
@@ -305,15 +444,24 @@ func compileExamples(data *pageData, dir string) error {
 			return fmt.Errorf("read aoc %d day %d solution: %w", day.Year, day.Day, err)
 		}
 		name := fmt.Sprintf("aoc-%d-day%02d.wasm", day.Year, day.Day)
-		note, err := cache.compile(name, path, string(source), fmt.Sprintf("aoc %d day %d", day.Year, day.Day))
-		if err != nil {
-			return err
-		}
-		if note == "" {
-			data.Aoc[i].Wasm = "wasm/" + name
-		} else {
-			data.Aoc[i].WasmNote = note
-		}
+		idx := i
+		jobs = append(jobs, wasmJob{
+			name:   name,
+			path:   path,
+			source: string(source),
+			label:  fmt.Sprintf("aoc %d day %d", day.Year, day.Day),
+			apply: func(note string) error {
+				if note == "" {
+					data.Aoc[idx].Wasm = "wasm/" + name
+				} else {
+					data.Aoc[idx].WasmNote = note
+				}
+				return nil
+			},
+		})
+	}
+	if err := cache.runWasmJobs(jobs, compileArtifact); err != nil {
+		return err
 	}
 	if err := cache.prune(); err != nil {
 		return err

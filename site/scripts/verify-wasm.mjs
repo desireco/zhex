@@ -52,21 +52,12 @@ assert.equal(rerun.error, null, 'factorial default re-run');
 assert.deepEqual(rerun.stdout, encoder.encode(byId.factorial.Output), 'factorial default re-run matches the oracle after the edit (fresh-instance proof)');
 // #128: a part1 or solved door must be backed by a compiled artifact or
 // carry the fence note, never neither and never both; an empty or working
-// door carries neither, so its reveal keeps the status line. Every
-// wasm-backed door's browser run over its sample stdin must reproduce the
-// Go oracle's stdout byte for byte — the build-time differential gate.
+// door carries neither, so its reveal keeps the status line.
 for (const day of data.Aoc) {
   const solved = day.Status === 'part1' || day.Status === 'solved';
   assert.ok(!day.Wasm || !day.WasmNote, `aoc day ${day.Day} cannot be runnable and fenced at once`);
   if (solved) assert.ok(day.Wasm || day.WasmNote, `aoc day ${day.Day} panel backing`);
   else assert.ok(!day.Wasm && !day.WasmNote, `aoc day ${day.Day} keeps the status line`);
-}
-for (const day of data.Aoc.filter(d => d.Wasm)) {
-  const bytes = await readFile(`../_site/${day.Wasm}`);
-  assert(WebAssembly.validate(bytes), `aoc day ${day.Day} artifact validates`);
-  const result = runZhex(bytes, { stdin: day.Stdin });
-  assert.equal(result.error, null, `aoc day ${day.Day} run`);
-  assert.deepEqual(result.stdout, encoder.encode(day.Output), `aoc day ${day.Day} stdout bytes equal the Go oracle`);
 }
 // #115's demos page replays exactly what parseLifeFrames extracts from each
 // demo artifact's oracle stdout — the page runs the same parser over the
@@ -102,19 +93,22 @@ for (const demo of data.Demos) {
   assert.equal(demoRun.error, null, `demo ${demo.ID} artifact run`);
   assert.deepEqual(demoRun.stdout, encoder.encode(demo.Output), `demo ${demo.ID} artifact stdout bytes equal the build-time Go output`);
 }
-// The solved AoC days pin the same way the examples do (#129): each day's
-// artifact runs on its committed sample input and must print the manifest's
-// expected answers — the run panel's contract, proven at build time. A day
-// that steps outside the compiled subset carries WasmNote instead of Wasm
-// and is simply absent here.
+// The solved AoC days pin both the differential gate (#128) and the sample
+// answer contract (#129) in a single pass: each artifact is read, validated,
+// and run once on its committed sample input (verified equal to day.Stdin),
+// and must reproduce the Go oracle's stdout byte-for-byte as well as the
+// manifest's expected answers. A day outside the compiled subset carries
+// WasmNote instead of Wasm and is absent here.
 for (const day of aocDays) {
   assert(!day.WasmNote, `aoc day ${day.Day} cannot be runnable and fenced at once`);
   assert.deepEqual(day.ExpectedAnswers.length, 2, `aoc day ${day.Day} pins two answers`);
   const bytes = await readFile(`../_site/${day.Wasm}`);
   assert(WebAssembly.validate(bytes), `aoc day ${day.Day} artifact validates`);
   const sample = await readFile(`../aoc/${day.Year}/${day.Sample}`);
+  assert.equal(sample.toString('utf8'), day.Stdin, `aoc day ${day.Day} stdin matches sample file`);
   const result = runZhex(bytes, { stdin: sample });
   assert.equal(result.error, null, `aoc day ${day.Day} artifact run`);
+  assert.deepEqual(result.stdout, encoder.encode(day.Output), `aoc day ${day.Day} stdout bytes equal the Go oracle`);
   const output = new TextDecoder().decode(result.stdout).trim();
   assert.equal(output, day.ExpectedAnswers.join('\n'), `aoc day ${day.Day} prints the expected sample answers`);
 }
