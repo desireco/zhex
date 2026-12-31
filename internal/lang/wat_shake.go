@@ -6,15 +6,26 @@ import (
 )
 
 // watIDChar marks bytes valid inside a WAT $identifier (WebAssembly Text
-// Format spec §6.3.5 idchar).
-var watIDChar = func() [256]bool {
-	var t [256]bool
-	const chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&'*+-./:<=>?@\\^_`|~"
-	for i := 0; i < len(chars); i++ {
-		t[chars[i]] = true
-	}
-	return t
-}()
+// Format spec §6.3.5 idchar). Declared as a static literal so it emits no
+// package init code and stays dead-code-eliminated in non-WAT binaries.
+var watIDChar = [256]bool{
+	'0': true, '1': true, '2': true, '3': true, '4': true,
+	'5': true, '6': true, '7': true, '8': true, '9': true,
+	'A': true, 'B': true, 'C': true, 'D': true, 'E': true,
+	'F': true, 'G': true, 'H': true, 'I': true, 'J': true,
+	'K': true, 'L': true, 'M': true, 'N': true, 'O': true,
+	'P': true, 'Q': true, 'R': true, 'S': true, 'T': true,
+	'U': true, 'V': true, 'W': true, 'X': true, 'Y': true, 'Z': true,
+	'a': true, 'b': true, 'c': true, 'd': true, 'e': true,
+	'f': true, 'g': true, 'h': true, 'i': true, 'j': true,
+	'k': true, 'l': true, 'm': true, 'n': true, 'o': true,
+	'p': true, 'q': true, 'r': true, 's': true, 't': true,
+	'u': true, 'v': true, 'w': true, 'x': true, 'y': true, 'z': true,
+	'!': true, '#': true, '$': true, '%': true, '&': true, '\'': true,
+	'*': true, '+': true, '-': true, '.': true, '/': true, ':': true,
+	'<': true, '=': true, '>': true, '?': true, '@': true, '\\': true,
+	'^': true, '_': true, '`': true, '|': true, '~': true,
+}
 
 type watTopDef struct {
 	kind   string
@@ -33,13 +44,26 @@ type watPreludeIndex struct {
 	pinned []int
 }
 
-var watPreludeIndexBrowser = sync.OnceValue(func() *watPreludeIndex {
-	return buildWatPreludeIndex(watFullPrelude() + "\n" + watHostFuncs(WatSkinBrowser))
-})
+var (
+	watPreludeIndexBrowserOnce sync.Once
+	watPreludeIndexBrowserVal  *watPreludeIndex
+	watPreludeIndexWASIOnce    sync.Once
+	watPreludeIndexWASIVal     *watPreludeIndex
+)
 
-var watPreludeIndexWASI = sync.OnceValue(func() *watPreludeIndex {
-	return buildWatPreludeIndex(watFullPrelude() + "\n" + watHostFuncs(WatSkinWASI))
-})
+func watPreludeIndexBrowser() *watPreludeIndex {
+	watPreludeIndexBrowserOnce.Do(func() {
+		watPreludeIndexBrowserVal = buildWatPreludeIndex(watFullPrelude() + "\n" + watHostFuncs(WatSkinBrowser))
+	})
+	return watPreludeIndexBrowserVal
+}
+
+func watPreludeIndexWASI() *watPreludeIndex {
+	watPreludeIndexWASIOnce.Do(func() {
+		watPreludeIndexWASIVal = buildWatPreludeIndex(watFullPrelude() + "\n" + watHostFuncs(WatSkinWASI))
+	})
+	return watPreludeIndexWASIVal
+}
 
 func watPreludeIndexFor(skin WatSkin) *watPreludeIndex {
 	if skin == WatSkinWASI {

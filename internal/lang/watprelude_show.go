@@ -11,7 +11,17 @@ import (
 // container), exactly as the interpreter's rendering does. The scalar
 // payloads go through the depth-checked *_at helpers so a payload
 // past the limit shows ….
-var watPreludeShow = sync.OnceValue(buildWatShowPrelude)
+var (
+	watPreludeShowOnce sync.Once
+	watPreludeShowVal  string
+)
+
+func watPreludeShow() string {
+	watPreludeShowOnce.Do(func() {
+		watPreludeShowVal = buildWatShowPrelude()
+	})
+	return watPreludeShowVal
+}
 
 func buildWatShowPrelude() string {
 	ellipsis := watStringExpr("…")

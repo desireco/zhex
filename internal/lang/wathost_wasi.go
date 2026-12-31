@@ -60,12 +60,20 @@ const watWasiImports = `
 // watWasiFuncs assembles the adapter layer: shared helpers, the fifteen
 // $zhex_host_* implementations, the fail pair, and _start. The fixed fail
 // message funcs are generated from committed literals by watWasiFailTexts.
-var watWasiFuncs = sync.OnceValue(func() string {
-	return strings.Join([]string{
-		watWasiCore,
-		watWasiFailTexts(),
-	}, "")
-})
+var (
+	watWasiFuncsOnce sync.Once
+	watWasiFuncsVal  string
+)
+
+func watWasiFuncs() string {
+	watWasiFuncsOnce.Do(func() {
+		watWasiFuncsVal = strings.Join([]string{
+			watWasiCore,
+			watWasiFailTexts(),
+		}, "")
+	})
+	return watWasiFuncsVal
+}
 
 // watWasiCore is the hand-written adapter body.
 const watWasiCore = `

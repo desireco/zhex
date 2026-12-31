@@ -9,7 +9,17 @@ import (
 // watPreludeM6: collect splice helpers, one per element specialization.
 // Each prechecks the million-element limit before appending anything, then
 // copies the source list in order through the existing append helper.
-var watPreludeM6 = sync.OnceValue(buildWatPreludeM6)
+var (
+	watPreludeM6Once sync.Once
+	watPreludeM6Val  string
+)
+
+func watPreludeM6() string {
+	watPreludeM6Once.Do(func() {
+		watPreludeM6Val = buildWatPreludeM6()
+	})
+	return watPreludeM6Val
+}
 
 func buildWatPreludeM6() string {
 	var b strings.Builder

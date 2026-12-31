@@ -14,18 +14,26 @@ import (
 // clone-memo, and failure-envelope machinery verbatim. Every xml failure is
 // Results through $zjson_fail_d's "<message> at \"<path>\"" shape; unhandled
 // top-level failures stage via the M3 code-16 path (runners unchanged).
-var watPreludeM4 = sync.OnceValue(func() string {
-	return strings.Join([]string{
-		watM4Types,
-		watM4CloVoidRows,
-		watM4CheckedReads,
-		watM4XmlLiterals(),
-		watM4XmlHelpers,
-		watM4XmlParse,
-		watM4XmlDecode,
-		watM4DataErrors,
-	}, "")
-})
+var (
+	watPreludeM4Once sync.Once
+	watPreludeM4Val  string
+)
+
+func watPreludeM4() string {
+	watPreludeM4Once.Do(func() {
+		watPreludeM4Val = strings.Join([]string{
+			watM4Types,
+			watM4CloVoidRows,
+			watM4CheckedReads,
+			watM4XmlLiterals(),
+			watM4XmlHelpers,
+			watM4XmlParse,
+			watM4XmlDecode,
+			watM4DataErrors,
+		}, "")
+	})
+	return watPreludeM4Val
+}
 
 // watM4Types: the xml element tree (§2a) — one rec group; attrs are
 // $zxml_attr structs and children are elem refs, both boxed into the

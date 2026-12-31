@@ -95,6 +95,7 @@ type watEmitter struct {
 	readsPlace     bool
 	placedPartials bool
 	partialThunk   bool // emitting a partial's thunk body
+	usesEnv        bool // program calls or references env.*; only then does $zhex_main call $zhex_env_init
 
 	// #534: the param and field default expressions (recursion roots) and
 	// those currently expanding — a default that reaches itself fences like
@@ -312,6 +313,9 @@ func (e *watEmitter) walkExpr(x *expression) {
 		return
 	}
 	e.noteErrorUse(x)
+	if x.word == nil && x.binding == nil && strings.HasPrefix(x.text, "env.") {
+		e.usesEnv = true
+	}
 	e.addWord(x.word)
 	e.addRecord(x.record)
 	if typeContainsInlineRecord(x.typ) {
@@ -373,9 +377,17 @@ func (e *watEmitter) walkCollectEntries(entries []*collectEntry) {
 // watFullPrelude caches the seam-stripped concatenation of all runtime
 // preludes once on first Wasm emit, avoiding ~600 KiB of string copying and
 // seam scanning on every compilation (and zero work when Wasm is not used).
-var watFullPrelude = sync.OnceValue(func() string {
-	return watStripSeamDefs(watPrelude + watPreludeM2() + watPreludeM3() + watPreludeM4() + watPreludeDefer + watPreludeM7() + watPreludeM8() + watPreludeShow())
-})
+var (
+	watFullPreludeOnce sync.Once
+	watFullPreludeVal  string
+)
+
+func watFullPrelude() string {
+	watFullPreludeOnce.Do(func() {
+		watFullPreludeVal = watStripSeamDefs(watPrelude + watPreludeM2() + watPreludeM3() + watPreludeM4() + watPreludeDefer + watPreludeM7() + watPreludeM8() + watPreludeShow())
+	})
+	return watFullPreludeVal
+}
 
 func (e *watEmitter) emit() string {
 	e.collect()
@@ -594,7 +606,12 @@ func (e *watEmitter) wordFunction(w *word) string {
 		e.bindings[p.binding] = name
 		params = append(params, fmt.Sprintf("(param %s %s)", name, e.watLocalType(p.typ)))
 	}
-	e.line("call " + watEnter)
+	leaf := wordIsLeaf(w)
+	if leaf {
+		e.line("(if (i32.ge_s (global.get $zhex_depth) (i32.const 256)) (then (call $zhex_fail (i32.const 2))))")
+	} else {
+		e.line("call " + watEnter)
+	}
 	if w.hasDefer {
 		// Lazy: the frame local stays null until the first executed defer.
 		e.deferFrame = "$defers"
@@ -606,7 +623,9 @@ func (e *watEmitter) wordFunction(w *word) string {
 	e.emitDefers()
 	e.depth--
 	e.line("end")
-	e.line("call " + watLeave)
+	if !leaf {
+		e.line("call " + watLeave)
+	}
 	if result != "" {
 		e.line("local.get $r")
 		if w.inferred {
@@ -657,7 +676,9 @@ func (e *watEmitter) emitTail(body []*statement, w *word) {
 func (e *watEmitter) mainFunction() string {
 	e.pos = position{}
 	e.resetFunc("", false)
-	e.line("call " + watEnvInit) // seed the module-side env first (DESIGN-M3 §7)
+	if e.usesEnv {
+		e.line("call " + watEnvInit) // seed the module-side env first (DESIGN-M3 §7)
+	}
 	if statementsHaveDefer(e.p.body) {
 		// Lazy: the frame local stays null until the first executed defer.
 		e.deferFrame = "$defers"

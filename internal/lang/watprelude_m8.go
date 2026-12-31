@@ -12,15 +12,23 @@ import (
 // UTF-8 extraction through M7's range-bounded decoders, and the
 // \n-delimited line views. Pure runtime: no imports. Appended after M7 in
 // wat.go emit().
-var watPreludeM8 = sync.OnceValue(func() string {
-	return strings.Join([]string{
-		watM8Types,
-		watM8Literals(),
-		watM8Growth,
-		watM8Words,
-		watM8LineViews,
-	}, "")
-})
+var (
+	watPreludeM8Once sync.Once
+	watPreludeM8Val  string
+)
+
+func watPreludeM8() string {
+	watPreludeM8Once.Do(func() {
+		watPreludeM8Val = strings.Join([]string{
+			watM8Types,
+			watM8Literals(),
+			watM8Growth,
+			watM8Words,
+			watM8LineViews,
+		}, "")
+	})
+	return watPreludeM8Val
+}
 
 const watM8Types = `
 ;; zhex wasm runtime prelude, milestone 8: the byte-backed Buffer (#342)

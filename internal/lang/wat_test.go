@@ -199,8 +199,12 @@ func TestWatEntryInvokesMainWord(t *testing.T) {
 	if !strings.Contains(mainFn, "call $zw_main") {
 		t.Errorf("empty body: main must be called, entry was %s", mainFn)
 	}
-	if strings.Index(mainFn, "call $zhex_env_init") > strings.Index(mainFn, "call $zw_main") {
-		t.Errorf("env init must precede the main call: %s", mainFn)
+	if strings.Contains(mainFn, "call $zhex_env_init") {
+		t.Errorf("program without env.* must omit call $zhex_env_init: %s", mainFn)
+	}
+	envMainFn := entryFunc(watOf(t, "word main() -> Unit\n    print(env.get(\"X\") catch \"\")\n"))
+	if strings.Index(envMainFn, "call $zhex_env_init") < 0 || strings.Index(envMainFn, "call $zhex_env_init") > strings.Index(envMainFn, "call $zw_main") {
+		t.Errorf("env init must precede the main call when env.* is used: %s", envMainFn)
 	}
 	fallible := entryFunc(watOf(t, "word main() -> Int\n    let n = text.to-int(\"3\") try\n    n\n"))
 	if !strings.Contains(fallible, "call $zw_main") {
@@ -1655,10 +1659,11 @@ print(total)
 }
 
 // While must not consume recursion-depth budget: the interpreter's while
-// touches neither r.depth nor any counter, so a word containing one loop has
-// exactly the single depth check of its prologue.
+// touches neither r.depth nor any counter, so a leaf word containing a loop
+// emits a single inline depth check (no enter/leave), and a non-leaf word
+// containing a loop has exactly one enter/leave pair.
 func TestWatWhileConsumesNoDepthBudget(t *testing.T) {
-	wat := watOf(t, `
+	leafWat := watOf(t, `
 word count-to(limit: Int) -> Int
     var n = 0
     while n < limit
@@ -1667,11 +1672,113 @@ word count-to(limit: Int) -> Int
 
 print(count-to(5000))
 `)
-	if got := strings.Count(wat, "call "+watEnter); got != 1 {
-		t.Errorf("enter calls = %d, want 1 (while must not consume depth budget)", got)
+	if got := strings.Count(leafWat, "call "+watEnter); got != 0 {
+		t.Errorf("leaf enter calls = %d, want 0", got)
 	}
-	if got := strings.Count(wat, "call "+watLeave); got != 1 {
-		t.Errorf("leave calls = %d, want 1", got)
+	if got := strings.Count(leafWat, "call "+watLeave); got != 0 {
+		t.Errorf("leaf leave calls = %d, want 0", got)
+	}
+	const leafCheck = "(if (i32.ge_s (global.get $zhex_depth) (i32.const 256)) (then (call $zhex_fail (i32.const 2))))"
+	if got := strings.Count(leafWat, leafCheck); got != 1 {
+		t.Errorf("leaf inline depth checks = %d, want 1", got)
+	}
+
+	nonLeafWat := watOf(t, `
+word step(n: Int) -> Int
+    n + 1
+
+word count-to(limit: Int) -> Int
+    var n = 0
+    while n < limit
+        n = step(n)
+    n
+
+print(count-to(5000))
+`)
+	if got := strings.Count(nonLeafWat, "call "+watEnter); got != 1 {
+		t.Errorf("non-leaf enter calls = %d, want 1 (while must not consume depth budget)", got)
+	}
+	if got := strings.Count(nonLeafWat, "call "+watLeave); got != 1 {
+		t.Errorf("non-leaf leave calls = %d, want 1", got)
+	}
+}
+
+// TestWatLeafWordEnforcesExact256DepthLimit verifies a leaf word (which checks
+// $zhex_depth inline without mutating it) succeeds at frame 256 and traps with
+// depth-limit (code 2) at frame 257.
+func TestWatLeafWordEnforcesExact256DepthLimit(t *testing.T) {
+	requireTool(t, "wasm-tools")
+	requireTool(t, "node")
+	okSrc := `
+word leaf(x: Int) -> Int
+    x + 1
+
+word descend(n: Int) -> Int
+    if n == 1
+        leaf(41)
+    else
+        descend(n - 1)
+
+print(descend(255))
+`
+	if got := assembleAndRun(t, "(module\n"+watOf(t, okSrc)+"\n)\n"); got != "42\n" {
+		t.Fatalf("descend(255) -> leaf = %q, want \"42\\n\"", got)
+	}
+
+	failSrc := `
+word leaf(x: Int) -> Int
+    x + 1
+
+word descend(n: Int) -> Int
+    if n == 1
+        leaf(41)
+    else
+        descend(n - 1)
+
+print(descend(256))
+`
+	dir := t.TempDir()
+	watPath := filepath.Join(dir, "leaf_depth.wat")
+	wasmPath := filepath.Join(dir, "leaf_depth.wasm")
+	if err := os.WriteFile(watPath, []byte("(module\n"+watOf(t, failSrc)+"\n)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("wasm-tools", "parse", watPath, "-o", wasmPath).CombinedOutput(); err != nil {
+		t.Fatalf("wasm-tools parse: %v\n%s", err, out)
+	}
+	script := `
+const fs = require("fs");
+(async () => {
+  const bytes = fs.readFileSync(process.argv[2]);
+  const { instance } = await WebAssembly.instantiate(bytes, {
+    env: {
+      print: () => {},
+      stdin_read: () => 0,
+      fs_read_file: () => 44, fs_write_file: () => 0,
+      fs_open_read: () => -44, fs_read_line: () => 0, fs_close: () => 0,
+      fs_stat: () => -44, fs_list: () => -44, fs_make_folder: () => 28,
+      fs_delete: () => -44, fs_delete_tree: () => -44, fs_move: () => -44,
+      env_get: () => 0, env_environ: () => 0,
+    },
+  });
+  try {
+    instance.exports.zhex_main();
+    process.stdout.write("no-trap");
+  } catch (_) {
+    process.stdout.write("err:" + instance.exports.zhex_last_error());
+  }
+})();
+`
+	scriptPath := filepath.Join(dir, "run.js")
+	if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("node", scriptPath, wasmPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node failed: %v\n%s", err, out)
+	}
+	if string(out) != "err:2" {
+		t.Fatalf("descend(256) -> leaf = %q, want \"err:2\" (depth-limit)", string(out))
 	}
 }
 
@@ -2011,9 +2118,17 @@ func TestWatSkinSelectsHostLayer(t *testing.T) {
 	if b, w := browser[strings.Index(browser, ";; program types"):], wasi[strings.Index(wasi, ";; program types"):]; b != w {
 		t.Errorf("program section must be byte-identical across skins")
 	}
-	// main seeds the module-side environment before any statement (§7).
-	if !strings.Contains(browser, "call "+watEnvInit) {
-		t.Errorf("$zhex_main must call %s as its first statement", watEnvInit)
+	// Programs that do not use env.* omit $zhex_env_init; programs that do
+	// seed the module-side environment before any statement (§7).
+	if strings.Contains(browser, "call "+watEnvInit) {
+		t.Errorf("program without env.* must omit %s", watEnvInit)
+	}
+	envBrowser, err := CompileWat("repl", `print(env.get("HOME") catch "")`, nil, WatSkinBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(envBrowser, "call "+watEnvInit) {
+		t.Errorf("$zhex_main must call %s when env.* is used", watEnvInit)
 	}
 }
 
