@@ -331,7 +331,7 @@ func TestLSPPersistsPkgSessionUntilDidSave(t *testing.T) {
 		t.Fatalf("expected didChange to reuse verified hash cache, got %+v", p2.Diagnostics)
 	}
 
-	// didSave invalidates caches -> tampered package is caught with hash mismatch.
+	// didSave on a regular .zhex file keeps pkgSession's verified hash cache.
 	c.notify("textDocument/didSave", map[string]any{
 		"textDocument": map[string]any{"uri": pathToURI(mainPath)},
 	})
@@ -339,8 +339,26 @@ func TestLSPPersistsPkgSessionUntilDidSave(t *testing.T) {
 	if err := json.Unmarshal(c.read().Params, &p3); err != nil {
 		t.Fatal(err)
 	}
-	if len(p3.Diagnostics) != 1 || !strings.Contains(p3.Diagnostics[0].Message, "hash mismatch") {
-		t.Fatalf("expected hash mismatch after didSave invalidation, got %+v", p3.Diagnostics)
+	if len(p3.Diagnostics) != 0 {
+		t.Fatalf("expected non-zhex.mod didSave to preserve verified hash cache, got %+v", p3.Diagnostics)
+	}
+
+	// didSave on zhex.mod invalidates pkgSession -> tampered package is caught with hash mismatch.
+	modPath := filepath.Join(appDir, "zhex.mod")
+	c.notify("textDocument/didSave", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(modPath)},
+	})
+	// Re-analyzing main now catches the tampered package.
+	c.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": pathToURI(mainPath), "version": 3},
+		"contentChanges": []map[string]any{{"text": "use lib\nprint(lib.val() + 2)\n"}},
+	})
+	var p4 publishDiagnosticsParams
+	if err := json.Unmarshal(c.read().Params, &p4); err != nil {
+		t.Fatal(err)
+	}
+	if len(p4.Diagnostics) != 1 || !strings.Contains(p4.Diagnostics[0].Message, "hash mismatch") {
+		t.Fatalf("expected hash mismatch after zhex.mod didSave invalidation, got %+v", p4.Diagnostics)
 	}
 
 	c.request("shutdown", nil)
@@ -349,6 +367,82 @@ func TestLSPPersistsPkgSessionUntilDidSave(t *testing.T) {
 	_ = inW.Close()
 	if res := <-done; res.err != nil || res.exitWithoutShutdown {
 		t.Fatalf("server exit: %+v", res)
+	}
+}
+
+func TestLSPDidSaveSelectiveDiskUsesAndIncrementalDocByPath(t *testing.T) {
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.zhex")
+	pathB := filepath.Join(dir, "b.zhex")
+	if err := os.WriteFile(pathA, []byte("use b\nword f() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathB, []byte("word g() -> Int\n    2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uriA := pathToURI(pathA)
+	uriB := pathToURI(pathB)
+
+	var out bytes.Buffer
+	s := NewServer(strings.NewReader(""), &out)
+	if _, ok := s.diskUseTargets(pathA); !ok {
+		t.Fatal("expected diskUseTargets(a) ok")
+	}
+	if _, ok := s.diskUseTargets(pathB); !ok {
+		t.Fatal("expected diskUseTargets(b) ok")
+	}
+
+	// didOpen populates docByPath.
+	openParams, _ := json.Marshal(didOpenParams{
+		TextDocument: textDocumentItem{URI: uriA, LanguageID: "zhex", Version: 1, Text: "use b\n"},
+	})
+	if _, err := s.dispatch(&rpcMessage{Method: "textDocument/didOpen", Params: openParams}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := s.openDoc(pathA); !ok || got != "use b\n" {
+		t.Fatalf("openDoc(a) after didOpen = (%q, %v), want (\"use b\\n\", true)", got, ok)
+	}
+
+	// didChange updates docByPath.
+	chgParams, _ := json.Marshal(didChangeParams{
+		TextDocument:   textDocumentIdentifier{URI: uriA},
+		ContentChanges: []contentChangeEvent{{Text: "let x = 1\n"}},
+	})
+	if _, err := s.dispatch(&rpcMessage{Method: "textDocument/didChange", Params: chgParams}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := s.openDoc(pathA); !ok || got != "let x = 1\n" {
+		t.Fatalf("openDoc(a) after didChange = (%q, %v), want (\"let x = 1\\n\", true)", got, ok)
+	}
+
+	// didSave on a.zhex evicts only a.zhex from diskUses, preserving b.zhex.
+	saveParams, _ := json.Marshal(didSaveParams{TextDocument: textDocumentIdentifier{URI: uriA}})
+	if _, err := s.dispatch(&rpcMessage{Method: "textDocument/didSave", Params: saveParams}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.diskUses[filepath.Clean(pathA)]; ok {
+		t.Fatal("expected saved file a.zhex to be evicted from diskUses")
+	}
+	if _, ok := s.diskUses[filepath.Clean(pathB)]; !ok {
+		t.Fatal("expected unsaved file b.zhex to stay cached in diskUses")
+	}
+
+	// didClose removes a.zhex from docByPath (and keeps uriB unaffected).
+	openB, _ := json.Marshal(didOpenParams{
+		TextDocument: textDocumentItem{URI: uriB, LanguageID: "zhex", Version: 1, Text: "let y = 2\n"},
+	})
+	if _, err := s.dispatch(&rpcMessage{Method: "textDocument/didOpen", Params: openB}); err != nil {
+		t.Fatal(err)
+	}
+	closeA, _ := json.Marshal(didCloseParams{TextDocument: textDocumentIdentifier{URI: uriA}})
+	if _, err := s.dispatch(&rpcMessage{Method: "textDocument/didClose", Params: closeA}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.openDoc(pathA); ok {
+		t.Fatal("expected closed file a.zhex to be removed from docByPath")
+	}
+	if got, ok := s.openDoc(pathB); !ok || got != "let y = 2\n" {
+		t.Fatalf("openDoc(b) after closing a = (%q, %v), want (\"let y = 2\\n\", true)", got, ok)
 	}
 }
 

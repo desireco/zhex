@@ -33,6 +33,7 @@ type Server struct {
 	in             *bufio.Reader
 	out            io.Writer
 	docs           map[string]string         // uri -> current source text
+	docByPath      map[string]string         // clean path -> current source text
 	infos          map[string]*lang.FileInfo // uri -> latest inspected file info
 	pkgSession     *pkgmod.Session           // persisted root, manifest, and verified hash cache
 	diskUses       map[string]diskUsesEntry  // clean path -> cached parsed use targets keyed by mtime/size
@@ -47,6 +48,7 @@ func NewServer(in io.Reader, out io.Writer) *Server {
 		in:             bufio.NewReader(in),
 		out:            out,
 		docs:           make(map[string]string),
+		docByPath:      make(map[string]string),
 		infos:          make(map[string]*lang.FileInfo),
 		pkgSession:     pkgmod.NewSession(),
 		diskUses:       make(map[string]diskUsesEntry),
@@ -174,7 +176,7 @@ func (s *Server) serveDebounced() (exitWithoutShutdown bool, err error) {
 				var p didChangeParams
 				if err := json.Unmarshal(msg.Params, &p); err == nil {
 					if len(p.ContentChanges) > 0 {
-						s.docs[p.TextDocument.URI] = p.ContentChanges[len(p.ContentChanges)-1].Text
+						s.setDoc(p.TextDocument.URI, p.ContentChanges[len(p.ContentChanges)-1].Text)
 						delete(s.infos, p.TextDocument.URI)
 					}
 					s.pendingChanges[p.TextDocument.URI] = true
@@ -336,7 +338,7 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return false, nil
 		}
-		s.docs[p.TextDocument.URI] = p.TextDocument.Text
+		s.setDoc(p.TextDocument.URI, p.TextDocument.Text)
 		return false, s.analyzeAndPublish(p.TextDocument.URI)
 
 	case "textDocument/didChange":
@@ -345,7 +347,7 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 			return false, nil
 		}
 		if len(p.ContentChanges) > 0 {
-			s.docs[p.TextDocument.URI] = p.ContentChanges[len(p.ContentChanges)-1].Text
+			s.setDoc(p.TextDocument.URI, p.ContentChanges[len(p.ContentChanges)-1].Text)
 			delete(s.infos, p.TextDocument.URI)
 		}
 		if err := s.analyzeAndPublish(p.TextDocument.URI); err != nil {
@@ -359,11 +361,14 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 			return false, nil
 		}
 		if p.Text != nil {
-			s.docs[p.TextDocument.URI] = *p.Text
+			s.setDoc(p.TextDocument.URI, *p.Text)
 			delete(s.infos, p.TextDocument.URI)
 		}
-		s.pkgSession.Invalidate()
-		clear(s.diskUses)
+		savedPath := filepath.Clean(uriToPath(p.TextDocument.URI))
+		if filepath.Base(savedPath) == "zhex.mod" {
+			s.pkgSession.Invalidate()
+		}
+		delete(s.diskUses, savedPath)
 		if err := s.analyzeAndPublish(p.TextDocument.URI); err != nil {
 			return false, err
 		}
@@ -374,7 +379,7 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
 			return false, nil
 		}
-		delete(s.docs, p.TextDocument.URI)
+		s.deleteDoc(p.TextDocument.URI)
 		delete(s.infos, p.TextDocument.URI)
 		if err := s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
 			URI:         p.TextDocument.URI,
@@ -427,22 +432,19 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 	}
 }
 
-func (s *Server) buildDocIndex() map[string]string {
-	index := make(map[string]string, len(s.docs))
-	for uri, text := range s.docs {
-		index[filepath.Clean(uriToPath(uri))] = text
-	}
-	return index
+func (s *Server) setDoc(uri, text string) {
+	s.docs[uri] = text
+	s.docByPath[filepath.Clean(uriToPath(uri))] = text
+}
+
+func (s *Server) deleteDoc(uri string) {
+	delete(s.docs, uri)
+	delete(s.docByPath, filepath.Clean(uriToPath(uri)))
 }
 
 func (s *Server) openDoc(path string) (string, bool) {
-	cleanTarget := filepath.Clean(path)
-	for uri, text := range s.docs {
-		if filepath.Clean(uriToPath(uri)) == cleanTarget {
-			return text, true
-		}
-	}
-	return "", false
+	text, ok := s.docByPath[filepath.Clean(path)]
+	return text, ok
 }
 
 // resolverFor wraps pkgmod.Session.Resolver with an in-memory overlay from
@@ -452,9 +454,8 @@ func (s *Server) openDoc(path string) (string, bool) {
 func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, bool) {
 	dir := filepath.Dir(entryPath)
 	modRoot, _ := s.pkgSession.FindRoot(dir)
-	docs := s.buildDocIndex()
 	base := s.pkgSession.Resolver(dir)
-	return s.overlayResolver(base, dir, modRoot, docs)
+	return s.overlayResolver(base, dir, modRoot, s.docByPath)
 }
 
 func (s *Server) overlayResolver(base func(string) (lang.ModuleSource, bool), curDir, modRoot string, docs map[string]string) func(string) (lang.ModuleSource, bool) {
@@ -560,7 +561,7 @@ func (s *Server) republishImportersSet(changedURIs []string) error {
 	if len(changedURIs) == 0 {
 		return nil
 	}
-	docs := s.buildDocIndex()
+	docs := s.docByPath
 	changedSet := make(map[string]bool, len(changedURIs))
 	targets := make(map[string]bool, len(changedURIs))
 	for _, uri := range changedURIs {
