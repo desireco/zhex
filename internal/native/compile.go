@@ -6,6 +6,7 @@
 package native
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -53,12 +54,10 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	if err := checkFolder(outDir); err != nil {
 		return err
 	}
-	// rewrite the runtime directory from scratch: a file left by an
-	// earlier run must never join this build
-	if err := os.RemoveAll(filepath.Join(outDir, "zhexrt")); err != nil {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(outDir, "zhexrt"), 0o755); err != nil {
+	if err := syncRuntimeDir(filepath.Join(outDir, "zhexrt"), zhexrt.Files()); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(outDir, "main.go"), []byte(mainGo), 0o644); err != nil {
@@ -67,11 +66,6 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	goMod := fmt.Sprintf("module %s\n\ngo %s\n", generatedModule, emittedGo)
 	if err := os.WriteFile(filepath.Join(outDir, "go.mod"), []byte(goMod), 0o644); err != nil {
 		return err
-	}
-	for name, text := range zhexrt.Files() {
-		if err := os.WriteFile(filepath.Join(outDir, "zhexrt", name), []byte(text), 0o644); err != nil {
-			return err
-		}
 	}
 	tool, err := exec.LookPath("go")
 	if err != nil {
@@ -87,6 +81,48 @@ func Compile(path, source, outDir string, resolve func(string) (lang.ModuleSourc
 	build.Dir = outDir
 	if out, err := build.CombinedOutput(); err != nil {
 		return fmt.Errorf("go build failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// syncRuntimeDir keeps rtDir matching files: stale extras are removed and
+// unchanged regular files are left untouched so rebuilds skip redundant writes.
+func syncRuntimeDir(rtDir string, files map[string]string) error {
+	if err := os.MkdirAll(rtDir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(rtDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if _, keep := files[name]; !keep {
+			if err := os.RemoveAll(filepath.Join(rtDir, name)); err != nil {
+				return err
+			}
+		}
+	}
+	for name, text := range files {
+		path := filepath.Join(rtDir, name)
+		want := []byte(text)
+		if info, err := os.Lstat(path); err == nil {
+			if info.Mode().IsRegular() && info.Size() == int64(len(want)) {
+				if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, want) {
+					continue
+				}
+			}
+			if !info.Mode().IsRegular() {
+				if err := os.RemoveAll(path); err != nil {
+					return err
+				}
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.WriteFile(path, want, 0o644); err != nil {
+			return err
+		}
 	}
 	return nil
 }

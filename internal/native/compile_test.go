@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"zhex/internal/lang"
+	"zhex/internal/zhexrt"
 )
 
 // requireGo skips the test when the Go toolchain is absent, so
@@ -212,6 +214,67 @@ func TestNativeRebuildReplacesStaleRuntime(t *testing.T) {
 	out, diag, code := runBinary(t, filepath.Join(outDir, binaryName(outDir)), "")
 	if out != "two\n" || diag != "" || code != 0 {
 		t.Fatalf("stdout=%q stderr=%q status=%d", out, diag, code)
+	}
+}
+
+// TestNativeRebuildPreservesUnchangedRuntimeFiles verifies that syncing
+// zhexrt/ skips rewriting unchanged embedded files, restores modified files,
+// replaces non-regular entries, and removes stale files and subdirectories.
+func TestNativeRebuildPreservesUnchangedRuntimeFiles(t *testing.T) {
+	t.Setenv("PATH", "/nonexistent")
+	outDir := filepath.Join(t.TempDir(), "program")
+	if err := Compile("program.zhex", "print(\"one\")\n", outDir, nil); err == nil {
+		t.Fatal("expected MissingToolError without go")
+	}
+	files := zhexrt.Files()
+	keptPath := filepath.Join(outDir, "zhexrt", "int.go")
+	oldTime := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(keptPath, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	modifiedPath := filepath.Join(outDir, "zhexrt", "cancel.go")
+	if err := os.WriteFile(modifiedPath, []byte("package zhexrt\n// stale\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	staleFile := filepath.Join(outDir, "zhexrt", "stale.go")
+	if err := os.WriteFile(staleFile, []byte("not go\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	staleDir := filepath.Join(outDir, "zhexrt", "stale_dir")
+	if err := os.MkdirAll(staleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staleDir, "extra.go"), []byte("not go\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Replace a known runtime file with a directory to verify replacement.
+	dirClash := filepath.Join(outDir, "zhexrt", "linepump.go")
+	if err := os.Remove(dirClash); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dirClash, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Compile("program.zhex", "print(\"two\")\n", outDir, nil); err == nil {
+		t.Fatal("expected MissingToolError without go")
+	}
+	keptInfo, err := os.Stat(keptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keptInfo.ModTime().Equal(oldTime) {
+		t.Fatalf("unchanged zhexrt/int.go was rewritten: modtime=%v, want %v", keptInfo.ModTime(), oldTime)
+	}
+	if got, err := os.ReadFile(modifiedPath); err != nil || string(got) != files["cancel.go"] {
+		t.Fatalf("modified zhexrt/cancel.go was not restored: err=%v", err)
+	}
+	if got, err := os.ReadFile(dirClash); err != nil || string(got) != files["linepump.go"] {
+		t.Fatalf("directory at zhexrt/linepump.go was not replaced: err=%v", err)
+	}
+	for _, gone := range []string{staleFile, staleDir} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("stale runtime entry %s survived rebuild: %v", gone, err)
+		}
 	}
 }
 
