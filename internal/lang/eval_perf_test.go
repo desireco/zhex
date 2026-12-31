@@ -3,6 +3,7 @@ package lang
 import (
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -322,5 +323,104 @@ func TestEvalHotLoopOpsCallFastAndArrayPlain(t *testing.T) {
 	want := "12\n-3\n2\n3\n23\n77\n99\n-1\nv:5\nk:5\n"
 	if out.String() != want {
 		t.Fatalf("output mismatch:\ngot:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+func TestFindDottedNamesAndXMLIntegerForm(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"List<http.Request, json.Value>", []string{"http.Request", "json.Value"}},
+		{"a.b.c", []string{"a.b"}},
+		{"a..b", nil},
+		{"foo_1-2.bar_3-4", []string{"foo_1-2.bar_3-4"}},
+		{"plain", nil},
+		{".leading", nil},
+		{"trailing.", nil},
+	}
+	for _, tc := range cases {
+		got := findDottedNames(tc.in)
+		if len(got) != len(tc.want) {
+			t.Fatalf("findDottedNames(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("findDottedNames(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+		}
+	}
+
+	intCases := []struct {
+		in   string
+		want bool
+	}{
+		{"0", true},
+		{"+42", true},
+		{"-9999999999999999999999999999999999999999999", true},
+		{"", false},
+		{"+", false},
+		{"-", false},
+		{"12a", false},
+		{"1.0", false},
+		{" 1", false},
+	}
+	for _, tc := range intCases {
+		if got := isXMLIntegerForm(tc.in); got != tc.want {
+			t.Fatalf("isXMLIntegerForm(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestFileNextLineLongLinesAndChompEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+	longASCII := strings.Repeat("a", 10000)
+	longUTF8 := strings.Repeat("é", 4000)
+	content := "first\r\nsecond\n\n" + longASCII + "\r\n" + longUTF8 + "\nlast-with-cr\r"
+	path := dir + "/lines.txt"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openFile(position{file: "t.zhex", line: 1, column: 1}, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.close()
+	want := []string{"first", "second", "", longASCII, longUTF8, "last-with-cr\r"}
+	for i, w := range want {
+		got, ok, err := f.nextLine(position{file: "t.zhex", line: 1, column: 1})
+		if err != nil || !ok {
+			t.Fatalf("line %d: got (%q, %v, %v), want %q", i, got, ok, err, w)
+		}
+		if got != w {
+			t.Fatalf("line %d: len got %d want %d", i, len(got), len(w))
+		}
+	}
+	if _, ok, err := f.nextLine(position{file: "t.zhex", line: 1, column: 1}); err != nil || ok {
+		t.Fatalf("expected EOF, got ok=%v err=%v", ok, err)
+	}
+
+	// Invalid UTF-8 in a long line (>4 KiB) fails CodeFileUTF8.
+	badPath := dir + "/bad.txt"
+	if err := os.WriteFile(badPath, append([]byte(strings.Repeat("x", 5000)), 0xff, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bf, err := openFile(position{file: "t.zhex", line: 1, column: 1}, badPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bf.close()
+	if _, _, err := bf.nextLine(position{file: "t.zhex", line: 1, column: 1}); err == nil {
+		t.Fatal("expected UTF-8 failure on invalid long line")
+	}
+
+	// Empty file read returns empty string cleanly.
+	emptyPath := dir + "/empty.txt"
+	if err := os.WriteFile(emptyPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readFile(position{file: "t.zhex", line: 1, column: 1}, emptyPath)
+	if err != nil || got != "" {
+		t.Fatalf("readFile(empty) = (%q, %v), want (\"\", nil)", got, err)
 	}
 }

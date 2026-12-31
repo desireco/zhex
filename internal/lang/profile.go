@@ -5,9 +5,37 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 	"zhex/internal/zhexrt"
 )
+
+// pprofSample aggregates one distinct call stack (leaf first) for --profile=pprof.
+type pprofSample struct {
+	frames         []profileKey
+	calls          int64
+	selfNs         int64
+	selfAllocs     int64
+	selfAllocBytes int64
+}
+
+func stackSampleKey(leaf profileKey, callers []profileFrame) string {
+	var b strings.Builder
+	writeKey := func(k profileKey) {
+		b.WriteString(k.word)
+		b.WriteByte(0)
+		b.WriteString(k.file)
+		b.WriteByte(0)
+		b.WriteString(strconv.Itoa(k.line))
+		b.WriteByte(1)
+	}
+	writeKey(leaf)
+	for i := len(callers) - 1; i >= 0; i-- {
+		writeKey(callers[i].key)
+	}
+	return b.String()
+}
 
 // ProfileMode selects the profiler output format.
 type ProfileMode string

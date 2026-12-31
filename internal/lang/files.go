@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+	"unsafe"
 
 	"zhex/internal/zhexrt"
 )
@@ -379,7 +380,7 @@ func readFile(pos position, path string) (string, error) {
 	if !utf8.Valid(content) {
 		return "", fileReason(errorAt(pos, CodeFileUTF8, "file %q is not valid UTF-8", path), path, "invalid-utf8")
 	}
-	return string(content), nil
+	return unsafe.String(unsafe.SliceData(content), len(content)), nil
 }
 
 // readLossyFile is file.read-lossy: the whole file as text with every
@@ -423,6 +424,25 @@ func readBytesFile(pos position, path string, maxBytes i128) value {
 	return resultVal(&inputResult{value: bytesVal(data)})
 }
 
+func chompBytes(raw []byte) []byte {
+	if n := len(raw); n > 0 && raw[n-1] == '\n' {
+		raw = raw[:n-1]
+		if n = len(raw); n > 0 && raw[n-1] == '\r' {
+			raw = raw[:n-1]
+		}
+	}
+	return raw
+}
+
+func validUTF8Bytes(b []byte) bool {
+	for i, c := range b {
+		if c >= utf8.RuneSelf {
+			return utf8.Valid(b[i:])
+		}
+	}
+	return true
+}
+
 // nextLine returns the next chomped, UTF-8-validated line; ok is false at
 // end of file, which the for-in loop treats as normal exhaustion. A closed
 // handle fails closed and a byte-mode handle fails wrong-mode, closed
@@ -434,18 +454,40 @@ func (f *fileValue) nextLine(pos position) (line string, ok bool, err error) {
 	if f.mode != fileModeLine {
 		return "", false, fileReadError(pos, f.path, "wrong-mode", "file %q is not open in line mode", f.path)
 	}
-	raw, rerr := f.reader.ReadString('\n')
+	raw, rerr := f.reader.ReadSlice('\n')
+	if rerr == nil {
+		raw = chompBytes(raw)
+		if !validUTF8Bytes(raw) {
+			return "", false, fileReason(errorAt(pos, CodeFileUTF8, "file %q is not valid UTF-8", f.path), f.path, "invalid-utf8")
+		}
+		return string(raw), true, nil
+	}
+	if rerr == io.EOF {
+		if len(raw) == 0 {
+			return "", false, nil
+		}
+		raw = chompBytes(raw)
+		if !validUTF8Bytes(raw) {
+			return "", false, fileReason(errorAt(pos, CodeFileUTF8, "file %q is not valid UTF-8", f.path), f.path, "invalid-utf8")
+		}
+		return string(raw), true, nil
+	}
+	if rerr != bufio.ErrBufferFull {
+		return "", false, fileReason(errorAt(pos, CodeFileRead, "reading %q failed: %v", f.path, rerr), f.path, "read-failed")
+	}
+	buf := append([]byte(nil), raw...)
+	for rerr == bufio.ErrBufferFull {
+		raw, rerr = f.reader.ReadSlice('\n')
+		buf = append(buf, raw...)
+	}
 	if rerr != nil && rerr != io.EOF {
 		return "", false, fileReason(errorAt(pos, CodeFileRead, "reading %q failed: %v", f.path, rerr), f.path, "read-failed")
 	}
-	if rerr == io.EOF && len(raw) == 0 {
-		return "", false, nil
-	}
-	line = zhexrt.Chomp(raw)
-	if !utf8.ValidString(line) {
+	buf = chompBytes(buf)
+	if !validUTF8Bytes(buf) {
 		return "", false, fileReason(errorAt(pos, CodeFileUTF8, "file %q is not valid UTF-8", f.path), f.path, "invalid-utf8")
 	}
-	return line, true, nil
+	return unsafe.String(unsafe.SliceData(buf), len(buf)), true, nil
 }
 
 // readChunk is file.read-chunk on a byte-mode handle: Option.Some with the

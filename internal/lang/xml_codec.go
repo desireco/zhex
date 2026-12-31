@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -133,8 +132,25 @@ func namesOf(stack []*xmlElement) []string {
 	return names
 }
 
-// xmlIntegerForm is the integer-form shape: optional sign, digits only.
-var xmlIntegerForm = regexp.MustCompile(`^[+-]?[0-9]+$`)
+// isXMLIntegerForm reports whether s matches optional sign followed by digits only.
+func isXMLIntegerForm(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	i := 0
+	if s[0] == '+' || s[0] == '-' {
+		i = 1
+		if i == len(s) {
+			return false
+		}
+	}
+	for ; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 // exactXMLInt parses integer-form element or attribute text in the signed
 // 128-bit range; integer-form text beyond the width is a range failure,
@@ -143,7 +159,7 @@ func exactXMLInt(text, path string) (i128, error) {
 	trimmed := strings.TrimSpace(text)
 	n, ok := zhexrt.Parse(trimmed)
 	if !ok {
-		if xmlIntegerForm.MatchString(trimmed) {
+		if isXMLIntegerForm(trimmed) {
 			return zhexrt.Int{}, &xmlFailure{path: path, message: "expected an integer-form signed 128-bit number", code: CodeXMLRange, expected: "Int", actual: trimmed}
 		}
 		return zhexrt.Int{}, &xmlFailure{path: path, message: "expected Int", code: CodeXMLType, expected: "Int", actual: "text"}

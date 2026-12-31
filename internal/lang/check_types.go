@@ -2,7 +2,6 @@ package lang
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -106,7 +105,7 @@ func (c *checker) typeError(pos position, typ valueType) error {
 		return errorAt(pos, CodeUnknownType, "a Set takes exactly one element type, found %s", typ)
 	}
 	err := errorAt(pos, CodeUnknownType, "unknown type %q", typ)
-	for _, name := range dottedName.FindAllString(string(typ), -1) {
+	for _, name := range findDottedNames(string(typ)) {
 		if hint := c.stdUseHint(name, nil); hint != "" {
 			return withHint(err, hint)
 		}
@@ -114,8 +113,34 @@ func (c *checker) typeError(pos position, typ valueType) error {
 	return err
 }
 
-// dottedName finds the dotted names inside a written type.
-var dottedName = regexp.MustCompile(`[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+func isDottedIdentByte(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+// findDottedNames finds every non-overlapping [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+
+// span inside a written type.
+func findDottedNames(s string) []string {
+	var out []string
+	i := 0
+	for i < len(s) {
+		if !isDottedIdentByte(s[i]) {
+			i++
+			continue
+		}
+		start := i
+		for i < len(s) && isDottedIdentByte(s[i]) {
+			i++
+		}
+		if i < len(s) && s[i] == '.' && i+1 < len(s) && isDottedIdentByte(s[i+1]) {
+			i++
+			for i < len(s) && isDottedIdentByte(s[i]) {
+				i++
+			}
+			out = append(out, s[start:i])
+		}
+	}
+	return out
+}
 
 // builtinScalarTypes are the built-in types that take no type argument and
 // resolve to themselves.
