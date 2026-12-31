@@ -162,8 +162,8 @@ func (s *TestSuite) RunTest(name string, input io.Reader, trace io.Writer) TestC
 			runTestHook(name)
 		}
 		v, callErr := r.call(&expression{kind: "call", text: w.name, word: w, pos: w.pos}, nil)
-		if callErr == nil && v.result != nil && v.result.err != nil {
-			callErr = &propagation{cause: v.result.err, boundary: w.pos}
+		if callErr == nil && v.asResult() != nil && v.asResult().err != nil {
+			callErr = &propagation{cause: v.asResult().err, boundary: w.pos}
 		}
 		return unwrapPropagation(callErr)
 	}()

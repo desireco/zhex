@@ -334,8 +334,8 @@ func (e *watEmitter) nameExpr(x *expression) {
 
 // emitConstValue pushes a folded compile-time constant value onto the stack.
 func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
-	if v.function != nil {
-		e.expr(v.function.source)
+	if v.asFunction() != nil {
+		e.expr(v.asFunction().source)
 		return
 	}
 	switch typ {
@@ -356,42 +356,42 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 		e.stringConst(v.text)
 		return
 	case bytesType:
-		if len(v.data) == 0 {
+		if len(v.asBytes()) == 0 {
 			e.line("i32.const 0")
 			e.line("array.new_default " + watTypeBytes)
 			return
 		}
-		seg := e.addBytesData(v.data)
+		seg := e.addBytesData(v.asBytes())
 		e.line("i32.const 0")
-		e.linef("i32.const %d", len(v.data))
+		e.linef("i32.const %d", len(v.asBytes()))
 		e.linef("array.new_data %s %s", watTypeBytes, seg)
 		return
 	}
 	if base, args, ok := typeApplication(typ); ok && base == "Option" && len(args) == 1 {
-		if v.choice.variant == 0 {
+		if v.asChoice().variant == 0 {
 			e.line("struct.new " + watTypeNone)
 			return
 		}
-		e.emitConstValue(pos, v.choice.fields[0], args[0])
+		e.emitConstValue(pos, v.asChoice().fields[0], args[0])
 		e.line("struct.new " + watSomeType(watSpecOf(args[0])))
 		return
 	}
 	if fields, ok := inlineRecordFields(typ); ok {
-		if v.record == nil {
+		if v.asRecord() == nil {
 			watFence(pos, string(typ))
 		}
 		for i, field := range fields {
-			e.emitConstValue(pos, v.record.fields[i], field.typ)
+			e.emitConstValue(pos, v.asRecord().fields[i], field.typ)
 		}
 		e.line("struct.new " + watInlineName(typ))
 		return
 	}
-	if v.list != nil {
-		e.constList(pos, v.list.items, typ)
+	if v.asList() != nil {
+		e.constList(pos, v.asList().items, typ)
 		return
 	}
-	if v.mapping != nil {
-		e.constMap(pos, v.mapping, typ)
+	if v.asMap() != nil {
+		e.constMap(pos, v.asMap(), typ)
 		return
 	}
 	r := e.byID[string(typ)]
@@ -399,16 +399,16 @@ func (e *watEmitter) emitConstValue(pos position, v value, typ valueType) {
 		watFence(pos, string(typ))
 	}
 	if r.choice {
-		variant := v.choice.variant
+		variant := v.asChoice().variant
 		e.variantPadding(variant)
 		for i, f := range r.variants[variant].fields {
-			e.emitConstValue(pos, v.choice.fields[i], f.typ)
+			e.emitConstValue(pos, v.asChoice().fields[i], f.typ)
 		}
 		e.line("struct.new " + watVariantName(r, variant))
 		return
 	}
 	for i, f := range r.fields {
-		e.emitConstValue(pos, v.record.fields[i], f.typ)
+		e.emitConstValue(pos, v.asRecord().fields[i], f.typ)
 	}
 	e.line("struct.new " + watRecordName(r))
 }

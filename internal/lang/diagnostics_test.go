@@ -161,14 +161,14 @@ func TestEveryResultTypeUnwrapsRendersAndHints(t *testing.T) {
 			success := value{}
 			switch tc.inner {
 			case bufferType:
-				success.buffer = &bufferValue{}
+				success = bufferVal(&bufferValue{})
 			case fileType:
-				success.file = &fileValue{}
+				success = fileVal(&fileValue{})
 			}
-			if got := traceValue(value{result: &inputResult{value: success}}, tc.typ); !strings.HasPrefix(got, "ok(") {
+			if got := traceValue(resultVal(&inputResult{value: success}), tc.typ); !strings.HasPrefix(got, "ok(") {
 				t.Fatalf("success render for %s: %q", tc.typ, got)
 			}
-			failure := value{result: &inputResult{err: errorAt(position{}, CodeUnsupportedCode, "boom")}}
+			failure := resultVal(&inputResult{err: errorAt(position{}, CodeUnsupportedCode, "boom")})
 			if got := traceValue(failure, tc.typ); got != `err("boom")` {
 				t.Fatalf("failure render for %s: %q", tc.typ, got)
 			}

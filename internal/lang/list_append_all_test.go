@@ -96,8 +96,8 @@ func TestListAppendAllLimitLeavesDataUnchanged(t *testing.T) {
 	items := &listValue{items: []value{{number: zhexrt.I64(2)}, {number: zhexrt.I64(3)}}}
 	r := runtime{}
 	call := &expression{text: "list.append-all", pos: position{file: "test.zhex", line: 1, column: 1}}
-	result, err := r.builtin(call, []value{{list: full}, {list: items}})
-	if err != nil || result.result == nil || result.result.err == nil || result.result.err.(*diagnostic).code != CodeCollectionLimit || len(full.items) != maxCollectionElements-1 {
+	result, err := r.builtin(call, []value{listVal(full), listVal(items)})
+	if err != nil || result.asResult() == nil || result.asResult().err == nil || result.asResult().err.(*diagnostic).code != CodeCollectionLimit || len(full.items) != maxCollectionElements-1 {
 		t.Fatalf("limit failure: %v %+v", err, result)
 	}
 }

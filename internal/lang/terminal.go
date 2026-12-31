@@ -23,9 +23,9 @@ func (r *runtime) terminalBuiltin(x *expression, args []value) (value, error) {
 	case "terminal.enter-raw":
 		res := zhexrt.TerminalEnterRaw(rtPos(x.pos))
 		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 		}
-		return value{result: &inputResult{}}, nil
+		return resultVal(&inputResult{}), nil
 	case "terminal.leave-raw":
 		if _, err := rtFail(func() zhexrt.Unit { return zhexrt.TerminalLeaveRaw(rtPos(x.pos)) }); err != nil {
 			return value{}, err
@@ -55,25 +55,25 @@ func (r *runtime) terminalBuiltin(x *expression, args []value) (value, error) {
 			r.heartbeat.endWait()
 		}
 		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 		}
 		var opt value
 		if res.Value.Some {
-			opt = value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: res.Value.Value}}}}
+			opt = choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: res.Value.Value}}})
 		} else {
-			opt = value{choice: &choiceValue{name: "Option.None", variant: 0}}
+			opt = choiceVal(&choiceValue{name: "Option.None", variant: 0})
 		}
-		return value{result: &inputResult{value: opt}}, nil
+		return resultVal(&inputResult{value: opt}), nil
 	case "terminal.size":
 		res := zhexrt.TerminalSize(rtPos(x.pos))
 		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 		}
-		size := value{record: &recordValue{name: string(terminalSizeType), fields: []value{
+		size := recordVal(&recordValue{name: string(terminalSizeType), fields: []value{
 			{number: res.Value.Cols},
 			{number: res.Value.Rows},
-		}}}
-		return value{result: &inputResult{value: size}}, nil
+		}})
+		return resultVal(&inputResult{value: size}), nil
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
 }

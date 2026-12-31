@@ -317,7 +317,7 @@ func TestSessionExportLargeBytesAndEmptyBytesArray(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := s.scope.bindings["big"]
-	s.frame[b] = value{data: large}
+	s.frame[b] = bytesVal(large)
 
 	source, err := s.Export()
 	if err != nil {
@@ -472,7 +472,7 @@ func TestSessionExportAliasSetAndLocalZoned(t *testing.T) {
 	}
 	// A ZonedDateTime with Go's un-loadable "Local" location skips cleanly
 	// instead of emitting an unloadable timezone.load("Local") try.
-	localVal := value{moment: s.frame[s.scope.bindings["utc"]].moment.Local()}
+	localVal := momentVal(s.frame[s.scope.bindings["utc"]].asMoment().Local())
 	if _, ok := s.literal(localVal, zonedType); ok {
 		t.Fatal("expected ZonedDateTime with Local location to skip serialization")
 	}

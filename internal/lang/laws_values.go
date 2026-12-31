@@ -150,26 +150,26 @@ func (e *leanLawEmitter) constLiteral(v value, typ valueType, site position) (st
 	if typ == stringType {
 		return leanStringLiteral(v.text), nil
 	}
-	if item := optionItemType(typ); item != "" && v.choice != nil && e.leanType(typ) != "" {
-		if v.choice.variant == 0 {
+	if item := optionItemType(typ); item != "" && v.asChoice() != nil && e.leanType(typ) != "" {
+		if v.asChoice().variant == 0 {
 			return "(Option.none : " + e.leanType(typ) + ")", nil
 		}
-		inner, err := e.constLiteral(v.choice.fields[0], item, site)
+		inner, err := e.constLiteral(v.asChoice().fields[0], item, site)
 		if err != nil {
 			return "", err
 		}
 		return "(Option.some " + inner + ")", nil
 	}
 	if record := e.records[string(typ)]; record != nil && e.leanType(typ) != "" {
-		if record.choice && v.choice != nil {
-			variant := record.variants[v.choice.variant]
+		if record.choice && v.asChoice() != nil {
+			variant := record.variants[v.asChoice().variant]
 			ctor := leanChoiceName(record) + "." + leanVariantName(variant)
 			if len(variant.fields) == 0 {
 				return ctor, nil
 			}
 			parts := make([]string, len(variant.fields))
 			for i, f := range variant.fields {
-				lit, err := e.constLiteral(v.choice.fields[i], f.typ, site)
+				lit, err := e.constLiteral(v.asChoice().fields[i], f.typ, site)
 				if err != nil {
 					return "", err
 				}
@@ -177,10 +177,10 @@ func (e *leanLawEmitter) constLiteral(v value, typ valueType, site position) (st
 			}
 			return "(" + strings.Join(append([]string{ctor}, parts...), " ") + ")", nil
 		}
-		if !record.choice && v.record != nil {
+		if !record.choice && v.asRecord() != nil {
 			parts := make([]string, len(record.fields))
 			for i, field := range record.fields {
-				lit, err := e.constLiteral(v.record.fields[i], field.typ, site)
+				lit, err := e.constLiteral(v.asRecord().fields[i], field.typ, site)
 				if err != nil {
 					return "", err
 				}

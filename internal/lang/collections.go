@@ -49,7 +49,7 @@ func sortListStable(items, keys []value, byText bool) []value {
 func failedCollection(pos position, code Code, operation, message string, details map[string]string) value {
 	d := errorAt(pos, code, "%s", message).(*diagnostic)
 	d.operation, d.details = operation, details
-	return value{result: &inputResult{err: d}}
+	return resultVal(&inputResult{err: d})
 }
 
 func resolveIndex(index i128, n int64) (int64, bool) {
@@ -71,7 +71,7 @@ func listRead(pos position, list *listValue, index i128) value {
 	if !ok {
 		return failedCollection(pos, CodeListRange, "list.index", "list index is out of range", map[string]string{"index": zhexrt.Str(index), "length": strconv.Itoa(len(list.items))})
 	}
-	return value{result: &inputResult{value: list.items[idx]}}
+	return resultVal(&inputResult{value: list.items[idx]})
 }
 
 func listWrite(pos position, list *listValue, index i128, item value) value {
@@ -83,7 +83,7 @@ func listWrite(pos position, list *listValue, index i128, item value) value {
 		return failedCollection(pos, CodeListRange, "list.set", "list index is out of range", map[string]string{"index": zhexrt.Str(index), "length": strconv.Itoa(len(list.items))})
 	}
 	list.items[idx] = item
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func listSlice(list *listValue, start, end i128, hasEnd bool) value {
@@ -94,11 +94,11 @@ func listSlice(list *listValue, start, end i128, hasEnd bool) value {
 		e = zhexrt.ResolveSliceBound(end, n)
 	}
 	if s >= e {
-		return value{list: &listValue{}}
+		return listVal(&listValue{})
 	}
 	items := make([]value, e-s)
 	copy(items, list.items[s:e])
-	return value{list: &listValue{items: items}}
+	return listVal(&listValue{items: items})
 }
 
 func arrayShape(pos position, dims *listValue, operation string) ([]int64, int, value) {
@@ -131,14 +131,14 @@ func arrayShape(pos position, dims *listValue, operation string) ([]int64, int, 
 }
 func arrayNew(pos position, dims *listValue, fill value) value {
 	shape, count, failure := arrayShape(pos, dims, "array.new")
-	if failure.result != nil {
+	if failure.asResult() != nil {
 		return failure
 	}
 	items := make([]value, count)
 	for i := range items {
 		items[i] = fill
 	}
-	return value{result: &inputResult{value: value{array: &arrayValue{shape: shape, items: items}}}}
+	return resultVal(&inputResult{value: arrayVal(&arrayValue{shape: shape, items: items})})
 }
 func arrayIndex(pos position, a *arrayValue, indices []i128, item value, write bool) value {
 	operation := "array.index"
@@ -161,16 +161,16 @@ func arrayIndex(pos position, a *arrayValue, indices []i128, item value, write b
 	}
 	if write {
 		a.items[offset] = item
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
-	return value{result: &inputResult{value: a.items[offset]}}
+	return resultVal(&inputResult{value: a.items[offset]})
 }
 func arrayResize(pos position, a *arrayValue, dims *listValue, fill value) value {
 	if a.active > 0 {
 		return failedCollection(pos, CodeCollectionIterating, "array.resize", "collection is being iterated", nil)
 	}
 	shape, count, failure := arrayShape(pos, dims, "array.resize")
-	if failure.result != nil {
+	if failure.asResult() != nil {
 		return failure
 	}
 	if len(shape) != len(a.shape) {
@@ -200,20 +200,20 @@ func arrayResize(pos position, a *arrayValue, dims *listValue, fill value) value
 		}
 	}
 	a.shape, a.items = shape, items
-	return value{result: &inputResult{value: value{array: a}}}
+	return resultVal(&inputResult{value: arrayVal(a)})
 }
 
 // plainWriteResult promotes checked collection failures to runtime diagnostics.
 func plainWriteResult(result value) (value, error) {
-	if result.result.err != nil {
-		return value{}, result.result.err
+	if result.asResult().err != nil {
+		return value{}, result.asResult().err
 	}
 	return value{}, nil
 }
 
 func plainReadResult(result value) (value, error) {
-	if result.result.err != nil {
-		return value{}, result.result.err
+	if result.asResult().err != nil {
+		return value{}, result.asResult().err
 	}
-	return result.result.value, nil
+	return result.asResult().value, nil
 }

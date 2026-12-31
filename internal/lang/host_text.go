@@ -67,9 +67,9 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 			return value{}, err
 		}
 		if !found.Some {
-			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
+			return choiceVal(&choiceValue{name: "Option.None", variant: 0}), nil
 		}
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: found.Value}}}}, nil
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: found.Value}}}), nil
 	case "text.replace-once":
 		res, err := rtFail(func() zhexrt.Result[string] {
 			return zhexrt.TextReplaceOnce(rtPos(x.pos), args[0].text, args[1].text, args[2].text)
@@ -92,10 +92,10 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 		for i, part := range parts.Items {
 			items[i] = value{text: part}
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	case "text.join":
-		parts := make([]string, len(args[0].list.items))
-		for i, item := range args[0].list.items {
+		parts := make([]string, len(args[0].asList().items))
+		for i, item := range args[0].asList().items {
 			parts[i] = item.text
 		}
 		return value{text: zhexrt.TextJoin(&zhexrt.List[string]{Items: parts}, args[1].text)}, nil
@@ -108,10 +108,10 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 		for i, cp := range points.Items {
 			items[i] = value{number: cp}
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	case "text.from-code-points":
-		codes := make([]zhexrt.Int, len(args[0].list.items))
-		for i, item := range args[0].list.items {
+		codes := make([]zhexrt.Int, len(args[0].asList().items))
+		for i, item := range args[0].asList().items {
 			codes[i] = item.number
 		}
 		text, err := rtFail(func() string { return zhexrt.TextFromCodePoints(rtPos(x.pos), &zhexrt.List[zhexrt.Int]{Items: codes}) })
@@ -151,7 +151,7 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 		for i, line := range wrapped.Items {
 			items[i] = value{text: line}
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	case "text.insert":
 		inserted, err := rtFail(func() string { return zhexrt.TextInsert(rtPos(x.pos), args[0].text, args[1].number, args[2].text) })
 		if err != nil {
@@ -171,7 +171,7 @@ func (r *runtime) textIntBuiltin(x *expression, args []value) (value, error) {
 		for i, sentence := range sentences.Items {
 			items[i] = value{text: sentence}
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	}
 	return value{}, errorAt(x.pos, CodeUnsupportedCode, "unknown built-in operation %q", x.text)
 }

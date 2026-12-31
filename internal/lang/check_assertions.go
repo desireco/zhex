@@ -177,7 +177,7 @@ func (r *runtime) now() zhexrt.Instant {
 // clock on and does not wait. A pending cancellation still ends it.
 func (r *runtime) sleepOnTestClock(x *expression, d zhexrt.Duration) (value, error) {
 	if res := zhexrt.DurationSleep(rtPos(x.pos), 0, r.cancel); res.Err != nil {
-		return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 	}
 	if d > 0 {
 		now, err := rtFail(func() zhexrt.Instant {
@@ -188,7 +188,7 @@ func (r *runtime) sleepOnTestClock(x *expression, d zhexrt.Duration) (value, err
 		}
 		*r.clock = time.Time(now)
 	}
-	return value{result: &inputResult{value: value{}}}, nil
+	return resultVal(&inputResult{value: value{}}), nil
 }
 
 func (r *runtime) evalCheckFail(x *expression, message string) error {
@@ -219,35 +219,35 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 		}
 		return false, diffAt(path, truncateQuote(a.text, checkMaxValueChars), truncateQuote(b.text, checkMaxValueChars))
 	case bytesType:
-		shared := len(a.data)
-		if len(b.data) < shared {
-			shared = len(b.data)
+		shared := len(a.asBytes())
+		if len(b.asBytes()) < shared {
+			shared = len(b.asBytes())
 		}
 		for i := 0; i < shared; i++ {
-			if a.data[i] != b.data[i] {
+			if a.asBytes()[i] != b.asBytes()[i] {
 				label := fmt.Sprintf("byte %d", i)
 				if path != "" {
 					label = fmt.Sprintf("%s[%d]", path, i)
 				}
-				return false, fmt.Sprintf("first difference at %s: got %d, expected %d", label, a.data[i], b.data[i])
+				return false, fmt.Sprintf("first difference at %s: got %d, expected %d", label, a.asBytes()[i], b.asBytes()[i])
 			}
 		}
-		if len(a.data) != len(b.data) {
-			msg := fmt.Sprintf("length mismatch: got %d bytes, expected %d bytes", len(a.data), len(b.data))
+		if len(a.asBytes()) != len(b.asBytes()) {
+			msg := fmt.Sprintf("length mismatch: got %d bytes, expected %d bytes", len(a.asBytes()), len(b.asBytes()))
 			return false, prependPath(path, msg)
 		}
 		return true, ""
 	case dateType:
-		ay, am, ad := a.moment.Date()
-		by, bm, bd := b.moment.Date()
+		ay, am, ad := a.asMoment().Date()
+		by, bm, bd := b.asMoment().Date()
 		if ay == by && am == bm && ad == bd {
 			return true, ""
 		}
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 	case timeType:
-		ah, am, as := a.moment.Clock()
-		bh, bm, bs := b.moment.Clock()
-		if ah == bh && am == bm && as == bs && a.moment.Nanosecond() == b.moment.Nanosecond() {
+		ah, am, as := a.asMoment().Clock()
+		bh, bm, bs := b.asMoment().Clock()
+		if ah == bh && am == bm && as == bs && a.asMoment().Nanosecond() == b.asMoment().Nanosecond() {
 			return true, ""
 		}
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
@@ -257,24 +257,24 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 		}
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 	case instantType:
-		if a.moment.Equal(b.moment) {
+		if a.asMoment().Equal(b.asMoment()) {
 			return true, ""
 		}
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 	case timezoneType:
-		if zhexrt.TimeZoneName(zhexrt.TimeZoneAt(a.zone)) == zhexrt.TimeZoneName(zhexrt.TimeZoneAt(b.zone)) {
+		if zhexrt.TimeZoneName(zhexrt.TimeZoneAt(a.asZone())) == zhexrt.TimeZoneName(zhexrt.TimeZoneAt(b.asZone())) {
 			return true, ""
 		}
-		return false, diffAt(path, zhexrt.TimeZoneName(zhexrt.TimeZoneAt(a.zone)), zhexrt.TimeZoneName(zhexrt.TimeZoneAt(b.zone)))
+		return false, diffAt(path, zhexrt.TimeZoneName(zhexrt.TimeZoneAt(a.asZone())), zhexrt.TimeZoneName(zhexrt.TimeZoneAt(b.asZone())))
 	case zonedType:
-		if a.moment.Equal(b.moment) && a.moment.Location().String() == b.moment.Location().String() {
+		if a.asMoment().Equal(b.asMoment()) && a.asMoment().Location().String() == b.asMoment().Location().String() {
 			return true, ""
 		}
 		return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 	}
 
 	if fields, ok := inlineRecordFields(typ); ok {
-		if a.record == nil || b.record == nil {
+		if a.asRecord() == nil || b.asRecord() == nil {
 			return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
 		}
 		for i, field := range fields {
@@ -282,7 +282,7 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 			if path != "" {
 				fieldPath = path + "." + field.name
 			}
-			if eq, diff := deepDiff(a.record.fields[i], b.record.fields[i], field.typ, records, fieldPath); !eq {
+			if eq, diff := deepDiff(a.asRecord().fields[i], b.asRecord().fields[i], field.typ, records, fieldPath); !eq {
 				return false, diff
 			}
 		}
@@ -291,24 +291,24 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 	if kind, inner, ok := collectionInner(typ); ok {
 		switch kind {
 		case "List":
-			return diffSequence(a.list.items, b.list.items, inner, records, path)
+			return diffSequence(a.asList().items, b.asList().items, inner, records, path)
 		case "Array":
-			if !sameShape(a.array.shape, b.array.shape) {
-				msg := fmt.Sprintf("shape mismatch: got %v, expected %v", a.array.shape, b.array.shape)
+			if !sameShape(a.asArray().shape, b.asArray().shape) {
+				msg := fmt.Sprintf("shape mismatch: got %v, expected %v", a.asArray().shape, b.asArray().shape)
 				return false, prependPath(path, msg)
 			}
-			return diffSequence(a.array.items, b.array.items, inner, records, path)
+			return diffSequence(a.asArray().items, b.asArray().items, inner, records, path)
 		}
 	}
 	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 {
 		switch base {
 		case "Set":
-			return diffSet(a.set, b.set, typeArgs[0], path)
+			return diffSet(a.asSet(), b.asSet(), typeArgs[0], path)
 		}
 	}
 
 	if keyType, valType, ok := mapTypes(typ); ok {
-		return diffMap(a.mapping, b.mapping, keyType, valType, records, path)
+		return diffMap(a.asMap(), b.asMap(), keyType, valType, records, path)
 	}
 
 	base, typeArgs, applied := typeApplication(typ)
@@ -318,9 +318,9 @@ func deepDiff(a, b value, typ valueType, records map[string]*recordType, path st
 	}
 	if rec := records[lookup]; rec != nil {
 		if rec.choice {
-			return diffChoice(a.choice, b.choice, rec, typeArgs, records, path)
+			return diffChoice(a.asChoice(), b.asChoice(), rec, typeArgs, records, path)
 		}
-		return diffRecord(a.record, b.record, rec, records, path)
+		return diffRecord(a.asRecord(), b.asRecord(), rec, records, path)
 	}
 
 	return false, diffAt(path, formatValue(a, typ), formatValue(b, typ))
@@ -564,22 +564,22 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 		}
 		return truncateQuote(v.text, maxLen)
 	case bytesType:
-		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.data))
+		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.asBytes()))
 	case dateType:
-		return zhexrt.DateToString(zhexrt.Date(v.moment))
+		return zhexrt.DateToString(zhexrt.Date(v.asMoment()))
 	case timeType:
-		return zhexrt.TimeToString(zhexrt.Time(v.moment))
+		return zhexrt.TimeToString(zhexrt.Time(v.asMoment()))
 	case durationType:
 		return zhexrt.DurationToString(zhexrt.Duration(v.number.AsInt64()))
 	case instantType:
-		return zhexrt.InstantToString(zhexrt.Instant(v.moment))
+		return zhexrt.InstantToString(zhexrt.Instant(v.asMoment()))
 	case timezoneType:
-		return zhexrt.TimeZoneName(zhexrt.TimeZoneAt(v.zone))
+		return zhexrt.TimeZoneName(zhexrt.TimeZoneAt(v.asZone()))
 	case zonedType:
-		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.moment))
+		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.asMoment()))
 	}
 	if fields, ok := inlineRecordFields(typ); ok {
-		if v.record == nil {
+		if v.asRecord() == nil {
 			return formatValue(v, typ)
 		}
 		var b strings.Builder
@@ -594,7 +594,7 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 			}
 			b.WriteString(field.name)
 			b.WriteString(": ")
-			b.WriteString(renderValue(v.record.fields[i], field.typ, records, maxLen/2, depth+1, show))
+			b.WriteString(renderValue(v.asRecord().fields[i], field.typ, records, maxLen/2, depth+1, show))
 		}
 		b.WriteByte(')')
 		return b.String()
@@ -602,9 +602,9 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 	if kind, inner, ok := collectionInner(typ); ok {
 		switch kind {
 		case "List":
-			return renderSequence(v.list.items, inner, records, maxLen, depth, show)
+			return renderSequence(v.asList().items, inner, records, maxLen, depth, show)
 		case "Array":
-			return fmt.Sprintf("array%v%s", v.array.shape, renderSequence(v.array.items, inner, records, maxLen, depth, show))
+			return fmt.Sprintf("array%v%s", v.asArray().shape, renderSequence(v.asArray().items, inner, records, maxLen, depth, show))
 		}
 	}
 	if base, typeArgs, ok := typeApplication(typ); ok && len(typeArgs) == 1 {
@@ -612,7 +612,7 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 		case "Set":
 			var b strings.Builder
 			b.WriteByte('{')
-			for i, k := range v.set.rows() {
+			for i, k := range v.asSet().rows() {
 				if i > 0 {
 					b.WriteString(", ")
 				}
@@ -629,7 +629,7 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 	if keyType, valType, ok := mapTypes(typ); ok {
 		var b strings.Builder
 		b.WriteByte('{')
-		for i, entry := range v.mapping.rows() {
+		for i, entry := range v.asMap().rows() {
 			if i > 0 {
 				b.WriteString(", ")
 			}
@@ -651,7 +651,7 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 	}
 	if rec := records[lookup]; rec != nil {
 		if rec.choice {
-			return renderChoice(v.choice, rec, typeArgs, records, maxLen, depth, show)
+			return renderChoice(v.asChoice(), rec, typeArgs, records, maxLen, depth, show)
 		}
 		var b strings.Builder
 		b.WriteString(rec.name)
@@ -666,7 +666,7 @@ func renderValue(v value, typ valueType, records map[string]*recordType, maxLen,
 			}
 			b.WriteString(field.name)
 			b.WriteString(": ")
-			b.WriteString(renderValue(v.record.fields[i], field.typ, records, maxLen/2, depth+1, show))
+			b.WriteString(renderValue(v.asRecord().fields[i], field.typ, records, maxLen/2, depth+1, show))
 		}
 		b.WriteByte(')')
 		return b.String()
@@ -684,8 +684,8 @@ func showOpaque(v value, typ valueType, records map[string]*recordType, depth in
 	switch typ {
 	case bufferType:
 		n := 0
-		if v.buffer != nil {
-			n = len(zhexrt.BufferData(&v.buffer.Buffer))
+		if v.asBuffer() != nil {
+			n = len(zhexrt.BufferData(&v.asBuffer().Buffer))
 		}
 		return fmt.Sprintf("<Buffer, %d bytes>", n), true
 	case fileType:

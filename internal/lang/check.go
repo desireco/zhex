@@ -125,8 +125,8 @@ var builtinTrailingDefaults = map[string]builtinDefault{
 	"file.lock":                {arity: 3, values: []value{{boolean: false}, {boolean: false}}, kind: boolType},
 	// #396: the first collection default, an empty details map. The words
 	// copy the map they are given, so this one value is never written.
-	"error.new":  {arity: 3, values: []value{{mapping: &mapValue{keyType: stringType}}}, kind: errorDetailsType},
-	"error.wrap": {arity: 4, values: []value{{mapping: &mapValue{keyType: stringType}}}, kind: errorDetailsType},
+	"error.new":  {arity: 3, values: []value{mapVal(&mapValue{keyType: stringType})}, kind: errorDetailsType},
+	"error.wrap": {arity: 4, values: []value{mapVal(&mapValue{keyType: stringType})}, kind: errorDetailsType},
 	// #335: the first Int defaults — file.read-bytes' 64 MiB bound and
 	// file.read-chunk's 64 KiB chunk.
 	"file.read-bytes":       {arity: 2, values: []value{{number: zhexrt.I64(zhexrt.MaxBytes)}}, kind: intType},

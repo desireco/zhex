@@ -464,8 +464,8 @@ func (e *nativeEmitter) recordWith(x *expression) string {
 
 // emitConstValue emits a folded compile-time constant value as a Go expression.
 func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) string {
-	if v.function != nil {
-		return e.expr(v.function.source)
+	if v.asFunction() != nil {
+		return e.expr(v.asFunction().source)
 	}
 	switch typ {
 	case intType:
@@ -481,43 +481,43 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 	case stringType:
 		return strconv.Quote(v.text)
 	case bytesType:
-		parts := make([]string, len(v.data))
-		for i, b := range v.data {
+		parts := make([]string, len(v.asBytes()))
+		for i, b := range v.asBytes() {
 			parts[i] = strconv.Itoa(int(b))
 		}
 		return fmt.Sprintf("zhexrt.BytesFromBytes([]byte{%s})", strings.Join(parts, ", "))
 	}
 	if inner := e.optionInner(typ); inner != "" {
-		if v.choice.variant == 0 {
+		if v.asChoice().variant == 0 {
 			return fmt.Sprintf("zhexrt.None[%s]()", e.goType(pos, inner))
 		}
-		return fmt.Sprintf("zhexrt.Some(%s)", e.emitConstValue(pos, v.choice.fields[0], inner))
+		return fmt.Sprintf("zhexrt.Some(%s)", e.emitConstValue(pos, v.asChoice().fields[0], inner))
 	}
 	if fields, ok := inlineRecordFields(typ); ok {
-		if v.record == nil {
+		if v.asRecord() == nil {
 			nativeFence(pos, "constant of type "+string(typ))
 		}
 		names := e.inlineRecordFieldNames(typ)
 		parts := make([]string, len(fields))
 		for i, field := range fields {
-			parts[i] = names[i] + ": " + e.emitConstValue(pos, v.record.fields[i], field.typ)
+			parts[i] = names[i] + ": " + e.emitConstValue(pos, v.asRecord().fields[i], field.typ)
 		}
 		return "&" + e.inlineStructName(typ) + "{" + strings.Join(parts, ", ") + "}"
 	}
-	if v.list != nil {
+	if v.asList() != nil {
 		_, inner, _ := collectionInner(typ)
-		items := make([]string, len(v.list.items))
-		for i, item := range v.list.items {
+		items := make([]string, len(v.asList().items))
+		for i, item := range v.asList().items {
 			items[i] = e.emitConstValue(pos, item, inner)
 		}
 		element := e.goType(pos, inner)
 		return fmt.Sprintf("&zhexrt.List[%s]{Items: []%s{%s}}", element, element, strings.Join(items, ", "))
 	}
-	if v.mapping != nil {
+	if v.asMap() != nil {
 		keyType, inner, _ := mapTypes(typ)
 		var keys, items []string
-		for _, row := range v.mapping.rows() {
-			keys = append(keys, e.emitConstValue(pos, v.mapping.keyValue(row.key), keyType))
+		for _, row := range v.asMap().rows() {
+			keys = append(keys, e.emitConstValue(pos, v.asMap().keyValue(row.key), keyType))
 			items = append(items, e.emitConstValue(pos, row.value, inner))
 		}
 		key, element := e.goType(pos, keyType), e.goType(pos, inner)
@@ -529,7 +529,7 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 	}
 	name := e.packageName("t:"+r.id(), r.id())
 	if r.choice {
-		variant := v.choice.variant
+		variant := v.asChoice().variant
 		vFields := r.variants[variant].fields
 		if len(vFields) == 0 {
 			return fmt.Sprintf("&%s{tag: %d}", name, variant)
@@ -538,14 +538,14 @@ func (e *nativeEmitter) emitConstValue(pos position, v value, typ valueType) str
 		base := e.variantFieldBase(r, variant)
 		fields := make([]string, 0, len(vFields))
 		for i, f := range vFields {
-			fields = append(fields, fmt.Sprintf("%s: %s", names[base+i], e.emitConstValue(pos, v.choice.fields[i], f.typ)))
+			fields = append(fields, fmt.Sprintf("%s: %s", names[base+i], e.emitConstValue(pos, v.asChoice().fields[i], f.typ)))
 		}
 		return fmt.Sprintf("&%s{tag: %d, %s}", name, variant, strings.Join(fields, ", "))
 	}
 	names := e.recordFieldNames(r)
 	fields := make([]string, 0, len(r.fields))
 	for i, f := range r.fields {
-		fields = append(fields, fmt.Sprintf("%s: %s", names[i], e.emitConstValue(pos, v.record.fields[i], f.typ)))
+		fields = append(fields, fmt.Sprintf("%s: %s", names[i], e.emitConstValue(pos, v.asRecord().fields[i], f.typ)))
 	}
 	return fmt.Sprintf("&%s{%s}", name, strings.Join(fields, ", "))
 }

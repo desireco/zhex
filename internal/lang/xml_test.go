@@ -134,13 +134,13 @@ func TestXMLDepthLimit(t *testing.T) {
 	}
 	pos := position{file: "test.zhex", line: 1, column: 1}
 	raw := strings.Repeat("<a>", 256) + "x" + strings.Repeat("</a>", 256)
-	if v, err := decodeXML(pos, raw, value{}, schema, nil); err != nil || v.result.err != nil {
-		t.Fatalf("depth 256 rejected: %v %v", err, v.result.err)
+	if v, err := decodeXML(pos, raw, value{}, schema, nil); err != nil || v.asResult().err != nil {
+		t.Fatalf("depth 256 rejected: %v %v", err, v.asResult().err)
 	}
 	raw = strings.Repeat("<a>", 257) + strings.Repeat("</a>", 257)
 	v, err := decodeXML(pos, raw, value{}, schema, nil)
-	if err != nil || v.result == nil || v.result.err == nil || v.result.err.(*diagnostic).code != CodeXMLDepth {
-		t.Fatalf("depth 257 accepted: %v %v", err, v.result)
+	if err != nil || v.asResult() == nil || v.asResult().err == nil || v.asResult().err.(*diagnostic).code != CodeXMLDepth {
+		t.Fatalf("depth 257 accepted: %v %v", err, v.asResult())
 	}
 }
 

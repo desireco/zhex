@@ -207,35 +207,35 @@ func allocValueBytes(v value) int64 {
 		slotBytes = 16
 		mapEntry  = 32
 	)
-	if v.result != nil {
-		if v.result.err == nil {
-			return allocValueBytes(v.result.value)
+	if v.asResult() != nil {
+		if v.asResult().err == nil {
+			return allocValueBytes(v.asResult().value)
 		}
 		return slotBytes
 	}
-	if v.list != nil {
-		return int64(len(v.list.items)) * slotBytes
+	if v.asList() != nil {
+		return int64(len(v.asList().items)) * slotBytes
 	}
-	if v.mapping != nil {
-		return int64(len(v.mapping.index)) * mapEntry
+	if v.asMap() != nil {
+		return int64(len(v.asMap().index)) * mapEntry
 	}
-	if v.array != nil {
-		return int64(len(v.array.items)) * slotBytes
+	if v.asArray() != nil {
+		return int64(len(v.asArray().items)) * slotBytes
 	}
-	if v.set != nil {
-		return int64(len(v.set.index)) * slotBytes
+	if v.asSet() != nil {
+		return int64(len(v.asSet().index)) * slotBytes
 	}
-	if v.record != nil {
-		return int64(len(v.record.fields)) * slotBytes
+	if v.asRecord() != nil {
+		return int64(len(v.asRecord().fields)) * slotBytes
 	}
-	if v.choice != nil {
-		return int64(len(v.choice.fields)) * slotBytes
+	if v.asChoice() != nil {
+		return int64(len(v.asChoice().fields)) * slotBytes
 	}
-	if v.buffer != nil {
-		return slotBytes + int64(len(zhexrt.BufferData(&v.buffer.Buffer)))
+	if v.asBuffer() != nil {
+		return slotBytes + int64(len(zhexrt.BufferData(&v.asBuffer().Buffer)))
 	}
-	if v.data != nil {
-		return int64(len(v.data))
+	if v.asBytes() != nil {
+		return int64(len(v.asBytes()))
 	}
 	if v.text != "" {
 		return int64(len(v.text))

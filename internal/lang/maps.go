@@ -42,9 +42,9 @@ func (m *mapValue) put(key, item value) {
 }
 func (m *mapValue) lookup(key value) value {
 	if i, ok := m.index[m.key(key)]; ok {
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{m.entries[i].value}}}
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{m.entries[i].value}})
 	}
-	return value{choice: &choiceValue{name: "Option.None", variant: 0}}
+	return choiceVal(&choiceValue{name: "Option.None", variant: 0})
 }
 func (m *mapValue) guard(pos position, operation string) error {
 	if m.active == 0 {

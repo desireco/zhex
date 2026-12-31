@@ -11,30 +11,6 @@ import (
 	"zhex/internal/zhexrt"
 )
 
-type value struct {
-	number   i128
-	boolean  bool
-	text     string
-	data     []byte
-	result   *inputResult
-	fault    error
-	buffer   *bufferValue
-	file     *fileValue
-	lock     *zhexrt.Lock
-	memLock  *memLock
-	net      *netValue
-	proc     *zhexrt.Proc
-	record   *recordValue
-	list     *listValue
-	array    *arrayValue
-	choice   *choiceValue
-	mapping  *mapValue
-	set      *setValue
-	function *partialValue
-	moment   time.Time
-	zone     *time.Location
-}
-
 type partialValue struct {
 	target *expression
 	values []value
@@ -350,8 +326,8 @@ func (r *runtime) runEntryMain(p *Program) error {
 	if err != nil {
 		return err
 	}
-	if v.result != nil && v.result.err != nil {
-		return &propagation{cause: v.result.err, boundary: w.pos}
+	if v.asResult() != nil && v.asResult().err != nil {
+		return &propagation{cause: v.asResult().err, boundary: w.pos}
 	}
 	return nil
 }
@@ -407,7 +383,7 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 	case "let-pattern":
 		for i := range s.pattern {
 			entry := &s.pattern[i]
-			fieldVal := v.record.fields[entry.index]
+			fieldVal := v.asRecord().fields[entry.index]
 			env.set(entry.binding, fieldVal)
 			r.traceBinding(entry.bindingPos, entry.binding, fieldVal)
 		}
@@ -442,8 +418,8 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 			n = next
 		}
 	case "for-collection":
-		if v.mapping != nil {
-			m := v.mapping
+		if v.asMap() != nil {
+			m := v.asMap()
 			m.active++
 			defer func() { m.active-- }()
 			for _, entry := range m.rows() {
@@ -471,14 +447,14 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 			break
 		}
 		var items []value
-		if v.list != nil {
-			v.list.active++
-			defer func() { v.list.active-- }()
-			items = v.list.items
+		if v.asList() != nil {
+			v.asList().active++
+			defer func() { v.asList().active-- }()
+			items = v.asList().items
 		} else {
-			v.array.active++
-			defer func() { v.array.active-- }()
-			items = v.array.items
+			v.asArray().active++
+			defer func() { v.asArray().active-- }()
+			items = v.asArray().items
 		}
 		for index, item := range items {
 			if r.stop != nil && r.stop.Load() {
@@ -486,16 +462,16 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 			}
 			first := item
 			if s.secondBinding != nil {
-				if v.list != nil {
+				if v.asList() != nil {
 					first = value{number: zhexrt.I64(int64(index))}
 				} else {
-					coords := make([]value, len(v.array.shape))
+					coords := make([]value, len(v.asArray().shape))
 					n := int64(index)
 					for i := len(coords) - 1; i >= 0; i-- {
-						coords[i] = value{number: zhexrt.I64(n % v.array.shape[i])}
-						n /= v.array.shape[i]
+						coords[i] = value{number: zhexrt.I64(n % v.asArray().shape[i])}
+						n /= v.asArray().shape[i]
 					}
-					first = value{list: &listValue{items: coords}}
+					first = listVal(&listValue{items: coords})
 				}
 				env.set(s.secondBinding, item)
 				r.traceBinding(s.pos, s.secondBinding, item)
@@ -593,7 +569,7 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 			}
 			var callable *partialValue
 			if step.binding != nil {
-				callable = env.get(step.binding).function
+				callable = env.get(step.binding).asFunction()
 			}
 			first := v
 			if s.with != "" {
@@ -639,10 +615,10 @@ func (r *runtime) statement(s *statement, env *frame) (value, error) {
 				return value{}, err
 			}
 			if step.propagate {
-				if v.result.err != nil {
-					return value{}, &propagation{cause: v.result.err, boundary: step.pos}
+				if v.asResult().err != nil {
+					return value{}, &propagation{cause: v.asResult().err, boundary: step.pos}
 				}
-				v = v.result.value
+				v = v.asResult().value
 			}
 		}
 		return v, nil
@@ -694,7 +670,7 @@ func (r *runtime) pushDefer(s *statement, env *frame) error {
 	}
 	d := deferredCall{call: call, args: args, catch: catch, pos: s.pos}
 	if call.binding != nil {
-		d.callee = env.get(call.binding).function
+		d.callee = env.get(call.binding).asFunction()
 	}
 	for _, b := range s.deferCaptures {
 		d.captures = append(d.captures, deferredCapture{binding: b, value: env.get(b)})
@@ -719,7 +695,7 @@ func (r *runtime) runDeferred(d deferredCall) error {
 	if err != nil {
 		return err
 	}
-	if d.catch == nil || v.result == nil || v.result.err == nil {
+	if d.catch == nil || v.asResult() == nil || v.asResult().err == nil {
 		return nil // a plain value, or a handled Result's success, drops
 	}
 	handler := frame{extras: make(map[*binding]value, len(d.captures)+1)}
@@ -727,7 +703,7 @@ func (r *runtime) runDeferred(d deferredCall) error {
 		handler.extras[c.binding] = c.value
 	}
 	if d.catch.binding != nil {
-		handler.extras[d.catch.binding] = value{fault: v.result.err}
+		handler.extras[d.catch.binding] = faultVal(v.asResult().err)
 	}
 	_, err = r.block(d.catch.handler, &handler)
 	return err
@@ -806,7 +782,7 @@ func (r *runtime) evalCollect(x *expression, env *frame) (value, error) {
 	if r.prof != nil {
 		r.prof.alloc(1, int64(len(items))*16)
 	}
-	return value{list: &listValue{items: items}}, nil
+	return listVal(&listValue{items: items}), nil
 }
 
 func (r *runtime) evalCollectEntries(entries []*collectEntry, env *frame, items *[]value) error {
@@ -826,10 +802,10 @@ func (r *runtime) evalCollectEntries(entries []*collectEntry, env *frame, items 
 			if err != nil {
 				return err
 			}
-			if len(src.list.items) > maxCollectionElements-len(*items) {
+			if len(src.asList().items) > maxCollectionElements-len(*items) {
 				return collectLimitError(e.expr.pos)
 			}
-			*items = append(*items, src.list.items...)
+			*items = append(*items, src.asList().items...)
 		case "if":
 			cond, err := r.expression(e.expr, env)
 			if err != nil {
@@ -914,8 +890,8 @@ func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) er
 		}
 		return nil
 	}
-	if v.mapping != nil {
-		m := v.mapping
+	if v.asMap() != nil {
+		m := v.asMap()
 		m.active++
 		defer func() { m.active-- }()
 		for _, entry := range m.rows() {
@@ -937,14 +913,14 @@ func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) er
 		return nil
 	}
 	var sourceItems []value
-	if v.list != nil {
-		v.list.active++
-		defer func() { v.list.active-- }()
-		sourceItems = v.list.items
-	} else if v.array != nil {
-		v.array.active++
-		defer func() { v.array.active-- }()
-		sourceItems = v.array.items
+	if v.asList() != nil {
+		v.asList().active++
+		defer func() { v.asList().active-- }()
+		sourceItems = v.asList().items
+	} else if v.asArray() != nil {
+		v.asArray().active++
+		defer func() { v.asArray().active-- }()
+		sourceItems = v.asArray().items
 	} else {
 		return errorAt(e.pos, CodeUnsupportedCode, "collect for requires a List, Array, or Map")
 	}
@@ -954,16 +930,16 @@ func (r *runtime) evalCollectFor(e *collectEntry, env *frame, items *[]value) er
 		}
 		first := item
 		if e.secondBinding != nil {
-			if v.list != nil {
+			if v.asList() != nil {
 				first = value{number: zhexrt.I64(int64(index))}
 			} else {
-				coords := make([]value, len(v.array.shape))
+				coords := make([]value, len(v.asArray().shape))
 				n := int64(index)
-				for i := len(v.array.shape) - 1; i >= 0; i-- {
-					coords[i] = value{number: zhexrt.I64(n % v.array.shape[i])}
-					n /= v.array.shape[i]
+				for i := len(v.asArray().shape) - 1; i >= 0; i-- {
+					coords[i] = value{number: zhexrt.I64(n % v.asArray().shape[i])}
+					n /= v.asArray().shape[i]
 				}
-				first = value{list: &listValue{items: coords}}
+				first = listVal(&listValue{items: coords})
 			}
 			env.set(e.secondBinding, item)
 			r.traceBinding(e.pos, e.secondBinding, item)
@@ -1000,7 +976,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		if r.prof != nil {
 			r.prof.alloc(1, int64(len(m.index))*32)
 		}
-		return value{mapping: m}, nil
+		return mapVal(m), nil
 	case "list":
 		items := make([]value, len(x.args))
 		for i, item := range x.args {
@@ -1013,7 +989,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		if r.prof != nil {
 			r.prof.alloc(1, int64(len(items))*16)
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	case "index", "index-write":
 		idx := x
 		if x.kind == "index-write" {
@@ -1054,58 +1030,58 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 			if x.kind == "index-write" {
 				return value{}, withHint(errorAt(x.pos, CodeArgumentType, "Bytes is immutable and cannot be assigned by index"), "build a new Bytes with bytes.concat or bytes.slice")
 			}
-			res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(receiver.data), firstIndex)
+			res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(receiver.asBytes()), firstIndex)
 			if !x.checkedIndex {
 				if res.Err != nil {
 					return value{}, fromRT(res.Err)
 				}
 				return value{number: res.Value}, nil
 			}
-			result := value{result: &inputResult{}}
+			result := resultVal(&inputResult{})
 			if res.Err != nil {
-				result.result.err = fromRT(res.Err)
+				result.asResult().err = fromRT(res.Err)
 			} else {
-				result.result.value = value{number: res.Value}
+				result.asResult().value = value{number: res.Value}
 			}
 			return result, nil
 		}
-		if receiver.mapping != nil {
+		if receiver.asMap() != nil {
 			if x.kind == "index-write" {
-				if err := receiver.mapping.guard(x.pos, "map.set"); err != nil {
+				if err := receiver.asMap().guard(x.pos, "map.set"); err != nil {
 					return value{}, err
 				}
-				receiver.mapping.put(firstKey, item)
+				receiver.asMap().put(firstKey, item)
 				return value{}, nil
 			}
-			return receiver.mapping.lookup(firstKey), nil
+			return receiver.asMap().lookup(firstKey), nil
 		}
-		if receiver.list != nil {
+		if receiver.asList() != nil {
 			if x.kind == "index-write" {
-				if receiver.list.active > 0 {
+				if receiver.asList().active > 0 {
 					return plainWriteResult(failedCollection(x.pos, CodeCollectionIterating, "list.set", "collection is being iterated", nil))
 				}
-				pos, ok := resolveIndex(firstIndex, int64(len(receiver.list.items)))
+				pos, ok := resolveIndex(firstIndex, int64(len(receiver.asList().items)))
 				if !ok {
-					return plainWriteResult(failedCollection(x.pos, CodeListRange, "list.set", "list index is out of range", map[string]string{"index": zhexrt.Str(firstIndex), "length": strconv.Itoa(len(receiver.list.items))}))
+					return plainWriteResult(failedCollection(x.pos, CodeListRange, "list.set", "list index is out of range", map[string]string{"index": zhexrt.Str(firstIndex), "length": strconv.Itoa(len(receiver.asList().items))}))
 				}
-				receiver.list.items[pos] = item
+				receiver.asList().items[pos] = item
 				return value{}, nil
 			}
 			if !x.checkedIndex {
-				pos, ok := resolveIndex(firstIndex, int64(len(receiver.list.items)))
+				pos, ok := resolveIndex(firstIndex, int64(len(receiver.asList().items)))
 				if !ok {
-					return plainReadResult(failedCollection(x.pos, CodeListRange, "list.index", "list index is out of range", map[string]string{"index": zhexrt.Str(firstIndex), "length": strconv.Itoa(len(receiver.list.items))}))
+					return plainReadResult(failedCollection(x.pos, CodeListRange, "list.index", "list index is out of range", map[string]string{"index": zhexrt.Str(firstIndex), "length": strconv.Itoa(len(receiver.asList().items))}))
 				}
-				return receiver.list.items[pos], nil
+				return receiver.asList().items[pos], nil
 			}
-			return listRead(x.pos, receiver.list, firstIndex), nil
+			return listRead(x.pos, receiver.asList(), firstIndex), nil
 		}
 		if indices == nil {
 			var one [1]i128
 			one[0] = firstIndex
 			indices = one[:]
 		}
-		result := arrayIndex(x.pos, receiver.array, indices, item, x.kind == "index-write")
+		result := arrayIndex(x.pos, receiver.asArray(), indices, item, x.kind == "index-write")
 		if x.kind == "index-write" {
 			return plainWriteResult(result)
 		}
@@ -1137,13 +1113,13 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 			hasEnd = true
 		}
 		if x.left.typ == bytesType {
-			data := zhexrt.BytesFromBytes(receiver.data)
+			data := zhexrt.BytesFromBytes(receiver.asBytes())
 			if hasEnd {
-				return value{data: zhexrt.BytesData(zhexrt.BytesSlice(data, start, end))}, nil
+				return bytesVal(zhexrt.BytesData(zhexrt.BytesSlice(data, start, end))), nil
 			}
-			return value{data: zhexrt.BytesData(zhexrt.BytesSliceFrom(data, start))}, nil
+			return bytesVal(zhexrt.BytesData(zhexrt.BytesSliceFrom(data, start))), nil
 		}
-		return listSlice(receiver.list, start, end, hasEnd), nil
+		return listSlice(receiver.asList(), start, end, hasEnd), nil
 	case "inline-record":
 		fields := make([]value, len(x.args))
 		for i, arg := range x.args {
@@ -1160,7 +1136,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		if r.prof != nil {
 			r.prof.alloc(1, int64(len(fields))*16)
 		}
-		return value{record: &recordValue{name: string(x.typ), fields: fields}}, nil
+		return recordVal(&recordValue{name: string(x.typ), fields: fields}), nil
 	case "int":
 		return value{number: x.number}, nil
 	case "bool":
@@ -1169,14 +1145,14 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		return value{text: x.text}, nil
 	case "name":
 		if x.record != nil && x.record.choice {
-			return value{choice: &choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant}}, nil
+			return choiceVal(&choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant}), nil
 		}
 		if x.constDecl != nil {
 			return constUse(x), nil
 		}
 		v := env.get(x.binding)
 		for _, index := range x.fields {
-			v = v.record.fields[index]
+			v = v.asRecord().fields[index]
 		}
 		return v, nil
 	case "field":
@@ -1185,7 +1161,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 			return value{}, err
 		}
 		for _, index := range x.fields {
-			v = v.record.fields[index]
+			v = v.asRecord().fields[index]
 		}
 		return v, nil
 	case "record-with":
@@ -1196,7 +1172,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		// The receiver evaluates once; then each new value, in the order
 		// written. Fields not named keep their values, sharing lists and
 		// maps with the old record exactly as a constructor does.
-		fields := append([]value(nil), v.record.fields...)
+		fields := append([]value(nil), v.asRecord().fields...)
 		for i, arg := range x.args {
 			newValue, err := r.expression(arg, env)
 			if err != nil {
@@ -1207,7 +1183,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		if r.prof != nil {
 			r.prof.alloc(1, int64(len(fields))*16)
 		}
-		return value{record: &recordValue{name: v.record.name, fields: fields}}, nil
+		return recordVal(&recordValue{name: v.asRecord().name, fields: fields}), nil
 	case "is":
 		subject, err := r.expression(x.left, env)
 		if err != nil {
@@ -1253,7 +1229,7 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		}
 		var callable *partialValue
 		if x.binding != nil {
-			callable = env.get(x.binding).function
+			callable = env.get(x.binding).asFunction()
 		}
 		if x.partial {
 			args := make([]value, len(x.args))
@@ -1294,26 +1270,26 @@ func (r *runtime) expression(x *expression, env *frame) (value, error) {
 		if err != nil {
 			return value{}, err
 		}
-		if v.result.err != nil {
-			return value{}, &propagation{cause: v.result.err, boundary: x.pos}
+		if v.asResult().err != nil {
+			return value{}, &propagation{cause: v.asResult().err, boundary: x.pos}
 		}
-		return v.result.value, nil
+		return v.asResult().value, nil
 	case "catch":
 		v, err := r.expression(x.left, env)
 		if err != nil {
 			return value{}, err
 		}
 		if _, ok := optionInner(x.left.typ); ok {
-			if v.choice != nil && v.choice.variant == 1 {
-				return v.choice.fields[0], nil
+			if v.asChoice() != nil && v.asChoice().variant == 1 {
+				return v.asChoice().fields[0], nil
 			}
 			return r.block(x.handler, env)
 		}
-		if v.result.err == nil {
-			return v.result.value, nil
+		if v.asResult().err == nil {
+			return v.asResult().value, nil
 		}
 		if x.binding != nil {
-			env.set(x.binding, value{fault: v.result.err})
+			env.set(x.binding, faultVal(v.asResult().err))
 		}
 		return r.block(x.handler, env)
 	case "unary":
@@ -1377,7 +1353,7 @@ func (r *runtime) invoke(x *expression, args []value, closure *partialValue) (va
 		}
 	}
 	if len(remaining) != 0 {
-		return value{function: &partialValue{target: closure.target, values: values, holes: remaining}}, nil
+		return functionVal(&partialValue{target: closure.target, values: values, holes: remaining}), nil
 	}
 	target := *closure.target
 	target.pos, target.end = x.pos, x.end
@@ -1564,7 +1540,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		}
 		target := *x
 		target.partial = false
-		return value{function: &partialValue{target: &target, values: append([]value(nil), args...), holes: append([]int(nil), x.holes...)}}, nil
+		return functionVal(&partialValue{target: &target, values: append([]value(nil), args...), holes: append([]int(nil), x.holes...)}), nil
 	}
 	if x.record != nil {
 		if x.record.choice {
@@ -1576,7 +1552,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 				fields = make([]value, len(args))
 				copy(fields, args)
 			}
-			return value{choice: &choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: fields}}, nil
+			return choiceVal(&choiceValue{name: x.record.sourceName() + "." + x.record.variants[x.variant].name, variant: x.variant, fields: fields}), nil
 		}
 		fields := make([]value, len(x.record.fields))
 		if r.prof != nil {
@@ -1590,7 +1566,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 					fields[x.argFields[i]] = arg
 				}
 			}
-			return value{record: &recordValue{name: x.record.sourceName(), fields: fields}}, nil
+			return recordVal(&recordValue{name: x.record.sourceName(), fields: fields}), nil
 		}
 		present := make([]bool, len(fields))
 		for i, arg := range args {
@@ -1615,7 +1591,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 			}
 			fields[i] = v
 		}
-		return value{record: &recordValue{name: x.record.sourceName(), fields: fields}}, nil
+		return recordVal(&recordValue{name: x.record.sourceName(), fields: fields}), nil
 	}
 	if x.word == nil {
 		if x.builtinOp == builtinUnresolved {
@@ -1648,8 +1624,8 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		if d, ok := err.(*diagnostic); ok && d.operation == "" {
 			d.operation = x.text
 		}
-		if result.result != nil && result.result.err != nil {
-			if d, ok := result.result.err.(*diagnostic); ok && d.operation == "" {
+		if result.asResult() != nil && result.asResult().err != nil {
+			if d, ok := result.asResult().err.(*diagnostic); ok && d.operation == "" {
 				d.operation = x.text
 				if d.details == nil {
 					d.details = make(map[string]string)
@@ -1661,7 +1637,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 				case "file.read", "file.read-bytes", "file.read-lossy", "file.open", "file.open-bytes":
 					d.details["path"] = args[0].text
 				case "file.read-line", "file.read-chunk":
-					d.details["path"] = args[0].file.path
+					d.details["path"] = args[0].asFile().path
 				}
 			}
 		}
@@ -1741,7 +1717,7 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		returned.result = value{}
 	}
 	if propagated, ok := err.(*propagation); ok {
-		result = value{result: &inputResult{err: propagated.cause}}
+		result = resultVal(&inputResult{err: propagated.cause})
 		err = nil
 	}
 	if x.word.hasDefer {
@@ -1761,13 +1737,13 @@ func (r *runtime) call(x *expression, args []value) (value, error) {
 		}
 		return value{}, err
 	}
-	if x.word.inferred && result.result == nil {
-		result = value{result: &inputResult{value: result}}
+	if x.word.inferred && result.asResult() == nil {
+		result = resultVal(&inputResult{value: result})
 	}
 	// The boundary where an error leaves a standard module (#401): one bool
 	// test on a successful call.
-	if x.word.std && result.result != nil && result.result.err != nil {
-		result = value{result: &inputResult{err: called(x.pos, result.result.err)}}
+	if x.word.std && result.asResult() != nil && result.asResult().err != nil {
+		result = resultVal(&inputResult{err: called(x.pos, result.asResult().err)})
 	}
 	r.traceWordReturn(x.word, result)
 	return result, nil

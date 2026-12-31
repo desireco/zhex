@@ -156,14 +156,16 @@ func exactXMLInt(text, path string) (i128, error) {
 func decodeXMLText(text string, s *jsonSchema, def *value, memo *jsonClone, path string) (value, error) {
 	if s.kind == "option" {
 		var inner *value
-		if def != nil && def.choice != nil && def.choice.variant == 1 {
-			inner = &def.choice.fields[0]
+		if def != nil {
+			if c := def.asChoice(); c != nil && c.variant == 1 {
+				inner = &c.fields[0]
+			}
 		}
 		v, err := decodeXMLText(text, s.element, inner, memo, path)
 		if err != nil {
 			return value{}, err
 		}
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}}, nil
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}), nil
 	}
 	switch s.kind {
 	case "int":
@@ -192,14 +194,16 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 	}
 	if s.kind == "option" {
 		var inner *value
-		if def != nil && def.choice != nil && def.choice.variant == 1 {
-			inner = &def.choice.fields[0]
+		if def != nil {
+			if c := def.asChoice(); c != nil && c.variant == 1 {
+				inner = &c.fields[0]
+			}
 		}
 		v, err := decodeXMLValue(n, s.element, inner, memo, path, eval)
 		if err != nil {
 			return value{}, err
 		}
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}}, nil
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}), nil
 	}
 	switch s.kind {
 	case "int", "bool", "string":
@@ -233,7 +237,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 			}
 			items[i] = v
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	}
 	if s.kind == "map" {
 		m := &mapValue{keyType: stringType, index: map[mapKey]int{}}
@@ -249,7 +253,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 			}
 			m.put(value{text: child.name}, v)
 		}
-		return value{mapping: m}, nil
+		return mapVal(m), nil
 	}
 	// record: attributes and child elements map onto fields verbatim, by name
 	failField := func(name, msg, reason string) (value, error) {
@@ -282,8 +286,10 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 	out := &recordValue{name: string(s.typ), fields: make([]value, len(s.fields))}
 	for i, f := range s.fields {
 		var fallback *value
-		if def != nil && def.record != nil {
-			fallback = &def.record.fields[i]
+		if def != nil {
+			if rec := def.asRecord(); rec != nil {
+				fallback = &rec.fields[i]
+			}
 		}
 		p := xmlFieldPath(path, f.name)
 		if text, ok := attrText[f.name]; ok {
@@ -304,7 +310,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 					}
 					items[j] = v
 				}
-				out.fields[i] = value{list: &listValue{items: items}}
+				out.fields[i] = listVal(&listValue{items: items})
 				continue
 			}
 			v, err := decodeXMLValue(children[0], f.schema, fallback, memo, p, eval)
@@ -327,7 +333,7 @@ func decodeXMLValue(n *xmlElement, s *jsonSchema, def *value, memo *jsonClone, p
 		}
 		out.fields[i] = memo.clone(*fallback)
 	}
-	return value{record: out}, nil
+	return recordVal(out), nil
 }
 
 func xmlError(pos position, op string, err error, raw string) value {
@@ -379,5 +385,5 @@ func decodeXML(pos position, raw string, defaults value, s *jsonSchema, eval jso
 		}
 		return xmlError(pos, "xml.decode", err, raw), nil
 	}
-	return value{result: &inputResult{value: v}}, nil
+	return resultVal(&inputResult{value: v}), nil
 }

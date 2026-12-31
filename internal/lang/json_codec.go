@@ -256,63 +256,49 @@ func newJSONClone() *jsonClone {
 	return &jsonClone{lists: map[*listValue]*listValue{}, maps: map[*mapValue]*mapValue{}, records: map[*recordValue]*recordValue{}, choices: map[*choiceValue]*choiceValue{}}
 }
 func (m *jsonClone) clone(v value) value {
-	if v.list != nil {
-		if old := m.lists[v.list]; old != nil {
-			v.list = old
-			return v
+	switch src := v.obj.(type) {
+	case *listValue:
+		if old := m.lists[src]; old != nil {
+			return listVal(old)
 		}
-		src := v.list
 		dst := &listValue{items: make([]value, len(src.items))}
 		m.lists[src] = dst
-		v.list = dst
 		for i, item := range src.items {
 			dst.items[i] = m.clone(item)
 		}
-		return v
-	}
-	if v.mapping != nil {
-		if old := m.maps[v.mapping]; old != nil {
-			v.mapping = old
-			return v
+		return listVal(dst)
+	case *mapValue:
+		if old := m.maps[src]; old != nil {
+			return mapVal(old)
 		}
-		src := v.mapping
 		rows := src.rows()
 		dst := &mapValue{keyType: src.keyType, index: make(map[mapKey]int), entries: make([]mapEntry, len(rows))}
 		m.maps[src] = dst
-		v.mapping = dst
 		for i, e := range rows {
 			dst.entries[i] = mapEntry{key: e.key, value: m.clone(e.value)}
 			dst.index[e.key] = i
 		}
-		return v
-	}
-	if v.record != nil {
-		if old := m.records[v.record]; old != nil {
-			v.record = old
-			return v
+		return mapVal(dst)
+	case *recordValue:
+		if old := m.records[src]; old != nil {
+			return recordVal(old)
 		}
-		src := v.record
 		dst := &recordValue{name: src.name, fields: make([]value, len(src.fields))}
 		m.records[src] = dst
-		v.record = dst
 		for i, item := range src.fields {
 			dst.fields[i] = m.clone(item)
 		}
-		return v
-	}
-	if v.choice != nil {
-		if old := m.choices[v.choice]; old != nil {
-			v.choice = old
-			return v
+		return recordVal(dst)
+	case *choiceValue:
+		if old := m.choices[src]; old != nil {
+			return choiceVal(old)
 		}
-		src := v.choice
 		dst := &choiceValue{name: src.name, variant: src.variant, fields: make([]value, len(src.fields))}
 		m.choices[src] = dst
-		v.choice = dst
 		for i, item := range src.fields {
 			dst.fields[i] = m.clone(item)
 		}
-		return v
+		return choiceVal(dst)
 	}
 	return v
 }
@@ -327,17 +313,19 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 	}
 	if s.kind == "option" {
 		if n.kind == "null" {
-			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
+			return choiceVal(&choiceValue{name: "Option.None", variant: 0}), nil
 		}
 		var inner *value
-		if def != nil && def.choice != nil && def.choice.variant == 1 {
-			inner = &def.choice.fields[0]
+		if def != nil {
+			if c := def.asChoice(); c != nil && c.variant == 1 {
+				inner = &c.fields[0]
+			}
 		}
 		v, err := decodeJSONValue(n, s.element, inner, memo, path, eval)
 		if err != nil {
 			return value{}, err
 		}
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}}, nil
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}), nil
 	}
 	switch s.kind {
 	case "int":
@@ -374,7 +362,7 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 			}
 			items[i] = v
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	case "map":
 		if n.kind != "object" {
 			return fail("expected object")
@@ -390,7 +378,7 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 			}
 			m.put(value{text: item.key}, v)
 		}
-		return value{mapping: m}, nil
+		return mapVal(m), nil
 	case "record":
 		if n.kind != "object" {
 			return fail("expected object")
@@ -406,8 +394,10 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 		for i, f := range s.fields {
 			node, present := lookup[f.name]
 			var fallback *value
-			if def != nil && def.record != nil {
-				fallback = &def.record.fields[i]
+			if def != nil {
+				if rec := def.asRecord(); rec != nil {
+					fallback = &rec.fields[i]
+				}
 			}
 			if !present {
 				if fallback == nil {
@@ -430,7 +420,7 @@ func decodeJSONValue(n *jsonNode, s *jsonSchema, def *value, memo *jsonClone, pa
 			}
 			out.fields[i] = v
 		}
-		return value{record: out}, nil
+		return recordVal(out), nil
 	}
 	return fail("unsupported JSON type")
 }
@@ -541,7 +531,7 @@ func decodeJSON(pos position, raw string, defaults value, s *jsonSchema, eval js
 		}
 		return jsonError(pos, "json.decode", err), nil
 	}
-	return value{result: &inputResult{value: v}}, nil
+	return resultVal(&inputResult{value: v}), nil
 }
 
 // jsonTreeValue converts one parsed node into a Json choice value; the list
@@ -549,13 +539,13 @@ func decodeJSON(pos position, raw string, defaults value, s *jsonSchema, eval js
 func jsonTreeValue(n *jsonNode, path string) (value, error) {
 	switch n.kind {
 	case "null":
-		return value{choice: &choiceValue{name: "Json.Null"}}, nil
+		return choiceVal(&choiceValue{name: "Json.Null"}), nil
 	case "bool":
-		return value{choice: &choiceValue{name: "Json.Bool", variant: 1, fields: []value{{boolean: n.boolean}}}}, nil
+		return choiceVal(&choiceValue{name: "Json.Bool", variant: 1, fields: []value{{boolean: n.boolean}}}), nil
 	case "string":
-		return value{choice: &choiceValue{name: "Json.Text", variant: 2, fields: []value{{text: n.text}}}}, nil
+		return choiceVal(&choiceValue{name: "Json.Text", variant: 2, fields: []value{{text: n.text}}}), nil
 	case "number":
-		return value{choice: &choiceValue{name: "Json.Number", variant: 3, fields: []value{{text: n.text}}}}, nil
+		return choiceVal(&choiceValue{name: "Json.Number", variant: 3, fields: []value{{text: n.text}}}), nil
 	case "array":
 		if len(n.array) > maxCollectionElements {
 			return value{}, &jsonFailure{path: path, message: "list exceeds element limit", code: CodeJSONRange, reason: "list-limit"}
@@ -568,7 +558,7 @@ func jsonTreeValue(n *jsonNode, path string) (value, error) {
 			}
 			items[i] = v
 		}
-		return value{choice: &choiceValue{name: "Json.List", variant: 4, fields: []value{{list: &listValue{items: items}}}}}, nil
+		return choiceVal(&choiceValue{name: "Json.List", variant: 4, fields: []value{listVal(&listValue{items: items})}}), nil
 	default:
 		if len(n.object) > maxCollectionElements {
 			return value{}, &jsonFailure{path: path, message: "map exceeds element limit", code: CodeJSONRange, reason: "map-limit"}
@@ -581,7 +571,7 @@ func jsonTreeValue(n *jsonNode, path string) (value, error) {
 			}
 			m.put(value{text: item.key}, v)
 		}
-		return value{choice: &choiceValue{name: "Json.Object", variant: 5, fields: []value{{mapping: m}}}}, nil
+		return choiceVal(&choiceValue{name: "Json.Object", variant: 5, fields: []value{mapVal(m)}}), nil
 	}
 }
 
@@ -594,7 +584,7 @@ func parseJSONTree(pos position, raw string) value {
 	if err != nil {
 		return jsonError(pos, "json.parse", err)
 	}
-	return value{result: &inputResult{value: v}}
+	return resultVal(&inputResult{value: v})
 }
 
 // appendJSONString writes text as a JSON string byte-identical to json.Marshal
@@ -643,14 +633,14 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 	case "string":
 		return appendJSONValidString(out, v.text, path, "string")
 	case "option":
-		if v.choice.variant == 0 {
+		if v.asChoice().variant == 0 {
 			out.WriteString("null")
 		} else {
-			return appendJSON(out, v.choice.fields[0], s.element, path, depth)
+			return appendJSON(out, v.asChoice().fields[0], s.element, path, depth)
 		}
 	case "list":
 		out.WriteByte('[')
-		for i, item := range v.list.items {
+		for i, item := range v.asList().items {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -661,18 +651,18 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 		out.WriteByte(']')
 	case "set":
 		out.WriteByte('[')
-		for i, k := range v.set.rows() {
+		for i, k := range v.asSet().rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}
-			if err := appendJSON(out, v.set.keyValue(k), s.element, fmt.Sprintf("%s/%d", path, i), depth+1); err != nil {
+			if err := appendJSON(out, v.asSet().keyValue(k), s.element, fmt.Sprintf("%s/%d", path, i), depth+1); err != nil {
 				return err
 			}
 		}
 		out.WriteByte(']')
 	case "map":
 		out.WriteByte('{')
-		for i, item := range v.mapping.rows() {
+		for i, item := range v.asMap().rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -693,7 +683,7 @@ func appendJSON(out *bytes.Buffer, v value, s *jsonSchema, path string, depth in
 			}
 			appendJSONString(out, f.name)
 			out.WriteByte(':')
-			if err := appendJSON(out, v.record.fields[i], f.schema, jsonPath(path, f.name), depth+1); err != nil {
+			if err := appendJSON(out, v.asRecord().fields[i], f.schema, jsonPath(path, f.name), depth+1); err != nil {
 				return err
 			}
 		}
@@ -708,7 +698,7 @@ func encodeJSON(pos position, v value, s *jsonSchema) value {
 	if err := appendJSON(&out, v, s, "", 0); err != nil {
 		return jsonError(pos, "json.encode", err)
 	}
-	return value{result: &inputResult{value: value{text: out.String()}}}
+	return resultVal(&inputResult{value: value{text: out.String()}})
 }
 
 // jsonNumberLiteral reports whether text matches the JSON number grammar:
@@ -760,7 +750,7 @@ func appendJSONTree(out *bytes.Buffer, v value, path string, depth int) error {
 	if depth > 256 {
 		return &jsonFailure{path: path, message: "JSON nesting limit exceeded", code: CodeJSONDepth}
 	}
-	choice := v.choice
+	choice := v.asChoice()
 	switch choice.variant {
 	case 0:
 		out.WriteString("null")
@@ -776,7 +766,7 @@ func appendJSONTree(out *bytes.Buffer, v value, path string, depth int) error {
 		out.WriteString(literal)
 	case 4:
 		out.WriteByte('[')
-		for i, item := range choice.fields[0].list.items {
+		for i, item := range choice.fields[0].asList().items {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -787,7 +777,7 @@ func appendJSONTree(out *bytes.Buffer, v value, path string, depth int) error {
 		out.WriteByte(']')
 	default:
 		out.WriteByte('{')
-		for i, item := range choice.fields[0].mapping.rows() {
+		for i, item := range choice.fields[0].asMap().rows() {
 			if i > 0 {
 				out.WriteByte(',')
 			}
@@ -809,5 +799,5 @@ func encodeJSONTree(pos position, v value) value {
 	if err := appendJSONTree(&out, v, "", 0); err != nil {
 		return jsonError(pos, "json.encode", err)
 	}
-	return value{result: &inputResult{value: value{text: out.String()}}}
+	return resultVal(&inputResult{value: value{text: out.String()}})
 }

@@ -263,13 +263,13 @@ func TestJSONRejectsAmbiguousNestedOption(t *testing.T) {
 func TestJSONRejectsLoneSurrogateEscapes(t *testing.T) {
 	for _, raw := range []string{`"\ud800"`, `"\udc00"`, `"\ud800x"`} {
 		v, err := decodeJSON(position{file: "test.zhex", line: 1, column: 1}, raw, value{text: ""}, &jsonSchema{typ: stringType, kind: "string"}, nil)
-		if err != nil || v.result == nil || v.result.err == nil || v.result.err.(*diagnostic).code != CodeJSONSyntax {
+		if err != nil || v.asResult() == nil || v.asResult().err == nil || v.asResult().err.(*diagnostic).code != CodeJSONSyntax {
 			t.Errorf("accepted malformed surrogate %q (err %v)", raw, err)
 		}
 	}
 	v, err := decodeJSON(position{file: "test.zhex", line: 1, column: 1}, `"\ud83d\ude00"`, value{text: ""}, &jsonSchema{typ: stringType, kind: "string"}, nil)
-	if err != nil || v.result.err != nil || v.result.value.text != "😀" {
-		t.Fatalf("valid surrogate pair: %v %+v", err, v.result)
+	if err != nil || v.asResult().err != nil || v.asResult().value.text != "😀" {
+		t.Fatalf("valid surrogate pair: %v %+v", err, v.asResult())
 	}
 }
 
@@ -278,18 +278,18 @@ func TestJSONOptionDoesNotConsumeWireNestingDepth(t *testing.T) {
 	v := value{number: zhexrt.I64(7)}
 	for i := 0; i < 130; i++ {
 		schema = &jsonSchema{kind: "option", element: schema}
-		v = value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}}
+		v = choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{v}})
 		schema = &jsonSchema{kind: "record", fields: []jsonField{{name: "next", schema: schema}}}
-		v = value{record: &recordValue{fields: []value{v}}}
+		v = recordVal(&recordValue{fields: []value{v}})
 	}
 	pos := position{file: "test.zhex", line: 1, column: 1}
 	encoded := encodeJSON(pos, v, schema)
-	if encoded.result.err != nil {
-		t.Fatalf("encode: %v", encoded.result.err)
+	if encoded.asResult().err != nil {
+		t.Fatalf("encode: %v", encoded.asResult().err)
 	}
-	decoded, err := decodeJSON(pos, encoded.result.value.text, v, schema, nil)
-	if err != nil || decoded.result.err != nil {
-		t.Fatalf("decode: %v", decoded.result.err)
+	decoded, err := decodeJSON(pos, encoded.asResult().value.text, v, schema, nil)
+	if err != nil || decoded.asResult().err != nil {
+		t.Fatalf("decode: %v", decoded.asResult().err)
 	}
 }
 
@@ -325,11 +325,11 @@ func TestJSONSyntaxCases(t *testing.T) {
 			{"parse", parseJSONTree(pos, raw)},
 			{"decode", decoded},
 		} {
-			if tc.v.result == nil || tc.v.result.err == nil {
+			if tc.v.asResult() == nil || tc.v.asResult().err == nil {
 				t.Errorf("%s(%q) parsed", tc.name, raw)
 				continue
 			}
-			code := tc.v.result.err.(*diagnostic).code
+			code := tc.v.asResult().err.(*diagnostic).code
 			if code != CodeJSONSyntax && code != CodeJSONField {
 				t.Errorf("%s(%q) code = %s", tc.name, raw, code)
 			}
@@ -359,10 +359,10 @@ func TestJSONSyntaxCasesMatchScanner(t *testing.T) {
 			{"parse", parseJSONTree(pos, raw)},
 			{"decode", decoded},
 		} {
-			if tc.v.result == nil || tc.v.result.err == nil {
+			if tc.v.asResult() == nil || tc.v.asResult().err == nil {
 				continue
 			}
-			d := tc.v.result.err.(*diagnostic)
+			d := tc.v.asResult().err.(*diagnostic)
 			if d.code != CodeJSONSyntax || strings.HasPrefix(d.message, "unpaired UTF-16 surrogate at ") {
 				continue
 			}

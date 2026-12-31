@@ -59,7 +59,7 @@ func textList(texts []string) value {
 	for i, text := range texts {
 		items[i] = value{text: text}
 	}
-	return value{list: &listValue{items: items}}
+	return listVal(&listValue{items: items})
 }
 
 func listTexts(list *listValue) []string {
@@ -73,26 +73,26 @@ func listTexts(list *listValue) []string {
 func readOptions(x *expression, args []string, defaults value) value {
 	given, err := zhexrt.ParseOptions(rtPos(x.pos), args, x.optionFields)
 	if err != nil {
-		return value{result: &inputResult{err: fromRT(err)}}
+		return resultVal(&inputResult{err: fromRT(err)})
 	}
-	record := &recordValue{name: defaults.record.name, fields: slices.Clone(defaults.record.fields)}
+	record := &recordValue{name: defaults.asRecord().name, fields: slices.Clone(defaults.asRecord().fields)}
 	for i, field := range x.optionFields {
 		texts, old := given.Values[i], record.fields[i]
 		if field.Many && texts == nil {
-			texts = listTexts(old.list)
+			texts = listTexts(old.asList())
 		}
 		switch {
 		case field.Many:
 			record.fields[i] = textList(texts)
 		case texts == nil:
-		case old.choice != nil:
-			record.fields[i] = value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{optionValue(field.Kind, texts)}}}
+		case old.asChoice() != nil:
+			record.fields[i] = choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{optionValue(field.Kind, texts)}})
 		default:
 			record.fields[i] = optionValue(field.Kind, texts)
 		}
 	}
-	pair := &recordValue{name: string(optionsPair(x.args[1].typ)), fields: []value{{record: record}, textList(given.Rest)}}
-	return value{result: &inputResult{value: value{record: pair}}}
+	pair := &recordValue{name: string(optionsPair(x.args[1].typ)), fields: []value{recordVal(record), textList(given.Rest)}}
+	return resultVal(&inputResult{value: recordVal(pair)})
 }
 
 func optionValue(kind string, texts []string) value {
@@ -108,16 +108,16 @@ func optionValue(kind string, texts []string) value {
 func optionsUsage(x *expression, name string, defaults value) value {
 	shown := make([]string, len(x.optionFields))
 	for i, field := range x.optionFields {
-		v := defaults.record.fields[i]
-		if v.choice != nil {
-			if v.choice.name != "Option.Some" {
+		v := defaults.asRecord().fields[i]
+		if v.asChoice() != nil {
+			if v.asChoice().name != "Option.Some" {
 				continue
 			}
-			v = v.choice.fields[0]
+			v = v.asChoice().fields[0]
 		}
 		switch {
 		case field.Many:
-			shown[i] = zhexrt.OptionDefault(&zhexrt.List[string]{Items: listTexts(v.list)})
+			shown[i] = zhexrt.OptionDefault(&zhexrt.List[string]{Items: listTexts(v.asList())})
 		case field.Kind == "Int":
 			shown[i] = zhexrt.OptionDefault(v.number)
 		case field.Kind == "Bool":

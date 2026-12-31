@@ -47,12 +47,12 @@ func validateMode(mode zhexrt.Int) bool {
 // umask-independent; the mode is validated before the syscall.
 func setMode(pos position, path string, mode zhexrt.Int) value {
 	if !validateMode(mode) {
-		return value{result: &inputResult{err: modeInvalid(pos, path, mode)}}
+		return resultVal(&inputResult{err: modeInvalid(pos, path, mode)})
 	}
 	if err := osChmod(path, os.FileMode(mode.AsInt64())); err != nil {
-		return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot set the mode of %q: %v", path, err)}}
+		return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot set the mode of %q: %v", path, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // writePrivate writes contents create-or-truncate at 0o600 from creation
@@ -63,11 +63,11 @@ func setMode(pos position, path string, mode zhexrt.Int) value {
 func writePrivate(pos position, contents, path string) value {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
-		return value{result: &inputResult{err: fileWriteError(pos, path, "open", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "open", err)})
 	}
 	if err := f.Chmod(0o600); err != nil {
 		_ = osClose(f)
-		return value{result: &inputResult{err: fileWriteError(pos, path, "write", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "write", err)})
 	}
 	n, werr := osWrite(f, []byte(contents))
 	if werr == nil && n != len(contents) {
@@ -75,12 +75,12 @@ func writePrivate(pos position, contents, path string) value {
 	}
 	if werr != nil {
 		_ = osClose(f)
-		return value{result: &inputResult{err: fileWriteError(pos, path, "write", werr)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "write", werr)})
 	}
 	if err := osClose(f); err != nil {
-		return value{result: &inputResult{err: fileWriteError(pos, path, "close", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "close", err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // makePrivateParents creates every missing ancestor of path at 0o700,
@@ -129,7 +129,7 @@ func makePrivateParents(path string) error {
 func makeFolderPrivate(pos position, path string, parents bool) value {
 	if parents {
 		if err := makePrivateParents(path); err != nil {
-			return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)}}
+			return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)})
 		}
 	}
 	if err := osMkdir(path, 0o700); err != nil {
@@ -138,19 +138,19 @@ func makeFolderPrivate(pos position, path string, parents bool) value {
 			// postcondition "the folder is 0o700" holds. A file at the leaf
 			// fails with reason=other.
 			if info, serr := osLstat(path); serr == nil && !info.IsDir() {
-				return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)}}
+				return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)})
 			}
 			if cerr := osChmod(path, 0o700); cerr != nil {
-				return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, cerr)}}
+				return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, cerr)})
 			}
-			return value{result: &inputResult{}}
+			return resultVal(&inputResult{})
 		}
-		return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)}}
+		return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)})
 	}
 	if err := osChmod(path, 0o700); err != nil {
-		return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)}}
+		return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot create private folder %q: %v", path, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // lockFile is file.lock over the shared runtime, waiting on the
@@ -158,7 +158,7 @@ func makeFolderPrivate(pos position, path string, parents bool) value {
 func lockFile(pos position, path string, shared, blocking bool, cancel *zhexrt.Cancel) value {
 	res := zhexrt.FileLockCancel(rtPos(pos), path, shared, blocking, cancel)
 	if res.Err != nil {
-		return value{result: &inputResult{err: fromRT(res.Err)}}
+		return resultVal(&inputResult{err: fromRT(res.Err)})
 	}
-	return value{result: &inputResult{value: value{lock: res.Value}}}
+	return resultVal(&inputResult{value: lockVal(res.Value)})
 }

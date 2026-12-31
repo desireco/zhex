@@ -89,10 +89,10 @@ func (s *Session) exportBinding(name string, b *binding, v value) ([]string, boo
 	}
 	switch b.typ {
 	case bufferType:
-		if v.buffer == nil {
+		if v.asBuffer() == nil {
 			return nil, false
 		}
-		return exportBufferStatements(name, keyword, &v.buffer.Buffer), true
+		return exportBufferStatements(name, keyword, &v.asBuffer().Buffer), true
 	}
 	if kind, inner, ok := collectionInner(b.typ); ok && kind == "Array" {
 		return s.exportArray(name, keyword, b.typ, inner, v)
@@ -147,11 +147,11 @@ func exportBufferStatements(name, keyword string, b *zhexrt.Buffer) []string {
 // fill, then one indexed write per differing element, reproducing the flat
 // row-major contents exactly.
 func (s *Session) exportArray(name, keyword string, typ, inner valueType, v value) ([]string, bool) {
-	if v.array == nil {
+	if v.asArray() == nil {
 		return nil, false
 	}
 	var fill string
-	if len(v.array.items) == 0 {
+	if len(v.asArray().items) == 0 {
 		switch inner {
 		case intType:
 			fill = "0"
@@ -165,18 +165,18 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 			return nil, false
 		}
 	} else {
-		literal, ok := s.literal(v.array.items[0], inner)
+		literal, ok := s.literal(v.asArray().items[0], inner)
 		if !ok {
 			return nil, false
 		}
 		fill = literal
 	}
-	dims := make([]string, len(v.array.shape))
-	for i, n := range v.array.shape {
+	dims := make([]string, len(v.asArray().shape))
+	for i, n := range v.asArray().shape {
 		dims[i] = strconv.FormatInt(n, 10)
 	}
 	statements := []string{keyword + " " + name + ": " + exportTypeName(typ) + " = array.new([" + strings.Join(dims, ", ") + "], " + fill + ") try"}
-	for i, item := range v.array.items {
+	for i, item := range v.asArray().items {
 		literal, ok := s.literal(item, inner)
 		if !ok {
 			return nil, false
@@ -184,11 +184,11 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 		if literal == fill {
 			continue
 		}
-		coords := make([]string, len(v.array.shape))
+		coords := make([]string, len(v.asArray().shape))
 		n := int64(i)
 		for axis := len(coords) - 1; axis >= 0; axis-- {
-			coords[axis] = strconv.FormatInt(n%v.array.shape[axis], 10)
-			n /= v.array.shape[axis]
+			coords[axis] = strconv.FormatInt(n%v.asArray().shape[axis], 10)
+			n /= v.asArray().shape[axis]
 		}
 		statements = append(statements, name+"["+strings.Join(coords, ", ")+"] = "+literal)
 	}
@@ -198,12 +198,12 @@ func (s *Session) exportArray(name, keyword string, typ, inner valueType, v valu
 // exportSet renders a Set<T> binding as set.new() followed by one set.add per
 // member in insertion order.
 func (s *Session) exportSet(name, keyword string, typ, elemType valueType, v value) ([]string, bool) {
-	if v.set == nil {
+	if v.asSet() == nil {
 		return nil, false
 	}
 	statements := []string{keyword + " " + name + ": " + exportTypeName(typ) + " = set.new()"}
-	for _, k := range v.set.rows() {
-		literal, ok := s.literal(v.set.keyValue(k), elemType)
+	for _, k := range v.asSet().rows() {
+		literal, ok := s.literal(v.asSet().keyValue(k), elemType)
 		if !ok {
 			return nil, false
 		}
@@ -231,7 +231,7 @@ func exportBytesChunk(data []byte) string {
 // literal renders a value as a Zhex expression of the given type; a Buffer
 // or Array nested inside another value has no reconstruction path and rejects.
 func (s *Session) literal(v value, typ valueType) (string, bool) {
-	if v.function != nil {
+	if v.asFunction() != nil {
 		return "", false
 	}
 	switch typ {
@@ -242,35 +242,35 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 	case stringType:
 		return strconv.Quote(v.text), true
 	case bytesType:
-		if len(v.data) <= maxCollectionElements {
-			return exportBytesChunk(v.data), true
+		if len(v.asBytes()) <= maxCollectionElements {
+			return exportBytesChunk(v.asBytes()), true
 		}
 		var chunks []string
-		for off := 0; off < len(v.data); off += maxCollectionElements {
+		for off := 0; off < len(v.asBytes()); off += maxCollectionElements {
 			end := off + maxCollectionElements
-			if end > len(v.data) {
-				end = len(v.data)
+			if end > len(v.asBytes()) {
+				end = len(v.asBytes())
 			}
-			chunks = append(chunks, exportBytesChunk(v.data[off:end]))
+			chunks = append(chunks, exportBytesChunk(v.asBytes()[off:end]))
 		}
 		return "bytes.concat([" + strings.Join(chunks, ", ") + "]) try", true
 	case unitType, errorType, fileType, bufferType, lockType, procType, netResponseType, netStreamType:
 		return "", false
 	case dateType:
-		return `date.parse("` + v.moment.Format("2006-01-02") + `") try`, true
+		return `date.parse("` + v.asMoment().Format("2006-01-02") + `") try`, true
 	case timeType:
-		return `time.parse("` + v.moment.Format("15:04:05.999999999") + `") try`, true
+		return `time.parse("` + v.asMoment().Format("15:04:05.999999999") + `") try`, true
 	case durationType:
 		return "duration.new(" + zhexrt.Str(v.number) + ")", true
 	case instantType:
-		return `instant.parse("` + v.moment.UTC().Format(time.RFC3339Nano) + `") try`, true
+		return `instant.parse("` + v.asMoment().UTC().Format(time.RFC3339Nano) + `") try`, true
 	case timezoneType:
-		if v.zone == nil || v.zone.String() == "" || v.zone.String() == "Local" {
+		if v.asZone() == nil || v.asZone().String() == "" || v.asZone().String() == "Local" {
 			return "", false
 		}
-		return `timezone.load(` + strconv.Quote(v.zone.String()) + `) try`, true
+		return `timezone.load(` + strconv.Quote(v.asZone().String()) + `) try`, true
 	case zonedType:
-		civil := v.moment
+		civil := v.asMoment()
 		if civil.Location() == nil || civil.Location().String() == "" || civil.Location().String() == "Local" {
 			return "", false
 		}
@@ -281,12 +281,12 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		return "", false
 	}
 	if fields, ok := inlineRecordFields(typ); ok {
-		if v.record == nil {
+		if v.asRecord() == nil {
 			return "", false
 		}
 		parts := make([]string, len(fields))
 		for i, field := range fields {
-			literal, ok := s.literal(v.record.fields[i], field.typ)
+			literal, ok := s.literal(v.asRecord().fields[i], field.typ)
 			if !ok {
 				return "", false
 			}
@@ -300,11 +300,11 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		name = string(typ)
 	}
 	if kind, inner, ok := collectionInner(typ); ok && kind == "List" {
-		if v.list == nil {
+		if v.asList() == nil {
 			return "", false
 		}
-		items := make([]string, len(v.list.items))
-		for i, item := range v.list.items {
+		items := make([]string, len(v.asList().items))
+		for i, item := range v.asList().items {
 			literal, ok := s.literal(item, inner)
 			if !ok {
 				return "", false
@@ -314,13 +314,13 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 		return "[" + strings.Join(items, ", ") + "]", true
 	}
 	if keyType, elementType, ok := mapTypes(typ); ok {
-		if v.mapping == nil {
+		if v.asMap() == nil {
 			return "", false
 		}
-		rows := v.mapping.rows()
+		rows := v.asMap().rows()
 		entries := make([]string, 0, len(rows))
 		for _, entry := range rows {
-			key, okKey := s.literal(v.mapping.keyValue(entry.key), keyType)
+			key, okKey := s.literal(v.asMap().keyValue(entry.key), keyType)
 			element, okValue := s.literal(entry.value, elementType)
 			if !okKey || !okValue {
 				return "", false
@@ -339,12 +339,12 @@ func (s *Session) literal(v value, typ valueType) (string, bool) {
 	if record.choice {
 		return s.literalChoice(v, record, args, applied)
 	}
-	if v.record == nil || len(v.record.fields) != len(record.fields) {
+	if v.asRecord() == nil || len(v.asRecord().fields) != len(record.fields) {
 		return "", false
 	}
 	fields := make([]string, len(record.fields))
 	for i, field := range record.fields {
-		literal, ok := s.literal(v.record.fields[i], field.typ)
+		literal, ok := s.literal(v.asRecord().fields[i], field.typ)
 		if !ok {
 			return "", false
 		}
@@ -371,10 +371,10 @@ func (s *Session) choiceOrRecord(name string) *recordType {
 // literalChoice renders a choice value as its variant constructor, applying
 // the type argument to generic variant payloads (Option; Json is concrete).
 func (s *Session) literalChoice(v value, record *recordType, args []valueType, applied bool) (string, bool) {
-	if v.choice == nil {
+	if v.asChoice() == nil {
 		return "", false
 	}
-	tail := v.choice.name[strings.LastIndex(v.choice.name, ".")+1:]
+	tail := v.asChoice().name[strings.LastIndex(v.asChoice().name, ".")+1:]
 	variant := -1
 	for i, candidate := range record.variants {
 		if candidate.name == tail {
@@ -382,11 +382,11 @@ func (s *Session) literalChoice(v value, record *recordType, args []valueType, a
 			break
 		}
 	}
-	if variant < 0 || len(v.choice.fields) != len(record.variants[variant].fields) {
+	if variant < 0 || len(v.asChoice().fields) != len(record.variants[variant].fields) {
 		return "", false
 	}
-	fields := make([]string, len(v.choice.fields))
-	for i, field := range v.choice.fields {
+	fields := make([]string, len(v.asChoice().fields))
+	for i, field := range v.asChoice().fields {
 		fieldType := record.variants[variant].fields[i].typ
 		if record.typeParam != "" && applied && len(args) == 1 {
 			fieldType = substituteType(fieldType, record.typeParam, args[0])

@@ -2104,14 +2104,14 @@ func formatConstHover(c *constDecl, checked bool, records map[string]*recordType
 	}
 	if checked && c.typ != "" {
 		valStr := formatValue(c.val, c.typ)
-		if c.val.record != nil || c.val.choice != nil || isCollectionValue(c.val) {
+		if c.val.asRecord() != nil || c.val.asChoice() != nil || isCollectionValue(c.val) {
 			// Records, choices, lists and maps render structurally, like the
 			// check.* value diffs: Point(x: 3, y: 4), Shape.Circle(5).
 			valStr = renderCheckValue(c.val, c.typ, records, checkMaxValueChars)
 		} else if c.typ == stringType {
 			valStr = strconv.Quote(valStr)
 		}
-		if valStr != "" && c.val.function == nil {
+		if valStr != "" && c.val.asFunction() == nil {
 			header += " = " + valStr
 		}
 	}

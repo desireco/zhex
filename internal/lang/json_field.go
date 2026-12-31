@@ -19,10 +19,10 @@ var jsonFieldWords = map[string]struct {
 // jsonFieldValue is the named member of a Json object value; a Json choice's
 // variant is zhexrt's Kind.
 func jsonFieldValue(v value, name string) (value, bool) {
-	if v.choice.variant != 5 {
+	if v.asChoice().variant != 5 {
 		return value{}, false
 	}
-	m := v.choice.fields[0].mapping
+	m := v.asChoice().fields[0].asMap()
 	i, ok := m.index[mapKey{text: name}]
 	if !ok {
 		return value{}, false
@@ -33,26 +33,26 @@ func jsonFieldValue(v value, name string) (value, bool) {
 func jsonFieldOption(v value, name string) value {
 	member, ok := jsonFieldValue(v, name)
 	if !ok {
-		return value{choice: &choiceValue{name: "Option.None", variant: 0}}
+		return choiceVal(&choiceValue{name: "Option.None", variant: 0})
 	}
-	return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{member}}}
+	return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{member}})
 }
 
 func jsonNoneOption() value {
-	return value{choice: &choiceValue{name: "Option.None", variant: 0}}
+	return choiceVal(&choiceValue{name: "Option.None", variant: 0})
 }
 
 func jsonSomeOption(item value) value {
-	return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{item}}}
+	return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{item}})
 }
 
 // jsonAtValue is json.at over the interpreter's Json choice values.
 func jsonAtValue(v value, path *listValue) value {
 	cur := v
 	for _, item := range path.items {
-		switch cur.choice.variant {
+		switch cur.asChoice().variant {
 		case 5:
-			m := cur.choice.fields[0].mapping
+			m := cur.asChoice().fields[0].asMap()
 			i, ok := m.index[mapKey{text: item.text}]
 			if !ok {
 				return jsonNoneOption()
@@ -63,7 +63,7 @@ func jsonAtValue(v value, path *listValue) value {
 			if !ok {
 				return jsonNoneOption()
 			}
-			items := cur.choice.fields[0].list.items
+			items := cur.asChoice().fields[0].asList().items
 			n := int64(len(items))
 			if idx < 0 {
 				idx += n
@@ -81,15 +81,15 @@ func jsonAtValue(v value, path *listValue) value {
 
 // readJSONMember is the member as the wanted type, when it is one.
 func readJSONMember(op string, member value) (value, bool) {
-	payload := member.choice.fields
-	switch kind := member.choice.variant; {
+	payload := member.asChoice().fields
+	switch kind := member.asChoice().variant; {
 	case op == "json.text" && kind == 2, op == "json.bool" && kind == 1:
 		return payload[0], true
 	case op == "json.int" && kind == 3:
 		n, ok := zhexrt.JsonIntLiteral(payload[0].text)
 		return value{number: n}, ok
 	case op == "json.list" && kind == 4:
-		return value{list: &listValue{items: append([]value(nil), payload[0].list.items...)}}, true
+		return listVal(&listValue{items: append([]value(nil), payload[0].asList().items...)}), true
 	case op == "json.object" && kind == 5:
 		return member, true
 	}
@@ -100,10 +100,10 @@ func readJSONField(pos position, op string, v value, name string) value {
 	kind := -1
 	if member, ok := jsonFieldValue(v, name); ok {
 		if read, ok := readJSONMember(op, member); ok {
-			return value{result: &inputResult{value: read}}
+			return resultVal(&inputResult{value: read})
 		}
-		kind = member.choice.variant
+		kind = member.asChoice().variant
 	}
-	reason, message := zhexrt.JsonFieldProblem(name, v.choice.variant, kind, jsonFieldWords[op].want)
+	reason, message := zhexrt.JsonFieldProblem(name, v.asChoice().variant, kind, jsonFieldWords[op].want)
 	return failedCollection(pos, CodeJSONField, op, message, map[string]string{"field": name, "reason": reason})
 }

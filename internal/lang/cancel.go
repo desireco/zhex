@@ -99,5 +99,5 @@ func (r *runtime) cancelledResult(x *expression) value {
 	if r.cancel != nil {
 		r.cancel.Consume()
 	}
-	return value{result: &inputResult{err: fromRT(zhexrt.CancelledError(rtPos(x.pos), x.text))}}
+	return resultVal(&inputResult{err: fromRT(zhexrt.CancelledError(rtPos(x.pos), x.text))})
 }

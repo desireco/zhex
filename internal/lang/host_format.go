@@ -8,9 +8,9 @@ import (
 )
 
 func formatValue(v value, typ valueType) string {
-	if v.function != nil {
-		name, _, _ := strings.Cut(v.function.target.text, "@")
-		return fmt.Sprintf("function(%s, %d remaining)", name, len(v.function.holes))
+	if v.asFunction() != nil {
+		name, _, _ := strings.Cut(v.asFunction().target.text, "@")
+		return fmt.Sprintf("function(%s, %d remaining)", name, len(v.asFunction().holes))
 	}
 	if _, ok := inlineRecordFields(typ); ok {
 		return formatInlineRecordValue(v, typ)
@@ -23,65 +23,65 @@ func formatValue(v value, typ valueType) string {
 	case stringType:
 		return v.text
 	case bytesType:
-		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.data))
+		return zhexrt.BytesSummary(zhexrt.BytesFromBytes(v.asBytes()))
 	case unitType:
 		return ""
 	case errorType:
-		return printed(v.fault)
+		return printed(v.asFault())
 	case bufferType:
-		return fmt.Sprintf("buffer(%d bytes)", len(zhexrt.BufferData(&v.buffer.Buffer)))
+		return fmt.Sprintf("buffer(%d bytes)", len(zhexrt.BufferData(&v.asBuffer().Buffer)))
 	case fileType:
-		return fmt.Sprintf("file(%q)", v.file.path)
+		return fmt.Sprintf("file(%q)", v.asFile().path)
 	case lockType:
-		if v.memLock != nil {
-			return fmt.Sprintf("lock(%q)", v.memLock.path)
+		if v.asMemLock() != nil {
+			return fmt.Sprintf("lock(%q)", v.asMemLock().path)
 		}
-		if v.lock == nil {
+		if v.asLock() == nil {
 			return `lock("")`
 		}
-		return fmt.Sprintf("lock(%q)", v.lock.Path())
+		return fmt.Sprintf("lock(%q)", v.asLock().Path())
 	case netResponseType:
-		return zhexrt.NetResponseSummary(v.net.response)
+		return zhexrt.NetResponseSummary(v.asNet().response)
 	case netStreamType:
-		return zhexrt.NetStreamSummary(v.net.stream)
+		return zhexrt.NetStreamSummary(v.asNet().stream)
 	case netListenerType:
-		return fmt.Sprintf("net-listener(%d)", zhexrt.NetPort(v.net.listener).AsInt64())
+		return fmt.Sprintf("net-listener(%d)", zhexrt.NetPort(v.asNet().listener).AsInt64())
 	case netRequestType:
-		return "net-request(" + zhexrt.NetMethod(v.net.request) + ")"
+		return "net-request(" + zhexrt.NetMethod(v.asNet().request) + ")"
 	case netResponseWriterType:
-		return "net-response-writer(" + zhexrt.NetWriterState(v.net.writer) + ")"
+		return "net-response-writer(" + zhexrt.NetWriterState(v.asNet().writer) + ")"
 	case procType:
-		return zhexrt.ProcSummary(v.proc)
+		return zhexrt.ProcSummary(v.asProc())
 	case dateType:
-		return zhexrt.DateToString(zhexrt.Date(v.moment))
+		return zhexrt.DateToString(zhexrt.Date(v.asMoment()))
 	case timeType:
-		return zhexrt.TimeToString(zhexrt.Time(v.moment))
+		return zhexrt.TimeToString(zhexrt.Time(v.asMoment()))
 	case durationType:
 		return zhexrt.DurationToString(zhexrt.Duration(v.number.AsInt64()))
 	case instantType:
-		return zhexrt.InstantToString(zhexrt.Instant(v.moment))
+		return zhexrt.InstantToString(zhexrt.Instant(v.asMoment()))
 	case timezoneType:
-		return zhexrt.TimeZoneName(zhexrt.TimeZoneAt(v.zone))
+		return zhexrt.TimeZoneName(zhexrt.TimeZoneAt(v.asZone()))
 	case zonedType:
-		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.moment))
+		return zhexrt.ZonedToString(zhexrt.ZonedDateTime(v.asMoment()))
 	}
-	if v.set != nil {
-		return fmt.Sprintf("set(%d members)", len(v.set.index))
+	if v.asSet() != nil {
+		return fmt.Sprintf("set(%d members)", len(v.asSet().index))
 	}
-	if v.mapping != nil {
-		return fmt.Sprintf("map(%d entries)", len(v.mapping.index))
+	if v.asMap() != nil {
+		return fmt.Sprintf("map(%d entries)", len(v.asMap().index))
 	}
-	if v.array != nil {
-		return fmt.Sprintf("array(%d elements)", len(v.array.items))
+	if v.asArray() != nil {
+		return fmt.Sprintf("array(%d elements)", len(v.asArray().items))
 	}
-	if v.list != nil {
-		return fmt.Sprintf("list(%d elements)", len(v.list.items))
+	if v.asList() != nil {
+		return fmt.Sprintf("list(%d elements)", len(v.asList().items))
 	}
-	if v.choice != nil {
-		return fmt.Sprintf("choice(%s)", v.choice.name)
+	if v.asChoice() != nil {
+		return fmt.Sprintf("choice(%s)", v.asChoice().name)
 	}
-	if v.record != nil {
-		return fmt.Sprintf("record(%s)", v.record.name)
+	if v.asRecord() != nil {
+		return fmt.Sprintf("record(%s)", v.asRecord().name)
 	}
 	panic(fmt.Sprintf("unchecked print type %s", typ))
 }
@@ -90,12 +90,12 @@ func formatValue(v value, typ valueType) string {
 // order; String fields stay quoted and Bool lowercase, recursively.
 func formatInlineRecordValue(v value, typ valueType) string {
 	fields, ok := inlineRecordFields(typ)
-	if !ok || v.record == nil {
+	if !ok || v.asRecord() == nil {
 		return fmt.Sprintf("record(%s)", typ)
 	}
 	parts := make([]string, len(fields))
 	for i, field := range fields {
-		parts[i] = field.name + ": " + formatInlineFieldValue(v.record.fields[i], field.typ)
+		parts[i] = field.name + ": " + formatInlineFieldValue(v.asRecord().fields[i], field.typ)
 	}
 	return "(" + strings.Join(parts, ", ") + ")"
 }
@@ -112,8 +112,8 @@ func formatInlineFieldValue(v value, typ valueType) string {
 	case stringType:
 		return strconv.Quote(v.text)
 	}
-	if _, isSet := setTypes(typ); isSet && v.set != nil {
-		return renderSet(typ, v.set)
+	if _, isSet := setTypes(typ); isSet && v.asSet() != nil {
+		return renderSet(typ, v.asSet())
 	}
 	return formatValue(v, typ)
 }

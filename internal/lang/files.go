@@ -151,7 +151,7 @@ func writeFileData(pos position, path string, data []byte, appendMode bool) valu
 	}
 	f, err := os.OpenFile(path, flags, 0o644)
 	if err != nil {
-		return value{result: &inputResult{err: fileWriteError(pos, path, "open", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "open", err)})
 	}
 	n, err := osWrite(f, data)
 	if err == nil && n != len(data) {
@@ -159,12 +159,12 @@ func writeFileData(pos position, path string, data []byte, appendMode bool) valu
 	}
 	if err != nil {
 		_ = osClose(f)
-		return value{result: &inputResult{err: fileWriteError(pos, path, "write", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "write", err)})
 	}
 	if err := osClose(f); err != nil {
-		return value{result: &inputResult{err: fileWriteError(pos, path, "close", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, path, "close", err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // fileWriteError maps a failed write phase to file-write with the read-side
@@ -195,9 +195,9 @@ func createFolder(pos position, path string, parents bool) value {
 		err = osMkdir(path, 0o755)
 	}
 	if err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileMakeFolder, "cannot create folder %q: %v", path, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileMakeFolder, "cannot create folder %q: %v", path, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // filesystemRoot reports whether path names the top of the filesystem: the
@@ -244,9 +244,9 @@ func deletePath(pos position, path string) value {
 		err = osRemove(path)
 	}
 	if err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // deleteTreeLastPart is the refusal of a recursive removal whose path's last
@@ -265,18 +265,18 @@ func deleteTree(pos position, path string) value {
 	switch {
 	case filesystemRoot(path):
 		err := syscall.EPERM
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)})
 	case path != "" && deleteLastPartDot(path):
 		err := fileReason(errorAt(pos, CodeFileDelete, "cannot delete %q: %s", path, deleteTreeLastPart), path, "other")
-		return value{result: &inputResult{err: err}}
+		return resultVal(&inputResult{err: err})
 	case trailingSeparatorFile(path):
 		err := &fs.PathError{Op: "remove", Path: path, Err: syscall.ENOTDIR}
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)})
 	}
 	if err := osRemoveAll(path); err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", path, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // deleteLastPartDot reports whether path's final part is "." or "..",
@@ -331,22 +331,22 @@ func moveError(pos position, source, target, reason, format string, args ...any)
 func movePath(pos position, source, target string, overwrite bool) value {
 	if info, err := osLstat(target); err == nil {
 		if info.IsDir() {
-			return value{result: &inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target is a folder", source, target)}}
+			return resultVal(&inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target is a folder", source, target)})
 		}
 		if !overwrite {
-			return value{result: &inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target exists", source, target)}}
+			return resultVal(&inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target exists", source, target)})
 		}
 	} else if !os.IsNotExist(err) {
-		return value{result: &inputResult{err: moveError(pos, source, target, osFailureReason(err), "cannot move %q to %q: %v", source, target, err)}}
+		return resultVal(&inputResult{err: moveError(pos, source, target, osFailureReason(err), "cannot move %q to %q: %v", source, target, err)})
 	}
 	rename := osRename
 	if overwrite {
 		rename = osReplaceRename
 	}
 	if err := rename(source, target); err != nil {
-		return value{result: &inputResult{err: moveError(pos, source, target, osFailureReason(err), "cannot move %q to %q: %v", source, target, err)}}
+		return resultVal(&inputResult{err: moveError(pos, source, target, osFailureReason(err), "cannot move %q to %q: %v", source, target, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // syncError reports a failed sync with the shared reason taxonomy in its
@@ -365,9 +365,9 @@ func syncError(pos position, path string, cause error) error {
 // (the #290 portability contract).
 func syncPath(pos position, path string) value {
 	if err := syncPathToDisk(path); err != nil {
-		return value{result: &inputResult{err: syncError(pos, path, err)}}
+		return resultVal(&inputResult{err: syncError(pos, path, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 // readFile reads the whole file, validating UTF-8 at the boundary.
@@ -405,22 +405,22 @@ func readLossyFile(pos position, path string) (string, error) {
 // Bytes. The same body as zhexrt.FileReadBytes.
 func readBytesFile(pos position, path string, maxBytes i128) value {
 	if maxBytes.Negative() || !maxBytes.Fits64() || maxBytes.AsInt64() > zhexrt.MaxBytes {
-		return value{result: &inputResult{err: fileReadError(pos, path, "invalid-argument", "max-bytes must be between 0 and %d, found %s", zhexrt.MaxBytes, zhexrt.Str(maxBytes))}}
+		return resultVal(&inputResult{err: fileReadError(pos, path, "invalid-argument", "max-bytes must be between 0 and %d, found %s", zhexrt.MaxBytes, zhexrt.Str(maxBytes))})
 	}
 	limit := maxBytes.AsInt64()
 	f, err := os.Open(path)
 	if err != nil {
-		return value{result: &inputResult{err: fileOpenError(pos, path, err)}}
+		return resultVal(&inputResult{err: fileOpenError(pos, path, err)})
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return value{result: &inputResult{err: fileReadError(pos, path, "read-failed", "reading %q failed: %v", path, err)}}
+		return resultVal(&inputResult{err: fileReadError(pos, path, "read-failed", "reading %q failed: %v", path, err)})
 	}
 	if int64(len(data)) > limit {
-		return value{result: &inputResult{err: fileReadError(pos, path, "too-large", "file %q exceeds %d bytes", path, limit)}}
+		return resultVal(&inputResult{err: fileReadError(pos, path, "too-large", "file %q exceeds %d bytes", path, limit)})
 	}
-	return value{result: &inputResult{value: value{data: data}}}
+	return resultVal(&inputResult{value: bytesVal(data)})
 }
 
 // nextLine returns the next chomped, UTF-8-validated line; ok is false at
@@ -457,19 +457,19 @@ func (f *fileValue) nextLine(pos position) (line string, ok bool, err error) {
 // so the native target agrees byte for byte.
 func (f *fileValue) readChunk(pos position, maxBytes i128) value {
 	if maxBytes.Negative() || !maxBytes.Fits64() || maxBytes.IsZero() || maxBytes.AsInt64() > zhexrt.MaxReadChunkBytes {
-		return value{result: &inputResult{err: fileReadError(pos, f.path, "invalid-argument", "max-bytes must be between 1 and %d, found %s", zhexrt.MaxReadChunkBytes, zhexrt.Str(maxBytes))}}
+		return resultVal(&inputResult{err: fileReadError(pos, f.path, "invalid-argument", "max-bytes must be between 1 and %d, found %s", zhexrt.MaxReadChunkBytes, zhexrt.Str(maxBytes))})
 	}
 	if f.closed {
-		return value{result: &inputResult{err: fileReadError(pos, f.path, "closed", "file %q is closed", f.path)}}
+		return resultVal(&inputResult{err: fileReadError(pos, f.path, "closed", "file %q is closed", f.path)})
 	}
 	if f.mode != fileModeBytes {
-		return value{result: &inputResult{err: fileReadError(pos, f.path, "wrong-mode", "file %q is not open in byte mode", f.path)}}
+		return resultVal(&inputResult{err: fileReadError(pos, f.path, "wrong-mode", "file %q is not open in byte mode", f.path)})
 	}
 	if f.readErr != nil {
-		return value{result: &inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, f.readErr)}}
+		return resultVal(&inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, f.readErr)})
 	}
 	if f.eof {
-		return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
+		return resultVal(&inputResult{value: choiceVal(&choiceValue{name: "Option.None", variant: 0})})
 	}
 	buf := make([]byte, int(maxBytes.AsInt64()))
 	var src io.Reader = f.handle
@@ -493,21 +493,21 @@ func (f *fileValue) readChunk(pos position, maxBytes i128) value {
 				copy(chunk, buf[:n])
 				buf = chunk
 			}
-			return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{data: buf[:n]}}}}}}
+			return resultVal(&inputResult{value: choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{bytesVal(buf[:n])}})})
 		}
 		if rerr == io.EOF {
 			f.eof = true
-			return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
+			return resultVal(&inputResult{value: choiceVal(&choiceValue{name: "Option.None", variant: 0})})
 		}
 		if rerr != nil {
 			f.readErr = rerr
-			return value{result: &inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, rerr)}}
+			return resultVal(&inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, rerr)})
 		}
 		// No bytes and no error: the handle made no progress. Retry a
 		// bounded number of times, then report it as the failure it is.
 		if attempts >= 100 {
 			f.readErr = io.ErrNoProgress
-			return value{result: &inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, io.ErrNoProgress)}}
+			return resultVal(&inputResult{err: fileReadError(pos, f.path, "read-failed", "reading %q failed: %v", f.path, io.ErrNoProgress)})
 		}
 	}
 }
@@ -517,19 +517,19 @@ func (f *fileValue) readChunk(pos position, maxBytes i128) value {
 // grows. A closed or byte-mode handle still fails, through nextLine. The same
 // body as zhexrt.FileReadLineOf.
 func (f *fileValue) readLine(pos position) value {
-	none := value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}
+	none := resultVal(&inputResult{value: choiceVal(&choiceValue{name: "Option.None", variant: 0})})
 	if f.eof && !f.closed && f.mode == fileModeLine {
 		return none
 	}
 	line, ok, err := f.nextLine(pos)
 	if err != nil {
-		return value{result: &inputResult{err: err}}
+		return resultVal(&inputResult{err: err})
 	}
 	if !ok {
 		f.eof = true
 		return none
 	}
-	return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: line}}}}}}
+	return resultVal(&inputResult{value: choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: line}}})})
 }
 
 // close releases the handle; closing again is a no-op.

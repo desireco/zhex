@@ -343,7 +343,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 				return value{}, "", withSpan(constTypeError(x.pos, "constant", typ), x)
 			}
 			x.typ = typ
-			return value{choice: &choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant}}, typ, nil
+			return choiceVal(&choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant}), typ, nil
 		}
 		if cd, fields, priv := c.resolveConst(x.text); cd != nil {
 			if priv != nil {
@@ -368,7 +368,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 				}
 				x.fields = append(x.fields, index)
 				typ = fieldType
-				v = v.record.fields[index]
+				v = v.asRecord().fields[index]
 			}
 			x.typ = typ
 			return v, typ, nil
@@ -387,7 +387,7 @@ func (c *checker) evalConstExpr(x *expression, expected valueType, depth int) (v
 			}
 			x.fields = append(x.fields, index)
 			typ = fieldType
-			v = v.record.fields[index]
+			v = v.asRecord().fields[index]
 		}
 		x.typ = typ
 		return v, typ, nil
@@ -485,7 +485,7 @@ func (c *checker) evalConstInlineRecord(x *expression, expected valueType, depth
 		vals[index] = fieldVals[name]
 	}
 	x.typ = canonical
-	return value{record: &recordValue{name: string(canonical), fields: vals}}, canonical, nil
+	return recordVal(&recordValue{name: string(canonical), fields: vals}), canonical, nil
 }
 
 // evalConstBytesCall is the narrow const allowlist for Bytes constructors:
@@ -501,7 +501,7 @@ func (c *checker) evalConstBytesCall(x *expression, depth int) (value, valueType
 			return value{}, "", errorAt(x.pos, CodeArgumentCount, "bytes.empty requires 0 arguments, found %d", len(x.args))
 		}
 		x.typ = bytesType
-		return value{data: nil}, bytesType, nil
+		return bytesVal(nil), bytesType, nil
 	}
 	if len(x.args) != 1 {
 		return value{}, "", errorAt(x.pos, CodeArgumentCount, "bytes.from-utf8 requires 1 argument, found %d", len(x.args))
@@ -517,7 +517,7 @@ func (c *checker) evalConstBytesCall(x *expression, depth int) (value, valueType
 		return value{}, "", errorAt(x.pos, CodeBytesLimit, "bytes exceeds 64 MiB limit")
 	}
 	x.typ = bytesType
-	return value{data: []byte(v.text)}, bytesType, nil
+	return bytesVal([]byte(v.text)), bytesType, nil
 }
 
 func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant int, expected valueType, depth int) (value, valueType, error) {
@@ -573,7 +573,7 @@ func (c *checker) evalConstChoiceCall(x *expression, choice *recordType, variant
 		return value{}, "", withSpan(constTypeError(x.pos, "constant", typ), x)
 	}
 	x.record, x.variant, x.typ = choice, variant, typ
-	return value{choice: &choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant, fields: vals}}, typ, nil
+	return choiceVal(&choiceValue{name: choice.sourceName() + "." + choice.variants[variant].name, variant: variant, fields: vals}), typ, nil
 }
 
 func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth int) (value, valueType, error) {
@@ -675,5 +675,5 @@ func (c *checker) evalConstRecordCall(x *expression, record *recordType, depth i
 		fieldVals[i] = v
 	}
 	x.record, x.typ = record, recType
-	return value{record: &recordValue{name: record.sourceName(), fields: fieldVals}}, recType, nil
+	return recordVal(&recordValue{name: record.sourceName(), fields: fieldVals}), recType, nil
 }

@@ -112,11 +112,11 @@ func (r *runtime) patternMatches(p *matchPattern, v value, pairs *[]boundValue) 
 	case "bool":
 		return v.boolean == p.boolean
 	case "variant":
-		if v.choice == nil || v.choice.variant != p.variant {
+		if v.asChoice() == nil || v.asChoice().variant != p.variant {
 			return false
 		}
 		for i := range p.fields {
-			if !r.patternMatches(&p.fields[i], v.choice.fields[i], pairs) {
+			if !r.patternMatches(&p.fields[i], v.asChoice().fields[i], pairs) {
 				return false
 			}
 		}

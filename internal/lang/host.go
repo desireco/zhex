@@ -210,7 +210,7 @@ func (r *runtime) writeLine(pos position, text string) error {
 // fenced plain Bool/Unit word is a hard runtime diagnostic.
 func boundaryError(x *expression, err error) (value, error) {
 	if isResult(x.typ) {
-		return value{result: &inputResult{err: err}}, nil
+		return resultVal(&inputResult{err: err}), nil
 	}
 	return value{}, err
 }
@@ -221,21 +221,21 @@ func boundaryError(x *expression, err error) (value, error) {
 // (net.accept's timeout), anything else the Some payload.
 func netResult[T any](x *expression, res zhexrt.Result[T], conv func(T) value) (value, error) {
 	if res.Err != nil {
-		return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+		return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 	}
-	return value{result: &inputResult{value: conv(res.Value)}}, nil
+	return resultVal(&inputResult{value: conv(res.Value)}), nil
 }
 
 // headerMap converts a Map<String, List<String>> value into the runtime
 // header map the server words write.
 func headerMap(v value) *zhexrt.Map[string, *zhexrt.List[string]] {
-	if v.mapping == nil {
+	if v.asMap() == nil {
 		return nil
 	}
 	out := zhexrt.NewMap[string, *zhexrt.List[string]]()
-	for _, e := range v.mapping.rows() {
+	for _, e := range v.asMap().rows() {
 		list := &zhexrt.List[string]{}
-		for _, item := range e.value.list.items {
+		for _, item := range e.value.asList().items {
 			list.Items = append(list.Items, item.text)
 		}
 		zhexrt.MapPut(out, e.key.text, list)
@@ -245,7 +245,7 @@ func headerMap(v value) *zhexrt.Map[string, *zhexrt.List[string]] {
 
 // bytesValue wraps the interpreter's byte slice into the runtime Bytes.
 func bytesValue(v value) zhexrt.Bytes {
-	return zhexrt.BytesFromBytes(v.data)
+	return zhexrt.BytesFromBytes(v.asBytes())
 }
 
 // expressionDefault evaluates one record type default at decode time, afresh
@@ -275,8 +275,8 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	switch op {
 	case builtinPrint:
 		text := formatValue(args[0], x.inputType)
-		if args[0].set != nil {
-			text = renderSet(x.inputType, args[0].set)
+		if args[0].asSet() != nil {
+			text = renderSet(x.inputType, args[0].asSet())
 		}
 		return value{}, r.writeLine(x.pos, text)
 	case builtinValueShow:
@@ -310,9 +310,9 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case builtinTextToInt:
 		number, ok := zhexrt.Parse(args[0].text)
 		if !ok {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeTextToInt, "%q is not a signed 128-bit decimal integer", args[0].text)}}, nil
+			return resultVal(&inputResult{err: errorAt(x.pos, CodeTextToInt, "%q is not a signed 128-bit decimal integer", args[0].text)}), nil
 		}
-		return value{result: &inputResult{value: value{number: number}}}, nil
+		return resultVal(&inputResult{value: value{number: number}}), nil
 	case builtinTextStartsWith:
 		return value{boolean: zhexrt.TextStartsWith(args[0].text, args[1].text)}, nil
 	case builtinTextEndsWith:
@@ -320,59 +320,59 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 	case builtinIntToString:
 		return value{text: zhexrt.Str(args[0].number)}, nil
 	case builtinListLength:
-		return value{number: zhexrt.I64(int64(len(args[0].list.items)))}, nil
+		return value{number: zhexrt.I64(int64(len(args[0].asList().items)))}, nil
 	case builtinListIsEmpty:
-		return value{boolean: len(args[0].list.items) == 0}, nil
+		return value{boolean: len(args[0].asList().items) == 0}, nil
 	case builtinListAppend:
-		if args[0].list.active > 0 {
+		if args[0].asList().active > 0 {
 			return failedCollection(x.pos, CodeCollectionIterating, "list.append", "collection is being iterated", nil), nil
 		}
-		if len(args[0].list.items) >= maxCollectionElements {
+		if len(args[0].asList().items) >= maxCollectionElements {
 			return failedCollection(x.pos, CodeCollectionLimit, "list.append", "list exceeds element limit", nil), nil
 		}
-		args[0].list.items = append(args[0].list.items, args[1])
-		return value{result: &inputResult{value: args[0]}}, nil
+		args[0].asList().items = append(args[0].asList().items, args[1])
+		return resultVal(&inputResult{value: args[0]}), nil
 	case builtinListFirst:
-		if len(args[0].list.items) == 0 {
+		if len(args[0].asList().items) == 0 {
 			return failedCollection(x.pos, CodeListRange, "list.first", "list index is out of range", map[string]string{"index": "0", "length": "0"}), nil
 		}
-		return value{result: &inputResult{value: args[0].list.items[0]}}, nil
+		return resultVal(&inputResult{value: args[0].asList().items[0]}), nil
 	case builtinListLast:
-		if len(args[0].list.items) == 0 {
+		if len(args[0].asList().items) == 0 {
 			return failedCollection(x.pos, CodeListRange, "list.last", "list index is out of range", map[string]string{"index": "-1", "length": "0"}), nil
 		}
-		return value{result: &inputResult{value: args[0].list.items[len(args[0].list.items)-1]}}, nil
+		return resultVal(&inputResult{value: args[0].asList().items[len(args[0].asList().items)-1]}), nil
 	case builtinListNew:
-		return value{list: &listValue{}}, nil
+		return listVal(&listValue{}), nil
 	case builtinMapLength:
-		return value{number: zhexrt.I64(int64(len(args[0].mapping.index)))}, nil
+		return value{number: zhexrt.I64(int64(len(args[0].asMap().index)))}, nil
 	case builtinMapContains:
-		_, ok := args[0].mapping.index[args[0].mapping.key(args[1])]
+		_, ok := args[0].asMap().index[args[0].asMap().key(args[1])]
 		return value{boolean: ok}, nil
 	case builtinMapGet:
-		m := args[0].mapping
+		m := args[0].asMap()
 		if i, ok := m.index[m.key(args[1])]; ok {
 			return m.entries[i].value, nil
 		}
 		return args[2], nil
 	case builtinMapPut:
-		if err := args[0].mapping.guard(x.pos, "map.put"); err != nil {
+		if err := args[0].asMap().guard(x.pos, "map.put"); err != nil {
 			return value{}, err
 		}
-		args[0].mapping.put(args[1], args[2])
+		args[0].asMap().put(args[1], args[2])
 		return args[0], nil
 	case builtinSetContains:
-		return value{boolean: args[0].set.has(args[1])}, nil
+		return value{boolean: args[0].asSet().has(args[1])}, nil
 	case builtinSetAdd:
-		if err := args[0].set.guard(x.pos, "set.add"); err != nil {
+		if err := args[0].asSet().guard(x.pos, "set.add"); err != nil {
 			return value{}, err
 		}
-		args[0].set.add(args[1])
+		args[0].asSet().add(args[1])
 		return args[0], nil
 	case builtinSetLength:
-		return value{number: zhexrt.I64(int64(len(args[0].set.index)))}, nil
+		return value{number: zhexrt.I64(int64(len(args[0].asSet().index)))}, nil
 	case builtinBufferNew:
-		return value{buffer: &bufferValue{}}, nil
+		return bufferVal(&bufferValue{}), nil
 	case builtinBufferAppend:
 		return r.bufferMutation(x, args[0], func(b *zhexrt.Buffer) *zhexrt.Buffer {
 			return zhexrt.BufferAppend(rtPos(x.pos), b, args[1].text)
@@ -382,25 +382,25 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 			return zhexrt.BufferAddLine(rtPos(x.pos), b, args[1].text)
 		})
 	case builtinBufferToText:
-		res := zhexrt.BufferToText(rtPos(x.pos), &args[0].buffer.Buffer)
+		res := zhexrt.BufferToText(rtPos(x.pos), &args[0].asBuffer().Buffer)
 		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 		}
-		return value{result: &inputResult{value: value{text: res.Value}}}, nil
+		return resultVal(&inputResult{value: value{text: res.Value}}), nil
 	case builtinBytesLength:
-		return value{number: zhexrt.BytesLength(zhexrt.BytesFromBytes(args[0].data))}, nil
+		return value{number: zhexrt.BytesLength(zhexrt.BytesFromBytes(args[0].asBytes()))}, nil
 	case builtinBytesAt:
-		res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].data), args[1].number)
+		res := zhexrt.BytesAt(rtPos(x.pos), zhexrt.BytesFromBytes(args[0].asBytes()), args[1].number)
 		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 		}
-		return value{result: &inputResult{value: value{number: res.Value}}}, nil
+		return resultVal(&inputResult{value: value{number: res.Value}}), nil
 	case builtinConsoleArg:
 		i := args[0].number
 		if !i.Fits64() || i.AsInt64() < 0 || i.AsInt64() >= int64(len(r.args)) {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeArgumentMissing, "argument index %s is out of range; the program received %d", zhexrt.Str(i), len(r.args))}}, nil
+			return resultVal(&inputResult{err: errorAt(x.pos, CodeArgumentMissing, "argument index %s is out of range; the program received %d", zhexrt.Str(i), len(r.args))}), nil
 		}
-		return value{result: &inputResult{value: value{text: r.args[i.AsInt64()]}}}, nil
+		return resultVal(&inputResult{value: value{text: r.args[i.AsInt64()]}}), nil
 	case builtinConsoleArgsCount:
 		return value{number: zhexrt.I64(int64(len(r.args)))}, nil
 	case builtinConsoleWrite:
@@ -410,9 +410,9 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 		if len(args) > 0 {
 			success = args[0]
 		}
-		return value{result: &inputResult{value: success}}, nil
+		return resultVal(&inputResult{value: success}), nil
 	case builtinErr:
-		return value{result: &inputResult{err: args[0].fault}}, nil
+		return resultVal(&inputResult{err: args[0].asFault()}), nil
 	case builtinFail:
 		// fail(code, message) is return err(error.new(code, message)):
 		// the propagation it raises becomes this word's err Result at the
@@ -445,7 +445,7 @@ func (r *runtime) builtin(x *expression, args []value) (value, error) {
 func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
 	switch x.text {
 	case "check.clock":
-		now := args[0].moment
+		now := args[0].asMoment()
 		r.clock = &now
 		return value{}, nil
 	case "check.files":
@@ -475,9 +475,9 @@ func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
 			r.heartbeat.endWait()
 		}
 		if res.Err != nil {
-			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(res.Err)}), nil
 		}
-		return value{result: &inputResult{value: value{}}}, nil
+		return resultVal(&inputResult{value: value{}}), nil
 	case "json.decode":
 		v, err := decodeJSON(x.pos, args[0].text, args[1], x.jsonSchema, r.expressionDefault)
 		if err != nil {
@@ -492,7 +492,7 @@ func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
 	case "json.field":
 		return jsonFieldOption(args[0], args[1].text), nil
 	case "json.at":
-		return jsonAtValue(args[0], args[1].list), nil
+		return jsonAtValue(args[0], args[1].asList()), nil
 	case "json.text", "json.int", "json.bool", "json.list", "json.object":
 		return readJSONField(x.pos, x.text, args[0], args[1].text), nil
 	case "json.parse":
@@ -506,34 +506,34 @@ func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
 	case "error.new":
 		d := errorAt(x.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
 		d.operation = "error.new"
-		d.details = copyDetails(args[2].mapping)
-		return value{fault: d}, nil
+		d.details = copyDetails(args[2].asMap())
+		return faultVal(d), nil
 	case "error.wrap":
-		cause := args[2].fault.(*diagnostic)
+		cause := args[2].asFault().(*diagnostic)
 		d := errorAt(cause.pos, Code(args[0].text), "%s", args[1].text).(*diagnostic)
 		d.operation, d.cause, d.caller = cause.operation, cause, cause.caller
-		d.details = copyDetails(args[3].mapping)
-		return value{fault: d}, nil
+		d.details = copyDetails(args[3].asMap())
+		return faultVal(d), nil
 	case "error.cause":
-		cause := args[0].fault.(*diagnostic).cause
+		cause := args[0].asFault().(*diagnostic).cause
 		if cause == nil {
-			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
+			return choiceVal(&choiceValue{name: "Option.None", variant: 0}), nil
 		}
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{fault: cause}}}}, nil
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{faultVal(cause)}}), nil
 	case "error.code":
-		return value{text: string(args[0].fault.(*diagnostic).code)}, nil
+		return value{text: string(args[0].asFault().(*diagnostic).code)}, nil
 	case "error.message":
-		return value{text: args[0].fault.(*diagnostic).message}, nil
+		return value{text: args[0].asFault().(*diagnostic).message}, nil
 	case "error.operation":
-		return value{text: args[0].fault.(*diagnostic).operation}, nil
+		return value{text: args[0].asFault().(*diagnostic).operation}, nil
 	case "error.file":
-		return value{text: args[0].fault.(*diagnostic).pos.file}, nil
+		return value{text: args[0].asFault().(*diagnostic).pos.file}, nil
 	case "error.line":
-		return value{number: zhexrt.I64(int64(args[0].fault.(*diagnostic).pos.line))}, nil
+		return value{number: zhexrt.I64(int64(args[0].asFault().(*diagnostic).pos.line))}, nil
 	case "error.column":
-		return value{number: zhexrt.I64(int64(args[0].fault.(*diagnostic).pos.column))}, nil
+		return value{number: zhexrt.I64(int64(args[0].asFault().(*diagnostic).pos.column))}, nil
 	case "error.detail":
-		return value{text: args[0].fault.(*diagnostic).details[args[1].text]}, nil
+		return value{text: args[0].asFault().(*diagnostic).details[args[1].text]}, nil
 	case "read-line":
 		if r.cancel != nil && r.cancel.Pending() {
 			return r.cancelledResult(x), nil
@@ -548,18 +548,18 @@ func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
 		if err == io.EOF && len(line) == 0 {
 			e := errorAt(x.pos, CodeConsoleInput, "end of input").(*diagnostic)
 			e.details = map[string]string{"reason": "end-of-file"}
-			return value{result: &inputResult{err: e}}, nil
+			return resultVal(&inputResult{err: e}), nil
 		}
 		if err != nil && err != io.EOF {
 			e := errorAt(x.pos, CodeConsoleInput, "console input failed: %v", err).(*diagnostic)
 			e.details = map[string]string{"reason": "read-failed"}
-			return value{result: &inputResult{err: e}}, nil
+			return resultVal(&inputResult{err: e}), nil
 		}
 		line = zhexrt.Chomp(line)
 		if !utf8.ValidString(line) {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeConsoleUTF8, "console input is not valid UTF-8")}}, nil
+			return resultVal(&inputResult{err: errorAt(x.pos, CodeConsoleUTF8, "console input is not valid UTF-8")}), nil
 		}
-		return value{result: &inputResult{value: value{text: line}}}, nil
+		return resultVal(&inputResult{value: value{text: line}}), nil
 	case "console.fail":
 		_, _ = io.WriteString(r.diagnostics, args[0].text+"\n")
 		return value{}, &ExitError{Status: 1}
@@ -589,29 +589,29 @@ func (r *runtime) hostBuiltin(x *expression, args []value) (value, error) {
 		if err != nil {
 			e := errorAt(x.pos, CodeConsoleInput, "console input failed: %v", err).(*diagnostic)
 			e.details = map[string]string{"reason": "read-failed"}
-			return value{result: &inputResult{err: e}}, nil
+			return resultVal(&inputResult{err: e}), nil
 		}
 		if !utf8.Valid(data) {
-			return value{result: &inputResult{err: errorAt(x.pos, CodeConsoleUTF8, "console input is not valid UTF-8")}}, nil
+			return resultVal(&inputResult{err: errorAt(x.pos, CodeConsoleUTF8, "console input is not valid UTF-8")}), nil
 		}
-		return value{result: &inputResult{value: value{text: string(data)}}}, nil
+		return resultVal(&inputResult{value: value{text: string(data)}}), nil
 	case "console.args":
 		return textList(r.args), nil
 	case "console.options":
-		return readOptions(x, listTexts(args[0].list), args[1]), nil
+		return readOptions(x, listTexts(args[0].asList()), args[1]), nil
 	case "console.usage":
 		return optionsUsage(x, args[0].text, args[1]), nil
 	case "env.get":
 		if text, ok := os.LookupEnv(args[0].text); ok {
-			return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: text}}}}, nil
+			return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{{text: text}}}), nil
 		}
-		return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
+		return choiceVal(&choiceValue{name: "Option.None", variant: 0}), nil
 	case "env.load":
 		loaded := zhexrt.EnvLoad(rtPos(x.pos), args[0].text)
 		if loaded.Err != nil {
-			return value{result: &inputResult{err: fromRT(loaded.Err)}}, nil
+			return resultVal(&inputResult{err: fromRT(loaded.Err)}), nil
 		}
-		return value{result: &inputResult{}}, nil
+		return resultVal(&inputResult{}), nil
 	case "check.equal":
 		return value{}, r.evalCheckEqual(x, args[0], args[1], args[2].text, true)
 	case "check.not-equal":

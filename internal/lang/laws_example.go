@@ -131,20 +131,20 @@ func lawValue(n *jsonNode, typ valueType, records map[string]*recordType, path s
 		if err != nil {
 			return value{}, err
 		}
-		return value{fault: errorAt(pos, Code(fields[0].text), "%s", fields[1].text)}, nil
+		return faultVal(errorAt(pos, Code(fields[0].text), "%s", fields[1].text)), nil
 	}
 	if item := optionItemType(typ); item != "" {
 		if optionItemType(item) != "" {
 			return value{}, fmt.Errorf("%s: an example cannot write %s, null would be ambiguous", path, typ)
 		}
 		if n.kind == "null" {
-			return value{choice: &choiceValue{name: "Option.None", variant: 0}}, nil
+			return choiceVal(&choiceValue{name: "Option.None", variant: 0}), nil
 		}
 		v, err := lawValue(n, item, records, path, pos)
 		if err != nil {
 			return value{}, err
 		}
-		return value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}}, nil
+		return choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{v}}), nil
 	}
 	if kind, element, ok := collectionInner(typ); ok {
 		if n.kind != "array" {
@@ -162,9 +162,9 @@ func lawValue(n *jsonNode, typ valueType, records map[string]*recordType, path s
 			items[i] = v
 		}
 		if kind == "Array" {
-			return value{array: &arrayValue{shape: []int64{int64(len(items))}, items: items}}, nil
+			return arrayVal(&arrayValue{shape: []int64{int64(len(items))}, items: items}), nil
 		}
-		return value{list: &listValue{items: items}}, nil
+		return listVal(&listValue{items: items}), nil
 	}
 	record := records[string(typ)]
 	if record == nil {
@@ -178,7 +178,7 @@ func lawValue(n *jsonNode, typ valueType, records map[string]*recordType, path s
 		if err != nil {
 			return value{}, err
 		}
-		return value{record: &recordValue{name: record.sourceName(), fields: fields}}, nil
+		return recordVal(&recordValue{name: record.sourceName(), fields: fields}), nil
 	}
 	if len(n.object) != 1 {
 		return value{}, fmt.Errorf("%s: expected one variant of %s, got %d members", path, typ, len(n.object))
@@ -195,7 +195,7 @@ func lawValue(n *jsonNode, typ valueType, records map[string]*recordType, path s
 		if err != nil {
 			return value{}, err
 		}
-		return value{choice: &choiceValue{name: record.sourceName() + "." + name, variant: i, fields: fields}}, nil
+		return choiceVal(&choiceValue{name: record.sourceName() + "." + name, variant: i, fields: fields}), nil
 	}
 	return value{}, fmt.Errorf("%s: no variant %q in %s", path, name, typ)
 }
@@ -271,17 +271,17 @@ func (p *Program) ReplayLawExample(ctx context.Context, example *LawExample) err
 	}
 	if inner, ok := resultInner(example.target.result); ok {
 		last := example.expects.params[len(example.expects.params)-1].typ
-		failure := result.result.err
+		failure := result.asResult().err
 		switch {
 		case last == inner:
 			if failure != nil {
 				return &LawExampleError{"target", "returned an error: " + failure.Error()}
 			}
-			result = result.result.value
+			result = result.asResult().value
 		case failure != nil:
-			result = value{choice: &choiceValue{name: "Option.None", variant: 0}}
+			result = choiceVal(&choiceValue{name: "Option.None", variant: 0})
 		default:
-			result = value{choice: &choiceValue{name: "Option.Some", variant: 1, fields: []value{result.result.value}}}
+			result = choiceVal(&choiceValue{name: "Option.Some", variant: 1, fields: []value{result.asResult().value}})
 		}
 	}
 	return predicate("expects", example.expects, append(append([]value(nil), example.args...), result))

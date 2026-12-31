@@ -167,7 +167,7 @@ func (c *checker) constWordValue(x, partial *expression, values []value, typ val
 	if partial.word != nil {
 		c.constWords = append(c.constWords, constWord{partial: partial, typ: typ, at: x})
 	}
-	return value{function: &partialValue{target: &target, values: values, holes: partial.holes, source: partial}}, typ, nil
+	return functionVal(&partialValue{target: &target, values: values, holes: partial.holes, source: partial}), typ, nil
 }
 
 // bareConst turns the names of words that stand alone in a constant into the
@@ -206,8 +206,8 @@ func checkHeldWords(words []constWord) error {
 
 // constValueWords visits the partials of the words a constant holds.
 func constValueWords(v value, visit func(*expression)) {
-	if v.function != nil && v.function.source != nil {
-		visit(v.function.source)
+	if v.asFunction() != nil && v.asFunction().source != nil {
+		visit(v.asFunction().source)
 		return
 	}
 	constHeld(v, func(held value) { constValueWords(held, visit) })

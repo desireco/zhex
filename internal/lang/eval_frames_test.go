@@ -4,7 +4,35 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"unsafe"
 )
+
+func TestCompactValueSize(t *testing.T) {
+	size := unsafe.Sizeof(value{})
+	if size > 64 {
+		t.Fatalf("unsafe.Sizeof(value{}) = %d bytes, want <= 64", size)
+	}
+	// Verify unboxed primitives produce zero allocations when constructed.
+	if allocs := testing.AllocsPerRun(100, func() {
+		_ = value{number: i128{Lo: 123}}
+		_ = value{boolean: true}
+		_ = value{text: "hello"}
+		_ = value{}
+		_ = bytesVal(nil)
+	}); allocs != 0 {
+		t.Fatalf("primitive value construction allocated %v times/op, want 0", allocs)
+	}
+	// Verify zero value accessors return nil/zero cleanly.
+	var zero value
+	if zero.asBytes() != nil || zero.asResult() != nil || zero.asFault() != nil ||
+		zero.asBuffer() != nil || zero.asFile() != nil || zero.asLock() != nil ||
+		zero.asMemLock() != nil || zero.asNet() != nil || zero.asProc() != nil ||
+		zero.asRecord() != nil || zero.asList() != nil || zero.asArray() != nil ||
+		zero.asChoice() != nil || zero.asMap() != nil || zero.asSet() != nil ||
+		zero.asFunction() != nil || !zero.asMoment().IsZero() || zero.asZone() != nil {
+		t.Fatal("zero value accessors returned non-zero")
+	}
+}
 
 func TestSlotIndexedFrames(t *testing.T) {
 	t.Run("dense slots for word and top-level bindings", func(t *testing.T) {

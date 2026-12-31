@@ -188,22 +188,22 @@ func (m *memFS) readLossyFile(pos position, rawPath string) (string, error) {
 
 func (m *memFS) readBytesFile(pos position, rawPath string, maxBytes i128) value {
 	if maxBytes.Negative() || !maxBytes.Fits64() || maxBytes.AsInt64() > zhexrt.MaxBytes {
-		return value{result: &inputResult{err: fileReadError(pos, rawPath, "invalid-argument", "max-bytes must be between 0 and %d, found %s", zhexrt.MaxBytes, zhexrt.Str(maxBytes))}}
+		return resultVal(&inputResult{err: fileReadError(pos, rawPath, "invalid-argument", "max-bytes must be between 0 and %d, found %s", zhexrt.MaxBytes, zhexrt.Str(maxBytes))})
 	}
 	limit := maxBytes.AsInt64()
 	node, _, err := m.lookup(rawPath)
 	if err != nil {
-		return value{result: &inputResult{err: fileOpenError(pos, rawPath, err)}}
+		return resultVal(&inputResult{err: fileOpenError(pos, rawPath, err)})
 	}
 	if node.isDir {
-		return value{result: &inputResult{err: fileReadError(pos, rawPath, "read-failed", "reading %q failed: %v", rawPath, syscall.EISDIR)}}
+		return resultVal(&inputResult{err: fileReadError(pos, rawPath, "read-failed", "reading %q failed: %v", rawPath, syscall.EISDIR)})
 	}
 	if int64(len(node.data)) > limit {
-		return value{result: &inputResult{err: fileReadError(pos, rawPath, "too-large", "file %q exceeds %d bytes", rawPath, limit)}}
+		return resultVal(&inputResult{err: fileReadError(pos, rawPath, "too-large", "file %q exceeds %d bytes", rawPath, limit)})
 	}
 	cp := make([]byte, len(node.data))
 	copy(cp, node.data)
-	return value{result: &inputResult{value: value{data: cp}}}
+	return resultVal(&inputResult{value: bytesVal(cp)})
 }
 
 func (m *memFS) openFile(pos position, rawPath string, mode fileMode) (*fileValue, error) {
@@ -226,15 +226,15 @@ func (m *memFS) openFile(pos position, rawPath string, mode fileMode) (*fileValu
 
 func (m *memFS) writeData(pos position, rawPath string, data []byte, appendMode bool, mode os.FileMode, now time.Time) value {
 	if ferr := m.consumeWriteFailure(pos, rawPath); ferr != nil {
-		return value{result: &inputResult{err: ferr}}
+		return resultVal(&inputResult{err: ferr})
 	}
 	clean := memPath(rawPath)
 	if err := m.checkParentDir(clean); err != nil {
-		return value{result: &inputResult{err: fileWriteError(pos, rawPath, "open", err)}}
+		return resultVal(&inputResult{err: fileWriteError(pos, rawPath, "open", err)})
 	}
 	if existing, ok := m.nodes[clean]; ok {
 		if existing.isDir {
-			return value{result: &inputResult{err: fileWriteError(pos, rawPath, "open", syscall.EISDIR)}}
+			return resultVal(&inputResult{err: fileWriteError(pos, rawPath, "open", syscall.EISDIR)})
 		}
 		if appendMode {
 			next := make([]byte, len(existing.data)+len(data))
@@ -250,21 +250,21 @@ func (m *memFS) writeData(pos position, rawPath string, data []byte, appendMode 
 			existing.mode = 0o600
 		}
 		existing.modTime = now
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
 	cp := make([]byte, len(data))
 	copy(cp, data)
 	m.nodes[clean] = &memNode{isDir: false, data: cp, mode: mode, modTime: now}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) listDir(pos position, rawPath string) value {
 	node, clean, err := m.lookup(rawPath)
 	if err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileList, "cannot list %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileList, "cannot list %q: %v", rawPath, err)})
 	}
 	if !node.isDir {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileList, "cannot list %q: %v", rawPath, syscall.ENOTDIR)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileList, "cannot list %q: %v", rawPath, syscall.ENOTDIR)})
 	}
 	prefix := clean
 	if prefix != "/" {
@@ -282,70 +282,70 @@ func (m *memFS) listDir(pos position, rawPath string) value {
 	}
 	sort.Strings(names)
 	if len(names) > maxCollectionElements {
-		return value{result: &inputResult{err: errorAt(pos, CodeCollectionLimit, "file.list exceeds element limit")}}
+		return resultVal(&inputResult{err: errorAt(pos, CodeCollectionLimit, "file.list exceeds element limit")})
 	}
 	items := make([]value, len(names))
 	for i, name := range names {
 		items[i] = value{text: name}
 	}
-	return value{result: &inputResult{value: value{list: &listValue{items: items}}}}
+	return resultVal(&inputResult{value: listVal(&listValue{items: items})})
 }
 
 func (m *memFS) exists(rawPath string) value {
 	_, _, err := m.lookup(rawPath)
-	return value{result: &inputResult{value: value{boolean: err == nil}}}
+	return resultVal(&inputResult{value: value{boolean: err == nil}})
 }
 
 func (m *memFS) size(pos position, rawPath string) value {
 	node, _, err := m.lookup(rawPath)
 	if err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileSize, "cannot get the size of %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileSize, "cannot get the size of %q: %v", rawPath, err)})
 	}
 	var sz int64
 	if !node.isDir {
 		sz = int64(len(node.data))
 	}
-	return value{result: &inputResult{value: value{number: zhexrt.I64(sz)}}}
+	return resultVal(&inputResult{value: value{number: zhexrt.I64(sz)}})
 }
 
 func (m *memFS) modified(pos position, rawPath string) value {
 	node, _, err := m.lookup(rawPath)
 	if err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileModified, "cannot get the modification time of %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileModified, "cannot get the modification time of %q: %v", rawPath, err)})
 	}
-	return value{result: &inputResult{value: value{moment: node.modTime.UTC()}}}
+	return resultVal(&inputResult{value: momentVal(node.modTime.UTC())})
 }
 
 func (m *memFS) freeSpace(pos position, rawPath string) value {
 	if _, _, err := m.lookup(rawPath); err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileFreeSpace, "cannot get the free space for %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileFreeSpace, "cannot get the free space for %q: %v", rawPath, err)})
 	}
-	return value{result: &inputResult{value: value{number: zhexrt.I64(1 << 30)}}}
+	return resultVal(&inputResult{value: value{number: zhexrt.I64(1 << 30)}})
 }
 
 func (m *memFS) makeFolder(pos position, rawPath string, parents bool, mode os.FileMode, errCode Code, fmtMsg string, now time.Time) value {
 	clean := memPath(rawPath)
 	if clean == "" {
-		return value{result: &inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, os.ErrNotExist)}}
+		return resultVal(&inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, os.ErrNotExist)})
 	}
 	if !parents {
 		if _, exists := m.nodes[clean]; exists {
-			return value{result: &inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, os.ErrExist)}}
+			return resultVal(&inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, os.ErrExist)})
 		}
 		if err := m.checkParentDir(clean); err != nil {
-			return value{result: &inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, err)}}
+			return resultVal(&inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, err)})
 		}
 		m.nodes[clean] = &memNode{isDir: true, mode: mode, modTime: now}
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
 	if existing, ok := m.nodes[clean]; ok {
 		if !existing.isDir {
-			return value{result: &inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, syscall.ENOTDIR)}}
+			return resultVal(&inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, syscall.ENOTDIR)})
 		}
 		if mode == 0o700 {
 			existing.mode = 0o700
 		}
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
 	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
 	cur := ""
@@ -356,18 +356,18 @@ func (m *memFS) makeFolder(pos position, rawPath string, parents bool, mode os.F
 		cur += "/" + seg
 		if existing, ok := m.nodes[cur]; ok {
 			if !existing.isDir {
-				return value{result: &inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, syscall.ENOTDIR)}}
+				return resultVal(&inputResult{err: inspectError(pos, errCode, fmtMsg, rawPath, syscall.ENOTDIR)})
 			}
 			continue
 		}
 		m.nodes[cur] = &memNode{isDir: true, mode: mode, modTime: now}
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) makeTempFolder(pos position, prefix string, now time.Time) value {
 	if strings.ContainsAny(prefix, `/\`) {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileMakeFolder, "cannot create temp folder with prefix %q: %v", prefix, errors.New("prefix contains path separator"))}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileMakeFolder, "cannot create temp folder with prefix %q: %v", prefix, errors.New("prefix contains path separator"))})
 	}
 	if _, ok := m.nodes["/tmp"]; !ok {
 		m.nodes["/tmp"] = &memNode{isDir: true, mode: 0o755, modTime: now}
@@ -375,7 +375,7 @@ func (m *memFS) makeTempFolder(pos position, prefix string, now time.Time) value
 	m.tempSeq++
 	dir := fmt.Sprintf("/tmp/%s%d", prefix, m.tempSeq)
 	m.nodes[dir] = &memNode{isDir: true, mode: 0o700, modTime: now}
-	return value{result: &inputResult{value: value{text: dir}}}
+	return resultVal(&inputResult{value: value{text: dir}})
 }
 
 func (m *memFS) hasChildren(clean string) bool {
@@ -394,36 +394,36 @@ func (m *memFS) hasChildren(clean string) bool {
 func (m *memFS) deletePath(pos position, rawPath string) value {
 	clean := memPath(rawPath)
 	if clean == "/" {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, syscall.EPERM)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, syscall.EPERM)})
 	}
 	node, _, err := m.lookup(rawPath)
 	if err != nil {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, err)})
 	}
 	if node.isDir && m.hasChildren(clean) {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, syscall.ENOTEMPTY)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, syscall.ENOTEMPTY)})
 	}
 	delete(m.nodes, clean)
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) deleteTree(pos position, rawPath string) value {
 	clean := memPath(rawPath)
 	if clean == "/" {
-		return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, syscall.EPERM)}}
+		return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, syscall.EPERM)})
 	}
 	if rawPath != "" && deleteLastPartDot(rawPath) {
 		err := fileReason(errorAt(pos, CodeFileDelete, "cannot delete %q: %s", rawPath, deleteTreeLastPart), rawPath, "other")
-		return value{result: &inputResult{err: err}}
+		return resultVal(&inputResult{err: err})
 	}
 	if hasTrailingSeparator(rawPath) {
 		if node, ok := m.nodes[clean]; ok && !node.isDir {
 			err := &fs.PathError{Op: "remove", Path: rawPath, Err: syscall.ENOTDIR}
-			return value{result: &inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, err)}}
+			return resultVal(&inputResult{err: inspectError(pos, CodeFileDelete, "cannot delete %q: %v", rawPath, err)})
 		}
 	}
 	if clean == "" {
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
 	prefix := clean + "/"
 	for k := range m.nodes {
@@ -431,7 +431,7 @@ func (m *memFS) deleteTree(pos position, rawPath string) value {
 			delete(m.nodes, k)
 		}
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) movePath(pos position, source, target string, overwrite bool) value {
@@ -439,30 +439,30 @@ func (m *memFS) movePath(pos position, source, target string, overwrite bool) va
 	dstClean := memPath(target)
 	if existing, ok := m.nodes[dstClean]; ok {
 		if existing.isDir {
-			return value{result: &inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target is a folder", source, target)}}
+			return resultVal(&inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target is a folder", source, target)})
 		}
 		if !overwrite {
-			return value{result: &inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target exists", source, target)}}
+			return resultVal(&inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: the target exists", source, target)})
 		}
 	}
 	srcNode, ok := m.nodes[srcClean]
 	if !ok {
-		return value{result: &inputResult{err: moveError(pos, source, target, "not-found", "cannot move %q to %q: %v", source, target, os.ErrNotExist)}}
+		return resultVal(&inputResult{err: moveError(pos, source, target, "not-found", "cannot move %q to %q: %v", source, target, os.ErrNotExist)})
 	}
 	if err := m.checkParentDir(dstClean); err != nil {
-		return value{result: &inputResult{err: moveError(pos, source, target, osFailureReason(err), "cannot move %q to %q: %v", source, target, err)}}
+		return resultVal(&inputResult{err: moveError(pos, source, target, osFailureReason(err), "cannot move %q to %q: %v", source, target, err)})
 	}
 	if srcClean == dstClean {
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
 	if !srcNode.isDir {
 		m.nodes[dstClean] = srcNode
 		delete(m.nodes, srcClean)
-		return value{result: &inputResult{}}
+		return resultVal(&inputResult{})
 	}
 	// Moving a folder moves every descendant path underneath it.
 	if strings.HasPrefix(dstClean, srcClean+"/") {
-		return value{result: &inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: target is inside source", source, target)}}
+		return resultVal(&inputResult{err: moveError(pos, source, target, "other", "cannot move %q to %q: target is inside source", source, target)})
 	}
 	prefix := srcClean + "/"
 	moved := map[string]*memNode{}
@@ -478,36 +478,36 @@ func (m *memFS) movePath(pos position, source, target string, overwrite bool) va
 	for k, n := range moved {
 		m.nodes[k] = n
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) syncPath(pos position, rawPath string) value {
 	if _, _, err := m.lookup(rawPath); err != nil {
-		return value{result: &inputResult{err: syncError(pos, rawPath, err)}}
+		return resultVal(&inputResult{err: syncError(pos, rawPath, err)})
 	}
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) setMode(pos position, rawPath string, mode zhexrt.Int) value {
 	if !validateMode(mode) {
-		return value{result: &inputResult{err: modeInvalid(pos, rawPath, mode)}}
+		return resultVal(&inputResult{err: modeInvalid(pos, rawPath, mode)})
 	}
 	node, _, err := m.lookup(rawPath)
 	if err != nil {
-		return value{result: &inputResult{err: lockError(pos, CodeFileMode, "cannot set the mode of %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: lockError(pos, CodeFileMode, "cannot set the mode of %q: %v", rawPath, err)})
 	}
 	node.mode = os.FileMode(mode.AsInt64())
-	return value{result: &inputResult{}}
+	return resultVal(&inputResult{})
 }
 
 func (m *memFS) lockFile(pos position, rawPath string, shared bool, now time.Time) value {
 	clean := memPath(rawPath)
 	if err := m.checkParentDir(clean); err != nil {
-		return value{result: &inputResult{err: lockError(pos, CodeFileLock, "cannot lock %q: %v", rawPath, err)}}
+		return resultVal(&inputResult{err: lockError(pos, CodeFileLock, "cannot lock %q: %v", rawPath, err)})
 	}
 	if existing, ok := m.nodes[clean]; ok {
 		if existing.isDir {
-			return value{result: &inputResult{err: lockError(pos, CodeFileLock, "cannot lock %q: %v", rawPath, syscall.EISDIR)}}
+			return resultVal(&inputResult{err: lockError(pos, CodeFileLock, "cannot lock %q: %v", rawPath, syscall.EISDIR)})
 		}
 	} else {
 		m.nodes[clean] = &memNode{isDir: false, mode: 0o600, modTime: now}
@@ -517,7 +517,7 @@ func (m *memFS) lockFile(pos position, rawPath string, shared bool, now time.Tim
 		if st.exclusive || (!shared && st.shared > 0) {
 			d := errorAt(pos, CodeFileLock, "cannot lock %q: lock is held", rawPath).(*diagnostic)
 			d.details = map[string]string{"path": rawPath, "reason": "busy"}
-			return value{result: &inputResult{err: d}}
+			return resultVal(&inputResult{err: d})
 		}
 	} else {
 		st = &memLockState{}
@@ -528,5 +528,5 @@ func (m *memFS) lockFile(pos position, rawPath string, shared bool, now time.Tim
 	} else {
 		st.exclusive = true
 	}
-	return value{result: &inputResult{value: value{memLock: &memLock{fs: m, path: clean, shared: shared}}}}
+	return resultVal(&inputResult{value: memLockVal(&memLock{fs: m, path: clean, shared: shared})})
 }

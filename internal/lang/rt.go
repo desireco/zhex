@@ -50,14 +50,14 @@ func rtFail[T any](fn func() T) (v T, err error) {
 // through fromRT, a success hands the value over without a copy.
 func rtBytesResult(res zhexrt.Result[zhexrt.Bytes]) value {
 	if res.Err != nil {
-		return value{result: &inputResult{err: fromRT(res.Err)}}
+		return resultVal(&inputResult{err: fromRT(res.Err)})
 	}
-	return value{result: &inputResult{value: value{data: zhexrt.BytesData(res.Value)}}}
+	return resultVal(&inputResult{value: bytesVal(zhexrt.BytesData(res.Value))})
 }
 
 func rtStringResult(res zhexrt.Result[string]) value {
 	if res.Err != nil {
-		return value{result: &inputResult{err: fromRT(res.Err)}}
+		return resultVal(&inputResult{err: fromRT(res.Err)})
 	}
-	return value{result: &inputResult{value: value{text: res.Value}}}
+	return resultVal(&inputResult{value: value{text: res.Value}})
 }

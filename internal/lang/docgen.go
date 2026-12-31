@@ -166,12 +166,12 @@ func formatDocConstSignature(module string, c *constDecl, records map[string]*re
 	if typ != "" {
 		sig += ": " + string(typ)
 		valStr := formatValue(c.val, typ)
-		if c.val.record != nil || c.val.choice != nil || isCollectionValue(c.val) {
+		if c.val.asRecord() != nil || c.val.asChoice() != nil || isCollectionValue(c.val) {
 			valStr = renderCheckValue(c.val, typ, records, checkMaxValueChars)
 		} else if typ == stringType {
 			valStr = strconv.Quote(valStr)
 		}
-		if valStr != "" && c.val.function == nil {
+		if valStr != "" && c.val.asFunction() == nil {
 			sig += " = " + valStr
 		}
 	}

@@ -125,14 +125,14 @@ func traceValue(v value, typ valueType) string {
 	if !ok {
 		return formatValue(v, typ)
 	}
-	if v.result.err != nil {
-		message := printed(v.result.err)
-		if d, ok := v.result.err.(*diagnostic); ok {
+	if v.asResult().err != nil {
+		message := printed(v.asResult().err)
+		if d, ok := v.asResult().err.(*diagnostic); ok {
 			message = d.message
 		}
 		return fmt.Sprintf("err(%q)", message)
 	}
-	return fmt.Sprintf("ok(%q)", formatValue(v.result.value, inner))
+	return fmt.Sprintf("ok(%q)", formatValue(v.asResult().value, inner))
 }
 
 func (r *runtime) traceFlowStep(x *expression, v value) {

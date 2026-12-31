@@ -102,7 +102,7 @@ func TestEngineBoundaryPlainWordsReturnDiagnostic(t *testing.T) {
 			fence := errorAt(position{file: "playground", line: 1, column: 1}, CodeNotAvailableInBuild, "%s is not available in this build", tc.x.text)
 			v, err := boundaryError(tc.x, fence)
 			if tc.hard {
-				if err == nil || v.result != nil {
+				if err == nil || v.asResult() != nil {
 					t.Fatalf("plain fenced word = (%v, %v); want a hard diagnostic", v, err)
 				}
 				d, ok := err.(*diagnostic)
@@ -111,10 +111,10 @@ func TestEngineBoundaryPlainWordsReturnDiagnostic(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || v.result == nil || v.result.err == nil {
+			if err != nil || v.asResult() == nil || v.asResult().err == nil {
 				t.Fatalf("Result fenced word = (%v, %v); want a failed Result", v, err)
 			}
-			if code := v.result.err.(*diagnostic).code; code != CodeNotAvailableInBuild {
+			if code := v.asResult().err.(*diagnostic).code; code != CodeNotAvailableInBuild {
 				t.Fatalf("Result fence code = %s, want not-available-in-build", code)
 			}
 		})

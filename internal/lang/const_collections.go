@@ -44,7 +44,7 @@ func (c *checker) evalConstList(x *expression, expected valueType, depth int) (v
 		items[i] = v
 	}
 	x.typ = valueType("List<" + string(element) + ">")
-	return value{list: &listValue{items: items}}, x.typ, nil
+	return listVal(&listValue{items: items}), x.typ, nil
 }
 
 func (c *checker) evalConstMap(x *expression, expected valueType, depth int) (value, valueType, error) {
@@ -91,30 +91,30 @@ func (c *checker) evalConstMap(x *expression, expected valueType, depth int) (va
 	}
 	m.keyType = keyType
 	x.typ = valueType("Map<" + string(keyType) + ", " + string(element) + ">")
-	return value{mapping: m}, x.typ, nil
+	return mapVal(m), x.typ, nil
 }
 
 // constHeld calls visit for each value that v holds.
 func constHeld(v value, visit func(value)) {
 	switch {
-	case v.function != nil:
-		for _, held := range v.function.values {
+	case v.asFunction() != nil:
+		for _, held := range v.asFunction().values {
 			visit(held)
 		}
-	case v.record != nil:
-		for _, field := range v.record.fields {
+	case v.asRecord() != nil:
+		for _, field := range v.asRecord().fields {
 			visit(field)
 		}
-	case v.choice != nil:
-		for _, field := range v.choice.fields {
+	case v.asChoice() != nil:
+		for _, field := range v.asChoice().fields {
 			visit(field)
 		}
-	case v.list != nil:
-		for _, item := range v.list.items {
+	case v.asList() != nil:
+		for _, item := range v.asList().items {
 			visit(item)
 		}
-	case v.mapping != nil:
-		for _, row := range v.mapping.rows() {
+	case v.asMap() != nil:
+		for _, row := range v.asMap().rows() {
 			visit(row.value)
 		}
 	}
@@ -130,9 +130,9 @@ func constHas(v value, found func(value) bool) bool {
 	return has
 }
 
-func isCollectionValue(v value) bool { return v.list != nil || v.mapping != nil }
+func isCollectionValue(v value) bool { return v.asList() != nil || v.asMap() != nil }
 
-func isFunctionValue(v value) bool { return v.function != nil }
+func isFunctionValue(v value) bool { return v.asFunction() != nil }
 
 // ownCopy is a value that shares no list or map with the constant v.
 func ownCopy(v value) value {
@@ -143,23 +143,23 @@ func ownCopy(v value) value {
 		}
 		return out
 	}
-	switch {
-	case v.function != nil:
-		held := *v.function
+	switch obj := v.obj.(type) {
+	case *partialValue:
+		held := *obj
 		held.values = copied(held.values)
-		v.function = &held
-	case v.record != nil:
-		v.record = &recordValue{name: v.record.name, fields: copied(v.record.fields)}
-	case v.choice != nil:
-		v.choice = &choiceValue{name: v.choice.name, variant: v.choice.variant, fields: copied(v.choice.fields)}
-	case v.list != nil:
-		v.list = &listValue{items: copied(v.list.items)}
-	case v.mapping != nil:
-		m := &mapValue{keyType: v.mapping.keyType, index: make(map[mapKey]int)}
-		for _, row := range v.mapping.rows() {
-			m.put(v.mapping.keyValue(row.key), ownCopy(row.value))
+		return functionVal(&held)
+	case *recordValue:
+		return recordVal(&recordValue{name: obj.name, fields: copied(obj.fields)})
+	case *choiceValue:
+		return choiceVal(&choiceValue{name: obj.name, variant: obj.variant, fields: copied(obj.fields)})
+	case *listValue:
+		return listVal(&listValue{items: copied(obj.items)})
+	case *mapValue:
+		m := &mapValue{keyType: obj.keyType, index: make(map[mapKey]int)}
+		for _, row := range obj.rows() {
+			m.put(obj.keyValue(row.key), ownCopy(row.value))
 		}
-		v.mapping = m
+		return mapVal(m)
 	}
 	return v
 }
@@ -168,7 +168,7 @@ func ownCopy(v value) value {
 func constUse(x *expression) value {
 	v := x.constDecl.val
 	for _, index := range x.fields {
-		v = v.record.fields[index]
+		v = v.asRecord().fields[index]
 	}
 	if x.constDecl.copies && !x.shared {
 		return ownCopy(v)
@@ -205,7 +205,7 @@ func readsConstant(x *expression) {
 	}
 	v := x.constDecl.val
 	for _, index := range x.fields {
-		v = v.record.fields[index]
+		v = v.asRecord().fields[index]
 	}
 	if !isCollectionValue(v) {
 		return

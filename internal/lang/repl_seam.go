@@ -83,7 +83,7 @@ func seamWord(name string, params []parameter, result valueType, fn hostFunc) *w
 // outcome wraps a seam result as an EnterResult alternative.
 func outcome(variant int, fields ...value) value {
 	name := []string{"EnterResult.Ran", "EnterResult.Failed", "EnterResult.Exited"}[variant]
-	return value{choice: &choiceValue{name: name, variant: variant, fields: fields}}
+	return choiceVal(&choiceValue{name: name, variant: variant, fields: fields})
 }
 
 // seamEnter runs one entry against the session, reporting the three outcomes
@@ -108,7 +108,7 @@ func (s *Session) seamWords(r *runtime, x *expression, args []value) (value, err
 	for i, sig := range sigs {
 		items[i] = value{text: sig}
 	}
-	return value{list: &listValue{items: items}}, nil
+	return listVal(&listValue{items: items}), nil
 }
 
 // seamIncomplete reports whether an entry needs more lines, using the same
@@ -139,7 +139,7 @@ func (s *Session) seamDiagnose(r *runtime, x *expression, args []value) (value, 
 func (s *Session) seamSave(r *runtime, x *expression, args []value) (value, error) {
 	source, err := s.Export()
 	if err != nil {
-		return value{result: &inputResult{err: errorAt(x.pos, CodeFileWrite, "cannot export session: %v", err)}}, nil
+		return resultVal(&inputResult{err: errorAt(x.pos, CodeFileWrite, "cannot export session: %v", err)}), nil
 	}
 	return writeTextFile(x.pos, source, args[0].text, false), nil
 }
@@ -151,14 +151,14 @@ func (s *Session) seamSave(r *runtime, x *expression, args []value) (value, erro
 func (s *Session) seamLoad(r *runtime, x *expression, args []value) (value, error) {
 	source, err := readFile(x.pos, args[0].text)
 	if err != nil {
-		return value{result: &inputResult{err: err}}, nil
+		return resultVal(&inputResult{err: err}), nil
 	}
 	if _, err := s.Enter(source); err != nil {
 		var exit *ExitError
 		if errors.As(err, &exit) {
 			return value{}, exit
 		}
-		return value{result: &inputResult{err: err}}, nil
+		return resultVal(&inputResult{err: err}), nil
 	}
-	return value{result: &inputResult{}}, nil
+	return resultVal(&inputResult{}), nil
 }

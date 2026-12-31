@@ -24,11 +24,11 @@ const label: (a: String, b: Bool) = (b: true, a: "ok")
 	if got := string(size.typ); got != "(cols: Int, rows: Int)" {
 		t.Fatalf("size type = %q", got)
 	}
-	if size.val.record == nil || len(size.val.record.fields) != 2 {
+	if size.val.asRecord() == nil || len(size.val.asRecord().fields) != 2 {
 		t.Fatalf("size value = %#v", size.val)
 	}
-	if size.val.record.fields[0].number.String() != "80" || size.val.record.fields[1].number.String() != "24" {
-		t.Fatalf("size fields not canonical: %v, %v", size.val.record.fields[0].number, size.val.record.fields[1].number)
+	if size.val.asRecord().fields[0].number.String() != "80" || size.val.asRecord().fields[1].number.String() != "24" {
+		t.Fatalf("size fields not canonical: %v, %v", size.val.asRecord().fields[0].number, size.val.asRecord().fields[1].number)
 	}
 	if byName["area"].val.number.String() != "1920" {
 		t.Fatalf("area = %s", byName["area"].val.number)
@@ -36,8 +36,8 @@ const label: (a: String, b: Bool) = (b: true, a: "ok")
 	if byName["x"].val.number.String() != "1" {
 		t.Fatalf("x = %s", byName["x"].val.number)
 	}
-	if byName["label"].val.record.fields[0].text != "ok" || !byName["label"].val.record.fields[1].boolean {
-		t.Fatalf("label = %#v", byName["label"].val.record.fields)
+	if byName["label"].val.asRecord().fields[0].text != "ok" || !byName["label"].val.asRecord().fields[1].boolean {
+		t.Fatalf("label = %#v", byName["label"].val.asRecord().fields)
 	}
 }
 
