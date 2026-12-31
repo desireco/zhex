@@ -727,6 +727,9 @@ func (c *checker) expressionKind(x *expression, env *scope) (valueType, error) {
 			return "", withHint(errorAt(x.pos, CodeDeferResult, "try cannot escape a deferred call"),
 				"handle the failure with catch inside the defer, or call a helper word returning Unit")
 		}
+		if c.inDefault != "" {
+			return "", errorAt(x.pos, CodeTryInput, "%s default cannot propagate a Result", c.inDefault)
+		}
 		if x.left.kind == "index" {
 			x.left.checkedIndex = true
 		}

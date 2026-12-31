@@ -503,7 +503,7 @@ func formatLineTokens(toks []fmtToken) string {
 		b.WriteString("use ")
 		i := 1
 		for i < len(toks) {
-			if toks[i].kind == "name" && (toks[i].text == "as" || toks[i].text == "needs") && i > 1 {
+			if toks[i].kind == "name" && (toks[i].text == "as" || toks[i].text == "needs") && i > 1 && toks[i-1].kind != "/" {
 				break
 			}
 			b.WriteString(toks[i].text)

@@ -185,6 +185,23 @@ print(f())
 	}
 }
 
+func TestWordDefaultRejectsConstFunctionTryAndFail(t *testing.T) {
+	cases := []string{
+		"const f: (String) -> Result<Int, Error> = text.to-int\nword bad(x: Int = f(\"bad\") try) -> Int\n    x\nprint(bad())\n",
+		"const f: (String) -> Result<Int, Error> = text.to-int\nword bad(x: Int = (\"bad\" |> f try)) -> Int\n    x\nprint(bad())\n",
+		"word bad(x: Int = fail(\"boom\", \"bad\")) -> Int\n    x\nprint(bad())\n",
+	}
+	for _, source := range cases {
+		_, err := Compile("test.zhex", source)
+		if err == nil {
+			t.Fatalf("expected word default propagation to be rejected:\n%s", source)
+		}
+		if d, ok := err.(*diagnostic); !ok || d.code != CodeTryInput {
+			t.Fatalf("got %v, want %s for:\n%s", err, CodeTryInput, source)
+		}
+	}
+}
+
 func TestEffectsTableMatchesResultHostWords(t *testing.T) {
 	c := &checker{}
 	// Every fixed-signature Result-returning host word in inferenceBuiltins

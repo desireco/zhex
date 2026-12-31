@@ -480,3 +480,30 @@ func TestFormatShortFormGenericParameter(t *testing.T) {
 		t.Fatalf("Format mismatch:\ngot:\n%q\nwant:\n%q", got, in)
 	}
 }
+
+func TestFormatUsePathWithKeywordLikeSegments(t *testing.T) {
+	cases := []string{
+		"use foo/needs\n",
+		"use foo/as\n",
+		"use foo/needs as n\n",
+		"use foo/as needs file\n",
+		"use a/as/b\n",
+		"use std/needs\n",
+	}
+	for _, in := range cases {
+		got, err := Format("test.zhex", in)
+		if err != nil {
+			t.Fatalf("Format(%q) failed: %v", in, err)
+		}
+		if got != in {
+			t.Fatalf("Format(%q) = %q, want %q", in, got, in)
+		}
+		again, err := Format("test.zhex", got)
+		if err != nil {
+			t.Fatalf("second Format(%q) failed: %v", got, err)
+		}
+		if again != got {
+			t.Fatalf("Format(%q) not idempotent: %q", in, again)
+		}
+	}
+}

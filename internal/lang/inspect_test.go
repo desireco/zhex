@@ -570,4 +570,43 @@ func TestInspectStdCompletionsScopeConstFieldsAndSpacedUse(t *testing.T) {
 	if !foundMin {
 		t.Fatalf("spaced use std / math fallback completions missing min: %+v", spacedInfo.CompletionsAt(2, 1, "math."))
 	}
+
+	// Loop variables from for-collection / for-lines / for-console must not leak after the loop.
+	loopSrc := "for item in [1, 2]\n    print(item)\nfor line in file.stream(\"a.txt\")\n    print(line)\nfor cline in console.lines()\n    print(cline)\nlet done = 1\n"
+	loopInfo, err := Inspect("main.zhex", loopSrc, nil)
+	if err != nil {
+		t.Fatalf("Inspect loopSrc: %v", err)
+	}
+	afterLoop := loopInfo.CompletionsAt(7, 1, "")
+	for _, it := range afterLoop {
+		if it.Label == "item" || it.Label == "line" || it.Label == "cline" {
+			t.Fatalf("loop variable %q leaked after loop into completions: %+v", it.Label, afterLoop)
+		}
+	}
+
+	// Parse-error fallback must support subfolder imports and `as` aliases.
+	subResolve := mapResolver(map[string]string{
+		"ui/screen.zhex": "word draw() -> Int\n    1\n",
+	})
+	for _, tc := range []struct{ name, src, prefix, want string }{
+		{"subfolder", "use ui/screen\nlet x = (1\n", "screen.", "draw"},
+		{"subfolder alias", "use ui/screen as scr\nlet x = (1\n", "scr.", "draw"},
+		{"std alias", "use std/math as m\nlet x = (1\n", "m.", "min"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info, err := Inspect("main.zhex", tc.src, subResolve)
+			if err == nil || info == nil {
+				t.Fatalf("expected parse error with non-nil info, err=%v info=%v", err, info)
+			}
+			found := false
+			for _, it := range info.CompletionsAt(2, 1, tc.prefix) {
+				if it.Label == tc.want {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("%s fallback completions for %q missing %q: %+v", tc.name, tc.prefix, tc.want, info.CompletionsAt(2, 1, tc.prefix))
+			}
+		})
+	}
 }

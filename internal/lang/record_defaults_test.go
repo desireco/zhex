@@ -36,6 +36,9 @@ func TestRecordDefaultsRejectInvalidFieldsAndEffects(t *testing.T) {
 		"type C = record\n    x: Int = 1\n    y: Int\n",
 		"type C = record\n    x: Int = \"wrong\"\n",
 		"type C = record\n    x: Int = text.to-int(\"1\") try\n",
+		"const f: (String) -> Result<Int, Error> = text.to-int\ntype C = record\n    x: Int = f(\"1\") try\n",
+		"const f: (String) -> Result<Int, Error> = text.to-int\ntype C = record\n    x: Int = (\"1\" |> f try)\n",
+		"type C = record\n    x: Int = fail(\"boom\", \"bad\")\n",
 		"let n = 2\ntype C = record\n    x: Int = n\n",
 		"type C = record\n    x: Int = 1\nlet c = C(1, 2)\n",
 	} {

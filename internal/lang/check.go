@@ -61,10 +61,11 @@ type checker struct {
 	wordResult     valueType
 	word           *word // the word whose body is being checked; nil at the top level
 	blockDepth     int
-	loopDepth      int // enclosing while/for count; break and continue need one
-	inDefer        int // enclosing defer count; return/break/continue/try cannot escape one
-	inCollect      int // enclosing collect count; return cannot leave a word from inside one
-	inOneLineIf    int // enclosing one-line if value count; fail cannot leave a word from one
+	loopDepth      int    // enclosing while/for count; break and continue need one
+	inDefer        int    // enclosing defer count; return/break/continue/try cannot escape one
+	inDefault      string // "word" or "record" while checking a default expression; no propagation allowed
+	inCollect      int    // enclosing collect count; return cannot leave a word from inside one
+	inOneLineIf    int    // enclosing one-line if value count; fail cannot leave a word from one
 	expected       valueType
 	blockExpected  valueType
 	flowExpected   valueType
@@ -232,9 +233,9 @@ func (c *checker) unknownNameHint(name string, names []string) string {
 // checkWordDefaults checks omitted-argument expressions in the declaration's
 // module scope, before any user code executes.
 func (c *checker) checkWordDefaults(words []*word) error {
-	previousResult, previousExpected := c.wordResult, c.blockExpected
-	c.wordResult, c.blockExpected = "", ""
-	defer func() { c.wordResult, c.blockExpected = previousResult, previousExpected }()
+	previousResult, previousExpected, previousDefault := c.wordResult, c.blockExpected, c.inDefault
+	c.wordResult, c.blockExpected, c.inDefault = "", "", "word"
+	defer func() { c.wordResult, c.blockExpected, c.inDefault = previousResult, previousExpected, previousDefault }()
 	for _, w := range words {
 		for _, param := range w.params {
 			if param.defaultExpr == nil {

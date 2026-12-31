@@ -962,6 +962,9 @@ func (c *checker) validateAliases(records []*recordType) error {
 
 // Record defaults execute in the declaration's module and cannot see caller bindings.
 func (c *checker) checkRecordDefaults(records []*recordType) error {
+	previousResult, previousExpected, previousDefault := c.wordResult, c.blockExpected, c.inDefault
+	c.wordResult, c.blockExpected, c.inDefault = "", "", "record"
+	defer func() { c.wordResult, c.blockExpected, c.inDefault = previousResult, previousExpected, previousDefault }()
 	for _, record := range records {
 		for _, field := range record.fields {
 			if field.defaultExpr == nil {

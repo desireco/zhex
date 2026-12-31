@@ -24,6 +24,7 @@ func TestConstCollectionsRefused(t *testing.T) {
 		{"const f = list.append(days, _)", "7:23", cannot, own},
 		{"let all = flow days\n    list.append(\"x\")", "7:16", cannot, own},
 		{"let all = days |> list.append(\"x\")", "7:11", cannot, own},
+		{"flow days\nwith list\n    length()\n    append(\"x\")", "7:6", cannot, own},
 		{"map.put(ages, \"Eve\", 1)", "7:9", `cannot change constant "ages"`, "let mine = ages"},
 		{"map.remove(ages, \"Ada\")", "7:12", `cannot change constant "ages"`, "let mine = ages"},
 		{"map.merge(ages, ages)", "7:11", `cannot change constant "ages"`, "let mine = ages"},

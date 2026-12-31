@@ -826,3 +826,28 @@ func TestSessionRecordsEqualityShowAndCheckAcrossEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionUseAliasAndUseNeeds(t *testing.T) {
+	resolve := mapResolver(map[string]string{
+		"loud.zhex": "word shout() -> Unit\n    print(\"hi\")\n",
+	})
+	var out bytes.Buffer
+	s := NewSession(strings.NewReader(""), &out, nil, resolve)
+	if _, err := s.Enter("use std/math as m\n"); err != nil {
+		t.Fatalf("use std/math as m: %v", err)
+	}
+	if echo, err := s.Enter("m.min(3, 5)\n"); err != nil || echo != "3" {
+		t.Fatalf("m.min: echo=%q err=%v", echo, err)
+	}
+	if _, err := s.Enter("math.min(3, 5)\n"); err == nil {
+		t.Fatal("expected unaliased math.min to be unknown after use std/math as m")
+	}
+	words := strings.Join(s.Words(), "\n")
+	if !strings.Contains(words, "m.min(") || strings.Contains(words, "math.min(") {
+		t.Fatalf("Words() should list m.min and not math.min:\n%s", words)
+	}
+	// use <mod> needs nothing must be enforced in REPL adopt.
+	if _, err := s.Enter("use loud needs nothing\n"); err == nil {
+		t.Fatal("expected use loud needs nothing to fail in REPL")
+	}
+}

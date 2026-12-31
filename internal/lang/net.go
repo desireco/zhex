@@ -84,7 +84,13 @@ func (r *runtime) netBuiltin(x *expression, args []value) (value, error) {
 	case "net.port":
 		return value{number: zhexrt.NetPort(args[0].net.listener)}, nil
 	case "net.accept":
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
 		res := zhexrt.NetAccept(rtPos(x.pos), args[0].net.listener, args[1].number, r.cancel)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
 		return netResult(x, res, func(req *zhexrt.NetRequest) value {
 			if req == nil {
 				return value{choice: &choiceValue{name: "Option.None", variant: 0}} // Ok(Option.None): timeout

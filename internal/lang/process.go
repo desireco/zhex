@@ -60,7 +60,13 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 		zhexrt.ProcKill(args[0].proc)
 		return value{}, nil
 	case "proc.read-line":
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
 		res := zhexrt.ProcReadLine(rtPos(x.pos), args[0].proc, args[1].number, args[2].number, r.cancel)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
 		if res.Err != nil {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}
@@ -69,7 +75,13 @@ func (r *runtime) processBuiltin(x *expression, args []value) (value, error) {
 		}
 		return value{result: &inputResult{value: value{choice: &choiceValue{name: "Option.None", variant: 0}}}}, nil
 	case "proc.wait":
+		if r.heartbeat != nil {
+			r.heartbeat.beginWait(x)
+		}
 		res := zhexrt.ProcWait(rtPos(x.pos), args[0].proc, args[1].number, r.cancel)
+		if r.heartbeat != nil {
+			r.heartbeat.endWait()
+		}
 		if res.Err != nil {
 			return value{result: &inputResult{err: fromRT(res.Err)}}, nil
 		}

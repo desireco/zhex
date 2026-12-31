@@ -91,9 +91,19 @@ func parseXMLTree(raw string) (*xmlElement, error) {
 				return nil, &xmlFailure{path: xmlStackPath(namesOf(stack)), message: "XML nesting limit exceeded", code: CodeXMLDepth, offset: dec.InputOffset()}
 			}
 			node := &xmlElement{name: v.Name.Local}
+			var seenAttrs map[string]bool
+			if len(v.Attr) > 1 {
+				seenAttrs = make(map[string]bool, len(v.Attr))
+			}
 			for _, a := range v.Attr {
 				if a.Name.Space != "" {
 					return nil, &xmlFailure{path: xmlFieldPath(xmlStackPath(namesOf(stack)), a.Name.Local), message: fmt.Sprintf("namespace-qualified name %q is not supported", a.Name.Local), code: CodeXMLField, reason: "prefixed", offset: dec.InputOffset()}
+				}
+				if seenAttrs != nil {
+					if seenAttrs[a.Name.Local] {
+						return nil, &xmlFailure{message: fmt.Sprintf("duplicate attribute %q", a.Name.Local), code: CodeXMLSyntax, offset: dec.InputOffset()}
+					}
+					seenAttrs[a.Name.Local] = true
 				}
 				node.attrs = append(node.attrs, xmlAttr{a.Name.Local, a.Value})
 			}

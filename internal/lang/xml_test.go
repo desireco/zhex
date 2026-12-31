@@ -308,3 +308,21 @@ func TestXMLRejectsOuterCharacterData(t *testing.T) {
 		t.Fatalf("got %q, want hi", out.String())
 	}
 }
+
+func TestXMLRejectsDuplicateAttributes(t *testing.T) {
+	for _, raw := range []string{
+		`<doc a="1" a="2"/>`,
+		`<doc a="1" b="2" a="3"/>`,
+		`<doc><child a="1" a="2"/></doc>`,
+	} {
+		source := "type Child = record\n    a: Int = 0\ntype Doc = record\n    a: Int = 0\n    b: Int = 0\n    child: Option<Child> = Option.None\nlet d = xml.decode(" + fmt.Sprintf("%q", raw) + ", Doc()) catch problem\n    print(error.code(problem))\n    print(error.message(problem))\n    Doc()\n"
+		var out bytes.Buffer
+		if err := Run("test.zhex", source, strings.NewReader(""), &out); err != nil {
+			t.Fatalf("%q: %v", raw, err)
+		}
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if len(lines) != 2 || lines[0] != "xml-syntax" || !strings.Contains(lines[1], `duplicate attribute "a"`) {
+			t.Fatalf("%q: got %q, want xml-syntax + duplicate attribute \"a\"", raw, out.String())
+		}
+	}
+}

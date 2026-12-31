@@ -489,6 +489,9 @@ func (r *runtime) statement(s *statement, env frame) (value, error) {
 		}
 		defer f.close()
 		for {
+			if r.stop != nil && r.stop.Load() {
+				return value{}, errReplayStopped
+			}
 			line, ok, err := f.nextLine(s.pos)
 			if err != nil {
 				if d, ok := err.(*diagnostic); ok {

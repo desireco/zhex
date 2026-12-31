@@ -565,6 +565,9 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 				return "", withHint(errorAt(step.pos, CodeDeferResult, "try cannot escape a deferred call"),
 					"handle the failure with catch inside the defer, or call a helper word returning Unit")
 			}
+			if step.propagate && c.inDefault != "" {
+				return "", errorAt(step.pos, CodeTryInput, "%s default cannot propagate a Result", c.inDefault)
+			}
 			if step.propagate && isCheckedCollectionOperation(step.text) {
 				step.checkedCollection = true
 			}
@@ -595,7 +598,7 @@ func (c *checker) statement(s *statement, env *scope) (valueType, error) {
 			if err != nil {
 				return "", err
 			}
-			if index == 0 {
+			if index == 0 || s.with != "" {
 				if err := constantFlow(s, step); err != nil {
 					return "", err
 				}

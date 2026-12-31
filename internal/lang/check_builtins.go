@@ -617,6 +617,9 @@ func (c *checker) call(x *expression, args []valueType, env *scope) (valueType, 
 				return "", withHint(errorAt(x.pos, CodeDeferLocation, "fail is not allowed inside a defer"),
 					"let the deferred call finish normally")
 			}
+			if c.inDefault != "" {
+				return "", errorAt(x.pos, CodeTryInput, "%s default cannot propagate a Result", c.inDefault)
+			}
 			if c.inCollect > 0 {
 				return "", withHint(errorAt(x.pos, CodeExpectedExpression, "fail cannot leave a word from inside collect"),
 					"handle the failure with a value here, or move the fail out of the collect block")

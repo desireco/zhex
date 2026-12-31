@@ -1671,13 +1671,17 @@ func (f *FileInfo) localBindingsAt(line int) []*binding {
 // statement's line ends it; an else/elif arm ends the body above it, and a
 // for statement's bindings live inside its body, so they follow the same
 // inside test.
+func isForStatement(kind string) bool {
+	return kind == "for" || kind == "for-collection" || kind == "for-lines" || kind == "for-console"
+}
+
 func (f *FileInfo) collectStmtBindings(stmts []*statement, line int, out *[]*binding) {
 	for i, s := range stmts {
 		if s == nil || s.pos.line > line {
 			continue
 		}
 		inside := f.lineInsideBlock(line, s.pos)
-		if s.binding != nil && (s.kind != "for" || inside) {
+		if s.binding != nil && (!isForStatement(s.kind) || inside) {
 			*out = append(*out, s.binding)
 		} else if (s.kind == "let" || s.kind == "var") && s.name != "" {
 			*out = append(*out, &binding{name: s.name, typ: s.annotation, pos: s.pos})
@@ -1691,7 +1695,7 @@ func (f *FileInfo) collectStmtBindings(stmts []*statement, line int, out *[]*bin
 				}
 			}
 		}
-		if s.secondBinding != nil && (s.kind != "for" || inside) {
+		if s.secondBinding != nil && (!isForStatement(s.kind) || inside) {
 			*out = append(*out, s.secondBinding)
 		}
 		if !inside {
@@ -1836,28 +1840,49 @@ func (f *FileInfo) scannedUses() []use {
 	var out []use
 	for _, line := range f.lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "use ") {
-			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "use "))
-			if idx := strings.IndexByte(rest, '#'); idx >= 0 {
-				rest = strings.TrimSpace(rest[:idx])
-			}
-			rest = strings.NewReplacer(" / ", "/", " /", "/", "/ ", "/").Replace(rest)
-			if idx := strings.IndexAny(rest, " \t"); idx >= 0 {
-				rest = rest[:idx]
-			}
-			if rest == "" {
-				continue
-			}
-			if name, ok := strings.CutPrefix(rest, "std/"); ok {
-				if name != "" && !strings.Contains(name, "/") {
-					out = append(out, use{name: name, std: true})
-				}
-				continue
-			}
-			if !strings.Contains(rest, "/") {
-				out = append(out, use{name: rest})
-			}
+		if !strings.HasPrefix(trimmed, "use ") && !strings.HasPrefix(trimmed, "use\t") {
+			continue
 		}
+		rest := strings.TrimSpace(trimmed[3:])
+		if idx := strings.IndexByte(rest, '#'); idx >= 0 {
+			rest = strings.TrimSpace(rest[:idx])
+		}
+		rest = strings.NewReplacer(" / ", "/", " /", "/", "/ ", "/").Replace(rest)
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			continue
+		}
+		target := fields[0]
+		alias := ""
+		if len(fields) >= 3 && fields[1] == "as" {
+			alias = fields[2]
+		}
+		if name, ok := strings.CutPrefix(target, "std/"); ok {
+			if name == "" || strings.Contains(name, "/") {
+				continue
+			}
+			u := use{name: name, std: true}
+			if alias != "" {
+				u.name = alias
+				u.importPath = target
+			}
+			out = append(out, u)
+			continue
+		}
+		parts := strings.Split(target, "/")
+		base := parts[len(parts)-1]
+		if base == "" {
+			continue
+		}
+		u := use{name: base}
+		if len(parts) > 1 {
+			u.importPath = target
+		}
+		if alias != "" {
+			u.name = alias
+			u.importPath = target
+		}
+		out = append(out, u)
 	}
 	return out
 }

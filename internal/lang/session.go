@@ -201,7 +201,7 @@ func (s *Session) ReadLine() (string, error) {
 // name, so only a matching origin makes a repeat use a no-op.
 func (s *Session) usedDirectly(u use) bool {
 	for _, known := range s.uses {
-		if known.key() == u.key() {
+		if known.key() == u.key() && known.name == u.name {
 			return true
 		}
 	}
@@ -254,9 +254,9 @@ func (s *Session) Enter(source string) (string, error) {
 				return "", annotate(duplicateModuleError(u, known.key()), source)
 			}
 		}
-		if !s.usedDirectly(u) && !seen[u.key()] {
+		if !s.usedDirectly(u) && !seen[u.name+"\x00"+u.key()] {
 			fresh = append(fresh, u)
-			seen[u.key()] = true
+			seen[u.name+"\x00"+u.key()] = true
 		}
 	}
 	modules, err := s.adopt(fresh, words, &redefined, sources, p)
@@ -398,7 +398,7 @@ func (s *Session) mergeWords(p *Program, fresh []use, modules map[string]*module
 		if m := modules[u.key()]; m != nil {
 			for _, w := range m.order {
 				if !strings.HasPrefix(w.name, "_") {
-					merged[m.name+"."+w.name] = w
+					merged[u.name+"."+w.name] = w
 				}
 			}
 		}
@@ -432,7 +432,7 @@ func (s *Session) mergeRecords(p *Program, fresh []use, modules map[string]*modu
 		if m := modules[u.key()]; m != nil {
 			for _, record := range m.recordOrder {
 				if !strings.HasPrefix(record.name, "_") {
-					merged[record.sourceName()] = record
+					merged[u.name+"."+record.name] = record
 					merged[record.id()] = record
 				}
 			}
@@ -460,7 +460,7 @@ func (s *Session) mergeUses(fresh []use) []use {
 	for _, u := range fresh {
 		dup := false
 		for _, known := range uses {
-			if known.key() == u.key() {
+			if known.key() == u.key() && known.name == u.name {
 				dup = true
 				break
 			}
@@ -616,8 +616,14 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 		if err := checkNeeds(m.needs, m.fileNodes()); err != nil {
 			return nil, annotateSource(err, sources)
 		}
+		if err := checkUseNeeds(m.pkg, m.external, m.uses, modules); err != nil {
+			return nil, annotateSource(err, sources)
+		}
 	}
 	if err := c.unusedValueError(); err != nil {
+		return nil, annotateSource(err, sources)
+	}
+	if err := checkUseNeeds("", false, fresh, modules); err != nil {
 		return nil, annotateSource(err, sources)
 	}
 	for _, u := range fresh {
@@ -626,7 +632,7 @@ func (s *Session) adopt(fresh []use, words map[string]*word, redefined *[]string
 			if strings.HasPrefix(w.name, "_") {
 				continue
 			}
-			name := m.name + "." + w.name
+			name := u.name + "." + w.name
 			if words[name] != nil {
 				*redefined = append(*redefined, name)
 			}
@@ -652,14 +658,11 @@ func missingInWorkingDirectory(u use, _ string) error {
 // unlisted.
 func (s *Session) Words() []string {
 	sigs := make([]string, 0, len(s.words))
-	for _, w := range s.words {
+	for key, w := range s.words {
 		if w.host != nil {
 			continue
 		}
-		name := w.name
-		if w.module != "" {
-			name = w.module + "." + w.name
-		}
+		name := key
 		params := make([]string, len(w.params))
 		for i, param := range w.params {
 			params[i] = fmt.Sprintf("%s: %s", param.name, param.typ)
