@@ -307,17 +307,13 @@ func RunLeanContext(ctx context.Context, lean []string, directory string, log io
 	// output pipes, Wait still returns.
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case ctx.Err() != nil:
-		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), ctx.Err())
-	case errors.As(err, &exit):
-		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), err)
-	default:
-		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), err)
 	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("lean %s: %w", strings.Join(args, " "), ctx.Err())
+	}
+	return fmt.Errorf("lean %s: %w", strings.Join(args, " "), err)
 }
 
 // PinnedLean resolves the command to run the pinned Lean toolchain.

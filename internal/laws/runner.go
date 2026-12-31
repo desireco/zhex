@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"zhex/internal/lang"
+	"zhex/internal/pkgmod"
 )
 
 // Run executes the Zhex Laws CLI with the given arguments.
@@ -84,15 +85,12 @@ func RunLaw(path string, selected lang.Law, library, proof string, opts VerifyOp
 	return LawReport{Target: selected.Word, Status: "exported"}, err
 }
 
-// compileLaw checks a law source file, resolving imports beside it.
+// compileLaw checks a law source file, resolving sibling, subfolder, and
+// zhex.mod package imports relative to it.
 func compileLaw(path string) (*lang.Program, error) {
 	source, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return lang.CompileModules(path, string(source), func(name string) (lang.ModuleSource, bool) {
-		modulePath := filepath.Join(filepath.Dir(path), name+".zhex")
-		data, err := os.ReadFile(modulePath)
-		return lang.ModuleSource{Path: modulePath, Source: string(data)}, err == nil
-	})
+	return lang.CompileModules(path, string(source), pkgmod.Resolver(filepath.Dir(path)))
 }

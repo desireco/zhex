@@ -3,6 +3,7 @@ package laws
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -115,6 +116,53 @@ func TestRunLeanContextCanceled(t *testing.T) {
 	err := RunLeanContext(ctx, fakeLean(t, "sleep 30"), t.TempDir(), io.Discard)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want the caller's cancellation", err)
+	}
+}
+
+func TestRunProjectPopulatesMismatchedInJSON(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "broken.zhex"), []byte("word broken( -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Proof.lean"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "laws.json")
+	if err := os.WriteFile(manifest, []byte(`{"laws":[{"name":"b","source":"broken.zhex","word":"broken","requires":"r","expects":"e","proof":"Proof.lean"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	err := RunProject(manifest, "", VerifyOptions{Report: "json"}, &out, &diag)
+	if err == nil {
+		t.Fatal("expected RunProject to fail on broken source")
+	}
+	var report ProjectReport
+	if jerr := json.Unmarshal(out.Bytes(), &report); jerr != nil {
+		t.Fatalf("failed to parse JSON report %q: %v", out.String(), jerr)
+	}
+	if report.Failed != 1 || report.Mismatched != 1 {
+		t.Fatalf("report = %+v, want Failed=1 and Mismatched=1", report)
+	}
+}
+
+func TestCompileLawResolvesSubfolderTransitiveImports(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "helper.zhex"), []byte("word one() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "a.zhex"), []byte("use helper\nword two() -> Int\n    helper.one() + 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lawFile := filepath.Join(dir, "law.zhex")
+	if err := os.WriteFile(lawFile, []byte("use sub/a\nword answer() -> Int\n    a.two()\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compileLaw(lawFile); err != nil {
+		t.Fatalf("compileLaw failed on transitive subfolder import: %v", err)
 	}
 }
 

@@ -85,6 +85,9 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 			rep.Expect = "holds"
 		}
 		rep.Mismatch = !metExpectation(rep.Status, rep.Expect)
+		if rep.Mismatch {
+			summary.Mismatched++
+		}
 		switch rep.Status {
 		case "verified":
 			summary.Verified++
@@ -140,13 +143,7 @@ func RunProject(path, library string, opts VerifyOptions, output, diagnostics io
 		return nil
 	}
 	if len(failures) > 0 {
-		mismatched := 0
-		for _, rep := range summary.Laws {
-			if rep.Mismatch {
-				mismatched++
-			}
-		}
-		fmt.Fprintf(output, "%d of %d project laws not as expected:\n", mismatched, len(laws))
+		fmt.Fprintf(output, "%d of %d project laws not as expected:\n", summary.Mismatched, len(laws))
 		for _, rep := range summary.Laws {
 			if rep.Mismatch {
 				fmt.Fprintf(output, "  %s\n", rep.Name)
