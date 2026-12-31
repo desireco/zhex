@@ -377,3 +377,232 @@ func TestSaveConcurrentAtomic(t *testing.T) {
 		t.Fatalf("expected only %s left in dir, got %v", FileName, entries)
 	}
 }
+
+func TestRemoteSemverTagSelectsHighestSemver(t *testing.T) {
+	lsOut := strings.Join([]string{
+		"1111111111111111111111111111111111111111\trefs/tags/v0.9.0",
+		"2222222222222222222222222222222222222222\trefs/tags/v1.0.0-alpha.1",
+		"3333333333333333333333333333333333333333\trefs/tags/v1.0.0",
+		"4444444444444444444444444444444444444444\trefs/tags/vnext",
+		"5555555555555555555555555555555555555555\trefs/tags/v0.10.2",
+	}, "\n")
+	if got := remoteSemverTag(lsOut); got != "v1.0.0" {
+		t.Fatalf("remoteSemverTag = %q, want v1.0.0", got)
+	}
+	if got := remoteSemverTag("111\trefs/tags/v1.0.0-alpha.1\n222\trefs/tags/v1.0.0-beta.1\n"); got != "v1.0.0-beta.1" {
+		t.Fatalf("remoteSemverTag prerelease = %q, want v1.0.0-beta.1", got)
+	}
+	if got := remoteSemverTag("111\trefs/tags/not-semver\n"); got != "" {
+		t.Fatalf("remoteSemverTag non-semver = %q, want empty", got)
+	}
+}
+
+func TestShallowCloneAndCommitSHAFallback(t *testing.T) {
+	root := t.TempDir()
+	cache := filepath.Join(root, "cache")
+	t.Setenv("ZHEX_MOD_CACHE", cache)
+
+	// Build a multi-commit repo where v0.1.0 is on commit 1 and HEAD is commit 2.
+	repo := filepath.Join(root, "repos", "zhex-hist")
+	initGitRepo(t, repo, map[string]string{
+		"hist.zhex": "word version() -> Int\n    1\n",
+	}, "v0.1.0")
+	sha1, err := gitRun(repo, "rev-parse", "--short=12", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha1 = strings.TrimSpace(sha1)
+	if err := os.WriteFile(filepath.Join(repo, "hist.zhex"), []byte("word version() -> Int\n    2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "hist.zhex"},
+		{"commit", "-q", "-m", "second"},
+	} {
+		if out, err := gitRun(repo, args...); err != nil {
+			t.Fatalf("git %v: %s (%v)", args, out, err)
+		}
+	}
+	sha2, err := gitRun(repo, "rev-parse", "--short=12", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha2 = strings.TrimSpace(sha2)
+
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fileURL := "file://" + repo
+
+	// 1. Default fetch selects latest semver tag (v0.1.0) via ls-remote + shallow --branch.
+	resTag, err := Get(appDir, fileURL, "hist")
+	if err != nil {
+		t.Fatalf("Get default tag: %v", err)
+	}
+	if resTag.Dep.Version != "v0.1.0" {
+		t.Fatalf("default version = %q, want v0.1.0", resTag.Dep.Version)
+	}
+
+	// 2. Pseudo-version for commit 2 (at depth 1) succeeds.
+	resHead, err := Get(appDir, fileURL+"@v0.0.0-20261229-"+sha2, "hist")
+	if err != nil {
+		t.Fatalf("Get HEAD sha: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(resHead.Dir, "hist.zhex"))
+	if err != nil || !strings.Contains(string(data), "    2") {
+		t.Fatalf("HEAD sha content = %q (err=%v), want version 2", string(data), err)
+	}
+
+	// 3. Pseudo-version for commit 1 (NOT at depth 1) falls back via unshallow/full clone cleanly.
+	resOld, err := Get(appDir, fileURL+"@v0.0.0-20261229-"+sha1, "hist")
+	if err != nil {
+		t.Fatalf("Get older commit sha: %v", err)
+	}
+	data, err = os.ReadFile(filepath.Join(resOld.Dir, "hist.zhex"))
+	if err != nil || !strings.Contains(string(data), "    1") {
+		t.Fatalf("older sha content = %q (err=%v), want version 1", string(data), err)
+	}
+}
+
+func TestInstallDirAtomicReplacesAndMovesSameDevice(t *testing.T) {
+	parent := t.TempDir()
+	src1 := filepath.Join(parent, "src1")
+	dst := filepath.Join(parent, "dst")
+	if err := os.MkdirAll(src1, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src1, "a.zhex"), []byte("word v() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := installDirAtomic(src1, dst); err != nil {
+		t.Fatalf("installDirAtomic initial: %v", err)
+	}
+	if _, err := os.Stat(src1); !os.IsNotExist(err) {
+		t.Fatalf("expected same-device installDirAtomic to move src1 via rename, stat err=%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dst, "a.zhex"))
+	if err != nil || !strings.Contains(string(data), "    1") {
+		t.Fatalf("dst content = %q (err=%v)", string(data), err)
+	}
+
+	// Replace existing dst atomically.
+	src2 := filepath.Join(parent, "src2")
+	if err := os.MkdirAll(src2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src2, "a.zhex"), []byte("word v() -> Int\n    2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := installDirAtomic(src2, dst); err != nil {
+		t.Fatalf("installDirAtomic replace: %v", err)
+	}
+	data, err = os.ReadFile(filepath.Join(dst, "a.zhex"))
+	if err != nil || !strings.Contains(string(data), "    2") {
+		t.Fatalf("replaced dst content = %q (err=%v)", string(data), err)
+	}
+}
+
+func TestManifestCacheReusedAcrossIntraPackageImports(t *testing.T) {
+	pkgDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pkgDir, "a.zhex"), []byte("word a() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "b.zhex"), []byte("word b() -> Int\n    2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, FileName), []byte("module github.com/test/pkg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := make(manifestCache)
+	resolveA := resolveInPackageWithCache(pkgDir, "pkg", pkgDir, make(hashCache), cache, os.ReadFile)
+	srcA, ok := resolveA("a")
+	if !ok {
+		t.Fatal("failed to resolve a.zhex")
+	}
+	// Corrupt zhex.mod after first load; intra-package resolve of b.zhex must use cached manifest.
+	if err := os.WriteFile(filepath.Join(pkgDir, FileName), []byte("bad-directive\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srcB, ok := srcA.Resolve("b")
+	if !ok {
+		t.Fatal("failed to resolve b.zhex")
+	}
+	// Missing import checks cached pkgManifestErr; must remain nil (not the corrupted disk file).
+	if miss, ok := srcB.Resolve("missing"); ok || miss.Err != nil {
+		t.Fatalf("expected cached valid manifest on intra-package resolve, got ok=%v err=%v", ok, miss.Err)
+	}
+}
+
+func TestSessionCachesAndInvalidatesOnManifestChange(t *testing.T) {
+	root := t.TempDir()
+	cache := filepath.Join(root, "cache")
+	t.Setenv("ZHEX_MOD_CACHE", cache)
+
+	modRepo := filepath.Join(root, "repos", "zhex-lib")
+	initGitRepo(t, modRepo, map[string]string{
+		"lib.zhex": "word val() -> Int\n    42\n",
+	}, "v0.1.0")
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(appDir, "github.com/test/app"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Get(appDir, modRepo, "lib")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := NewSession()
+	// First resolve caches root, manifest, and verified hash.
+	if src, ok := s.Resolver(appDir)("lib"); !ok || src.Err != nil {
+		t.Fatalf("initial session resolve failed: ok=%v err=%v", ok, src.Err)
+	}
+	// Tamper with cached package without touching zhex.mod: cached hash stays trusted.
+	if err := os.WriteFile(filepath.Join(res.Dir, "lib.zhex"), []byte("word val() -> Int\n    99\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if src, ok := s.Resolver(appDir)("lib"); !ok || src.Err != nil {
+		t.Fatalf("expected cached hash to skip re-hashing while zhex.mod unchanged: ok=%v err=%v", ok, src.Err)
+	}
+	// Change zhex.mod size (add a comment): session must invalidate hashes and catch tampering!
+	modPath := filepath.Join(appDir, FileName)
+	raw, err := os.ReadFile(modPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modPath, append(raw, []byte("# updated\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if src, ok := s.Resolver(appDir)("lib"); ok || src.Err == nil || !strings.Contains(src.Err.Error(), "hash mismatch") {
+		t.Fatalf("expected manifest change to invalidate hash cache and catch tamper, got ok=%v err=%v", ok, src.Err)
+	}
+}
+
+func TestSessionFileCache(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shared.zhex")
+	if err := os.WriteFile(path, []byte("word one() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession()
+	s.EnableFileCache()
+	d1, err := s.ReadFile(path)
+	if err != nil || !strings.Contains(string(d1), "    1") {
+		t.Fatalf("first ReadFile: %q err=%v", string(d1), err)
+	}
+	if err := os.WriteFile(path, []byte("word one() -> Int\n    2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := s.ReadFile(path)
+	if err != nil || string(d2) != string(d1) {
+		t.Fatalf("expected cached ReadFile to return original bytes, got %q (err=%v)", string(d2), err)
+	}
+	s.Invalidate()
+	d3, err := s.ReadFile(path)
+	if err != nil || !strings.Contains(string(d3), "    2") {
+		t.Fatalf("expected Invalidate to clear file cache, got %q (err=%v)", string(d3), err)
+	}
+}

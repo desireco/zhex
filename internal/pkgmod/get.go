@@ -1,13 +1,16 @@
 package pkgmod
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 
 	"zhex/internal/lang"
 )
@@ -218,49 +221,9 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 
 	cloneDir := filepath.Join(tmp, "repo")
 	url := GitURL(source)
-	if out, err := gitRun("", "clone", "--quiet", "--", url, cloneDir); err != nil {
-		return Dependency{}, "", fmt.Errorf("git clone %s: %s", source, strings.TrimSpace(out))
-	}
-
-	version := reqVer
-	if version != "" {
-		checkoutRef := version
-		// Support pseudo-version checkout (`v0.0.0-YYYYMMDD-<sha>`) by extracting the SHA suffix.
-		if strings.HasPrefix(version, "v0.0.0-") {
-			parts := strings.Split(version, "-")
-			if len(parts) == 3 && len(parts[2]) >= 7 {
-				checkoutRef = parts[2]
-			}
-		}
-		if strings.HasPrefix(checkoutRef, "-") {
-			return Dependency{}, "", fmt.Errorf("invalid version %q", version)
-		}
-		if out, err := gitRun(cloneDir, "checkout", "--quiet", checkoutRef, "--"); err != nil {
-			return Dependency{}, "", fmt.Errorf("git checkout %s: %s", version, strings.TrimSpace(out))
-		}
-	} else {
-		// Pick latest semver tag if present, otherwise HEAD with pseudo-version.
-		if tagsOut, err := gitRun(cloneDir, "tag", "--list", "v*", "--sort=-v:refname"); err == nil {
-			version = latestSemverTag(tagsOut)
-		}
-		if version != "" {
-			if strings.HasPrefix(version, "-") {
-				return Dependency{}, "", fmt.Errorf("invalid version %q", version)
-			}
-			if out, err := gitRun(cloneDir, "checkout", "--quiet", version, "--"); err != nil {
-				return Dependency{}, "", fmt.Errorf("git checkout %s: %s", version, strings.TrimSpace(out))
-			}
-		} else {
-			sha, err := gitRun(cloneDir, "rev-parse", "--short=12", "HEAD")
-			if err != nil {
-				return Dependency{}, "", fmt.Errorf("git rev-parse HEAD: %v", err)
-			}
-			day, err := gitRun(cloneDir, "show", "-s", "--format=%cd", "--date=format:%Y%m%d", "HEAD")
-			if err != nil {
-				return Dependency{}, "", fmt.Errorf("git show date: %v", err)
-			}
-			version = fmt.Sprintf("v0.0.0-%s-%s", strings.TrimSpace(day), strings.TrimSpace(sha))
-		}
+	version, err := cloneShallowToDir(url, source, reqVer, cloneDir)
+	if err != nil {
+		return Dependency{}, "", err
 	}
 
 	// Remove .git metadata before pure-Zhex verification and content hashing.
@@ -290,8 +253,98 @@ func fetchToCache(source, reqVer, name, expectedHash string) (Dependency, string
 	}, dest, nil
 }
 
-// installDirAtomic copies src into a sibling temp directory under dst's parent
-// and swaps it into place, keeping any previous cached copy intact on failure.
+func extractCheckoutRef(version string) (string, error) {
+	checkoutRef := version
+	// Support pseudo-version checkout (`v0.0.0-YYYYMMDD-<sha>`) by extracting the SHA suffix.
+	if strings.HasPrefix(version, "v0.0.0-") {
+		parts := strings.Split(version, "-")
+		if len(parts) == 3 && len(parts[2]) >= 7 {
+			checkoutRef = parts[2]
+		}
+	}
+	if strings.HasPrefix(checkoutRef, "-") {
+		return "", fmt.Errorf("invalid version %q", version)
+	}
+	return checkoutRef, nil
+}
+
+// cloneShallowToDir fetches url into cloneDir preferring `--depth 1` for
+// branches, tags, and default HEAD fetches, and falls back to unshallow/full
+// clone when checking out a specific commit SHA that isn't at depth 1.
+func cloneShallowToDir(url, source, reqVer, cloneDir string) (string, error) {
+	if reqVer != "" {
+		checkoutRef, err := extractCheckoutRef(reqVer)
+		if err != nil {
+			return "", err
+		}
+		// Fast path: shallow single-branch/tag clone lands directly on branch/tag refs.
+		if _, err := gitRun("", "clone", "--quiet", "--depth", "1", "--branch", checkoutRef, "--", url, cloneDir); err == nil {
+			return reqVer, nil
+		}
+		_ = os.RemoveAll(cloneDir)
+		// Fallback for commit SHAs and pseudo-versions: try depth 1 first, then
+		// unshallow or full clone if the commit is not at depth 1.
+		if out, err := gitRun("", "clone", "--quiet", "--depth", "1", "--", url, cloneDir); err != nil {
+			return "", fmt.Errorf("git clone %s: %s", source, strings.TrimSpace(out))
+		}
+		if out, err := gitRun(cloneDir, "checkout", "--quiet", checkoutRef, "--"); err != nil {
+			if _, statErr := os.Stat(filepath.Join(cloneDir, ".git", "shallow")); statErr != nil {
+				return "", fmt.Errorf("git checkout %s: %s", reqVer, strings.TrimSpace(out))
+			}
+			if _, unshallowErr := gitRun(cloneDir, "fetch", "--quiet", "--unshallow"); unshallowErr != nil {
+				_ = os.RemoveAll(cloneDir)
+				if fullOut, fullErr := gitRun("", "clone", "--quiet", "--", url, cloneDir); fullErr != nil {
+					return "", fmt.Errorf("git clone %s: %s", source, strings.TrimSpace(fullOut))
+				}
+			}
+			if retryOut, retryErr := gitRun(cloneDir, "checkout", "--quiet", checkoutRef, "--"); retryErr != nil {
+				return "", fmt.Errorf("git checkout %s: %s", reqVer, strings.TrimSpace(retryOut))
+			}
+		}
+		return reqVer, nil
+	}
+
+	// Default fetch: discover the latest semver tag without downloading full history.
+	lsOut, lsErr := gitRun("", "ls-remote", "--tags", "--refs", "--", url)
+	if lsErr == nil {
+		if tag := remoteSemverTag(lsOut); tag != "" && !strings.HasPrefix(tag, "-") {
+			if _, err := gitRun("", "clone", "--quiet", "--depth", "1", "--branch", tag, "--", url, cloneDir); err == nil {
+				return tag, nil
+			}
+			_ = os.RemoveAll(cloneDir)
+		}
+	}
+
+	if out, err := gitRun("", "clone", "--quiet", "--depth", "1", "--", url, cloneDir); err != nil {
+		return "", fmt.Errorf("git clone %s: %s", source, strings.TrimSpace(out))
+	}
+	if lsErr != nil {
+		if tagsOut, err := gitRun(cloneDir, "tag", "--list", "v*", "--sort=-v:refname"); err == nil {
+			if tag := latestSemverTag(tagsOut); tag != "" {
+				if strings.HasPrefix(tag, "-") {
+					return "", fmt.Errorf("invalid version %q", tag)
+				}
+				if out, err := gitRun(cloneDir, "checkout", "--quiet", tag, "--"); err != nil {
+					return "", fmt.Errorf("git checkout %s: %s", tag, strings.TrimSpace(out))
+				}
+				return tag, nil
+			}
+		}
+	}
+	sha, err := gitRun(cloneDir, "rev-parse", "--short=12", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse HEAD: %v", err)
+	}
+	day, err := gitRun(cloneDir, "show", "-s", "--format=%cd", "--date=format:%Y%m%d", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("git show date: %v", err)
+	}
+	return fmt.Sprintf("v0.0.0-%s-%s", strings.TrimSpace(day), strings.TrimSpace(sha)), nil
+}
+
+// installDirAtomic moves src into a sibling temp path under dst's parent (falling
+// back to copyDir on cross-device EXDEV) and swaps it into place, keeping any
+// previous cached copy intact on failure.
 func installDirAtomic(src, dst string) error {
 	parent := filepath.Dir(dst)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -302,8 +355,19 @@ func installDirAtomic(src, dst string) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	if err := copyDir(src, stage); err != nil {
+	if err := os.Remove(stage); err != nil {
 		return err
+	}
+	if err := os.Rename(src, stage); err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return err
+		}
+		if err := os.Mkdir(stage, 0o755); err != nil {
+			return err
+		}
+		if err := copyDir(src, stage); err != nil {
+			return err
+		}
 	}
 	backup := stage + ".old"
 	hadOld := false
@@ -323,6 +387,83 @@ func installDirAtomic(src, dst string) error {
 		_ = os.RemoveAll(backup)
 	}
 	return nil
+}
+
+type semverParts struct {
+	major int
+	minor int
+	patch int
+	pre   string
+}
+
+func parseSemver(tag string) (semverParts, bool) {
+	m := semverTagPattern.FindStringSubmatch(tag)
+	if m == nil {
+		return semverParts{}, false
+	}
+	major, err1 := strconv.Atoi(m[1])
+	minor, err2 := strconv.Atoi(m[2])
+	patch, err3 := strconv.Atoi(m[3])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return semverParts{}, false
+	}
+	pre := strings.TrimPrefix(m[4], "-")
+	return semverParts{major: major, minor: minor, patch: patch, pre: pre}, true
+}
+
+func compareSemver(a, b semverParts) int {
+	switch {
+	case a.major != b.major:
+		if a.major < b.major {
+			return -1
+		}
+		return 1
+	case a.minor != b.minor:
+		if a.minor < b.minor {
+			return -1
+		}
+		return 1
+	case a.patch != b.patch:
+		if a.patch < b.patch {
+			return -1
+		}
+		return 1
+	case a.pre == b.pre:
+		return 0
+	case a.pre == "":
+		return 1
+	case b.pre == "":
+		return -1
+	default:
+		if a.pre < b.pre {
+			return -1
+		}
+		return 1
+	}
+}
+
+func remoteSemverTag(lsRemoteOut string) string {
+	bestTag := ""
+	var best semverParts
+	for _, line := range strings.Split(lsRemoteOut, "\n") {
+		_, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok {
+			continue
+		}
+		tag, ok := strings.CutPrefix(strings.TrimSpace(ref), "refs/tags/")
+		if !ok {
+			continue
+		}
+		parsed, ok := parseSemver(tag)
+		if !ok {
+			continue
+		}
+		if bestTag == "" || compareSemver(parsed, best) > 0 {
+			bestTag = tag
+			best = parsed
+		}
+	}
+	return bestTag
 }
 
 func latestSemverTag(tagsOut string) string {
