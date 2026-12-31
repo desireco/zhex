@@ -533,6 +533,22 @@ func ListGet[T any](pos Pos, l *List[T], index Int) Result[T] {
 	return Ok(l.Items[idx])
 }
 
+// ListGetHard is the plain indexed list read: inlineable with full negative
+// index and bounds checks, panicking with list-range on out-of-range access.
+func ListGetHard[T any](pos Pos, l *List[T], index Int) T {
+	n := int64(len(l.Items))
+	if index.Hi == int64(index.Lo)>>63 {
+		i := int64(index.Lo)
+		if i < 0 {
+			i += n
+		}
+		if uint64(i) < uint64(n) {
+			return l.Items[i]
+		}
+	}
+	panic(&Error{Pos: pos, Code: "list-range", Operation: "list.index", Message: "list index is out of range"})
+}
+
 func ListSet[T any](pos Pos, l *List[T], index Int, item T) Result[Unit] {
 	if l.Active > 0 {
 		return collectionFailure[Unit](pos, "collection-iterating", "list.set", "collection is being iterated", nil)
@@ -543,6 +559,26 @@ func ListSet[T any](pos Pos, l *List[T], index Int, item T) Result[Unit] {
 	}
 	l.Items[idx] = item
 	return Ok(Unit{})
+}
+
+// ListSetHard is the plain indexed list write: inlineable with traversal guard,
+// negative index resolution, and bounds check.
+func ListSetHard[T any](pos Pos, l *List[T], index Int, item T) {
+	if l.Active > 0 {
+		panic(&Error{Pos: pos, Code: "collection-iterating", Operation: "list.set", Message: "collection is being iterated"})
+	}
+	n := int64(len(l.Items))
+	if index.Hi == int64(index.Lo)>>63 {
+		i := int64(index.Lo)
+		if i < 0 {
+			i += n
+		}
+		if uint64(i) < uint64(n) {
+			l.Items[i] = item
+			return
+		}
+	}
+	panic(&Error{Pos: pos, Code: "list-range", Operation: "list.set", Message: "list index is out of range"})
 }
 
 func ListLength[T any](l *List[T]) Int { return I64(int64(len(l.Items))) }
@@ -969,6 +1005,87 @@ func ArrayGet[T any](pos Pos, a *Array[T], indices []Int) Result[T] {
 		offset = offset*a.Shape[i] + idx
 	}
 	return Ok(a.Items[offset])
+}
+
+// ArrayGet1Hard is the plain 1-D array read: inlineable with rank, negative
+// index, and bounds checks, avoiding the []Int slice and Result wrapper.
+func ArrayGet1Hard[T any](pos Pos, a *Array[T], i Int) T {
+	if len(a.Shape) != 1 {
+		panic(&Error{Pos: pos, Code: "array-rank", Operation: "array.index", Message: "array index has the wrong rank"})
+	}
+	n := a.Shape[0]
+	if i.Hi == int64(i.Lo)>>63 {
+		idx := int64(i.Lo)
+		if idx < 0 {
+			idx += n
+		}
+		if uint64(idx) < uint64(n) {
+			return a.Items[idx]
+		}
+	}
+	panic(&Error{Pos: pos, Code: "array-range", Operation: "array.index", Message: "array coordinate is out of range"})
+}
+
+// ArraySet1Hard is the plain 1-D array write: fast path for non-negative
+// in-bounds access, delegating negative indices and errors to arraySet1Slow.
+func ArraySet1Hard[T any](pos Pos, a *Array[T], i Int, item T) {
+	if a.Active == 0 && len(a.Shape) == 1 && i.Hi == 0 && i.Lo < uint64(a.Shape[0]) {
+		a.Items[i.Lo] = item
+		return
+	}
+	arraySet1Slow(pos, a, i, item)
+}
+
+//go:noinline
+func arraySet1Slow[T any](pos Pos, a *Array[T], i Int, item T) {
+	res := ArraySet(pos, a, []Int{i}, item)
+	if res.Err != nil {
+		panic(res.Err)
+	}
+}
+
+// ArrayGet2Hard is the plain 2-D array read: fast path for non-negative
+// in-bounds coordinates without allocating []Int or Result, delegating
+// negative indices and errors to arrayGet2Slow.
+func ArrayGet2Hard[T any](pos Pos, a *Array[T], r, c Int) T {
+	if len(a.Shape) == 2 && r.Hi|c.Hi == 0 {
+		s0, s1 := uint64(a.Shape[0]), uint64(a.Shape[1])
+		if r.Lo < s0 && c.Lo < s1 {
+			return a.Items[r.Lo*s1+c.Lo]
+		}
+	}
+	return arrayGet2Slow(pos, a, r, c)
+}
+
+//go:noinline
+func arrayGet2Slow[T any](pos Pos, a *Array[T], r, c Int) T {
+	res := ArrayGet(pos, a, []Int{r, c})
+	if res.Err != nil {
+		panic(res.Err)
+	}
+	return res.Value
+}
+
+// ArraySet2Hard is the plain 2-D array write: fast path for non-negative
+// in-bounds coordinates with traversal guard, delegating negative indices
+// and errors to arraySet2Slow.
+func ArraySet2Hard[T any](pos Pos, a *Array[T], r, c Int, item T) {
+	if a.Active == 0 && len(a.Shape) == 2 && r.Hi|c.Hi == 0 {
+		s0, s1 := uint64(a.Shape[0]), uint64(a.Shape[1])
+		if r.Lo < s0 && c.Lo < s1 {
+			a.Items[r.Lo*s1+c.Lo] = item
+			return
+		}
+	}
+	arraySet2Slow(pos, a, r, c, item)
+}
+
+//go:noinline
+func arraySet2Slow[T any](pos Pos, a *Array[T], r, c Int, item T) {
+	res := ArraySet(pos, a, []Int{r, c}, item)
+	if res.Err != nil {
+		panic(res.Err)
+	}
 }
 
 // ArraySelect keeps whole rank-2 rows passing the predicate; each row is

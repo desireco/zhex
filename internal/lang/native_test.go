@@ -846,3 +846,44 @@ func TestNativeIsGoCall(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeHardIndexAccessorsAndLetFits64(t *testing.T) {
+	source := `word main()
+    let size = 4
+    let xs = [1, 2, 3, 4]
+    let a1: Array<Int> = array.new([size], 0)
+    let a2: Array<Int> = array.new([size, size], 0)
+    let a3: Array<Int> = array.new([2, 2, 2], 0)
+    xs[0] = xs[1]
+    a1[0] = a1[1]
+    for r in range(0, size)
+        for c in range(0, size)
+            a2[r, c] = a2[r, c] + 1
+    a3[0, 0, 0] = a3[0, 0, 1]
+    let checked = xs[99] catch 0
+    print(checked)
+`
+	goSource, err := compileNative(t, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainFn := extractGoFunc(t, goSource, "main_")
+	for _, want := range []string{
+		"zhexrt.ListGetHard(",
+		"zhexrt.ListSetHard(",
+		"zhexrt.ArrayGet1Hard(",
+		"zhexrt.ArraySet1Hard(",
+		"zhexrt.ArrayGet2Hard(",
+		"zhexrt.ArraySet2Hard(",
+		"zhexrt.ArrayGet(",
+		"zhexrt.ArraySet(",
+		"zhexrt.ListGet(",
+	} {
+		if !strings.Contains(mainFn, want) {
+			t.Fatalf("main_ misses %q:\n%s", want, mainFn)
+		}
+	}
+	if strings.Contains(mainFn, ".Fits64()") {
+		t.Fatalf("nested range over let size = 4 must not emit runtime Fits64 splits:\n%s", mainFn)
+	}
+}

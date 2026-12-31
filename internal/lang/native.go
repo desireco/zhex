@@ -55,16 +55,17 @@ func nativeFence(pos position, what string) {
 // and the pending cleanups every early return must run (traversal guards
 // and open streams).
 type nativeFunc struct {
-	word      *word
-	fallible  bool // returns (T, *zhexrt.Error); the entry returns *zhexrt.Error
-	hasDefer  bool // emits __zhexCleanups / __zhexDefers top-level drain
-	locals    map[string]string
-	localUsed map[string]bool
-	asked     map[string]int // how often a name was asked for (#550)
-	pre       *strings.Builder
-	refs      map[*binding]bool // bindings the body reads or assigns
-	reads     map[*binding]bool // bindings the body reads
-	cleanups  []string          // statements run before early returns inside their scope
+	word        *word
+	fallible    bool // returns (T, *zhexrt.Error); the entry returns *zhexrt.Error
+	hasDefer    bool // emits __zhexCleanups / __zhexDefers top-level drain
+	locals      map[string]string
+	localUsed   map[string]bool
+	asked       map[string]int // how often a name was asked for (#550)
+	pre         *strings.Builder
+	refs        map[*binding]bool // bindings the body reads or assigns
+	reads       map[*binding]bool // bindings the body reads
+	knownFits64 map[*binding]bool // immutable Int bindings statically known to fit int64
+	cleanups    []string          // statements run before early returns inside their scope
 }
 
 // nativeEmitter walks a checked Program and writes Go.

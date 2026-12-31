@@ -607,17 +607,21 @@ func (e *nativeEmitter) indexRead(x *expression) string {
 		return e.hardUnwrap(call)
 	}
 	if kind, _, ok := collectionInner(x.left.typ); ok && kind == "List" {
-		call := fmt.Sprintf("zhexrt.ListGet(%s, %s, %s)", pos, receiver, indices[0])
 		if x.checkedIndex {
-			return call
+			return fmt.Sprintf("zhexrt.ListGet(%s, %s, %s)", pos, receiver, indices[0])
 		}
-		return e.hardUnwrap(call)
+		return fmt.Sprintf("zhexrt.ListGetHard(%s, %s, %s)", pos, receiver, indices[0])
 	}
-	call := fmt.Sprintf("zhexrt.ArrayGet(%s, %s, []zhexrt.Int{%s})", pos, receiver, strings.Join(indices, ", "))
 	if x.checkedIndex {
-		return call
+		return fmt.Sprintf("zhexrt.ArrayGet(%s, %s, []zhexrt.Int{%s})", pos, receiver, strings.Join(indices, ", "))
 	}
-	return e.hardUnwrap(call)
+	switch len(indices) {
+	case 1:
+		return fmt.Sprintf("zhexrt.ArrayGet1Hard(%s, %s, %s)", pos, receiver, indices[0])
+	case 2:
+		return fmt.Sprintf("zhexrt.ArrayGet2Hard(%s, %s, %s, %s)", pos, receiver, indices[0], indices[1])
+	}
+	return e.hardUnwrap(fmt.Sprintf("zhexrt.ArrayGet(%s, %s, []zhexrt.Int{%s})", pos, receiver, strings.Join(indices, ", ")))
 }
 
 func (e *nativeEmitter) sliceExpr(x *expression) string {
@@ -690,7 +694,16 @@ func (e *nativeEmitter) indexWrite(x *expression) string {
 		return "zhexrt.Unit{}"
 	}
 	if kind, _, ok := collectionInner(idx.left.typ); ok && kind == "List" {
-		return e.hardUnwrap(fmt.Sprintf("zhexrt.ListSet(%s, %s, %s, %s)", pos, receiver, indices[0], value))
+		e.pre("zhexrt.ListSetHard(%s, %s, %s, %s)", pos, receiver, indices[0], value)
+		return "zhexrt.Unit{}"
+	}
+	switch len(indices) {
+	case 1:
+		e.pre("zhexrt.ArraySet1Hard(%s, %s, %s, %s)", pos, receiver, indices[0], value)
+		return "zhexrt.Unit{}"
+	case 2:
+		e.pre("zhexrt.ArraySet2Hard(%s, %s, %s, %s, %s)", pos, receiver, indices[0], indices[1], value)
+		return "zhexrt.Unit{}"
 	}
 	return e.hardUnwrap(fmt.Sprintf("zhexrt.ArraySet(%s, %s, []zhexrt.Int{%s}, %s)", pos, receiver, strings.Join(indices, ", "), value))
 }

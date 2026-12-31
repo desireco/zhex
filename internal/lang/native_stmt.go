@@ -182,6 +182,12 @@ func (e *nativeEmitter) emitBinding(s *statement) {
 	e.fn.pre = &strings.Builder{}
 	v := e.expr(s.expr)
 	e.flushPre()
+	if s.kind == "let" && s.binding != nil && !s.binding.mutable && s.binding.typ == intType && e.exprFits64(s.expr) {
+		if e.fn.knownFits64 == nil {
+			e.fn.knownFits64 = map[*binding]bool{}
+		}
+		e.fn.knownFits64[s.binding] = true
+	}
 	if s.kind == "assign" {
 		e.linef("%s = %s", name, v)
 	} else {
@@ -463,15 +469,20 @@ func (e *nativeEmitter) emitWhile(s *statement) {
 
 // exprFits64 reports whether an Int expression is statically known to fit
 // within signed int64 without runtime inspection.
-func exprFits64(x *expression) bool {
+func (e *nativeEmitter) exprFits64(x *expression) bool {
 	if x == nil {
 		return false
 	}
 	if x.kind == "int" {
 		return x.number.Fits64()
 	}
-	if x.kind == "name" && x.constDecl != nil && x.constDecl.typ == intType && len(x.fields) == 0 {
-		return x.constDecl.val.number.Fits64()
+	if x.kind == "name" && len(x.fields) == 0 {
+		if x.constDecl != nil && x.constDecl.typ == intType {
+			return x.constDecl.val.number.Fits64()
+		}
+		if x.binding != nil && e.fn != nil && e.fn.knownFits64[x.binding] {
+			return true
+		}
 	}
 	return false
 }
@@ -554,7 +565,16 @@ func (e *nativeEmitter) emitRangeLoop(startExpr, endExpr, stepExpr *expression, 
 		if b == nil || e.fn.refs[b] {
 			e.linef("%s := zhexrt.I64(%s)", local, idx)
 		}
-		emitBody(label)
+		if b != nil && !b.mutable && b.typ == intType {
+			if e.fn.knownFits64 == nil {
+				e.fn.knownFits64 = map[*binding]bool{}
+			}
+			e.fn.knownFits64[b] = true
+			emitBody(label)
+			delete(e.fn.knownFits64, b)
+		} else {
+			emitBody(label)
+		}
 		e.depth--
 		e.line("}")
 	}
@@ -567,7 +587,7 @@ func (e *nativeEmitter) emitRangeLoop(startExpr, endExpr, stepExpr *expression, 
 		e.depth--
 		e.line("}")
 	}
-	if exprFits64(startExpr) && exprFits64(endExpr) {
+	if e.exprFits64(startExpr) && e.exprFits64(endExpr) {
 		emitFast64()
 		return
 	}

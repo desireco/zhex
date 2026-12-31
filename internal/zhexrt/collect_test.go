@@ -76,6 +76,111 @@ func TestListInsertAndAppendAll(t *testing.T) {
 	}
 }
 
+func TestHardIndexAccessors(t *testing.T) {
+	pos := At("idx.zhex", 5, 9)
+
+	// ListGetHard / ListSetHard
+	l := &List[Int]{Items: []Int{I64(10), I64(20), I64(30)}}
+	if got := ListGetHard(pos, l, I64(0)); got != I64(10) {
+		t.Fatalf("ListGetHard(0) = %s, want 10", Str(got))
+	}
+	if got := ListGetHard(pos, l, I64(-1)); got != I64(30) {
+		t.Fatalf("ListGetHard(-1) = %s, want 30", Str(got))
+	}
+	if got := ListGetHard(pos, l, I64(-3)); got != I64(10) {
+		t.Fatalf("ListGetHard(-3) = %s, want 10", Str(got))
+	}
+	for _, bad := range []Int{I64(3), I64(-4), Max, Min} {
+		err := catchFail(t, "ListGetHard oob", func() { ListGetHard(pos, l, bad) })
+		if err.Code != "list-range" || err.Operation != "list.index" || err.Pos != pos {
+			t.Fatalf("ListGetHard(%s) err = %+v", Str(bad), err)
+		}
+	}
+
+	ListSetHard(pos, l, I64(1), I64(25))
+	ListSetHard(pos, l, I64(-1), I64(35))
+	if l.Items[1] != I64(25) || l.Items[2] != I64(35) {
+		t.Fatalf("after ListSetHard: %v", l.Items)
+	}
+	for _, bad := range []Int{I64(3), I64(-4), Max, Min} {
+		err := catchFail(t, "ListSetHard oob", func() { ListSetHard(pos, l, bad, I64(0)) })
+		if err.Code != "list-range" || err.Operation != "list.set" || err.Pos != pos {
+			t.Fatalf("ListSetHard(%s) err = %+v", Str(bad), err)
+		}
+	}
+	l.Active = 1
+	if err := catchFail(t, "ListSetHard active", func() { ListSetHard(pos, l, I64(99), I64(0)) }); err.Code != "collection-iterating" {
+		t.Fatalf("ListSetHard active err = %+v", err)
+	}
+	l.Active = 0
+
+	// ArrayGet1Hard / ArraySet1Hard
+	a1 := &Array[Int]{Shape: []int64{3}, Items: []Int{I64(1), I64(2), I64(3)}}
+	if got := ArrayGet1Hard(pos, a1, I64(2)); got != I64(3) {
+		t.Fatalf("ArrayGet1Hard(2) = %s, want 3", Str(got))
+	}
+	if got := ArrayGet1Hard(pos, a1, I64(-3)); got != I64(1) {
+		t.Fatalf("ArrayGet1Hard(-3) = %s, want 1", Str(got))
+	}
+	ArraySet1Hard(pos, a1, I64(0), I64(11))
+	ArraySet1Hard(pos, a1, I64(-1), I64(33))
+	if a1.Items[0] != I64(11) || a1.Items[2] != I64(33) {
+		t.Fatalf("after ArraySet1Hard: %v", a1.Items)
+	}
+	for _, bad := range []Int{I64(3), I64(-4), Max, Min} {
+		if err := catchFail(t, "ArrayGet1Hard oob", func() { ArrayGet1Hard(pos, a1, bad) }); err.Code != "array-range" || err.Operation != "array.index" {
+			t.Fatalf("ArrayGet1Hard(%s) err = %+v", Str(bad), err)
+		}
+		if err := catchFail(t, "ArraySet1Hard oob", func() { ArraySet1Hard(pos, a1, bad, I64(0)) }); err.Code != "array-range" || err.Operation != "array.set" {
+			t.Fatalf("ArraySet1Hard(%s) err = %+v", Str(bad), err)
+		}
+	}
+	a1.Active = 1
+	if err := catchFail(t, "ArraySet1Hard active", func() { ArraySet1Hard(pos, a1, I64(0), I64(0)) }); err.Code != "collection-iterating" {
+		t.Fatalf("ArraySet1Hard active err = %+v", err)
+	}
+	a1.Active = 0
+
+	// ArrayGet2Hard / ArraySet2Hard
+	a2 := &Array[Int]{Shape: []int64{2, 3}, Items: []Int{I64(1), I64(2), I64(3), I64(4), I64(5), I64(6)}}
+	if got := ArrayGet2Hard(pos, a2, I64(1), I64(2)); got != I64(6) {
+		t.Fatalf("ArrayGet2Hard(1, 2) = %s, want 6", Str(got))
+	}
+	if got := ArrayGet2Hard(pos, a2, I64(-1), I64(-2)); got != I64(5) {
+		t.Fatalf("ArrayGet2Hard(-1, -2) = %s, want 5", Str(got))
+	}
+	ArraySet2Hard(pos, a2, I64(0), I64(1), I64(22))
+	ArraySet2Hard(pos, a2, I64(-1), I64(-1), I64(66))
+	if a2.Items[1] != I64(22) || a2.Items[5] != I64(66) {
+		t.Fatalf("after ArraySet2Hard: %v", a2.Items)
+	}
+	if err := catchFail(t, "ArrayGet2Hard oob", func() { ArrayGet2Hard(pos, a2, I64(2), I64(0)) }); err.Code != "array-range" || err.Operation != "array.index" {
+		t.Fatalf("ArrayGet2Hard oob err = %+v", err)
+	}
+	if err := catchFail(t, "ArraySet2Hard oob", func() { ArraySet2Hard(pos, a2, I64(0), I64(-4), I64(0)) }); err.Code != "array-range" || err.Operation != "array.set" {
+		t.Fatalf("ArraySet2Hard oob err = %+v", err)
+	}
+	// Wrong rank checks
+	if err := catchFail(t, "ArrayGet1Hard rank", func() { ArrayGet1Hard(pos, a2, I64(0)) }); err.Code != "array-rank" {
+		t.Fatalf("ArrayGet1Hard rank err = %+v", err)
+	}
+	if err := catchFail(t, "ArraySet1Hard rank", func() { ArraySet1Hard(pos, a2, I64(0), I64(0)) }); err.Code != "array-rank" {
+		t.Fatalf("ArraySet1Hard rank err = %+v", err)
+	}
+	if err := catchFail(t, "ArrayGet2Hard rank", func() { ArrayGet2Hard(pos, a1, I64(0), I64(0)) }); err.Code != "array-rank" {
+		t.Fatalf("ArrayGet2Hard rank err = %+v", err)
+	}
+	if err := catchFail(t, "ArraySet2Hard rank", func() { ArraySet2Hard(pos, a1, I64(0), I64(0), I64(0)) }); err.Code != "array-rank" {
+		t.Fatalf("ArraySet2Hard rank err = %+v", err)
+	}
+	// Active traversal guard beats rank/range on ArraySet2Hard
+	a2.Active = 1
+	if err := catchFail(t, "ArraySet2Hard active", func() { ArraySet2Hard(pos, a2, I64(0), I64(0), I64(0)) }); err.Code != "collection-iterating" {
+		t.Fatalf("ArraySet2Hard active err = %+v", err)
+	}
+	a2.Active = 0
+}
+
 func TestSortListsStable(t *testing.T) {
 	// ListSortInts: ascending, original untouched.
 	ints := &List[Int]{Items: []Int{I64(3), I64(-1), I64(2), I64(0), Min, Max}}
