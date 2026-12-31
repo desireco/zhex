@@ -100,8 +100,11 @@ word header-values(headers: Headers, name: String) -> List<String>
 ## > _shown(header-get(headers-new(), "X-Missing"))
 ## None
 word header-get(headers: Headers, name: String) -> Option<String>
-    let values = header-values(headers, name)
-    if list.is-empty(values) then Option.None else Option.Some(text.join(values, ", "))
+    match headers.entries[text.lower(name)]
+        case Option.Some(values)
+            if list.is-empty(values) then Option.None else Option.Some(text.join(values, ", "))
+        case Option.None
+            Option.None
 
 ## Whether any value is stored under `name` (case-insensitive).
 ## > header-has(header-set(headers-new(), "X-Tag", "v"), "X-TAG")
@@ -109,7 +112,11 @@ word header-get(headers: Headers, name: String) -> Option<String>
 ## > header-has(headers-new(), "X-Tag")
 ## false
 word header-has(headers: Headers, name: String) -> Bool
-    not list.is-empty(header-values(headers, name))
+    match headers.entries[text.lower(name)]
+        case Option.Some(values)
+            not list.is-empty(values)
+        case Option.None
+            false
 
 ## Remove `name` (case-insensitive) and its values, returning the new
 ## Headers; an absent name is a no-op.

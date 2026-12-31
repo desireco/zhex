@@ -173,6 +173,7 @@ type Client = record
     inbox: List<Json>
     state: Map<String, Json>
     streams: Map<Int, http.Body> = {}
+    _tool-params: Map<String, List<(header: String, path: List<String>, integer: Bool)>> = {}
 
 # Which change notifications a subscription asks for.
 type Filter = record
@@ -288,6 +289,9 @@ type Context = record
 type ServerTool = record
     tool: Tool
     call: (Context, Json) -> ToolReply
+    _params-cached: Bool = false
+    _params-valid: Bool = false
+    _params: List<(header: String, path: List<String>, integer: Bool)> = []
 
 # One registered resource and its handler.
 type ServerResource = record
@@ -365,10 +369,7 @@ type _Url = record
     path: String
 
 # One `x-mcp-header` annotation: the header name and the argument's path.
-type _Param = record
-    header: String
-    path: List<String>
-    integer: Bool
+type _Param = (header: String, path: List<String>, integer: Bool)
 
 type _Node = record
     value: Json
@@ -566,8 +567,8 @@ word list-tools(client: Client) -> Result<List<Tool>, Error>
             list.append(tools, tool)
         else
             match _params-of(tool.input-schema)
-                case Option.Some(_)
-                    map.put(client.state, "tool:" + tool.name, tool.input-schema)
+                case Option.Some(mirrored)
+                    map.put(client._tool-params, tool.name, mirrored)
                     list.append(tools, tool)
                 case Option.None
                     console.err("mcp: leaving out a tool with invalid x-mcp-header annotations: " + _clean(_hidden(tool.name, client.config.bearer-token), 80))
@@ -751,7 +752,7 @@ word _result-kind(result: Json) -> String
 
 word _put-retry(params: Map<String, Json>, retry: Option<Retry>) -> Map<String, Json>
     if retry is Option.Some(value)
-        if not list.is-empty(map.keys(value.input-responses))
+        if map.length(value.input-responses) > 0
             map.put(params, "inputResponses", Json.Object(_copy(value.input-responses)))
         if value.request-state is Option.Some(state)
             map.put(params, "requestState", Json.Text(state))
@@ -839,7 +840,7 @@ word _bounded(client: Client, left: Int) -> Client
     if left > 0
         let config = client.config
         let shorter = ClientConfig(config.name, config.version, config.capabilities, config.bearer-token, left, config.max-bytes)
-        bounded = Client(client.transport, shorter, client.ids, client.inbox, client.state, client.streams)
+        bounded = Client(client.transport, shorter, client.ids, client.inbox, client.state, client.streams, client._tool-params)
     bounded
 
 # ------------------------------------------------------------- client stdio ---
@@ -966,7 +967,7 @@ word _queue(client: Client, note: jsonrpc.Notification) -> Unit
             _forget(client, id)
     else
         if _subscription-of(params) is Option.Some(id)
-            if not _ended(client, id) and list.length(map.keys(_members(params))) < _max-nodes
+            if not _ended(client, id) and map.length(_members(params)) < _max-nodes
                 if list.length(client.inbox) >= _max-inbox
                     list.remove-at(client.inbox, 0)
                 let entry = _copy(_members(params))
@@ -1056,11 +1057,10 @@ word _request-headers(client: Client, method: String, params: Map<String, Json>)
     if key != ""
         headers = http.header-set(headers, "Mcp-Name", _header-value(_string(params, key)))
     if method == "tools/call"
-        if client.state["tool:" + _string(params, "name")] is Option.Some(schema)
-            if _params-of(schema) is Option.Some(mirrored)
-                for param in mirrored
-                    if _argument(_json(params, "arguments"), param.path) is Option.Some(value)
-                        headers = http.header-set(headers, "Mcp-Param-" + param.header, _header-value(value))
+        if client._tool-params[_string(params, "name")] is Option.Some(mirrored)
+            for param in mirrored
+                if _argument(_json(params, "arguments"), param.path) is Option.Some(value)
+                    headers = http.header-set(headers, "Mcp-Param-" + param.header, _header-value(value))
     if client.config.bearer-token != ""
         headers = http.header-set(headers, "Authorization", "Bearer " + client.config.bearer-token)
     headers
@@ -1858,7 +1858,11 @@ word add-tool(server: Server, tool: Tool, handler: (Context, Json) -> ToolReply)
     for entry in server.tools
         if entry.tool.name != tool.name
             list.append(tools, entry)
-    list.append(tools, ServerTool(tool, handler))
+    match _params-of(tool.input-schema)
+        case Option.Some(mirrored)
+            list.append(tools, ServerTool(tool, handler, _params-cached: true, _params-valid: true, _params: mirrored))
+        case Option.None
+            list.append(tools, ServerTool(tool, handler, _params-cached: true, _params-valid: false, _params: []))
     Server(server.name, server.version, server.instructions, tools, server.resources, server.prompts, server.task-hooks, server.notifications)
 
 ## The server with one more resource, replacing one of the same uri. The
@@ -2140,7 +2144,7 @@ word _needed(client-capabilities: Json, request: Json) -> Option<Json>
                 let modes = _members(value)
                 if url and list.is-empty(_present(modes, "url"))
                     Option.Some(capabilities(false, url: true))
-                elif (not url) and not list.is-empty(map.keys(modes)) and list.is-empty(_present(modes, "form"))
+                elif (not url) and map.length(modes) > 0 and list.is-empty(_present(modes, "form"))
                     Option.Some(capabilities(form: true))
                 else
                     Option.None
@@ -2915,10 +2919,16 @@ word _whole(value: String) -> String
 word _is-int(value: String) -> Bool
     _int-literal(value) != Option.None
 
+word _tool-params(entry: ServerTool) -> Option<List<_Param>>
+    if entry._params-cached
+        if entry._params-valid then Option.Some(entry._params) else Option.None
+    else
+        _params-of(entry.tool.input-schema)
+
 word _param-fault(server: Server, exchange: http.ServerExchange, params: Map<String, Json>) -> String
     var fault = ""
     if _find-tool(server, _string(params, "name")) is Option.Some(entry)
-        if _params-of(entry.tool.input-schema) is Option.Some(mirrored)
+        if _tool-params(entry) is Option.Some(mirrored)
             for param in mirrored
                 let name = "mcp-param-" + text.lower(param.header)
                 match _argument(_json(params, "arguments"), param.path)
@@ -3094,15 +3104,16 @@ word _decode-header(value: String) -> Option<String>
             ""
         if good then Option.Some(decoded) else Option.None
 
+word _token-byte(byte: Int) -> Bool
+    byte >= 97 and byte <= 122 or byte >= 65 and byte <= 90 or byte >= 48 and byte <= 57 or byte == 45 or byte == 46 or byte == 33 or byte >= 35 and byte <= 39 or byte == 42 or byte == 43 or byte >= 94 and byte <= 96 or byte == 124 or byte == 126
+
 word _token(value: String) -> Bool
     let data = bytes.from-utf8(text.slice(value, 0, 129))
     let length = bytes.length(data)
-    let symbols = [33, 35, 36, 37, 38, 39, 42, 43, 45, 46, 94, 95, 96, 124, 126]
     var good = length > 0 and length <= 128
     var index = 0
     while good and index < length
-        let byte = bytes.at(data, index)
-        good = byte >= 48 and byte <= 57 or byte >= 65 and byte <= 90 or byte >= 97 and byte <= 122 or list.contains(symbols, byte)
+        good = _token-byte(bytes.at(data, index))
         index += 1
     good
 
@@ -3125,16 +3136,16 @@ word _params-of(schema: Json) -> Option<List<_Param>>
                     let primitive = kind == "string" or kind == "integer" or kind == "boolean"
                     if node.reachable and not list.is-empty(node.path) and primitive and _token(header) and list.length(found) < 64 and not list.contains(seen, text.lower(header))
                         list.append(seen, text.lower(header))
-                        list.append(found, _Param(header, node.path, kind == "integer"))
+                        list.append(found, (header: header, path: node.path, integer: kind == "integer"))
                     else
                         valid = false
-                if list.length(pending) + list.length(map.keys(fields)) > _max-nodes
+                if list.length(pending) + map.length(fields) > _max-nodes
                     valid = false
                     continue
                 for key in map.keys(fields)
                     if key == "properties"
                         let properties = _members(_json(fields, key))
-                        if list.length(pending) + list.length(map.keys(properties)) > _max-nodes or list.length(node.path) >= _max-depth
+                        if list.length(pending) + map.length(properties) > _max-nodes or list.length(node.path) >= _max-depth
                             valid = false
                             break
                         for property in map.keys(properties)
@@ -3264,7 +3275,7 @@ word _decode-input-required(result: Json) -> Result<InputRequired, Error>
             case _
                 return err(_protocol("requestState must be a string"))
     let requests = _copy(_members(_json(fields, "inputRequests")))
-    if list.is-empty(map.keys(requests))
+    if map.length(requests) == 0
         if state is Option.None
             return err(_protocol("an input_required result needs inputRequests or requestState"))
     ok(InputRequired(requests, state))
@@ -3395,13 +3406,29 @@ word _member(value: Json, key: String) -> Json
     _json(_members(value), key)
 
 word _string(fields: Map<String, Json>, key: String) -> String
-    json.text(Json.Object(fields), key) catch ""
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Text(body)
+                    body
+                case _
+                    ""
+        case Option.None
+            ""
 
 word _has-string(fields: Map<String, Json>, key: String) -> Bool
     map.get(fields, key, Json.Null) is Json.Text(_)
 
 word _flag(fields: Map<String, Json>, key: String) -> Bool
-    json.bool(Json.Object(fields), key) catch false
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Bool(flag)
+                    flag
+                case _
+                    false
+        case Option.None
+            false
 
 word _items(fields: Map<String, Json>, key: String) -> List<Json>
     match fields[key]
@@ -3417,9 +3444,18 @@ word _items(fields: Map<String, Json>, key: String) -> List<Json>
             absent
 
 word _int(fields: Map<String, Json>, key: String) -> Option<Int>
-    let n = json.int(Json.Object(fields), key) catch
-        return Option.None
-    Option.Some(n)
+    match fields[key]
+        case Option.Some(value)
+            match value
+                case Json.Number(literal)
+                    if literal == "-0"
+                        Option.Some(0)
+                    else
+                        _int-literal(literal)
+                case _
+                    Option.None
+        case Option.None
+            Option.None
 
 word _is(found: Option<Int>, id: Int) -> Bool
     found == Option.Some(id)
