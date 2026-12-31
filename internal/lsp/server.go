@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"zhex/internal/lang"
@@ -20,30 +21,56 @@ import (
 // header cannot trigger an unbounded allocation.
 const maxMessageSize = 64 << 20 // 64 MiB
 
+type diskUsesEntry struct {
+	modTime time.Time
+	size    int64
+	uses    []string
+}
+
 // Server implements a Language Server Protocol (LSP) server for Zhex over a
 // JSON-RPC 2.0 Content-Length framed byte stream (typically stdin/stdout).
 type Server struct {
-	in       *bufio.Reader
-	out      io.Writer
-	docs     map[string]string         // uri -> current source text
-	infos    map[string]*lang.FileInfo // uri -> latest inspected file info
-	shutdown bool
+	in             *bufio.Reader
+	out            io.Writer
+	docs           map[string]string         // uri -> current source text
+	infos          map[string]*lang.FileInfo // uri -> latest inspected file info
+	pkgSession     *pkgmod.Session           // persisted root, manifest, and verified hash cache
+	diskUses       map[string]diskUsesEntry  // clean path -> cached parsed use targets keyed by mtime/size
+	debounceDelay  time.Duration             // 0 = synchronous (default for tests)
+	pendingChanges map[string]bool           // uris awaiting debounced analysis
+	shutdown       bool
 }
 
 // NewServer constructs an LSP server reading from in and writing to out.
 func NewServer(in io.Reader, out io.Writer) *Server {
 	return &Server{
-		in:    bufio.NewReader(in),
-		out:   out,
-		docs:  make(map[string]string),
-		infos: make(map[string]*lang.FileInfo),
+		in:             bufio.NewReader(in),
+		out:            out,
+		docs:           make(map[string]string),
+		infos:          make(map[string]*lang.FileInfo),
+		pkgSession:     pkgmod.NewSession(),
+		diskUses:       make(map[string]diskUsesEntry),
+		pendingChanges: make(map[string]bool),
 	}
+}
+
+// SetDebounceDelay configures how long rapid textDocument/didChange bursts are
+// coalesced before re-analyzing documents. A delay of 0 (the default) analyzes
+// each notification synchronously.
+func (s *Server) SetDebounceDelay(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	s.debounceDelay = d
 }
 
 // Serve runs the JSON-RPC message loop until the client sends exit or the
 // input stream reaches EOF. It reports whether the client sent exit without
 // a prior shutdown, which the LSP specification turns into exit status 1.
 func (s *Server) Serve() (exitWithoutShutdown bool, err error) {
+	if s.debounceDelay > 0 {
+		return s.serveDebounced()
+	}
 	for {
 		payload, err := s.readMessage()
 		if err != nil {
@@ -67,6 +94,150 @@ func (s *Server) Serve() (exitWithoutShutdown bool, err error) {
 			return !s.shutdown, nil
 		}
 	}
+}
+
+func (s *Server) serveDebounced() (exitWithoutShutdown bool, err error) {
+	type readResult struct {
+		payload []byte
+		err     error
+	}
+	msgs := make(chan readResult)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			payload, err := s.readMessage()
+			select {
+			case msgs <- readResult{payload: payload, err: err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	stopTimer := func() {
+		if timer == nil {
+			return
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timerC = nil
+	}
+	resetTimer := func() {
+		if timer == nil {
+			timer = time.NewTimer(s.debounceDelay)
+		} else {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(s.debounceDelay)
+		}
+		timerC = timer.C
+	}
+	defer stopTimer()
+
+	for {
+		select {
+		case <-timerC:
+			timerC = nil
+			if err := s.flushPendingChanges(); err != nil {
+				return false, err
+			}
+		case res := <-msgs:
+			if res.err != nil {
+				if res.err == io.EOF {
+					return false, nil
+				}
+				return false, res.err
+			}
+			var msg rpcMessage
+			if err := json.Unmarshal(res.payload, &msg); err != nil {
+				if err := s.sendError(nil, -32700, "parse error: "+err.Error()); err != nil {
+					return false, err
+				}
+				continue
+			}
+			switch msg.Method {
+			case "textDocument/didChange":
+				var p didChangeParams
+				if err := json.Unmarshal(msg.Params, &p); err == nil {
+					if len(p.ContentChanges) > 0 {
+						s.docs[p.TextDocument.URI] = p.ContentChanges[len(p.ContentChanges)-1].Text
+						delete(s.infos, p.TextDocument.URI)
+					}
+					s.pendingChanges[p.TextDocument.URI] = true
+					resetTimer()
+				}
+				continue
+			case "textDocument/didOpen":
+				var p didOpenParams
+				if err := json.Unmarshal(msg.Params, &p); err == nil {
+					delete(s.pendingChanges, p.TextDocument.URI)
+				}
+			case "textDocument/didSave":
+				var p didSaveParams
+				if err := json.Unmarshal(msg.Params, &p); err == nil {
+					delete(s.pendingChanges, p.TextDocument.URI)
+					if len(s.pendingChanges) == 0 {
+						stopTimer()
+					}
+				}
+			case "textDocument/didClose":
+				var p didCloseParams
+				if err := json.Unmarshal(msg.Params, &p); err == nil {
+					delete(s.pendingChanges, p.TextDocument.URI)
+					if len(s.pendingChanges) == 0 {
+						stopTimer()
+					}
+				}
+			case "textDocument/hover", "textDocument/definition", "textDocument/documentSymbol", "textDocument/completion":
+				stopTimer()
+				if err := s.flushPendingChanges(); err != nil {
+					return false, err
+				}
+			case "shutdown", "exit":
+				stopTimer()
+				clear(s.pendingChanges)
+			}
+			stop, err := s.dispatch(&msg)
+			if err != nil {
+				return false, err
+			}
+			if stop {
+				return !s.shutdown, nil
+			}
+		}
+	}
+}
+
+func (s *Server) flushPendingChanges() error {
+	if len(s.pendingChanges) == 0 {
+		return nil
+	}
+	changed := make([]string, 0, len(s.pendingChanges))
+	for uri := range s.pendingChanges {
+		changed = append(changed, uri)
+	}
+	clear(s.pendingChanges)
+	sort.Strings(changed)
+	for _, uri := range changed {
+		if err := s.analyzeAndPublish(uri); err != nil {
+			return err
+		}
+	}
+	return s.republishImportersSet(changed)
 }
 
 func (s *Server) readMessage() ([]byte, error) {
@@ -175,6 +346,7 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		}
 		if len(p.ContentChanges) > 0 {
 			s.docs[p.TextDocument.URI] = p.ContentChanges[len(p.ContentChanges)-1].Text
+			delete(s.infos, p.TextDocument.URI)
 		}
 		if err := s.analyzeAndPublish(p.TextDocument.URI); err != nil {
 			return false, err
@@ -188,7 +360,10 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 		}
 		if p.Text != nil {
 			s.docs[p.TextDocument.URI] = *p.Text
+			delete(s.infos, p.TextDocument.URI)
 		}
+		s.pkgSession.Invalidate()
+		clear(s.diskUses)
 		if err := s.analyzeAndPublish(p.TextDocument.URI); err != nil {
 			return false, err
 		}
@@ -252,23 +427,6 @@ func (s *Server) dispatch(msg *rpcMessage) (bool, error) {
 	}
 }
 
-type rootCacheEntry struct {
-	root string
-	ok   bool
-}
-
-type rootCache map[string]rootCacheEntry
-
-func (c rootCache) find(dir string) (string, bool) {
-	clean := filepath.Clean(dir)
-	if entry, ok := c[clean]; ok {
-		return entry.root, entry.ok
-	}
-	root, ok := pkgmod.FindRoot(clean)
-	c[clean] = rootCacheEntry{root: root, ok: ok}
-	return root, ok
-}
-
 func (s *Server) buildDocIndex() map[string]string {
 	index := make(map[string]string, len(s.docs))
 	for uri, text := range s.docs {
@@ -287,15 +445,15 @@ func (s *Server) openDoc(path string) (string, bool) {
 	return "", false
 }
 
-// resolverFor wraps pkgmod.Resolver with an in-memory overlay from open LSP
-// documents so unsaved edits, subfolder transitive imports, project-root/src
-// modules, and zhex.mod packages all resolve consistently.
+// resolverFor wraps pkgmod.Session.Resolver with an in-memory overlay from
+// open LSP documents so unsaved edits, subfolder transitive imports,
+// project-root/src modules, and zhex.mod packages all resolve consistently
+// without re-hashing unchanged external packages on every keystroke.
 func (s *Server) resolverFor(entryPath string) func(string) (lang.ModuleSource, bool) {
 	dir := filepath.Dir(entryPath)
-	roots := make(rootCache)
-	modRoot, _ := roots.find(dir)
+	modRoot, _ := s.pkgSession.FindRoot(dir)
 	docs := s.buildDocIndex()
-	base := pkgmod.Resolver(dir)
+	base := s.pkgSession.Resolver(dir)
 	return s.overlayResolver(base, dir, modRoot, docs)
 }
 
@@ -320,7 +478,7 @@ func (s *Server) overlayResolver(base func(string) (lang.ModuleSource, bool), cu
 					return lang.ModuleSource{
 						Path:    candidate,
 						Source:  text,
-						Resolve: s.overlayResolver(pkgmod.Resolver(filepath.Dir(candidate)), filepath.Dir(candidate), modRoot, docs),
+						Resolve: s.overlayResolver(s.pkgSession.Resolver(filepath.Dir(candidate)), filepath.Dir(candidate), modRoot, docs),
 					}, true
 				}
 			}
@@ -378,10 +536,10 @@ func (s *Server) analyzeAndPublish(uri string) error {
 
 	diags := []lspDiagnostic{}
 	if err != nil {
-		diags = append(diags, buildLSPDiagnostic(path, text, err))
+		diags = append(diags, buildLSPDiagnosticWithRoot(path, text, err, s.pkgSession.FindRoot))
 	} else if info != nil {
 		for _, warning := range info.Warnings() {
-			diags = append(diags, buildLSPDiagnosticInfo(path, text, warning))
+			diags = append(diags, buildLSPDiagnosticInfoWithRoot(path, text, warning, s.pkgSession.FindRoot))
 		}
 	}
 	return s.sendNotification("textDocument/publishDiagnostics", publishDiagnosticsParams{
@@ -395,19 +553,30 @@ func (s *Server) analyzeAndPublish(uri string) error {
 // edits or closes in a dependency refresh its importers without spamming
 // unrelated open documents.
 func (s *Server) republishImporters(changedURI string) error {
+	return s.republishImportersSet([]string{changedURI})
+}
+
+func (s *Server) republishImportersSet(changedURIs []string) error {
+	if len(changedURIs) == 0 {
+		return nil
+	}
 	docs := s.buildDocIndex()
-	roots := make(rootCache)
-	targets := map[string]bool{filepath.Clean(uriToPath(changedURI)): true}
+	changedSet := make(map[string]bool, len(changedURIs))
+	targets := make(map[string]bool, len(changedURIs))
+	for _, uri := range changedURIs {
+		changedSet[uri] = true
+		targets[filepath.Clean(uriToPath(uri))] = true
+	}
 	importsCache := make(map[string][]string)
 
 	var uris []string
 	for uri, text := range s.docs {
-		if uri == changedURI {
+		if changedSet[uri] {
 			continue
 		}
 		entryPath := filepath.Clean(uriToPath(uri))
 		visited := map[string]bool{entryPath: true}
-		if importsTransitively(entryPath, text, targets, docs, roots, importsCache, visited) {
+		if s.importsTransitively(entryPath, text, targets, docs, importsCache, visited) {
 			uris = append(uris, uri)
 		}
 	}
@@ -420,12 +589,41 @@ func (s *Server) republishImporters(changedURI string) error {
 	return nil
 }
 
-func importsTransitively(path, source string, targets map[string]bool, docs map[string]string, roots rootCache, importsCache map[string][]string, visited map[string]bool) bool {
+func (s *Server) diskUseTargets(path string) ([]string, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		delete(s.diskUses, path)
+		return nil, false
+	}
+	modTime, size := info.ModTime(), info.Size()
+	if entry, ok := s.diskUses[path]; ok && entry.size == size && entry.modTime.Equal(modTime) {
+		return entry.uses, true
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		delete(s.diskUses, path)
+		return nil, false
+	}
+	uses := parseUseTargets(string(data))
+	s.diskUses[path] = diskUsesEntry{
+		modTime: modTime,
+		size:    size,
+		uses:    uses,
+	}
+	return uses, true
+}
+
+func (s *Server) importsTransitively(path, source string, targets map[string]bool, docs map[string]string, importsCache map[string][]string, visited map[string]bool) bool {
 	cands, cached := importsCache[path]
 	if !cached {
-		cands = localImportCandidates(path, source, roots)
+		uses := parseUseTargets(source)
+		cands = expandLocalImportCandidates(path, uses, s.pkgSession.FindRoot)
 		importsCache[path] = cands
 	}
+	return s.importsTransitivelyFromCands(cands, targets, docs, importsCache, visited)
+}
+
+func (s *Server) importsTransitivelyFromCands(cands []string, targets map[string]bool, docs map[string]string, importsCache map[string][]string, visited map[string]bool) bool {
 	for _, cand := range cands {
 		if targets[cand] {
 			return true
@@ -434,33 +632,51 @@ func importsTransitively(path, source string, targets map[string]bool, docs map[
 			continue
 		}
 		visited[cand] = true
-		nextSrc, ok := docs[cand]
-		if !ok {
-			data, err := os.ReadFile(cand)
-			if err != nil {
+		if nextSrc, ok := docs[cand]; ok {
+			if s.importsTransitively(cand, nextSrc, targets, docs, importsCache, visited) {
+				return true
+			}
+			continue
+		}
+		nextCands, cached := importsCache[cand]
+		if !cached {
+			uses, ok := s.diskUseTargets(cand)
+			if !ok {
 				continue
 			}
-			nextSrc = string(data)
+			nextCands = expandLocalImportCandidates(cand, uses, s.pkgSession.FindRoot)
+			importsCache[cand] = nextCands
 		}
-		if importsTransitively(cand, nextSrc, targets, docs, roots, importsCache, visited) {
+		if s.importsTransitivelyFromCands(nextCands, targets, docs, importsCache, visited) {
 			return true
 		}
 	}
 	return false
 }
 
-func localImportCandidates(entryPath, source string, roots rootCache) []string {
+func parseUseTargets(source string) []string {
 	if !hasUseLine(source) {
 		return nil
 	}
-	entryDir := filepath.Dir(entryPath)
-	modRoot, hasRoot := roots.find(entryDir)
 	var out []string
 	for _, raw := range strings.Split(source, "\n") {
 		modName := parseUseTarget(strings.TrimSuffix(raw, "\r"))
 		if modName == "" || strings.HasPrefix(modName, "std/") {
 			continue
 		}
+		out = append(out, modName)
+	}
+	return out
+}
+
+func expandLocalImportCandidates(entryPath string, uses []string, findRoot func(string) (string, bool)) []string {
+	if len(uses) == 0 {
+		return nil
+	}
+	entryDir := filepath.Dir(entryPath)
+	modRoot, hasRoot := findRoot(entryDir)
+	out := make([]string, 0, len(uses)*3)
+	for _, modName := range uses {
 		rel := filepath.FromSlash(modName) + ".zhex"
 		out = append(out, filepath.Clean(filepath.Join(entryDir, rel)))
 		if hasRoot {
@@ -489,6 +705,10 @@ func parseUseTarget(line string) string {
 }
 
 func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic {
+	return buildLSPDiagnosticWithRoot(entryPath, entrySource, err, pkgmod.FindRoot)
+}
+
+func buildLSPDiagnosticWithRoot(entryPath, entrySource string, err error, findRoot func(string) (string, bool)) lspDiagnostic {
 	info, ok := lang.UnwrapDiagnostic(err)
 	if !ok {
 		return lspDiagnostic{
@@ -498,12 +718,16 @@ func buildLSPDiagnostic(entryPath, entrySource string, err error) lspDiagnostic 
 			Message:  err.Error(),
 		}
 	}
-	return buildLSPDiagnosticInfo(entryPath, entrySource, info)
+	return buildLSPDiagnosticInfoWithRoot(entryPath, entrySource, info, findRoot)
 }
 
-// buildLSPDiagnosticInfo turns one structured diagnostic into its LSP form:
-// errors are severity 1, warnings severity 2 with the "unnecessary" tag.
 func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticInfo) lspDiagnostic {
+	return buildLSPDiagnosticInfoWithRoot(entryPath, entrySource, info, pkgmod.FindRoot)
+}
+
+// buildLSPDiagnosticInfoWithRoot turns one structured diagnostic into its LSP
+// form: errors are severity 1, warnings severity 2 with the "unnecessary" tag.
+func buildLSPDiagnosticInfoWithRoot(entryPath, entrySource string, info lang.DiagnosticInfo, findRoot func(string) (string, bool)) lspDiagnostic {
 	severity, tags := 1, []int(nil)
 	if info.Severity == "warning" {
 		severity, tags = 2, []int{1} // DiagnosticTag.Unnecessary
@@ -528,7 +752,7 @@ func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticI
 			Source:          "zhex",
 			Message:         fmt.Sprintf("%s:%d:%d: %s", filepath.Base(info.File), info.Line, info.Column, msg),
 		}
-		if line := findCrossFileUseLine(entryPath, entrySource, info.File); line >= 0 {
+		if line := findCrossFileUseLineWithRoot(entryPath, entrySource, info.File, findRoot); line >= 0 {
 			useLine := sourceLine(entrySource, line+1)
 			endChar := charForCol(useLine, utf8.RuneCountInString(useLine)+1)
 			diag.Range = lspRange{
@@ -568,6 +792,10 @@ func buildLSPDiagnosticInfo(entryPath, entrySource string, info lang.DiagnosticI
 // imports modFile, checking relative subfolder paths, zhex.mod project paths,
 // and finally the base/std module name.
 func findCrossFileUseLine(entryPath, entrySource, modFile string) int {
+	return findCrossFileUseLineWithRoot(entryPath, entrySource, modFile, pkgmod.FindRoot)
+}
+
+func findCrossFileUseLineWithRoot(entryPath, entrySource, modFile string, findRoot func(string) (string, bool)) int {
 	if _, ok := lang.StdSourceByPath(filepath.ToSlash(modFile)); ok {
 		return findUseLine(entrySource, useModuleName(modFile))
 	}
@@ -576,7 +804,7 @@ func findCrossFileUseLine(entryPath, entrySource, modFile string) int {
 	if rel, err := filepath.Rel(entryDir, modFile); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		candidates = append(candidates, strings.TrimSuffix(filepath.ToSlash(rel), ".zhex"))
 	}
-	if modRoot, ok := pkgmod.FindRoot(entryDir); ok {
+	if modRoot, ok := findRoot(entryDir); ok {
 		if rel, err := filepath.Rel(modRoot, modFile); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			slash := strings.TrimSuffix(filepath.ToSlash(rel), ".zhex")
 			candidates = append(candidates, slash)

@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"zhex/internal/pkgmod"
 )
 
 func TestLSPSubfolderDiagnosticTargetsUseLine(t *testing.T) {
@@ -252,5 +255,219 @@ func TestStdDefinitionPathWritesFile(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "word min") {
 		t.Fatalf("unexpected content in %q: %q", target, string(data))
+	}
+}
+
+func TestLSPPersistsPkgSessionUntilDidSave(t *testing.T) {
+	root := t.TempDir()
+	cache := filepath.Join(root, "cache")
+	t.Setenv("ZHEX_MOD_CACHE", cache)
+
+	// Install a fake cached package directly in cache.
+	pkgDir := pkgmod.PackageDir(cache, "github.com/test/zhex-lib", "v0.1.0")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pkgFile := filepath.Join(pkgDir, "lib.zhex")
+	if err := os.WriteFile(pkgFile, []byte("word val() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := pkgmod.HashDir(pkgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := pkgmod.Save(appDir, &pkgmod.Manifest{
+		Module: "github.com/test/app",
+		Uses:   []pkgmod.Dependency{{Name: "lib", Source: "github.com/test/zhex-lib", Version: "v0.1.0", Hash: hash}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mainPath := filepath.Join(appDir, "main.zhex")
+	mainSrc := "use lib\nprint(lib.val())\n"
+	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan serveResult, 1)
+	go func() {
+		exitCode, err := NewServer(inR, outW).Serve()
+		_ = outW.Close()
+		done <- serveResult{exitWithoutShutdown: exitCode, err: err}
+	}()
+	c := newTestClient(t, inW, outR)
+	c.request("initialize", map[string]any{})
+	_ = c.read()
+
+	c.notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(mainPath), "languageId": "zhex", "version": 1, "text": mainSrc},
+	})
+	var p1 publishDiagnosticsParams
+	if err := json.Unmarshal(c.read().Params, &p1); err != nil {
+		t.Fatal(err)
+	}
+	if len(p1.Diagnostics) != 0 {
+		t.Fatalf("expected clean initial diagnostics, got %+v", p1.Diagnostics)
+	}
+
+	// Tamper with package on disk without saving: cached hash must stay trusted on didChange.
+	if err := os.WriteFile(pkgFile, []byte("word val() -> Int\n    9\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": pathToURI(mainPath), "version": 2},
+		"contentChanges": []map[string]any{{"text": "use lib\nprint(lib.val() + 1)\n"}},
+	})
+	var p2 publishDiagnosticsParams
+	if err := json.Unmarshal(c.read().Params, &p2); err != nil {
+		t.Fatal(err)
+	}
+	if len(p2.Diagnostics) != 0 {
+		t.Fatalf("expected didChange to reuse verified hash cache, got %+v", p2.Diagnostics)
+	}
+
+	// didSave invalidates caches -> tampered package is caught with hash mismatch.
+	c.notify("textDocument/didSave", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(mainPath)},
+	})
+	var p3 publishDiagnosticsParams
+	if err := json.Unmarshal(c.read().Params, &p3); err != nil {
+		t.Fatal(err)
+	}
+	if len(p3.Diagnostics) != 1 || !strings.Contains(p3.Diagnostics[0].Message, "hash mismatch") {
+		t.Fatalf("expected hash mismatch after didSave invalidation, got %+v", p3.Diagnostics)
+	}
+
+	c.request("shutdown", nil)
+	_ = c.read()
+	c.notify("exit", nil)
+	_ = inW.Close()
+	if res := <-done; res.err != nil || res.exitWithoutShutdown {
+		t.Fatalf("server exit: %+v", res)
+	}
+}
+
+func TestLSPDiskUsesCacheKeyedByMtimeAndSize(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mid.zhex")
+	if err := os.WriteFile(path, []byte("use a\nword f() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(strings.NewReader(""), &bytes.Buffer{})
+	uses1, ok := s.diskUseTargets(path)
+	if !ok || len(uses1) != 1 || uses1[0] != "a" {
+		t.Fatalf("first diskUseTargets = (%v, %v), want ([a], true)", uses1, ok)
+	}
+	// Overwrite with different size (and advance mtime explicitly for coarse FS clocks).
+	if err := os.WriteFile(path, []byte("use b\nuse c\nword f() -> Int\n    1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(path, future, future)
+	uses2, ok := s.diskUseTargets(path)
+	if !ok || len(uses2) != 2 || uses2[0] != "b" || uses2[1] != "c" {
+		t.Fatalf("updated diskUseTargets = (%v, %v), want ([b c], true)", uses2, ok)
+	}
+	// Delete file -> entry evicted.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.diskUseTargets(path); ok {
+		t.Fatal("expected deleted file to return ok=false")
+	}
+	if _, exists := s.diskUses[path]; exists {
+		t.Fatal("expected deleted file to be evicted from diskUses cache")
+	}
+}
+
+func TestLSPDebounceCoalescesRapidDidChangeAndFlushesOnHover(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := filepath.Join(dir, "main.zhex")
+	leafPath := filepath.Join(dir, "leaf.zhex")
+	leafSrc := "word greet(s: String) -> String\n    \"hi \" + s\n"
+	mainSrc := "use leaf\nprint(leaf.greet(\"a\"))\n"
+	if err := os.WriteFile(leafPath, []byte(leafSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan serveResult, 1)
+	go func() {
+		srv := NewServer(inR, outW)
+		srv.SetDebounceDelay(40 * time.Millisecond)
+		exitCode, err := srv.Serve()
+		_ = outW.Close()
+		done <- serveResult{exitWithoutShutdown: exitCode, err: err}
+	}()
+	c := newTestClient(t, inW, outR)
+	c.request("initialize", map[string]any{})
+	_ = c.read()
+
+	c.notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(mainPath), "languageId": "zhex", "version": 1, "text": mainSrc},
+	})
+	_ = c.read()
+
+	// Fire 5 rapid didChange bursts; only the final valid state should publish.
+	for i := 1; i <= 4; i++ {
+		c.notify("textDocument/didChange", map[string]any{
+			"textDocument":   map[string]any{"uri": pathToURI(mainPath), "version": i + 1},
+			"contentChanges": []map[string]any{{"text": fmt.Sprintf("print(missing_%d)\n", i)}},
+		})
+	}
+	c.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": pathToURI(mainPath), "version": 6},
+		"contentChanges": []map[string]any{{"text": "let answer = 42\nprint(answer)\n"}},
+	})
+	var pub publishDiagnosticsParams
+	if err := json.Unmarshal(c.read().Params, &pub); err != nil {
+		t.Fatal(err)
+	}
+	if pub.URI != pathToURI(mainPath) || len(pub.Diagnostics) != 0 {
+		t.Fatalf("expected single coalesced clean publishDiagnostics for final text, got %+v", pub)
+	}
+
+	// Send didChange with new binding and immediately request hover -> flushes before hover.
+	c.notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": pathToURI(mainPath), "version": 7},
+		"contentChanges": []map[string]any{{"text": "let total = 7\nprint(total)\n"}},
+	})
+	c.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": pathToURI(mainPath)},
+		"position":     map[string]any{"line": 1, "character": 7},
+	})
+	// Flush publishes diagnostics before responding to hover.
+	var sawDiag, sawHover bool
+	for i := 0; i < 2; i++ {
+		msg := c.read()
+		switch msg.Method {
+		case "textDocument/publishDiagnostics":
+			sawDiag = true
+		default:
+			var h lspHover
+			if err := json.Unmarshal(msg.Result, &h); err == nil && strings.Contains(h.Contents.Value, "Int") {
+				sawHover = true
+			}
+		}
+	}
+	if !sawDiag || !sawHover {
+		t.Fatalf("expected flushed diagnostics and hover for Int, sawDiag=%v sawHover=%v", sawDiag, sawHover)
+	}
+
+	c.request("shutdown", nil)
+	_ = c.read()
+	c.notify("exit", nil)
+	_ = inW.Close()
+	if res := <-done; res.err != nil || res.exitWithoutShutdown {
+		t.Fatalf("server exit: %+v", res)
 	}
 }
