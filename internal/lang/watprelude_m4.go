@@ -170,6 +170,7 @@ func watM4XmlLiterals() string {
 		"$mx_doc_limit":    "document exceeds element limit",
 		"$mx_nest_limit":   "XML nesting limit exceeded",
 		"$mx_no_root":      "no root element",
+		"$mx_outer_text":   "character data outside root element",
 		"$mx_not_utf8":     "XML is not valid UTF-8",
 		"$mx_mixed":        "mixed content is not supported",
 		"$mx_dup_key":      "duplicate map key",
@@ -910,10 +911,15 @@ const watM4XmlParse = `
           (local.set $run (call $zxml_run (local.get $s) (i32.const -1) (i32.const 0)))
           (if (ref.is_null (local.get $run))
             (then (return (ref.as_non_null (global.get $zxml_err)))))
-          (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.ne (array.len (ref.as_non_null (local.get $run))) (i32.const 0)))
+          (if (i32.gt_u (local.get $depth) (i32.const 0))
             (then
-              (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-              (call $zxml_add_text (local.get $top) (ref.as_non_null (local.get $run)))))
+              (if (i32.ne (array.len (ref.as_non_null (local.get $run))) (i32.const 0))
+                (then
+                  (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
+                  (call $zxml_add_text (local.get $top) (ref.as_non_null (local.get $run))))))
+            (else
+              (if (i32.ne (array.len (call $zhex_text_trim (ref.as_non_null (local.get $run)))) (i32.const 0))
+                (then (return (call $zxml_syn (call $mx_outer_text) (array.new_fixed $zhex_string 0)))))))
           (br $main)))
       (drop (call $zxml_next (local.get $s)))
       (local.set $c (call $zxml_peek (local.get $s)))
@@ -993,10 +999,15 @@ const watM4XmlParse = `
               (local.set $run (call $zxml_run (local.get $s) (i32.const -1) (i32.const 1)))
               (if (ref.is_null (local.get $run))
                 (then (return (ref.as_non_null (global.get $zxml_err)))))
-              (if (i32.and (i32.gt_u (local.get $depth) (i32.const 0)) (i32.ne (array.len (ref.as_non_null (local.get $run))) (i32.const 0)))
+              (if (i32.gt_u (local.get $depth) (i32.const 0))
                 (then
-                  (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
-                  (call $zxml_add_text (local.get $top) (ref.as_non_null (local.get $run)))))
+                  (if (i32.ne (array.len (ref.as_non_null (local.get $run))) (i32.const 0))
+                    (then
+                      (local.set $top (call $zxml_child (ref.as_non_null (local.get $stack)) (i32.sub (local.get $depth) (i32.const 1))))
+                      (call $zxml_add_text (local.get $top) (ref.as_non_null (local.get $run))))))
+                (else
+                  (if (i32.ne (array.len (call $zhex_text_trim (ref.as_non_null (local.get $run)))) (i32.const 0))
+                    (then (return (call $zxml_syn (call $mx_outer_text) (array.new_fixed $zhex_string 0)))))))
               (br $main)))
           (return (call $zxml_directive (local.get $s)))))
       ;; ---- start tag ----
@@ -1312,7 +1323,10 @@ const watM4XmlDecode = `
       (if (i32.gt_u (array.len (call $zhex_text_trim (call $zxml_text (local.get $n)))) (i32.const 0))
         (then (return (call $zxml_type (call $mx_mixed) (local.get $path) (call $zxml_node_name (local.get $s)) (call $ev_text)))))
       (if (i32.gt_u (local.get $cc) (i32.const 1000000))
-        (then (return (call $zxml_range (call $mj_list_limit) (local.get $path) (call $ev_list_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))))
+        (then
+          (if (i32.eq (local.get $kind) (i32.const 5))
+            (then (return (call $zxml_range (call $mj_map_limit) (local.get $path) (call $ev_map_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))
+          (return (call $zxml_range (call $mj_list_limit) (local.get $path) (call $ev_list_limit) (ref.null $zhex_string) (ref.null $zhex_string)))))))
   (if (i32.eq (local.get $kind) (i32.const 4))
     (then
       (local.set $elkind (struct.get $zjson_schema $kind (ref.as_non_null (struct.get $zjson_schema $element (local.get $s)))))

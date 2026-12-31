@@ -277,6 +277,28 @@ const watPreludeM4TestExports = `
     (ref.cast (ref $t_srv)
       (struct.get $zhex_result $payload
         (call $zhex_xml_decode (call $t_in (i32.const 0) (local.get $len)) (call $t_srv_defaults) (call $t_srv_schema))))))
+(func $t_xml_map_limit_err (result (ref $zhex_err))
+  (local $elem (ref $zxml_elem))
+  (local $schema (ref $zjson_schema))
+  (local.set $elem (struct.new $zxml_elem
+    (array.new_fixed $zhex_string 1 (i32.const 109))
+    (ref.null $zhex_arr_ref)
+    (array.new_fixed $zhex_string 0)
+    (array.new_default $zhex_arr_ref (i32.const 1000001))
+    (ref.null $zhex_refvec)
+    (ref.null $zhex_refvec)))
+  (local.set $schema (struct.new $zjson_schema (i32.const 5)
+    (struct.new $zjson_schema (i32.const 0) (ref.null $zjson_schema) (ref.null $zhex_arr_ref) (ref.null $zjson_make_fn) (ref.null $zjson_get_fn))
+    (ref.null $zhex_arr_ref) (ref.null $zjson_make_fn) (ref.null $zjson_get_fn)))
+  (ref.cast (ref $zhex_err)
+    (struct.get $zhex_result $payload
+      (call $zxml_decode_value (local.get $elem) (local.get $schema) (ref.null eq)
+        (struct.new $zjson_memo (ref.null $zhex_refvec) (ref.null $zhex_refvec))
+        (array.new_fixed $zhex_string 0)))))
+(func (export "t_xml_map_limit_msg") (result i32)
+  (call $zhex_stage_utf8_at (ref.as_non_null (struct.get $zhex_err $message (call $t_xml_map_limit_err))) (i32.const 0)))
+(func (export "t_xml_map_limit_reason") (result i32)
+  (call $zhex_stage_utf8_at (call $zhex_error_detail (call $t_xml_map_limit_err) (call $ek_reason)) (i32.const 0)))
 
 ;; checked List reads: ok value, family, and the pinned message
 (func (export "t_ck_i64_tag") (param $i i64) (result i32)
@@ -382,6 +404,10 @@ for (const [raw, want] of [
   ['<d/><?pi x?>', 'processing instruction outside the prolog at ""'],
   ['<a/><b/>', 'multiple root elements at "/"'],
   ['', 'no root element at ""'],
+  ['garbage <d/>', 'character data outside root element at ""'],
+  ['<d/>trailing', 'character data outside root element at ""'],
+  ['<![CDATA[x]]><d/>', 'character data outside root element at ""'],
+  ['<d/><![CDATA[x]]>', 'character data outside root element at ""'],
   ['<d><b></d>', 'invalid XML: XML syntax error on line 1: element <b> closed by </d> at ""'],
   ['<d>\n<b></d>', 'invalid XML: XML syntax error on line 2: element <b> closed by </d> at ""'],
   ['</d>', 'invalid XML: XML syntax error on line 1: unexpected end element </d> at ""'],
@@ -460,6 +486,11 @@ t('xml depth 255 parses, 257 fails with the pinned path', () => {
   put(deep);
   eq(exports.t_parse_tag(enc.encode(deep).length), 1, 'tag');
   eq(outStr(exports.t_parse_msg(enc.encode(deep).length)), 'XML nesting limit exceeded at "' + '/a'.repeat(256) + '"', 'path is the 256 open ancestors');
+});
+t('xml map element limit reports map-limit message and reason', () => {
+  fresh();
+  eq(outStr(exports.t_xml_map_limit_msg()), 'map exceeds element limit at ""', 'msg');
+  eq(outStr(exports.t_xml_map_limit_reason()), 'map-limit', 'reason');
 });
 
 // ---- XML parser growth (#283) ---------------------------------------

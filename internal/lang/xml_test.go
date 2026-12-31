@@ -286,6 +286,8 @@ func TestXMLRejectsOuterCharacterData(t *testing.T) {
 	for _, raw := range []string{
 		"garbage <doc><name>hi</name></doc>",
 		"<doc><name>hi</name></doc> trailing",
+		"<![CDATA[x]]><doc><name>hi</name></doc>",
+		"<doc><name>hi</name></doc><![CDATA[x]]>",
 	} {
 		source := "type Doc = record\n    name: String\nlet d = xml.decode(" + `"` + raw + `"` + ", Doc(\"\")) catch problem\n    print(error.code(problem))\n    Doc(\"\")\n"
 		var out bytes.Buffer
